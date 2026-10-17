@@ -1,0 +1,114 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { newPlayerSnapshot } from '../../src/contracts/game';
+import { AIM_RAYS, AimAssist, type AimState } from '../../src/sim/aim';
+import { tuningFor } from '../../src/sim/tuning';
+import { placementMatrix } from '../../src/world/chart';
+import { Rng } from '../../src/core/rng';
+import { at, axes, openWorld, standIn } from './helpers';
+
+/** A box building in chart metres, in the collider format the static world expects. */
+function boxCollider(x0: number, x1: number, z0: number, z1: number, height: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(x1 - x0, height, z1 - z0);
+  g.translate(0, height / 2 - 2, 0);
+  g.applyMatrix4(new THREE.Matrix4().fromArray(placementMatrix((x0 + x1) / 2, (z0 + z1) / 2)));
+  g.setAttribute('objectId', new THREE.Float32BufferAttribute(new Float32Array(g.getAttribute('position').count).fill(7), 1));
+  return g;
+}
+
+function state(p: THREE.Vector3, v: THREE.Vector3, heading: THREE.Vector3, altitude: number): AimState {
+  const up = p.clone().normalize();
+  return { position: p, velocity: v, up, heading, altitude, pairWith: null };
+}
+
+/** The hand's side as the aim assist defines it (DESIGN §5): left = up × forward. */
+function sideOf(s: AimState, hand: 'left' | 'right'): THREE.Vector3 {
+  const up = new THREE.Vector3(s.up.x, s.up.y, s.up.z);
+  const v = new THREE.Vector3(s.velocity.x, s.velocity.y, s.velocity.z);
+  const f = v.clone().addScaledVector(up, -v.dot(up));
+  if (f.length() < 3) f.set(s.heading.x, s.heading.y, s.heading.z).addScaledVector(up, -up.dot(f));
+  f.normalize();
+  const left = new THREE.Vector3().crossVectors(up, f).normalize();
+  return hand === 'left' ? left : left.negate();
+}
+
+describe('aim assist (DESIGN §5)', () => {
+  it('never picks an anchor on the wrong side of the hero', () => {
+    const world = standIn().query;
+    const tuning = tuningFor('standard');
+    const aim = new AimAssist(world, tuning);
+    const rng = new Rng(42);
+    let valid = 0;
+    let worst = Infinity;
+    for (let i = 0; i < 400; i++) {
+      // Somewhere over the streets of downtown and midtown, moving any which way.
+      const x = rng.range(0, 1400);
+      const z = rng.pick([-150, 0, 150]) + rng.range(-12, 12);
+      const h = rng.range(2, 70);
+      const p = at(x, h, z);
+      const { east, south, up } = axes(x, z);
+      const ang = rng.range(0, Math.PI * 2);
+      const speed = rng.range(0, 45);
+      const dir = east.clone().multiplyScalar(Math.cos(ang)).addScaledVector(south, Math.sin(ang));
+      const v = dir.clone().multiplyScalar(speed).addScaledVector(up, rng.range(-15, 10));
+      const s = state(p, v, dir, h);
+      for (const hand of ['left', 'right'] as const) {
+        const target = newPlayerSnapshot().targetLeft;
+        aim.update(hand, s, target);
+        if (!target.valid) continue;
+        valid++;
+        const origin = p.clone().addScaledVector(up, 0.5);
+        const d = new THREE.Vector3(target.point.x, target.point.y, target.point.z).sub(origin).normalize();
+        worst = Math.min(worst, d.dot(sideOf(s, hand)));
+        // At least 2 m above the hero, never the ground.
+        expect(new THREE.Vector3(target.point.x, target.point.y, target.point.z).sub(p).dot(up)).toBeGreaterThanOrEqual(tuning.aimMinHeight - 1e-6);
+      }
+    }
+    expect(valid).toBeGreaterThan(300);
+    expect(worst).toBeGreaterThanOrEqual(tuning.aimWrongSide - 1e-9);
+  });
+
+  it('with a single wall on the left, the left hand finds it and the right hand finds nothing', () => {
+    // A long building north of the hero (chart z < 0 is north: the left when heading east).
+    const world = openWorld([boxCollider(-60, 160, -40, -12, 60)]);
+    const aim = new AimAssist(world, tuningFor('standard'));
+    const p = at(20, 15, 0);
+    const { east } = axes(20, 0);
+    const s = state(p, east.clone().multiplyScalar(20), east, 15);
+    const left = newPlayerSnapshot().targetLeft;
+    const right = newPlayerSnapshot().targetRight;
+    aim.update('left', s, left);
+    aim.update('right', s, right);
+    expect(left.valid).toBe(true);
+    expect(left.objectId).toBe(7);
+    expect(right.valid).toBe(false);
+  });
+
+  it('finds nothing from above every building (dive first)', () => {
+    const world = standIn().query;
+    const aim = new AimAssist(world, tuningFor('standard'));
+    const p = at(300, 200, 0);
+    const { east } = axes(300, 0);
+    const target = newPlayerSnapshot().targetLeft;
+    for (const hand of ['left', 'right'] as const) {
+      aim.update(hand, state(p, east.clone().multiplyScalar(20), east, 200), target);
+      expect(target.valid).toBe(false);
+    }
+  });
+
+  it('keeps the same anchor when nothing changes (hysteresis), within its ray budget', () => {
+    const world = standIn().query;
+    const aim = new AimAssist(world, tuningFor('standard'));
+    const p = at(270, 25, 0);
+    const { east } = axes(270, 0);
+    const s = state(p, east.clone().multiplyScalar(25), east, 25);
+    const target = newPlayerSnapshot().targetRight;
+    aim.update('right', s, target);
+    expect(target.valid).toBe(true);
+    const first = { ...target.point };
+    for (let i = 0; i < 5; i++) aim.update('right', s, target);
+    expect(target.point).toEqual(first);
+    // Fan rays, the feature query and a few careful checks: well inside 0.5 ms (§15.6).
+    expect(aim.lastRayCount).toBeLessThanOrEqual(AIM_RAYS + 1 + 2 * 4);
+  });
+});

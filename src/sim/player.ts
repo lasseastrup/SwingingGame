@@ -1020,8 +1020,9 @@ export class Player {
       rope.catchTimer += dt;
       if (rope.catchTimer > T.softCatchTime) {
         rope.catchTimer = -1;
-        // Whatever stretch is left is taken back up gently rather than snapped.
-        rope.takeUp = Math.max(0, this.distanceTo(rope.pivot) - rope.length);
+        // Whatever stretch is left is taken back up gently rather than snapped (never more than
+        // the soft catch allows: this runs before this step's projection).
+        rope.takeUp = clamp(this.distanceTo(rope.pivot) - rope.length, 0, rope.length * T.maxStretch);
       }
     }
     return rate;
