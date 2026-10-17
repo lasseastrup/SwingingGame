@@ -50,7 +50,9 @@ Rules:
     `CORNER_SEGMENTS`, so the traffic layer's geometry is unchanged.
 - **Test patches:** `tests/roads/vendor/determinism.test.ts` re-pins the golden *crowd*
   checksum (417601004 → 1278009754) because level footways move every walker's height; the
-  traffic checksum is unchanged. `source.ts` points `SRC` at the vendored copy.
+  traffic checksum is unchanged. `source.ts` points `SRC` at the vendored copy. Every copied test
+  file raises its timeout to 60 s (`vi.setConfig`): the long simulations take 1–4 s unloaded and
+  timed out at the default 5 s beside the other workstreams' suites on a shared machine.
 - **Visibility:** the upstream repository is private. See PLAN §7 before pushing this directory.
 
 ## `src/vendor/storey`

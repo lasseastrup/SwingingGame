@@ -1,5 +1,9 @@
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// SWING: these run beside every other workstream's tests on a shared machine, where the long
+// simulations here can take several times their unloaded 1–4 s; the default 5 s timeout made them flaky.
+vi.setConfig({ testTimeout: 60_000 });
 import { RoadNetwork } from '../../../src/vendor/roads/model/RoadNetwork';
 import { buildDemoScene } from '../../../src/vendor/roads/demo/scene';
 import { bakeOf, walkOf } from './helpers';
