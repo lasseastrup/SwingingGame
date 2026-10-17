@@ -8,9 +8,8 @@
  * the local up, sunk far enough to meet the curved ground at their corners (DESIGN §15.3).
  */
 import * as THREE from 'three';
-import { MeshBVH } from 'three-mesh-bvh';
 import type { CityLayout, DistrictId, DistrictSpan, Lot, Point2, StreetLine } from '../contracts/city';
-import type { AnchorFeature, GroundSample, RayHit, SphereContact, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
+import type { AnchorFeature, Vec3, WorldQuery } from '../contracts/world';
 import { Rng, mixSeed } from '../core/rng';
 import { createLitMaterial } from '../render/litMaterial';
 import {
@@ -22,6 +21,7 @@ import {
   placementMatrix,
   sagitta,
 } from './chart';
+import { StaticWorldQuery, sphereGround } from './physics/staticWorld';
 
 // ---------------------------------------------------------------------------------------------
 // The stand-in layout
@@ -183,7 +183,6 @@ export function buildPlaceholderWorld(seed = 1): PlaceholderWorld {
   }
 
   const { geometry, anchors } = boxGeometry(boxes, layout, rng);
-  const bvh = new MeshBVH(geometry);
   const buildings = new THREE.Mesh(geometry, createLitMaterial({ vertexColors: true, flatShading: true, name: 'placeholder-buildings' }));
   buildings.name = 'placeholder-buildings';
 
@@ -205,7 +204,8 @@ export function buildPlaceholderWorld(seed = 1): PlaceholderWorld {
 
   return {
     group,
-    query: new PlaceholderQuery(bvh, anchors),
+    // The query builds its BVH over a copy of the boxes, so the drawn geometry's index stays as made.
+    query: new StaticWorldQuery({ colliders: [geometry.clone()], anchors, ground: sphereGround(GROUND_RADIUS), groundSphereRadius: GROUND_RADIUS }),
     layout,
     spawn: { position: spawnLocal, heading },
     stats: { buildings: boxes.length, triangles: geometry.index!.count / 3, anchors: anchors.length },
@@ -311,170 +311,6 @@ function groundMaterial(): THREE.Material {
       );
   };
   return m;
-}
-
-/** WorldQuery over the boxes' BVH, with the ground as an analytic sphere. */
-class PlaceholderQuery implements WorldQuery {
-  private readonly ray = new THREE.Ray();
-  private readonly sphere = new THREE.Sphere();
-  private readonly closest = new THREE.Vector3();
-  private readonly triNormal = new THREE.Vector3();
-  private readonly found: Array<{ px: number; py: number; pz: number; nx: number; ny: number; nz: number; depth: number; surface: SurfaceKind; id: number }> = [];
-  private readonly ids: THREE.BufferAttribute;
-
-  constructor(
-    private readonly bvh: MeshBVH,
-    private readonly anchors: AnchorFeature[],
-  ) {
-    this.ids = bvh.geometry.getAttribute('objectId') as THREE.BufferAttribute;
-  }
-
-  raycast(origin: Vec3, dir: Vec3, maxDistance: number, out: RayHit): boolean {
-    this.ray.origin.set(origin.x, origin.y, origin.z);
-    this.ray.direction.set(dir.x, dir.y, dir.z);
-    let best = Infinity;
-    const hit = this.bvh.raycastFirst(this.ray, THREE.FrontSide, 0, maxDistance);
-    if (hit && hit.face) {
-      best = hit.distance;
-      setV(out.point, hit.point);
-      setV(out.normal, hit.face.normal);
-      out.distance = hit.distance;
-      out.objectId = this.ids.getX(hit.face.a);
-      out.surface = surfaceOf(hit.face.normal, hit.point);
-    }
-    // The ground: the sphere of the city's radius (entered from outside).
-    const g = raySphere(origin, dir, GROUND_RADIUS);
-    if (g >= 0 && g < best && g <= maxDistance) {
-      best = g;
-      out.point.x = origin.x + dir.x * g;
-      out.point.y = origin.y + dir.y * g;
-      out.point.z = origin.z + dir.z * g;
-      const r = Math.hypot(out.point.x, out.point.y, out.point.z);
-      out.normal.x = out.point.x / r;
-      out.normal.y = out.point.y / r;
-      out.normal.z = out.point.z / r;
-      out.distance = g;
-      out.objectId = -1;
-      out.surface = 'ground';
-    }
-    return best < Infinity;
-  }
-
-  collideSphere(center: Vec3, radius: number, out: SphereContact[]): number {
-    const s = this.sphere;
-    s.center.set(center.x, center.y, center.z);
-    s.radius = radius;
-    const found = this.found;
-    found.length = 0;
-    const index = this.bvh.geometry.index!;
-    this.bvh.shapecast({
-      intersectsBounds: (box) => box.intersectsSphere(s),
-      intersectsTriangle: (tri, triIndex) => {
-        tri.closestPointToPoint(s.center, this.closest);
-        const d = this.closest.distanceTo(s.center);
-        if (d >= radius) return false;
-        tri.getNormal(this.triNormal);
-        const tn = this.triNormal;
-        // Which side of the face the centre is on. Once a fast step has carried the centre through a
-        // wall's face, "away from the closest point" points into the building: push out along the
-        // face's own normal instead, by the full depth through it.
-        const side = (s.center.x - this.closest.x) * tn.x + (s.center.y - this.closest.y) * tn.y + (s.center.z - this.closest.z) * tn.z;
-        let nx: number, ny: number, nz: number, depth: number;
-        if (d > 1e-6 && side >= 0) {
-          nx = (s.center.x - this.closest.x) / d;
-          ny = (s.center.y - this.closest.y) / d;
-          nz = (s.center.z - this.closest.z) / d;
-          depth = radius - d;
-        } else {
-          nx = tn.x;
-          ny = tn.y;
-          nz = tn.z;
-          depth = radius - side;
-        }
-        found.push({
-          px: this.closest.x,
-          py: this.closest.y,
-          pz: this.closest.z,
-          nx,
-          ny,
-          nz,
-          depth,
-          surface: surfaceOf(this.triNormal, this.closest),
-          id: this.ids.getX(index.getX(triIndex * 3)),
-        });
-        return false;
-      },
-    });
-    found.sort((a, b) => b.depth - a.depth);
-    const n = Math.min(found.length, out.length);
-    for (let i = 0; i < n; i++) {
-      const f = found[i];
-      const c = out[i];
-      c.point.x = f.px;
-      c.point.y = f.py;
-      c.point.z = f.pz;
-      c.normal.x = f.nx;
-      c.normal.y = f.ny;
-      c.normal.z = f.nz;
-      c.depth = f.depth;
-      c.surface = f.surface;
-      c.objectId = f.id;
-    }
-    return n;
-  }
-
-  groundAt(p: Vec3, out: GroundSample): GroundSample {
-    const r = Math.hypot(p.x, p.y, p.z);
-    out.radius = GROUND_RADIUS;
-    out.normal.x = p.x / r;
-    out.normal.y = p.y / r;
-    out.normal.z = p.z / r;
-    out.water = false;
-    out.surface = 'ground';
-    return out;
-  }
-
-  anchorFeaturesNear(center: Vec3, radius: number, out: AnchorFeature[]): number {
-    const r2 = radius * radius;
-    let n = 0;
-    for (const a of this.anchors) {
-      if (n >= out.length) break;
-      const dx = a.position.x - center.x;
-      const dy = a.position.y - center.y;
-      const dz = a.position.z - center.z;
-      if (dx * dx + dy * dy + dz * dz > r2) continue;
-      const o = out[n++];
-      setV(o.position, a.position);
-      setV(o.normal, a.normal);
-      o.kind = a.kind;
-      o.objectId = a.objectId;
-    }
-    return n;
-  }
-}
-
-function setV(a: Vec3, b: Vec3): void {
-  a.x = b.x;
-  a.y = b.y;
-  a.z = b.z;
-}
-
-/** Roof if the surface faces up (along the planet's radius at that point), otherwise wall. */
-function surfaceOf(normal: Vec3, at: Vec3): SurfaceKind {
-  const r = Math.hypot(at.x, at.y, at.z);
-  const up = (normal.x * at.x + normal.y * at.y + normal.z * at.z) / r;
-  return up > 0.7 ? 'roof' : 'wall';
-}
-
-/** Distance along a ray to where it enters a centred sphere from outside, or −1. */
-function raySphere(o: Vec3, d: Vec3, radius: number): number {
-  const b = o.x * d.x + o.y * d.y + o.z * d.z;
-  const c = o.x * o.x + o.y * o.y + o.z * o.z - radius * radius;
-  if (c < 0) return 0; // starts inside the ground
-  const disc = b * b - c;
-  if (disc < 0) return -1;
-  const t = -b - Math.sqrt(disc);
-  return t >= 0 ? t : -1;
 }
 
 /** A point on the ground at chart (x, z), lifted by `h` metres: handy for scenes and tests. */
