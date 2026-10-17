@@ -214,6 +214,7 @@ export class BuildingLod {
     // Beyond this distance nothing can show more than its massing.
     const shellRange = o.force !== null && o.force < 2 ? Infinity : pxm / (o.shellPx * (1 - h));
 
+    if (o.renderer && !this.warm) this.warmUp(o.renderer, camera);
     this.uploads(camera);
     if (this.source.pump) this.source.pump(o.inlineBudgetMs);
 
@@ -379,6 +380,25 @@ export class BuildingLod {
   }
 
   private uploadTarget: THREE.WebGLRenderTarget | null = null;
+  private warm = false;
+
+  /**
+   * Compile the shell material's programs before the first shell arrives: for the screen, and for the 1×1 target
+   * the pre-uploads draw into (a render target selects another program variant). Otherwise the first shell to
+   * stream in pays for both compiles in its frame.
+   */
+  private warmUp(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    this.warm = true;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(9), 3, true));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(9), 3, true));
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2]), 1));
+    const dummy = new THREE.Mesh(g, this.material);
+    renderer.compile(dummy, camera);
+    this.preUpload(renderer, dummy, camera);
+    g.dispose();
+  }
 
   private preUpload(renderer: THREE.WebGLRenderer, mesh: THREE.Mesh, camera: THREE.Camera): void {
     const g = mesh.geometry;

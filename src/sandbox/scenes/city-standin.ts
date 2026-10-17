@@ -88,7 +88,15 @@ export default async function cityStandin(ctx: SandboxContext): Promise<void> {
     new Promise((resolve) => {
       flying = true;
       const frames = Math.round(seconds * 60);
-      const per: { ms: number; uploads: number }[] = [];
+      const per: { ms: number; uploads: number; probe: number }[] = [];
+      // A fixed bit of work timed in the same frames: how much the machine itself stalls a frame (other processes,
+      // garbage collection), to tell those stalls apart from what streaming costs.
+      let sink = 0;
+      const probe = () => {
+        const t = performance.now();
+        for (let k = 0; k < 20000; k++) sink += Math.sqrt(k + sink * 1e-9);
+        return performance.now() - t;
+      };
       let i = 0;
       let uploaded = city.lod.stats.uploaded;
       const start = performance.now();
@@ -100,7 +108,8 @@ export default async function cityStandin(ctx: SandboxContext): Promise<void> {
         ctx.camera.updateMatrixWorld();
         const a = performance.now();
         update();
-        per.push({ ms: performance.now() - a, uploads: city.lod.stats.uploaded - uploaded });
+        const ms = performance.now() - a;
+        per.push({ ms, uploads: city.lod.stats.uploaded - uploaded, probe: probe() });
         uploaded = city.lod.stats.uploaded;
         if (++i < frames) setTimeout(step, Math.max(0, start + (i * 1000) / 60 - performance.now()));
         else {
@@ -118,6 +127,8 @@ export default async function cityStandin(ctx: SandboxContext): Promise<void> {
             uploadFrameMs: { p50: q(up, 0.5), p95: q(up, 0.95), max: Math.max(0, ...up) },
             quietFrameMs: { p50: q(quiet, 0.5), p95: q(quiet, 0.95), max: Math.max(0, ...quiet) },
             over4ms: all.filter((m) => m > 4).length,
+            probeMs: { p50: q(per.map((p) => p.probe), 0.5), p95: q(per.map((p) => p.probe), 0.95), max: Math.max(...per.map((p) => p.probe)), over4ms: per.filter((p) => p.probe > 4).length },
+            sink,
             lod: { ...city.lod.stats },
           });
         }
