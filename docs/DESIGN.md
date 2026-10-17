@@ -860,7 +860,10 @@ can collide with.
 
 **Later, roughly in order:**
 
-1. Ghost replays of your best challenge runs.
+1. Ghost replays of your best challenge runs. The simulation is deterministic within one browser
+   engine, but `Math.sin`, `Math.cos` and `Math.exp` may round differently in Safari's
+   JavaScriptCore and in Chrome's V8. Ghosts shared between browsers (and a leaderboard that replays
+   runs to check them) need the simulation's maths made engine-independent first.
 2. Ambient traffic and pedestrians from the road generator's simulations.
 3. The native iOS wrapper with haptics.
 4. A daily planet.
