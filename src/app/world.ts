@@ -30,6 +30,7 @@ import { BELT_HALF_LATITUDE, GROUND_RADIUS, localToChart } from '../world/chart'
 import { generateCityBuildings, hiddenByHorizon, type CityBuildings } from '../world/buildings/index';
 import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
 import { FurnitureView, RoadsView, treeAnchors, treeColliders } from '../world/roads/index';
+import { generateContent } from '../world/content/index';
 import { generateCity, type CityGeneration } from './city';
 import type { CityRoadsData } from './cityData';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, WorldRuntime } from './runtime';
@@ -68,6 +69,8 @@ export interface LoadTimings {
   /** Main thread: merging the colliders and building the BVH. */
   bvh: number;
   spawn: number;
+  /** The game modes' sparks, courses and spots. */
+  content: number;
   playableAt: number;
   cityInWorker: boolean;
 }
@@ -86,7 +89,8 @@ const STAGES = [
   ['roads', 0.1, 'Paving the roads'],
   ['buildings', 0.26, 'Raising the city'],
   ['query', 0.12, 'Mapping the rooftops'],
-  ['spawn', 0.04, 'Finding a rooftop'],
+  ['spawn', 0.02, 'Finding a rooftop'],
+  ['content', 0.02, 'Scattering sparks'],
 ] as const;
 type Stage = (typeof STAGES)[number][0];
 
@@ -106,7 +110,7 @@ const CASCADE_REACH = 700;
 const CASCADE_ACROSS = 128 * Math.SQRT2 + 20;
 /** Parks are open ground for this far round them (m), for the ambience. */
 const PARK_MARGIN = 25;
-/** A spawn this close (m) to the start district's x keeps the menu's sun (a grid step: 2 minutes). */
+/** A start this close (m) to the last one keeps the sun where it is (a grid step: 2 minutes of sun time). */
 const SPAWN_SUN_TOLERANCE = 6;
 
 interface Cullable {
@@ -140,6 +144,7 @@ export class GameWorld implements WorldRuntime {
     buildingsWall: 0,
     bvh: 0,
     spawn: 0,
+    content: 0,
     playableAt: 0,
     cityInWorker: false,
   };
@@ -277,17 +282,19 @@ export class GameWorld implements WorldRuntime {
     this.spawn = spawn;
     t.spawn = performance.now() - s0;
     // The setting is about where play starts (DESIGN §9.7). The menu already shows the sun for the
-    // start district: it moves once, now, if the spawn is elsewhere. (Not in steps: every move of
-    // the sun redraws the planet-wide shadow map.)
-    if (Math.abs(spawn.x - START_X) > SPAWN_SUN_TOLERANCE) {
-      this.startLongitude = spawn.x / GROUND_RADIUS;
-      this.placeSun();
-    }
-    t.playableAt = this.since();
+    // start district: it moves once, now, if the spawn is elsewhere.
+    this.setStart(spawn.position);
     this.finish('spawn');
+    const c0 = performance.now();
+    const content = generateContent({ seed: this.seed, layout, query, countryside: this.planet.anchors });
+    for (const w of content.warnings) console.warn(`content: ${w}`);
+    t.content = performance.now() - c0;
+    t.playableAt = this.since();
+    this.finish('content');
     return {
       query,
       spawn: { position: spawn.position, heading: spawn.heading },
+      content,
       spawnNear: (x) => findSpawn(query, layout, x, true),
     };
   }
@@ -468,6 +475,20 @@ export class GameWorld implements WorldRuntime {
       this.timeOfDay = s.timeOfDay;
       this.placeSun();
     }
+  }
+
+  /**
+   * Put the time of day's longitude where play starts. Not in steps: every move of the sun redraws
+   * the planet-wide shadow map, so it moves once per start (a mode, a challenge).
+   */
+  setStart(p: Vec3): void {
+    const x = localToChart(p.x, p.y, p.z, this.chart).x;
+    const lon = x / GROUND_RADIUS;
+    let d = Math.abs(lon - this.startLongitude) % (2 * Math.PI);
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    if (d * GROUND_RADIUS <= SPAWN_SUN_TOLERANCE) return;
+    this.startLongitude = lon;
+    this.placeSun();
   }
 
   /** The sun for the time-of-day setting at the start longitude; lamps and shadows follow it. */

@@ -3,6 +3,7 @@
  * the same query as `world.ts`, for the bots in Node (`tools/scripts/realbots.mjs`) and tests.
  */
 import type { CityLayout } from '../contracts/city';
+import type { AnchorFeature } from '../contracts/world';
 import { generateCityBuildingsSync } from '../world/buildings/index';
 import { generateCityPlan } from '../world/layout/index';
 import { terrainCollider, treeAnchors as countrysideTrees } from '../world/planet/colliders';
@@ -18,6 +19,8 @@ export interface SyncWorld {
   query: StaticWorldQuery;
   layout: CityLayout;
   spawn: Spawn;
+  /** The planet's countryside trees as the planet numbers them: the modes' content scatters sparks over them. */
+  countryside: AnchorFeature[];
   /** Milliseconds per stage. */
   timings: { planet: number; layout: number; roads: number; buildings: number; bvh: number; spawn: number };
   counts: { buildings: number; colliderTriangles: number; anchors: number; cityTrees: number; countrysideTrees: number };
@@ -58,6 +61,7 @@ export function buildWorldSync(seed: number): SyncWorld {
     query,
     layout: plan.layout,
     spawn,
+    countryside,
     timings: { planet, layout, roads: roadsMs, buildings, bvh, spawn: lap() },
     counts: {
       buildings: city.records.length,
