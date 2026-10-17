@@ -12,7 +12,7 @@ import { copyPlayerSnapshot, newPlayerSnapshot } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import { AimAssist, type AimState } from './aim';
 import { Player, type TargetSource } from './player';
-import { type Tuning, tuningFor } from './tuning';
+import { TUNING_PROFILES, type Tuning, tuningFor } from './tuning';
 import { copy } from './vec';
 
 export const SIM_HZ = 120;
@@ -116,10 +116,13 @@ export class Simulation {
     copyPlayerSnapshot(this.snapshot, this.previous);
   }
 
-  /** Switch the assist profile (DESIGN §7). The tuning becomes a fresh copy of that profile. */
+  /**
+   * Switch the assist profile (DESIGN §7). The current tuning object is overwritten in place with
+   * that profile's values, so anything bound to it (the debug panel) stays bound.
+   */
   setAssist(level: AssistLevel): void {
     this.assist = level;
-    this.setTuning(tuningFor(level));
+    Object.assign(this.tuning, TUNING_PROFILES[level]);
   }
 
   /** Use a tuning table (e.g. one edited live in the debug panel). */
