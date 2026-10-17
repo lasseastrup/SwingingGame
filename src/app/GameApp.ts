@@ -22,7 +22,7 @@ import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from
 import { InputController } from '../input';
 import type { GameQuality } from '../render/quality';
 import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
-import { collectSpark, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
+import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
 import type { CityContent } from '../world/content/types';
 import { QualityControl } from './quality';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, WorldRuntime } from './runtime';
@@ -678,16 +678,10 @@ export class GameApp {
     const info = this.hudInfo;
     const st = this.mode?.status;
     if (!st) return;
-    info.mode = st.mode;
-    if (st.sparks) {
-      info.sparks = st.sparks.count;
-      info.sparksTotal = st.sparks.total;
-    }
-    info.time = st.timer ?? 0;
-    // Rings passed, or any other count toward the goal (the Lap's gates).
-    const count = st.rings ?? (st.progress ? { passed: st.progress.value, total: st.progress.total } : null);
-    info.rings = count?.passed ?? 0;
-    info.ringsTotal = count?.total ?? 0;
+    // Free Swing keeps its tallies beside its status (modes/free.ts): hand them over until the status carries them.
+    if (!st.stats && this.mode instanceof FreeSwingMode) st.stats = this.mode.stats;
+    // Sparks, clock, rings, other progress (the Lap's gates) and Free Swing's tallies.
+    hudInfoFromStatus(st, info);
     // The arrow points at a challenge's next ring or goal; Free Swing's nearest spark is left out.
     const t = info.target;
     const o = st.mode === 'challenge' ? st.objective : null;
