@@ -38,6 +38,8 @@ const tmp2 = new THREE.Vector3();
 const tA = new THREE.Vector3();
 const tB = new THREE.Vector3();
 const worldDir = new THREE.Vector3();
+const camLocal = new THREE.Vector3();
+const rootInverse = new THREE.Matrix4();
 const spawn: Spawn = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size0: 0, size1: 0, life: 1, r: 1, g: 1, b: 1, a: 1, gravity: 0, drag: 0, stretch: 0 };
 
 export class FxView implements EffectsView {
@@ -92,6 +94,13 @@ export class FxView implements EffectsView {
     camera.updateMatrixWorld();
     this.speedLines.update(camera, worldDir, f.speed, f.flowLevel, reduce, dt);
 
+    // Particles between the camera and the hero fade out before they reach the lens: from 45 % of
+    // the way to the hero (gone) to 75 % (whole), so dust at the feet stays and a cloud the hero
+    // has run out of never hangs in front of them.
+    camLocal.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(rootInverse.copy(this.root.matrixWorld).invert());
+    const toHero = camLocal.distanceTo(f.position);
+    this.particles.nearFade.set(Math.max(0.3, 0.45 * toHero), Math.max(0.6, 0.75 * toHero));
+
     // Trail from the body, rings.
     this.glow.calm = reduce;
     this.glow.update(this.bodyPoint(tA), f.flowLevel, dt);
@@ -104,7 +113,7 @@ export class FxView implements EffectsView {
       this.wallAcc += dt * 9;
       while (this.wallAcc >= 1) {
         this.wallAcc -= 1;
-        this.dust(this.footPoint(this.rand() < 0.5 ? 'left' : 'right', tB), f.normal, 2, 0.6);
+        this.dust(this.footPoint(this.rand() < 0.5 ? 'left' : 'right', tB), f.normal, 2, 0.5);
       }
     } else this.wallAcc = 0;
     this.particles.update(dt);
@@ -114,16 +123,16 @@ export class FxView implements EffectsView {
     const f = this.frame;
     switch (e.type) {
       case 'landed': {
-        // A ring of dust round the feet, bigger for harder landings.
-        const n = Math.round(Math.min(26, 8 + e.impact * 0.7));
-        this.dust(this.groundPoint(tA), f.normal, n, Math.min(1.6, 0.5 + e.impact / 20));
+        // A ring of small puffs round the feet, wider and quicker for harder landings.
+        const n = Math.round(Math.min(16, 6 + e.impact * 0.45));
+        this.dust(this.groundPoint(tA), f.normal, n, Math.min(1.4, 0.5 + e.impact / 22));
         if (e.surface === 'water') this.splash(this.groundPoint(tA), 18);
         break;
       }
       case 'footstep':
         if (f.mode === 'waterRun' || e.surface === 'water') this.splash(this.footPoint(e.foot, tA), 9);
-        else if (f.mode === 'wallrun') this.dust(this.footPoint(e.foot, tA), f.normal, 3, 0.5);
-        else if (e.speed > 10) this.dust(this.footPoint(e.foot, tA), f.normal, 1, 0.35);
+        else if (f.mode === 'wallrun') this.dust(this.footPoint(e.foot, tA), f.normal, 2, 0.45);
+        else if (e.speed > 10) this.dust(this.footPoint(e.foot, tA), f.normal, 1, 0.3);
         break;
       case 'wallrunStart':
         this.dust(this.bodyPoint(tA).addScaledVector(f.normal, -0.8), f.normal, 8, 0.8);
@@ -191,31 +200,37 @@ export class FxView implements EffectsView {
     return out.copy(this.frame.position).addScaledVector(this.frame.up, 0.5);
   }
 
-  /** `n` dust puffs spreading over the plane with normal `normal` from `at`. */
+  /**
+   * `n` dust puffs spreading over the plane with normal `normal` from `at`: small, low and brief
+   * (a puff at the feet grows to under a metre across and is gone within three quarters of a
+   * second), carried a little along with the hero, so they read as dust kicked up rather than a
+   * cloud left hanging in the camera's way.
+   */
   private dust(at: THREE.Vector3, normal: THREE.Vector3, n: number, strength: number): void {
     const r = this.rand;
+    const v = this.frame.velocity;
     tangentFrame(normal, tmp, tmp2);
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + r() * 0.6;
-      const sp = (1.2 + 2.6 * r()) * strength;
+      const sp = (1.0 + 1.6 * r()) * strength;
       const ca = Math.cos(a);
       const sa = Math.sin(a);
-      const lift = 0.3 + 0.9 * r();
-      spawn.x = at.x + (tmp.x * ca + tmp2.x * sa) * 0.25 + normal.x * 0.08;
-      spawn.y = at.y + (tmp.y * ca + tmp2.y * sa) * 0.25 + normal.y * 0.08;
-      spawn.z = at.z + (tmp.z * ca + tmp2.z * sa) * 0.25 + normal.z * 0.08;
-      spawn.vx = (tmp.x * ca + tmp2.x * sa) * sp + normal.x * lift;
-      spawn.vy = (tmp.y * ca + tmp2.y * sa) * sp + normal.y * lift;
-      spawn.vz = (tmp.z * ca + tmp2.z * sa) * sp + normal.z * lift;
-      spawn.size0 = 0.18 + 0.1 * r();
-      spawn.size1 = (0.55 + 0.35 * r()) * Math.min(1.4, 0.6 + strength * 0.5);
-      spawn.life = 0.55 + 0.4 * r();
+      const lift = 0.15 + 0.4 * r();
+      spawn.x = at.x + (tmp.x * ca + tmp2.x * sa) * 0.15 + normal.x * 0.05;
+      spawn.y = at.y + (tmp.y * ca + tmp2.y * sa) * 0.15 + normal.y * 0.05;
+      spawn.z = at.z + (tmp.z * ca + tmp2.z * sa) * 0.15 + normal.z * 0.05;
+      spawn.vx = (tmp.x * ca + tmp2.x * sa) * sp + normal.x * lift + v.x * 0.3;
+      spawn.vy = (tmp.y * ca + tmp2.y * sa) * sp + normal.y * lift + v.y * 0.3;
+      spawn.vz = (tmp.z * ca + tmp2.z * sa) * sp + normal.z * lift + v.z * 0.3;
+      spawn.size0 = 0.07 + 0.05 * r();
+      spawn.size1 = (0.22 + 0.14 * r()) * Math.min(1.4, 0.7 + strength * 0.4);
+      spawn.life = 0.45 + 0.3 * r();
       spawn.r = DUST[0];
       spawn.g = DUST[1];
       spawn.b = DUST[2];
       spawn.a = 0.5;
-      spawn.gravity = -0.4; // warm dust drifts up a little
-      spawn.drag = 3.2;
+      spawn.gravity = 0.4; // settles rather than billowing up round the hero
+      spawn.drag = 4;
       spawn.stretch = 0;
       clearFixed();
       this.particles.spawn(spawn);
