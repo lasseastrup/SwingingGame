@@ -74,9 +74,11 @@ outside.
 ### Lit windows (`windows.ts`)
 
 At dusk and night a share of the windows lights up (DESIGN §9.7, §14), on every LOD and the same windows on
-each: about a third at full night, none by day, more and more as the sun sinks (the terminator sweeps across the
-city), with a per-storey occupancy so some floors are busier, warm, pale or (rarely) cool tints, and the
-brightest few over the bloom threshold. Night is read per fragment from the planet's sun the way the lit material
+each: about a quarter at full night, none by day, more and more as the sun sinks (the terminator sweeps across
+the city), with a per-storey occupancy so some floors are busier, warm, pale or (rarely) cool tints, and a few
+bright ones over the bloom threshold while they are small on screen (a far light's glint, not a haze round a
+window close by). They are tuned for the game's night exposure boost (`nightExposure`, 2.2), which the sandbox
+does not apply, so they look dim there. Night is read per fragment from the planet's sun the way the lit material
 exposes it (`vLitWorldPos`, `uPlanetCenter`, `uSunDir`, when `planetLighting()` is installed); without the planet
 it is day unless `windowUniforms.uWindowNight` (−1 follows the sun, 0–1 forces) says otherwise
 (`?scene=buildings&night=1`).

@@ -136,7 +136,8 @@ vec3 facadeGlow(float share) {
   float v = windowHash(vWinSeed, facadeCell.y, facadeCell.x) / occ;
   float sharpU = smoothstep(0.6, 1.8, facadeCell.z);
   float sharpV = smoothstep(0.6, 1.8, facadeCell.w);
-  vec3 storey = mix(windowMean(share * occ) * (0.6 * facadeWin.y), windowLight(v, share) * facadeWin.x, sharpU);
+  float px = sqrt(facadeCell.z * facadeWin.y * facadeCell.w * facadeWin.w);   // the window's size on screen
+  vec3 storey = mix(windowMean(share * occ) * (0.6 * facadeWin.y), windowLight(v, share, px) * facadeWin.x, sharpU);
   return mix(windowMean(share) * (0.45 * facadeWin.y * facadeWin.w), storey * facadeWin.z, sharpV);
 }
 `;
@@ -162,16 +163,22 @@ export function createShellMaterial(name = 'building-shell'): THREE.Material {
     }
     shader.uniforms.uWindowNight = windowUniforms.uWindowNight;
     shader.vertexShader = vs
-      .replace('#include <common>', '#include <common>\nattribute float aWin;\nflat varying float vWin;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWin = aWin;');
+      .replace('#include <common>', '#include <common>\nattribute float aWin;\nflat varying float vWin;\nvarying float vWinUnit;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWin = aWin;\n  vWinUnit = length(modelMatrix[0].xyz);');
     shader.fragmentShader = `${planetLighting() ? '#define WINDOW_SUN\n' : ''}${fs}`
-      .replace('#include <common>', `#include <common>\nflat varying float vWin;\n${WINDOW_GLSL}`)
+      .replace('#include <common>', `#include <common>\nflat varying float vWin;\nvarying float vWinUnit;\n${WINDOW_GLSL}`)
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-  if (vWin >= 1.0) {
-    float wShare = windowShare(windowNight());
-    if (wShare > 0.0) totalEmissiveRadiance += windowLight(vWin - 1.0, wShare);
+  {
+    // A pane's size on screen, for the bright ones' bloom: the root of its area in pixels, taking a pane as
+    // 1.8 by 1.25 m against the surface a pixel covers here (vWinUnit is the scene's units to a metre). Worked out
+    // before the branch, as derivatives need.
+    float wPx = 1.5 * vWinUnit * inversesqrt(max(length(cross(dFdx(vViewPosition), dFdy(vViewPosition))), 1e-30));
+    if (vWin >= 1.0) {
+      float wShare = windowShare(windowNight());
+      if (wShare > 0.0) totalEmissiveRadiance += windowLight(vWin - 1.0, wShare, wPx);
+    }
   }`,
       );
   };
