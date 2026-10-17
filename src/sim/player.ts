@@ -47,6 +47,67 @@ export interface TargetSource {
 
 export type EventSink = (e: GameEvent) => void;
 
+/**
+ * Where the hero's mechanical energy goes, by cause, in J/kg (½|v|² + g·r: gravity alone moves
+ * energy between the two terms and books nothing). Diagnostics for the bots (tools/bots/diagnose.mjs);
+ * the game never sets one, and then nothing is measured.
+ *
+ * Each block of the step books its exact change to its cause; inside the forces block, drag, pump,
+ * the soft catch and the slingshot's elastic are booked from their power and the remainder goes to
+ * `integrate` (the integrator's own error). `other` catches anything unaccounted for (it stays 0).
+ */
+export interface EnergyLedger {
+  /** Energy at the last mark. */
+  last: number;
+  boost: number;
+  zip: number;
+  /** Lift-off, leaps, wall-jumps. */
+  jump: number;
+  /** A line landing: the dive bonus (the swing carry keeps the speed). */
+  attach: number;
+  drag: number;
+  pump: number;
+  catch: number;
+  elastic: number;
+  integrate: number;
+  /** Running and water-running: speeding up to, or slowing down to, the run speed. */
+  run: number;
+  /** Line constraints: the radial velocity a taut line removes, the energy guard. */
+  lines: number;
+  /** Steps where a line reels in or takes up stretch: the motor's pull, and the swing it carries into. */
+  reel: number;
+  /** Walls, roofs and the ground: the speed into a surface that a contact removes. */
+  collide: number;
+  /** Contacts becoming modes: rolls, head-on bounces, the end of a wall-run, roof-edge leaps. */
+  contacts: number;
+  perch: number;
+  other: number;
+}
+
+export type LedgerCause = Exclude<keyof EnergyLedger, 'last'>;
+
+export function newEnergyLedger(): EnergyLedger {
+  return {
+    last: 0,
+    boost: 0,
+    zip: 0,
+    jump: 0,
+    attach: 0,
+    drag: 0,
+    pump: 0,
+    catch: 0,
+    elastic: 0,
+    integrate: 0,
+    run: 0,
+    lines: 0,
+    reel: 0,
+    collide: 0,
+    contacts: 0,
+    perch: 0,
+    other: 0,
+  };
+}
+
 interface HandControl {
   down: boolean;
   /** Simulation time of the current press (s). */
@@ -182,6 +243,14 @@ export class Player {
   flow = 0;
   flowLevel: FlowLevel = 0;
 
+  /** Diagnostics: set one to see where the energy goes (`EnergyLedger`); null in the game. */
+  ledger: EnergyLedger | null = null;
+  // Work done by the forces this step, booked to the ledger after integrating.
+  private workDrag = 0;
+  private workPump = 0;
+  private workCatch = 0;
+  private workElastic = 0;
+
   // --- Scratch --------------------------------------------------------------------------------
   private readonly prevP = v3();
   private readonly preV = v3();
@@ -239,6 +308,7 @@ export class Player {
     // Settle onto whatever is underneath so a spawn on a roof starts running, not falling.
     this.supportCheck(1 / 120, false);
     this.setMode(this.supported ? (this.supportWater ? 'waterRun' : 'running') : 'airborne', false);
+    if (this.ledger) this.ledger.last = this.energy();
   }
 
   rope(hand: Hand): Rope {
@@ -255,6 +325,12 @@ export class Player {
   press(hand: Hand, t: number): void {
     const h = this.hand(hand);
     if (h.down) return;
+    this.mark('other');
+    this.pressNow(hand, h, t);
+    this.mark('jump');
+  }
+
+  private pressNow(hand: Hand, h: HandControl, t: number): void {
     h.down = true;
     h.pressTime = t;
     h.fired = false;
@@ -362,17 +438,22 @@ export class Player {
   // The step
 
   step(dt: number): void {
+    this.mark('other');
     this.updateUp();
     this.tickTimers(dt);
+    this.mark('jump');
     this.flyLines(dt);
+    this.mark('attach');
 
     if (this.mode === 'perched') {
       this.perchedStep(dt);
+      this.mark('perch');
       this.finishStep(dt);
       return;
     }
     if (this.perchZip) {
       this.perchZipStep(dt);
+      this.mark('perch');
       this.finishStep(dt);
       return;
     }
@@ -380,15 +461,51 @@ export class Player {
     copy(this.prevP, this.p);
     this.forces(dt);
     addScaled(this.v, this.v, this.a, dt);
-    if (this.mode === 'slingshot') this.limitSpeed(this.tuning.slingMaxSpeed);
+    if (this.mode === 'slingshot') {
+      const before = this.ledger ? dot(this.v, this.v) : 0;
+      this.limitSpeed(this.tuning.slingMaxSpeed);
+      if (this.ledger) this.book('elastic', 0.5 * (dot(this.v, this.v) - before));
+    }
     addScaled(this.p, this.p, this.v, dt);
+    if (this.ledger) {
+      this.book('drag', this.workDrag * dt);
+      this.book('pump', this.workPump * dt);
+      this.book('catch', this.workCatch * dt);
+      this.book('elastic', this.workElastic * dt);
+      this.mark('integrate');
+    }
     this.solveLines(dt);
+    this.mark(this.shrinkLeft > 0 || this.shrinkRight > 0 ? 'reel' : 'lines');
     copy(this.preV, this.v);
     const wasSupported = this.supported;
     this.collide(dt);
+    this.mark('collide');
     this.updateUp();
     this.afterContacts(dt, wasSupported);
+    this.mark('contacts');
     this.finishStep(dt);
+  }
+
+  /** ½|v|² + g·r per kilogram: what the ledger follows. */
+  energy(): number {
+    return 0.5 * dot(this.v, this.v) + this.tuning.gravity * len(this.p);
+  }
+
+  /** Book the energy change since the last mark (less what was booked by estimate) to `cause`. */
+  private mark(cause: LedgerCause): void {
+    const L = this.ledger;
+    if (!L) return;
+    const e = this.energy();
+    L[cause] += e - L.last;
+    L.last = e;
+  }
+
+  /** Book an estimated amount to `cause` inside a block whose remainder goes to the block's mark. */
+  private book(cause: LedgerCause, amount: number): void {
+    const L = this.ledger;
+    if (!L) return;
+    L[cause] += amount;
+    L.last += amount;
   }
 
   // --- Timers, buffered presses -------------------------------------------------------------
@@ -599,7 +716,9 @@ export class Player {
     const boost = T.releaseBoost * (1 + this.flowLevel * T.flowLevelBonus) * quality;
     if (boost > 0) {
       const s = len(this.v);
+      this.mark('other');
       if (s > 0.5) addScaled(this.v, this.v, this.v, boost / s);
+      this.mark('boost');
     }
     this.perfectStreak = perfect ? this.perfectStreak + 1 : 0;
     if (earned && !rope.touchedGround) this.addFlow(T.flowSwing);
@@ -617,6 +736,12 @@ export class Player {
 
   /** Tap: a sharp pull toward the anchor, then the line detaches (DESIGN §3.5). */
   private zip(rope: Rope, t: number): void {
+    this.mark('other');
+    this.zipNow(rope, t);
+    this.mark('zip');
+  }
+
+  private zipNow(rope: Rope, t: number): void {
     const T = this.tuning;
     const strength = t - this.lastZipTime < T.zipRepeatWindow ? T.zipRepeatFactor : 1;
     this.lastZipTime = t;
@@ -807,6 +932,9 @@ export class Player {
     const k = dragCoefficient(T) * (this.mode === 'diving' ? T.diveDragFactor : 1);
     const speed = len(this.v);
     addScaled(a, a, this.v, -k * speed);
+    this.workDrag = -k * speed * speed * speed;
+    this.workCatch = 0;
+    this.workElastic = 0;
 
     // Lines: the soft catch and the slingshot's elastic pull.
     for (const rope of this.ropes()) {
@@ -817,23 +945,34 @@ export class Player {
       const vr = dot(this.v, this.t0);
       if (rope.elastic) {
         const x = d - rope.restLength;
-        if (x > 0) addScaled(a, a, this.t0, -(T.slingStiffness * x + T.slingDamping * vr));
+        if (x > 0) {
+          const pull = T.slingStiffness * x + T.slingDamping * vr;
+          addScaled(a, a, this.t0, -pull);
+          this.workElastic -= pull * vr;
+        }
         rope.tension = clamp(x / Math.max(1, rope.restLength * 3), 0, 1);
       } else if (rope.catchTimer >= 0) {
         // The first moments after going taut: a stiff spring, so a fast catch has some give (§3.2).
         const x = d - rope.length;
         if (x > 0) {
           const pull = T.catchStiffness * x + T.catchDamping * vr;
-          if (pull > 0) addScaled(a, a, this.t0, -pull);
+          if (pull > 0) {
+            addScaled(a, a, this.t0, -pull);
+            this.workCatch -= pull * vr;
+          }
         }
       }
     }
 
-    this.pump(a);
+    this.workPump = this.pump(a);
     this.steer(a, dt);
 
     // Ground movement: run along the heading (DESIGN §3.7).
-    if (this.supported && !this.left.attached && !this.right.attached) this.groundDrive(dt);
+    if (this.supported && !this.left.attached && !this.right.attached) {
+      this.mark('other');
+      this.groundDrive(dt);
+      this.mark('run');
+    }
     if (wallrun) this.wallDrive(a);
   }
 
@@ -841,22 +980,24 @@ export class Player {
    * Pump (DESIGN §3.3): below the anchor and moving, a push along the direction of travel, full at
    * the bottom of the arc and nothing at horizontal, fading out as the speed nears the soft cap.
    */
-  private pump(a: Vec3): void {
+  private pump(a: Vec3): number {
     const T = this.tuning;
-    if (T.pump <= 0) return;
+    if (T.pump <= 0) return 0;
     const pivot = this.swingPivot(this.t1);
-    if (!pivot) return;
+    if (!pivot) return 0;
     sub(this.t0, this.p, this.t1);
     const d = normalize(this.t0, this.t0);
-    if (d < 1) return;
+    if (d < 1) return 0;
     const cosT = -dot(this.t0, this.up);
-    if (cosT <= 0) return;
+    if (cosT <= 0) return 0;
     projectOnPlane(this.t2, this.v, this.t0);
     const vt = normalize(this.t2, this.t2);
-    if (vt < 1) return;
+    if (vt < 1) return 0;
     const cap = T.swingSoftCap * (1 + this.flowLevel * T.flowLevelBonus);
     const capFactor = clamp((cap - len(this.v)) / T.capBand, 0, 1);
-    addScaled(a, a, this.t2, T.pump * cosT * capFactor);
+    const push = T.pump * cosT * capFactor;
+    addScaled(a, a, this.t2, push);
+    return push * vt;
   }
 
   /** Holding a side with no line: turn on the ground, lean in the air (DESIGN §2.1). */
