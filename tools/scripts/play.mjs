@@ -1,6 +1,9 @@
 // A scripted session of the real game (PLAN §6, M3): menu → Play by touch → dive → about 25 s of
-// swinging with both thumbs (alternating holds of 0.6–1.2 s) → the night side → pause → menu, with
-// screenshots on the way and the CPU cost of a frame at street level.
+// swinging with both thumbs (alternating holds of 0.6–1.2 s) → the tutorial's last steps (a zip, the
+// cut to its turning spot) → the night side → a spark collected and saved → pause → menu (Continue)
+// → a challenge from the list (its dive, rings and clock, Restart) → a challenge's results and Retry
+// → menu → a lost and restored WebGL context, with screenshots on the way and the CPU cost of a
+// frame at street level.
 //
 //   node tools/shoot.mjs game --touch --no-shot --script tools/scripts/play.mjs --query quality=medium
 //
@@ -109,11 +112,54 @@ export async function run(h) {
   h.log(`stats ${JSON.stringify({ tier: stats.tier, pixelRatio: stats.pixelRatio, memory: stats.memory, programs: stats.programs, heapMB: stats.heapMB, lod: stats.world?.lod, roads: stats.world?.roads, gpuMB: stats.world?.gpuMB, cascadeCells: stats.world?.cascadeCells })}`);
   h.log(`breakdown ${JSON.stringify(await breakdown(h))}`);
 
+  // The tutorial's last steps: quick taps until one zips, then its last step cuts to a roof with
+  // nothing in reach, where holding a side turns the hero.
+  const tutorial = () => h.page.evaluate(() => {
+    const t = window.__sandbox.app.ui.tutorial;
+    return { active: t.active, step: t.step, phase: t.phase };
+  });
+  h.log(`tutorial after swinging: ${JSON.stringify(await tutorial())}`);
+  for (let i = 0; i < 8; i++) {
+    const t = await tutorial();
+    if (!t.active || t.step === 'turn') break;
+    // A tap zips only when it fires a line: wait (up to 3 s of game time) for an anchor in reach.
+    const g0 = await gameTime();
+    const ready = await h.page.waitForFunction(
+      (until) => {
+        const s = window.__sandbox.snapshot();
+        if (s.targetRight.valid) return 'right';
+        if (s.targetLeft.valid) return 'left';
+        return window.__sandbox.gameTime() >= until ? 'right' : false;
+      },
+      g0 + 3,
+      { timeout: 180000, polling: 40 },
+    );
+    const side = await ready.jsonValue();
+    const t0 = await gameTime();
+    await h.touch.down(id, ...hands[side]);
+    await untilGame(t0 + 0.05);
+    await h.touch.up(id++);
+    await untilGame(t0 + 1.2);
+  }
+  const turn = await tutorial();
+  if (turn.step === 'turn') {
+    const c0 = await sb('clock');
+    await h.page.waitForFunction((t) => window.__sandbox.clock() >= t, c0 + 1, { timeout: 180000, polling: 40 });
+    await shot('06-tutorial-turn');
+    h.log(`turning spot: ${await snap()}`);
+    const t0 = await gameTime();
+    await h.touch.down(id, ...hands.left);
+    await untilGame(t0 + 1.2);
+    await h.touch.up(id++);
+    await untilGame(t0 + 1.6);
+  }
+  h.log(`tutorial at the end: ${JSON.stringify(await tutorial())}; settings ${JSON.stringify(await sb('settings', {}))}`);
+
   // The night side: a roof about five hours east of the start (DESIGN §9.7), then a couple of swings.
   await sb('teleportNear', 1150);
   const night = await sb('clock');
   await h.page.waitForFunction((t) => window.__sandbox.clock() >= t, night + 0.5, { timeout: 180000, polling: 40 });
-  await shot('06-night-roof');
+  await shot('07-night-roof');
   for (const [hand, seconds] of [
     ['right', 1.0],
     ['left', 0.9],
@@ -122,23 +168,103 @@ export async function run(h) {
     const t0 = await gameTime();
     await h.touch.down(id, ...hands[hand]);
     await untilGame(t0 + seconds);
-    if (hand === 'left') await shot('07-night-swing');
+    if (hand === 'left') await shot('08-night-swing');
     await h.touch.up(id++);
     await untilGame(t0 + seconds + 0.2);
   }
   h.log(`night: ${await snap()}`);
+
+  // Free Swing's sparks: put the hero on one, and see it collected and saved on the device.
+  const saved = (await sb('content')).saved;
+  const spark = await h.page.evaluate(() => {
+    const app = window.__sandbox.app;
+    const s = app.content.sparks.find((k) => !app.freeSwing.isCollected(k.id));
+    return s ? [s.position.x, s.position.y, s.position.z] : null;
+  });
+  if (spark) {
+    const rho = Math.hypot(spark[0], spark[2]);
+    await sb('teleport', spark, [spark[2] / rho, 0, -spark[0] / rho]);
+    const t = await gameTime();
+    await untilGame(t + 0.3);
+    h.log(`sparks saved: ${saved} -> ${(await sb('content')).saved}; HUD ${JSON.stringify((await sb('mode')).status.sparks)}`);
+  }
 
   // Pause and back to the menu, by touch on the HUD's pause button and the pause screen.
   const pause = await h.page.locator('[data-action="pause"]').first().boundingBox();
   await h.touch.tap(pause.x + pause.width / 2, pause.y + pause.height / 2, 80);
   await h.page.waitForFunction(() => window.__sandbox.state() === 'pause', null, { timeout: 60000 });
   await h.wait(500);
-  await shot('08-pause');
+  await shot('09-pause');
   const quit = await h.page.locator('[data-action="quit"]').first().boundingBox();
   await h.touch.tap(quit.x + quit.width / 2, quit.y + quit.height / 2, 80);
   await h.page.waitForFunction(() => window.__sandbox.state() === 'menu', null, { timeout: 60000 });
   await h.wait(800);
-  await shot('09-menu-again');
+  await shot('10-menu-again');
+
+  // A challenge from the menu's list, by touch: the dive to its start, its rings and clock, Restart.
+  h.log(`content ${JSON.stringify(await sb('content'))}`);
+  const tap = async (selector) => {
+    const b = await h.page.locator(selector).first().boundingBox();
+    await h.touch.tap(b.x + b.width / 2, b.y + b.height / 2, 80);
+  };
+  await tap('[data-action="challenges"]');
+  await h.wait(800);
+  await shot('11-challenges');
+  await tap('[data-action="challenge"][data-id="rings-avenue"]');
+  await h.page.waitForFunction(() => window.__sandbox.state() === 'play', null, { timeout: 300000 });
+  await h.wait(400);
+  await shot('12-challenge-start');
+  for (const [hand, seconds] of [
+    ['right', 1.0],
+    ['left', 0.9],
+    ['right', 1.0],
+    ['left', 0.9],
+  ]) {
+    const t0 = await gameTime();
+    await h.touch.down(id, ...hands[hand]);
+    await untilGame(t0 + seconds);
+    await h.touch.up(id++);
+    await untilGame(t0 + seconds + 0.2);
+  }
+  await shot('13-challenge-running');
+  h.log(`challenge: ${JSON.stringify(await sb('mode'))}`);
+  await tap('[data-action="pause"]');
+  await h.page.waitForFunction(() => window.__sandbox.state() === 'pause', null, { timeout: 60000 });
+  await h.wait(500);
+  await shot('14-challenge-pause');
+  await tap('[data-action="restart"]');
+  await h.page.waitForFunction(() => window.__sandbox.state() === 'play', null, { timeout: 60000 });
+  const r0 = await sb('clock');
+  await h.page.waitForFunction((t) => window.__sandbox.clock() >= t, r0 + 0.3, { timeout: 180000, polling: 40 });
+  await shot('15-challenge-restarted');
+  h.log(`after restart: ${JSON.stringify(await sb('mode'))}`);
+
+  // The results screen: the Summit, started with a press and then finished by moving the hero to
+  // its goal (a check of the app's end-of-challenge flow, not a run), then Retry.
+  await sb('challenge', 'summit');
+  const s0 = await gameTime();
+  await h.touch.down(id, ...hands.right);
+  await untilGame(s0 + 0.3);
+  await h.touch.up(id++);
+  const goal = await h.page.evaluate(() => {
+    const g = window.__sandbox.app.mode.course.goal;
+    return [g.x, g.y, g.z];
+  });
+  await sb('teleport', goal, [1, 0, 0]);
+  await h.page.waitForFunction(() => window.__sandbox.state() === 'results', null, { timeout: 180000 });
+  await h.wait(800);
+  await shot('16-results');
+  h.log(`results: ${JSON.stringify(await sb('mode'))}`);
+  await tap('[data-action="retry"]');
+  await h.page.waitForFunction(() => window.__sandbox.state() === 'play', null, { timeout: 60000 });
+  const q0 = await sb('clock');
+  await h.page.waitForFunction((t) => window.__sandbox.clock() >= t, q0 + 0.3, { timeout: 180000, polling: 40 });
+  await shot('17-retry');
+  h.log(`after retry: ${JSON.stringify(await sb('mode'))}`);
+  await tap('[data-action="pause"]');
+  await h.page.waitForFunction(() => window.__sandbox.state() === 'pause', null, { timeout: 60000 });
+  await tap('[data-action="quit"]');
+  await h.page.waitForFunction(() => window.__sandbox.state() === 'menu', null, { timeout: 60000 });
   const types = await sb('events');
   const count = {};
   for (const t of types) count[t] = (count[t] ?? 0) + 1;
@@ -157,7 +283,7 @@ export async function run(h) {
   await sb('restoreContext');
   const back = await sb('clock');
   await h.page.waitForFunction((t) => window.__sandbox.clock() >= t, back + 0.3, { timeout: 180000, polling: 40 });
-  await shot('10-context-restored');
+  await shot('18-context-restored');
   h.log(`state at the end: ${await state()}`);
 }
 
@@ -181,7 +307,9 @@ function breakdown(h) {
       roads: world.roads?.group,
       furniture: world.furniture?.group,
       buildings: world.buildings?.group,
-      heroAndEffects: world.dynamicGroup,
+      // The hero, the effects and the modes' sparks and rings; then the modes' part alone.
+      dynamic: world.dynamicGroup,
+      modes: app.modesView?.root,
       terrain: world.planet.view.terrain,
       ocean: world.planet.view.ocean,
     };
