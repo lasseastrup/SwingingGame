@@ -58,18 +58,21 @@ export function renderContext(ctx: OfflineAudioContext): Promise<AudioBuffer> {
  * plays in any context (resampled if its rate differs).
  */
 export function makeBuffer(channels: Float32Array[], sampleRate: number, factory: BaseAudioContext | null): AudioBuffer {
-  const g = globalThis as unknown as AudioGlobals;
-  const length = Math.max(1, channels[0]?.length ?? 1);
-  let buf: AudioBuffer;
-  if (typeof g.AudioBuffer === 'function') {
-    try {
-      buf = new g.AudioBuffer({ length, numberOfChannels: channels.length, sampleRate });
-    } catch {
-      buf = factory!.createBuffer(channels.length, length, sampleRate);
-    }
-  } else {
-    buf = factory!.createBuffer(channels.length, length, sampleRate);
-  }
+  const buf = emptyBuffer(channels.length, channels[0]?.length ?? 1, sampleRate, factory);
   for (let c = 0; c < channels.length; c++) buf.getChannelData(c).set(channels[c]);
   return buf;
+}
+
+/** A silent AudioBuffer, from the constructor where there is one, else from `factory`. */
+export function emptyBuffer(numberOfChannels: number, length: number, sampleRate: number, factory: BaseAudioContext | null): AudioBuffer {
+  const g = globalThis as unknown as AudioGlobals;
+  const n = Math.max(1, length);
+  if (typeof g.AudioBuffer === 'function') {
+    try {
+      return new g.AudioBuffer({ length: n, numberOfChannels, sampleRate });
+    } catch {
+      // Fall through to the factory.
+    }
+  }
+  return factory!.createBuffer(numberOfChannels, n, sampleRate);
 }

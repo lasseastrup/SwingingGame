@@ -15,7 +15,7 @@ import { BIRD_PHRASES, CITY_HUM, TRAFFIC, birdPhrase, cricketsLoop, windLoop } f
 import { DRUM_RECIPES, bassNote, bellNote, keysNote, pluckNote } from './instruments';
 import { Kit, type NoiseSet, type SoundRecipe } from './kit';
 import { fillNoise, normalisePeak } from './noise';
-import { makeBuffer, offlineContextClass, renderContext, type OfflineContextClass } from './render';
+import { emptyBuffer, makeBuffer, offlineContextClass, renderContext, type OfflineContextClass } from './render';
 import { MUSIC_HALL, STREET, generateImpulse } from './reverb';
 import { SFX_RECIPES } from './sfx';
 
@@ -87,7 +87,7 @@ interface Job {
   variant: number;
   recipe: SoundRecipe;
   /** Where the sliced result goes. */
-  store: (r: { channels: Float32Array[]; sampleRate: number }) => void;
+  store: (b: AudioBuffer) => void;
 }
 
 interface Batch {
@@ -276,7 +276,7 @@ export class SoundBank {
           family: id,
           variant: v,
           recipe,
-          store: (r) => this.push(this.sfx, id, v, r),
+          store: (b) => this.push(this.sfx, id, v, b),
         }));
       });
     const notes = (family: NoteFamily, build: (k: Kit, midi: number) => void, duration: number): Job[] => {
@@ -289,7 +289,7 @@ export class SoundBank {
           family: `${family}:${m}`,
           variant: 0,
           recipe: { duration, channels: 1, variants: 1, normalise: 'each', build: (k) => build(k, midi) },
-          store: (r) => (this.notes[family][midi] = this.wrap(r)),
+          store: (b) => (this.notes[family][midi] = b),
         });
       }
       return jobs;
@@ -311,7 +311,7 @@ export class SoundBank {
             family: id,
             variant: v,
             recipe,
-            store: (r) => this.push(this.drums, id, v, r),
+            store: (b) => this.push(this.drums, id, v, b),
           }));
         }),
       },
@@ -333,8 +333,8 @@ export class SoundBank {
       {
         name: 'ambience',
         jobs: [
-          { family: 'cityHum', variant: 0, recipe: CITY_HUM, store: (r) => (this.cityHum = this.wrap(loopify(r))) },
-          { family: 'traffic', variant: 0, recipe: TRAFFIC, store: (r) => (this.traffic = this.wrap(loopify(r))) },
+          { family: 'cityHum', variant: 0, recipe: CITY_HUM, store: (b) => (this.cityHum = this.loop(b)) },
+          { family: 'traffic', variant: 0, recipe: TRAFFIC, store: (b) => (this.traffic = this.loop(b)) },
         ],
         sampleRate: MID_RATE,
       },
@@ -437,27 +437,43 @@ export class SoundBank {
     return out;
   }
 
-  /** A rendered sound's channels, scaled by `gain`, with its tail faded so truncation never clicks. */
-  private extract(r: Rendered, gain: number): { channels: Float32Array[]; sampleRate: number } {
-    const fade = Math.max(1, Math.round(r.fade * r.sampleRate));
-    const out: Float32Array[] = [];
+  /**
+   * A rendered sound as its own AudioBuffer, scaled by `gain`, with its tail faded so truncation
+   * never clicks: a native copy straight from the render, then one pass in place.
+   */
+  private extract(r: Rendered, gain: number): AudioBuffer {
+    const out = emptyBuffer(r.channels, r.length, r.sampleRate, this.factory);
+    const fade = Math.min(r.length, Math.max(1, Math.round(r.fade * r.sampleRate)));
     for (let c = 0; c < r.channels; c++) {
       const src = r.buffer.getChannelData(Math.min(c, r.buffer.numberOfChannels - 1));
-      const ch = new Float32Array(r.length);
-      const fadeFrom = r.length - fade;
-      for (let k = 0; k < r.length; k++) ch[k] = src[r.from + k] * (k < fadeFrom ? gain : (gain * (r.length - k)) / fade);
-      out.push(ch);
+      const d = out.getChannelData(c);
+      d.set(src.subarray(r.from, r.from + r.length));
+      if (gain !== 1) for (let k = 0; k < d.length; k++) d[k] *= gain;
+      for (let k = 0; k < fade; k++) d[d.length - 1 - k] *= k / fade;
     }
-    return { channels: out, sampleRate: r.sampleRate };
+    return out;
   }
 
-  private wrap(r: { channels: Float32Array[]; sampleRate: number }): AudioBuffer {
-    return makeBuffer(r.channels, r.sampleRate, this.factory);
+  /** A rendered bed as a seamless loop: half a second of its end cross-faded into its start. */
+  private loop(b: AudioBuffer): AudioBuffer {
+    const fade = Math.round(0.5 * b.sampleRate);
+    const n = b.length - fade;
+    const out = emptyBuffer(b.numberOfChannels, n, b.sampleRate, this.factory);
+    for (let c = 0; c < b.numberOfChannels; c++) {
+      const ch = b.getChannelData(c);
+      const d = out.getChannelData(c);
+      d.set(ch.subarray(0, n));
+      for (let i = 0; i < fade; i++) {
+        const t = (i + 0.5) / fade;
+        d[i] = ch[i] * Math.sin(t * Math.PI * 0.5) + ch[n + i] * Math.cos(t * Math.PI * 0.5);
+      }
+    }
+    return out;
   }
 
-  private push<K>(map: Map<K, AudioBuffer[]>, key: K, variant: number, r: { channels: Float32Array[]; sampleRate: number }): void {
+  private push<K>(map: Map<K, AudioBuffer[]>, key: K, variant: number, b: AudioBuffer): void {
     const list = map.get(key) ?? [];
-    list[variant] = this.wrap(r);
+    list[variant] = b;
     map.set(key, list);
   }
 
@@ -494,18 +510,3 @@ function hashFamily(s: string): number {
   return (h >>> 0) % 100000;
 }
 
-/** Turn a rendered bed into a seamless loop: half a second of its end cross-faded into its start. */
-function loopify(r: { channels: Float32Array[]; sampleRate: number }): { channels: Float32Array[]; sampleRate: number } {
-  const fade = Math.round(0.5 * r.sampleRate);
-  const channels = r.channels.map((ch) => {
-    const n = ch.length - fade;
-    const out = new Float32Array(n);
-    out.set(ch.subarray(0, n));
-    for (let i = 0; i < fade; i++) {
-      const t = (i + 0.5) / fade;
-      out[i] = ch[i] * Math.sin(t * Math.PI * 0.5) + ch[n + i] * Math.cos(t * Math.PI * 0.5);
-    }
-    return out;
-  });
-  return { channels, sampleRate: r.sampleRate };
-}
