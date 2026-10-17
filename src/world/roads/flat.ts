@@ -7,17 +7,22 @@
  * its scene graph): graph → profile evaluator → segments and their paint → junctions → links.
  * Nothing here touches the DOM, so it runs in Node and in a Worker.
  *
- * Two economies, neither of which changes what is built:
+ * Two economies:
  * - **Halo copies are not meshed.** The network extends past the seam so that the pieces either
  *   side of it see the same neighbourhood, but only the copy whose centre lies in
  *   [0, CIRCUMFERENCE) is kept, so the other is never built.
- * - **Repeated junctions are built once.** A grid repeats the same crossing over and over: same
- *   arms, same widths, same trims, only the position differs. Junctions are keyed by everything
- *   the junction builder reads (relative to the junction's centre), and a junction whose key has
- *   been built before is that geometry moved, not built again.
+ * - **Repeated pieces are built once.** A grid repeats the same crossing over and over: same
+ *   arms, same widths, same trims, only the position differs, and the same block-long stretch of
+ *   road between two such crossings. Junctions are keyed by everything the junction builder reads
+ *   (relative to the junction's centre), edges by their profile, direction, length and the keys of
+ *   the junctions at their two ends; a piece whose key has been built before is that geometry
+ *   moved. The one thing this changes is where a dashed line's dashes fall: the road generator
+ *   phases them from the start of the spline, a moved edge keeps the phase of the one it copies,
+ *   so dashes restart at each junction instead of running on through it.
  */
 import { CIRCUMFERENCE } from '../chart';
-import { NetworkGraph, type GraphBuildOptions, type Junction } from '../../vendor/roads/graph/NetworkGraph';
+import { NetworkGraph, type GraphBuildOptions, type Junction, type RoadEdge } from '../../vendor/roads/graph/NetworkGraph';
+import type { RoadSpline } from '../../vendor/roads/model/RoadSpline';
 import type { RoadNetwork } from '../../vendor/roads/model/RoadNetwork';
 import type { MaterialKey } from '../../vendor/roads/model/Profile';
 import { newBuckets, type GeoBuckets } from '../../vendor/roads/mesh/GeoBuilder';
@@ -59,17 +64,35 @@ export interface FlatRoads {
   evaluator: ProfileEvaluator;
   /** Every kept piece (and, with `everyCopy`, the halo copies too). */
   pieces: FlatPiece[];
-  /** The swept frames and sections of every edge that was built, by edge id. */
+  /**
+   * The swept frames and sections of every edge that was built, by edge id. A moved edge has none
+   * of its own: see `segmentOf`.
+   */
   segments: Map<string, SegmentResult>;
-  stats: { graphMs: number; edgesMs: number; junctionsMs: number; junctionsBuilt: number; junctionsCopied: number };
+  stats: {
+    graphMs: number;
+    edgesMs: number;
+    junctionsMs: number;
+    edgesBuilt: number;
+    edgesCopied: number;
+    junctionsBuilt: number;
+    junctionsCopied: number;
+  };
+}
+
+/** An edge piece's frames and sections, and how far to move them (for an edge built as a copy). */
+export function segmentOf(flat: FlatRoads, piece: FlatPiece): { segment: SegmentResult; dx: number; dz: number } | null {
+  const segment = flat.segments.get(piece.template);
+  if (!segment) return null;
+  return { segment, dx: piece.offset ? piece.offset[0] : 0, dz: piece.offset ? piece.offset[1] : 0 };
 }
 
 export interface FlatBuildOptions {
   graph?: GraphBuildOptions;
   /** Build the halo copies as well (for tests that compare both sides of the seam). */
   everyCopy?: boolean;
-  /** Build every junction from scratch rather than moving a repeated one (for tests). */
-  noJunctionCache?: boolean;
+  /** Build every piece from scratch rather than moving a repeated one (for tests). */
+  noCache?: boolean;
 }
 
 export const SURFACE_MATERIALS: readonly MaterialKey[] = ['asphalt', 'concrete', 'grass'];
@@ -89,18 +112,49 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
   const pieces: FlatPiece[] = [];
   const segments = new Map<string, SegmentResult>();
   const every = options.everyCopy ?? false;
+  const cache = !options.noCache;
 
+  // Junction keys first: edges are keyed by the junctions at their ends.
+  const junctionKeys = new Map<string, string>();
+  const byId = new Map<string, Junction>();
+  for (const junction of graph.junctions) {
+    byId.set(junction.id, junction);
+    if (cache && junction.arms.length >= 3) junctionKeys.set(junction.id, junctionKey(junction, network));
+  }
+
+  const edgeTemplates = new Map<string, { id: string; buckets: GeoBuckets; x: number; z: number }>();
+  let edgesBuilt = 0;
+  let edgesCopied = 0;
   for (const edge of graph.edges) {
     const spline = network.splines.get(edge.splineId);
     if (!spline) continue;
     const c = spline.pointAt((edge.meshUStart + edge.meshUEnd) / 2);
     const kept = isKept(c.x);
     if (!kept && !every) continue;
+    const key = cache ? edgeKey(edge, spline, network, byId, junctionKeys) : null;
+    const known = key ? edgeTemplates.get(key) : undefined;
+    if (known) {
+      pieces.push({
+        kind: 'edge',
+        id: edge.id,
+        splineId: edge.splineId,
+        cx: c.x,
+        cz: c.z,
+        kept,
+        buckets: known.buckets,
+        offset: [c.x - known.x, c.z - known.z],
+        template: known.id,
+      });
+      edgesCopied++;
+      continue;
+    }
     const buckets = newBuckets();
     const segment = buildRoadSegment(edge, network, graph, evaluator, buckets);
     if (!segment) continue;
     segments.set(edge.id, segment);
     buildEdgeMarkings(edge, segment, network, evaluator, buckets);
+    edgesBuilt++;
+    if (key) edgeTemplates.set(key, { id: edge.id, buckets, x: c.x, z: c.z });
     pieces.push({ kind: 'edge', id: edge.id, splineId: edge.splineId, cx: c.x, cz: c.z, kept, buckets, offset: null, template: edge.id });
   }
   const t2 = now();
@@ -113,7 +167,7 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
     const { x, z } = junction.center;
     const kept = isKept(x);
     if (!kept && !every) continue;
-    const key = options.noJunctionCache ? null : junctionKey(junction, network);
+    const key = junctionKeys.get(junction.id) ?? null;
     const known = key ? templates.get(key) : undefined;
     if (known) {
       pieces.push({
@@ -154,7 +208,15 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
     evaluator,
     pieces,
     segments,
-    stats: { graphMs: t1 - t0, edgesMs: t2 - t1, junctionsMs: t3 - t2, junctionsBuilt: built, junctionsCopied: copied },
+    stats: {
+      graphMs: t1 - t0,
+      edgesMs: t2 - t1,
+      junctionsMs: t3 - t2,
+      edgesBuilt,
+      edgesCopied,
+      junctionsBuilt: built,
+      junctionsCopied: copied,
+    },
   };
 }
 
@@ -207,6 +269,40 @@ export function junctionKey(j: Junction, network: RoadNetwork): string {
     );
   }
   return parts.join('|');
+}
+
+/**
+ * Everything an edge's geometry depends on, relative to where it is: its profile, its direction and
+ * length, and the junction at each end (by key) with the arm it leaves by. A straight edge with the
+ * same key is the same geometry moved; a curved one (the boulevard's bends lie inside its junctions,
+ * but its spline is one curve) is keyed by its own id and never shared.
+ */
+function edgeKey(
+  edge: RoadEdge,
+  spline: RoadSpline,
+  network: RoadNetwork,
+  junctions: Map<string, Junction>,
+  junctionKeys: Map<string, string>,
+): string | null {
+  if (spline.points.length !== 2) return null;
+  const r = (v: number) => Math.round(v * 1e5);
+  const a = spline.pointAt(edge.meshUStart);
+  const b = spline.pointAt(edge.meshUEnd);
+  const end = (junctionId: string | null, dir: 1 | -1, pass: number | null): string => {
+    if (!junctionId) return 'open';
+    const j = junctions.get(junctionId);
+    const key = junctionKeys.get(junctionId);
+    if (!j || !key) return `node:${junctionId}`;
+    const arm = j.arms.findIndex((m) => m.splineId === edge.splineId && m.dir === dir && m.pass === (pass ?? 0));
+    return `${arm}@${key}`;
+  };
+  return [
+    network.profileAt(edge.splineId, (edge.meshUStart + edge.meshUEnd) / 2).id,
+    r(b.x - a.x),
+    r(b.z - a.z),
+    end(edge.startJunctionId, 1, edge.startArmPass),
+    end(edge.endJunctionId, -1, edge.endArmPass),
+  ].join('#');
 }
 
 function now(): number {

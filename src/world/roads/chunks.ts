@@ -165,7 +165,7 @@ export function buildRoadChunks(
     if (!byMat) gathered.set(key, (byMat = new Map()));
     let list = byMat.get(material);
     if (!list) byMat.set(material, (list = []));
-    list.push({ mesh, dx, dz });
+    list.push({ mesh, dx, dz, district: districtAt(cx) });
   };
   for (const piece of pieces) {
     if (!piece.kept) continue;
@@ -206,6 +206,7 @@ interface Part {
   mesh: FlatMesh;
   dx: number;
   dz: number;
+  district: DistrictId;
 }
 
 /** Colour, bend and pack the given materials of one chunk into one mesh. */
@@ -229,25 +230,30 @@ function assemble(byMat: Map<MaterialKey, Part[]>, materials: MaterialKey[], see
   let v = 0;
   let i = 0;
   for (const material of materials) {
-    const [r, g, b] = ROAD_COLORS[material];
-    for (const { mesh, dx, dz } of byMat.get(material) ?? []) {
+    const col = ROAD_COLORS[material];
+    const amp = material === 'asphalt' ? 0.1 : 0.06;
+    const concrete = material === 'concrete';
+    for (const { mesh, dx, dz, district } of byMat.get(material) ?? []) {
       const base = v;
       const p = mesh.positions;
+      // Footways take a little of their district's colour (a piece lies in one district).
+      const tint = concrete ? DISTRICT_PAVING[district] : ONE;
+      const r = col[0] * tint[0], g = col[1] * tint[1], b = col[2] * tint[2];
       for (let k = 0; k < p.length; k += 3) {
         const x = p[k] + dx;
         const y = p[k + 1];
         const z = p[k + 2] + dz;
         chartToLocal(x, y, z, out);
-        bent[v * 3] = out.x;
-        bent[v * 3 + 1] = out.y;
-        bent[v * 3 + 2] = out.z;
+        const o = v * 3;
+        bent[o] = out.x;
+        bent[o + 1] = out.y;
+        bent[o + 2] = out.z;
         // A little per-vertex variation, hashed from where the vertex is so coincident vertices of
         // neighbouring strips agree and no seam shows.
-        const n = 1 + (hash01(x, z, seed) - 0.5) * (material === 'asphalt' ? 0.1 : 0.06);
-        const tint = material === 'concrete' ? DISTRICT_PAVING[districtAt(x)] : ONE;
-        colors[v * 3] = clampByte(r * n * tint[0]);
-        colors[v * 3 + 1] = clampByte(g * n * tint[1]);
-        colors[v * 3 + 2] = clampByte(b * n * tint[2]);
+        const n = 1 + (hash01(x, z, seed) - 0.5) * amp;
+        colors[o] = clampByte(r * n);
+        colors[o + 1] = clampByte(g * n);
+        colors[o + 2] = clampByte(b * n);
         v++;
       }
       const t = mesh.indices;

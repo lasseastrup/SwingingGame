@@ -47,8 +47,13 @@ export const STREET_SPACING: Record<DistrictId, number> = {
   oldtown: 82,
 };
 
-/** How far an interior street may move off its regular position, per seed (m). */
-export const STREET_JITTER = 7;
+/**
+ * How far an interior street may move off its regular position, per seed (m). Zero: a regular grid
+ * per district repeats the same junctions and the same block-long stretches of road, which are then
+ * built once and moved (`roads/flat.ts`), and that is most of the city's build time. Seeds still
+ * differ in their lots, heights, landmarks and the boulevard's path.
+ */
+export const STREET_JITTER = 0;
 
 /**
  * The park: blocks [first, first + 3) of the park district along x, and the two avenue gaps either
@@ -198,8 +203,15 @@ export const LOT_STYLE: Record<DistrictId, LotStyle> = {
   // Warehouses, 8–20 m.
   harbour: { depth: 50, frontage: [40, 72], gap: 6, storeys: [2, 6] },
   // Three to seven storeys on narrow frontages.
-  oldtown: { depth: 22, frontage: [10, 20], gap: 0.6, storeys: [3, 7] },
+  oldtown: { depth: 22, frontage: [12, 20], gap: 0.6, storeys: [3, 7] },
 };
+
+/**
+ * Districts that build on the fringe beyond the outer avenues, up to the belt's edge: the harbour's
+ * quays (where its cranes stand). Elsewhere the strip is left open, as a promenade along the city's
+ * edge, which keeps the building count near DESIGN's 1,300.
+ */
+export const FRINGE_DISTRICTS: readonly DistrictId[] = ['harbour'];
 
 /** How far a lot is kept back from the back of the footway, m (the contract asks for ≥ 1). */
 export const LOT_SETBACK = 1.25;

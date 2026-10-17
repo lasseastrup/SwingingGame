@@ -85,9 +85,9 @@ export function remeshFlat(mesh: FlatMesh, cell: number): FlatMesh | null {
     minX = Math.min(minX, ring[i]); maxX = Math.max(maxX, ring[i]);
     minZ = Math.min(minZ, ring[i + 1]); maxZ = Math.max(maxZ, ring[i + 1]);
   }
-  const spacing = cell * 0.92;
+  const spacing = cell * 1.1;
   const rowGap = (spacing * Math.sqrt(3)) / 2;
-  const clear2 = (0.55 * cell) ** 2;
+  const clear2 = (0.6 * cell) ** 2;
   const pts = ring.slice();
   let row = 0;
   for (let z = minZ + rowGap / 2; z < maxZ; z += rowGap, row++) {
@@ -169,7 +169,8 @@ function nearRing(ring: number[], x: number, z: number): number {
 
 /**
  * Bowyer–Watson Delaunay triangulation of 2D points (x, z pairs), as index triples. Quadratic, which
- * is fine for the few hundred points of an apron or a lawn tile.
+ * is fine for the hundred or two points of an apron or a lawn tile; everything lives in typed
+ * arrays, compacted in place, so it makes almost no garbage.
  */
 export function delaunay(pts: number[]): number[] {
   const n = pts.length / 2;
@@ -180,58 +181,99 @@ export function delaunay(pts: number[]): number[] {
   }
   const span = Math.max(maxX - minX, maxZ - minZ, 1);
   const mx = (minX + maxX) / 2, mz = (minZ + maxZ) / 2;
-  const P = pts.slice();
-  P.push(mx - 20 * span, mz - span, mx, mz + 20 * span, mx + 20 * span, mz - span);
-  const s0 = n, s1 = n + 1, s2 = n + 2;
+  const P = new Float64Array(pts.length + 6);
+  P.set(pts);
+  P.set([mx - 20 * span, mz - span, mx, mz + 20 * span, mx + 20 * span, mz - span], pts.length);
 
-  // Triangles as flat arrays with cached circumcircles.
-  let tris: number[] = [s0, s1, s2];
-  let circ: number[] = circumcircle(P, s0, s1, s2);
+  // Up to 2n + 1 triangles at any time, plus room for one cavity's worth while it is re-filled.
+  const cap = 2 * (n + 3) + 64;
+  let tri = new Int32Array(cap * 3);
+  let circ = new Float64Array(cap * 3);
+  let count = 0;
+  const add = (a: number, b: number, c: number) => {
+    if (count >= tri.length / 3) {
+      const t2 = new Int32Array(tri.length * 2);
+      t2.set(tri);
+      tri = t2;
+      const c2 = new Float64Array(circ.length * 2);
+      c2.set(circ);
+      circ = c2;
+    }
+    tri[count * 3] = a;
+    tri[count * 3 + 1] = b;
+    tri[count * 3 + 2] = c;
+    circumcircle(P, a, b, c, circ, count * 3);
+    count++;
+  };
+  add(n, n + 1, n + 2);
+
+  const edgeA: number[] = [];
+  const edgeB: number[] = [];
   for (let p = 0; p < n; p++) {
     const px = P[p * 2], pz = P[p * 2 + 1];
-    const keepT: number[] = [];
-    const keepC: number[] = [];
-    const edges = new Map<number, [number, number]>();
-    for (let t = 0, c = 0; t < tris.length; t += 3, c += 3) {
-      const dx = px - circ[c], dz = pz - circ[c + 1];
-      if (dx * dx + dz * dz < circ[c + 2]) {
-        // A bad triangle: its edges go to the cavity boundary unless shared with another bad one.
+    edgeA.length = 0;
+    edgeB.length = 0;
+    // Remove every triangle whose circumcircle holds the point, collecting their edges; an edge
+    // seen twice is inside the cavity and cancels.
+    let w = 0;
+    for (let t = 0; t < count; t++) {
+      const dx = px - circ[t * 3], dz = pz - circ[t * 3 + 1];
+      if (dx * dx + dz * dz < circ[t * 3 + 2]) {
         for (let e = 0; e < 3; e++) {
-          const a = tris[t + e], b = tris[t + ((e + 1) % 3)];
-          const key = Math.min(a, b) * EDGE_KEY + Math.max(a, b);
-          if (edges.has(key)) edges.delete(key);
-          else edges.set(key, [a, b]);
+          const a = tri[t * 3 + e], b = tri[t * 3 + ((e + 1) % 3)];
+          let found = -1;
+          for (let k = 0; k < edgeA.length; k++) {
+            if (edgeA[k] === b && edgeB[k] === a) {
+              found = k;
+              break;
+            }
+          }
+          if (found >= 0) {
+            edgeA[found] = edgeA[edgeA.length - 1];
+            edgeB[found] = edgeB[edgeB.length - 1];
+            edgeA.pop();
+            edgeB.pop();
+          } else {
+            edgeA.push(a);
+            edgeB.push(b);
+          }
         }
       } else {
-        keepT.push(tris[t], tris[t + 1], tris[t + 2]);
-        keepC.push(circ[c], circ[c + 1], circ[c + 2]);
+        if (w !== t) {
+          tri[w * 3] = tri[t * 3]; tri[w * 3 + 1] = tri[t * 3 + 1]; tri[w * 3 + 2] = tri[t * 3 + 2];
+          circ[w * 3] = circ[t * 3]; circ[w * 3 + 1] = circ[t * 3 + 1]; circ[w * 3 + 2] = circ[t * 3 + 2];
+        }
+        w++;
       }
     }
-    for (const [a, b] of edges.values()) {
-      keepT.push(a, b, p);
-      const cc = circumcircle(P, a, b, p);
-      keepC.push(cc[0], cc[1], cc[2]);
-    }
-    tris = keepT;
-    circ = keepC;
+    count = w;
+    for (let k = 0; k < edgeA.length; k++) add(edgeA[k], edgeB[k], p);
   }
   const out: number[] = [];
-  for (let t = 0; t < tris.length; t += 3) {
-    if (tris[t] >= n || tris[t + 1] >= n || tris[t + 2] >= n) continue;
-    out.push(tris[t], tris[t + 1], tris[t + 2]);
+  for (let t = 0; t < count; t++) {
+    const a = tri[t * 3], b = tri[t * 3 + 1], c = tri[t * 3 + 2];
+    if (a >= n || b >= n || c >= n) continue;
+    out.push(a, b, c);
   }
   return out;
 }
 
-function circumcircle(P: number[], a: number, b: number, c: number): number[] {
+function circumcircle(P: Float64Array, a: number, b: number, c: number, out: Float64Array, o: number): void {
   const ax = P[a * 2], az = P[a * 2 + 1];
   const bx = P[b * 2] - ax, bz = P[b * 2 + 1] - az;
   const cx = P[c * 2] - ax, cz = P[c * 2 + 1] - az;
   const d = 2 * (bx * cz - bz * cx);
-  if (Math.abs(d) < 1e-18) return [ax, az, Infinity];
+  if (Math.abs(d) < 1e-18) {
+    out[o] = ax;
+    out[o + 1] = az;
+    out[o + 2] = Infinity;
+    return;
+  }
   const b2 = bx * bx + bz * bz;
   const c2 = cx * cx + cz * cz;
   const ux = (cz * b2 - bz * c2) / d;
   const uz = (bx * c2 - cx * b2) / d;
-  return [ax + ux, az + uz, ux * ux + uz * uz];
+  out[o] = ax + ux;
+  out[o + 1] = az + uz;
+  out[o + 2] = ux * ux + uz * uz;
 }
