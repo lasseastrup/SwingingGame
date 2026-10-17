@@ -143,7 +143,8 @@ export class ParamTable {
   readonly width: number;
   readonly rows: number;
   readonly arr: Float32Array;
-  readonly slots: number;
+  /** Slots that may be written (the table's size, or less for one share of a city). */
+  slots: number;
   free: number[];
   next: number;
   dirty: boolean;
@@ -152,6 +153,8 @@ export class ParamTable {
 }
 
 export function resetCaches(): void;
+/** How the generator's polygon operations went: answered directly, by polygon-clipping, retried after a throw. */
+export const clipStats: { fast: number; slow: number; retried: number; fastPaths: boolean };
 
 export type V3 = [number, number, number] | number[];
 
@@ -317,6 +320,8 @@ export function buildLOD2(b: StoreyBuilding, idx: number, rec?: { slots?: number
 export function specOf(kind: string, h: number, st: StoreyStyle): number[];
 export function slotWrite(r: { slots?: number[] } | null, C: Record<string, number[]>, spec?: number[], run?: number[]): number;
 export function freeSlots(r: { slots?: number[] }): void;
+/** The fire escapes `detailsAt(b, k)` would return, without laying out the facade for the style's rule details. */
+export function escapesAt(b: StoreyBuilding, k: number): ReturnType<typeof detailsAt>;
 
 export function bboxAll(b: StoreyBuilding): { x0: number; z0: number; x1: number; z1: number };
 export function inBuilding(b: StoreyBuilding, lx: number, lz: number): boolean;

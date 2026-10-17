@@ -16,14 +16,26 @@
 import * as THREE from 'three';
 import pc from 'polygon-clipping';   // SWING: a module import; the page loaded it as a UMD global
 
-// SWING: polygon-clipping 0.15.7 throws on some exact contacts ("Unable to complete output ring", "Unable to find
-// segment"), mostly where a gable's ridge end lies on the roof outline it is clipped to; the page then kept the face
-// unclipped and left the gable end open. A failed operation is retried with the other polygons nudged by 0.1 µm to
-// 10 µm, which changes nothing that matters; operations that succeed are untouched.
-const polygonClipping = { intersection: retried(pc.intersection), difference: retried(pc.difference), union: retried(pc.union), xor: pc.xor };
+// SWING: polygon-clipping, wrapped. (1) 0.15.7 throws on some exact contacts ("Unable to complete output ring",
+// "Unable to find segment"), mostly where a gable's ridge end lies on the roof outline its face is clipped to; the
+// page then kept the face unclipped and left the gable end open. A failed operation is retried with the other
+// polygons nudged by 0.1 µm to 10 µm. (2) Most calls are simple: two convex rings (a roof face and its outline), or
+// one ring strictly inside another (a setback over the storey below). Those are answered directly, as
+// polygon-clipping would answer them (closed rings, outer counter-clockwise, holes clockwise, collinear points
+// dropped); everything else goes to polygon-clipping.
+const pcRetried = { intersection: retried(pc.intersection), difference: retried(pc.difference), union: retried(pc.union) };
+export const clipStats = { fast: 0, slow: 0, retried: 0, fastPaths: true };
+const counted = (r, fast) => { if (r) clipStats.fast++; return r || (clipStats.slow++, fast()); };
+const polygonClipping = {
+  intersection: (a, b, ...rest) => counted(!rest.length && clipStats.fastPaths && fastIntersection(a, b), () => pcRetried.intersection(a, b, ...rest)),
+  difference: (a, b, ...rest) => counted(!rest.length && clipStats.fastPaths && fastDifference(a, b), () => pcRetried.difference(a, b, ...rest)),
+  union: (...g) => (clipStats.slow++, pcRetried.union(...g)),
+  xor: pc.xor,
+};
 function retried(op) {
   return (...geoms) => {
     try { return op(...geoms); } catch (err) {
+      clipStats.retried++;
       for (const eps of [1e-7, 1e-6, 1e-5]) {
         try { return op(geoms[0], ...geoms.slice(1).map(g => nudged(g, eps))); } catch (e) { /* try a larger nudge */ }
       }
@@ -34,6 +46,71 @@ function retried(op) {
 function nudged(g, eps) {
   const move = r => r.map(([x, z]) => [x + eps, z + eps * 0.7071]);
   return typeof g[0][0] === 'number' ? move(g) : typeof g[0][0][0] === 'number' ? g.map(move) : g.map(p => p.map(move));
+}
+// a polygon argument holding exactly one ring (no holes), as an open ring; else null
+function soleRing(g) {
+  if (!Array.isArray(g) || !g.length) return null;
+  let r = g;
+  if (typeof r[0][0] !== 'number') { if (r.length !== 1) return null; r = r[0]; }
+  if (typeof r[0][0] !== 'number') { if (r.length !== 1) return null; r = r[0]; }
+  if (typeof r[0][0] !== 'number' || r.length < 3) return null;
+  const f = r[0], l = r[r.length - 1];
+  return f[0] === l[0] && f[1] === l[1] ? r.slice(0, -1) : r;
+}
+const ringArea2 = r => { let s = 0; for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length]; s += a[0] * b[1] - b[0] * a[1]; } return s; };
+const orient = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+function convex(r) {
+  const sg = Math.sign(ringArea2(r)); if (!sg) return false;
+  for (let i = 0; i < r.length; i++) if (orient(r[i], r[(i + 1) % r.length], r[(i + 2) % r.length]) * sg < -1e-12) return false;
+  return true;
+}
+// drop repeated and (to rounding) collinear points; null if less than a triangle is left
+function cleaned(r) {
+  let out = r.filter((p, i) => { const q = r[(i + 1) % r.length]; return Math.abs(p[0] - q[0]) > 1e-9 || Math.abs(p[1] - q[1]) > 1e-9; });
+  for (let again = true; again && out.length >= 3;) {
+    again = false;
+    for (let i = 0; i < out.length; i++) {
+      const a = out[(i - 1 + out.length) % out.length], b = out[i], c = out[(i + 1) % out.length];
+      const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+      if (Math.abs(orient(a, b, c)) <= 1e-12 * Math.max(1, ab * bc) && (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) > 0) { out.splice(i, 1); again = true; break; }
+    }
+  }
+  return out.length >= 3 && Math.abs(ringArea2(out)) > 1e-12 ? out : null;
+}
+const closedCCW = (r, hole = false) => { const o = (ringArea2(r) > 0) !== hole ? r.slice() : r.slice().reverse(); o.push(o[0]); return o; };
+// convex ∩ convex: Sutherland-Hodgman
+function fastIntersection(ga, gb) {
+  const A = soleRing(ga), B = soleRing(gb);
+  if (!A || !B || !convex(A) || !convex(B)) return null;
+  const sg = Math.sign(ringArea2(B));
+  let out = A;
+  for (let i = 0; i < B.length && out.length; i++) {
+    const p = B[i], q = B[(i + 1) % B.length], inn = v => orient(p, q, v) * sg >= 0, next = [];
+    for (let j = 0; j < out.length; j++) {
+      const c = out[j], d = out[(j + 1) % out.length], ic = inn(c), id = inn(d);
+      if (ic) next.push(c);
+      if (ic !== id) { const oc = orient(p, q, c), od = orient(p, q, d), t = oc / (oc - od); next.push([c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t]); }
+    }
+    out = next;
+  }
+  const r = out.length >= 3 ? cleaned(out) : null;
+  return r ? [[closedCCW(r)]] : [];
+}
+// A − B where one ring lies wholly inside the other, or they are apart
+function fastDifference(ga, gb) {
+  const A = soleRing(ga), B = soleRing(gb);
+  if (!A || !B) return null;
+  const inside = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const onEdge = (r, x, z) => r.some((a, i) => { const b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = ((x - a[0]) * (b[0] - a[0]) + (z - a[1]) * (b[1] - a[1])) / (L * L); return t >= -1e-9 && t <= 1 + 1e-9 && Math.abs(orient(a, b, [x, z])) / L < 1e-7; });
+  const crossing = () => A.some((a, i) => { const b = A[(i + 1) % A.length]; return B.some((c, j) => { const d = B[(j + 1) % B.length], o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b); return o1 * o2 < 0 && o3 * o4 < 0; }); });
+  // B strictly inside A: A with B as a hole
+  if (B.every(p => inside(A, p[0], p[1]) && !onEdge(A, p[0], p[1])) && !A.some(p => inside(B, p[0], p[1]) || onEdge(B, p[0], p[1])) && !crossing()) {
+    const a = cleaned(A), b = cleaned(B);
+    return a && b ? [[closedCCW(a), closedCCW(b, true)]] : null;
+  }
+  // A inside convex B (touching allowed): nothing left
+  if (convex(B) && A.every(p => inside(B, p[0], p[1]) || onEdge(B, p[0], p[1]))) return [];
+  return null;
 }
 
 // SWING: the page's globals the generator reads, passed in by whoever runs it (docs/VENDOR.md, storey.d.ts).
@@ -1146,7 +1223,7 @@ function buildLOD2(b, idx, rec=null){
         quad([X(s0,yTop,0),X(e0,yTop,0),X(e1,yTop,T),X(s1,yTop,T)], [0,1,0], ZZ, [0,3]); }                     // cap
     }
     // fire escape platforms (the one detail big enough to read at massing distance)
-    if(b.details?.some(d=>d.kind==='escape')) for(let k=t.k0;k<t.k1;k++) for(const d of detailsAt(b,k)){ if(d.kind!=='escape' || d.ladder) continue;
+    if(b.details?.some(d=>d.kind==='escape')) for(let k=t.k0;k<t.k1;k++) for(const d of escapesAt(b,k)){ if(d.kind!=='escape' || d.ladder) continue;   // SWING: escapesAt: the escapes detailsAt would return, without the facade layout for the style's rule details
       const G2=tierGeo(b,fp), {a,u,w}=edgeInfo(G2.Wp,d.i,G2.ccw), yk=floorBase(b,k), X=(uu,yy,ww)=>[a[0]+u[0]*uu+w[0]*ww, yy, a[1]+u[1]*uu+w[1]*ww], u0=d.u-1.3, u1=d.u+1.3, y0=yk+0.16, y1=yk+0.24, w0=T, w1=T+1.1;
       quad([X(u0,y1,w0),X(u1,y1,w0),X(u1,y1,w1),X(u0,y1,w1)], [0,1,0], ZZ, [0,3]); quad([X(u0,y0,w0),X(u1,y0,w0),X(u1,y0,w1),X(u0,y0,w1)], [0,-1,0], ZZ, [0,3]);
       quad([X(u0,y0,w1),X(u1,y0,w1),X(u1,y1,w1),X(u0,y1,w1)], [w[0],0,w[1]], ZZ, [0,3]);
@@ -1253,6 +1330,20 @@ export class ParamTable {
   constructor(rows = PARAM_ROWS) { this.width = TEX_W; this.rows = rows; this.arr = new Float32Array(TEX_W * rows * 4); this.slots = TEX_W * rows / SLOT_TEXELS; this.free = []; this.next = 0; this.dirty = false; }
   row(slot) { return this.arr.subarray(slot * SLOT_TEXELS * 4, slot * SLOT_TEXELS * 4 + 24); }
 }
+// SWING: the fire escapes detailsAt(b,k) returns (hand-placed, anchored to a tier), in its order and form, without
+// resolving the style's rule details: those lay out every edge's openings and hash every one of them.
+function escapesAt(b,k){
+  const N=b.floors.length; if(k>=N) return [];
+  const k0=tierStart(b,k), fp=fpAt(b,k), n=fp.length, out=[];
+  const onParty=(i,u)=>partyRanges(b,k0,i).some(r=>u>r.s-0.3 && u<r.e+0.3);
+  for(const d of b.details||[]){
+    const spec=DETAILS[d.kind]; if(!spec || d.kind!=='escape' || d.edge>=n || spec.anchor!=='tier') continue; const L=edgeLen(fp,d.edge), u=d.t*L;
+    if(d.k>=N) continue; const run=escapeRun(b,d.k,d.edge,d.t*edgeLen(fpAt(b,d.k),d.edge)), at=run.find(r=>r.k===k);
+    if(at){ if(!onParty(at.i,at.u)) out.push({...spec, kind:d.kind, i:at.i, u:at.u, y:0, ka:d.k, k1:run.at(-1).k+1, man:d}); }
+    else if(k===d.k-1 && tierStart(b,d.k)===k0){ if(!onParty(d.edge,u)) out.push({...spec, kind:'escape', i:d.edge, u, ladder:true, ka:d.k, k1:run.at(-1).k+1, man:d}); }
+  }
+  return out;
+}
 // SWING: the page's memo caches, emptied by their owner (the page never cleared terraceRoofMemo).
 export function resetCaches() { CC.clear(); partyMemo.clear(); terraceRoofMemo.clear(); }
 
@@ -1264,6 +1355,6 @@ export {
   terracePolys, exposedRanges, partyRanges, partyMemo, styleAt, shaftTop, coreFits,
   GB, edgeInfo, corners, miter, facadeSpan, facadeOps, bayLayout, winSpec, groundKind, colorsOf, detailsAt, detailRules,
   straightSkeleton, roofType, isPitched, roofParts, terraceRoofParts, hasTerrace, planarTris, tierGeo, buildCtx,
-  runJob, lod0Steps, buildLOD0, lod1Steps, buildLOD1, buildLOD2, specOf, slotWrite, freeSlots,
+  runJob, lod0Steps, buildLOD0, lod1Steps, buildLOD1, buildLOD2, specOf, slotWrite, freeSlots, escapesAt, escapeRun,
   bboxAll, inBuilding, boundsOf, blankFloor, outlineIssue, pushEdge, insetPoly, rng32, cityBuildings,
 };

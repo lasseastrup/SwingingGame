@@ -110,10 +110,12 @@ export interface ColliderData {
 export interface CityData {
   records: BuildingRecord[];
   cells: CellData[];
-  /** The facade shader's parameter table (ParamTable.arr) and its size in texels. */
+  /** The facade shader's parameter table (ParamTable.arr) and its size in texels; the slots this build wrote. */
   params: Float32Array;
   paramWidth: number;
   paramRows: number;
+  slotBase: number;
+  slotEnd: number;
   colliders: ColliderData;
   /** Anchors packed 8 floats each: position, normal, kind (index into ANCHOR_KINDS), objectId. */
   anchors: Float32Array;
@@ -399,6 +401,13 @@ export interface CityBuildOptions {
   plans?: LotPlan[];
   /** Rows of the parameter table (8 texels a slot, 256 texels a row). Default 512: 16,384 slots. */
   paramRows?: number;
+  /**
+   * For one share of a city built by several workers: each lot's index in the whole city (its `objectId`), and
+   * the range of parameter slots this share may use. Defaults: the lots' own order, and the whole table.
+   */
+  indices?: number[];
+  slotBase?: number;
+  slotLimit?: number;
 }
 
 /**
@@ -409,10 +418,13 @@ export function buildCityData(layout: Pick<CityLayout, 'lots'>, opts: CityBuildO
   const t0 = performance.now();
   resetCaches();
   const params = new ParamTable(opts.paramRows ?? 512);
+  const slotBase = opts.slotBase ?? 0;
+  params.next = slotBase;
+  params.slots = Math.min(params.slots, slotBase + (opts.slotLimit ?? params.slots));
   host.params = params;
   const plans = opts.plans ?? layout.lots.map((lot: Lot) => planLot(lot));
-  const geos = plans.map((p, i) => buildingGeometry(p, i));
-  if (params.next > params.slots) throw new Error(`buildings: parameter table overflow (${params.next} slots of ${params.slots})`);
+  const geos = plans.map((p, i) => buildingGeometry(p, opts.indices ? opts.indices[i] : i));
+  if (params.next > params.slots) throw new Error(`buildings: parameter table overflow (${params.next - slotBase} slots of ${params.slots - slotBase})`);
 
   // Cells.
   const byKey = new Map<string, number[]>();
@@ -482,6 +494,8 @@ export function buildCityData(layout: Pick<CityLayout, 'lots'>, opts: CityBuildO
       params: params.arr,
       paramWidth: params.width,
       paramRows: params.rows,
+      slotBase,
+      slotEnd: params.next,
       colliders: { position, index, objectId, surface },
       anchors,
       stats: { buildings: records.length, massingTris, colliderTris: ni / 3, anchors: na, cells: cells.length, ms: performance.now() - t0 },
