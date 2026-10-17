@@ -148,6 +148,8 @@ export class SyntheticSim {
    * no lane.
    */
   laneZ: number | null = null;
+  /** Where a zip should deliver the hero, if not to its anchor (a perch on a roof edge). */
+  zipTarget: Vector3 | null = null;
   /** Gravity scale during a wall-run. */
   private wallTime = 0;
   private readonly wallNormal = new Vector3();
@@ -511,8 +513,8 @@ export class SyntheticSim {
   private zipPull(h: number): void {
     const r = this.ropes.left.active ? this.ropes.left : this.ropes.right.active ? this.ropes.right : null;
     if (!r || r.phase !== 'attached') return;
-    // A sharp pull toward the anchor, then the line lets go.
-    const d = tmp.subVectors(r.anchor, this.p);
+    // A sharp pull toward the anchor (or the perch it is for), then the line lets go.
+    const d = tmp.subVectors(this.zipTarget ?? r.anchor, this.p);
     const dist = d.length();
     d.divideScalar(Math.max(dist, 1e-6));
     const along = this.v.dot(d);
@@ -520,7 +522,7 @@ export class SyntheticSim {
     // Take out sideways drift so the pull goes where the line points.
     this.v.addScaledVector(tmp2.copy(this.v).addScaledVector(d, -this.v.dot(d)), -Math.min(1, 6 * h));
     this.v.addScaledVector(tmp2.copy(this.p).normalize(), G * 0.8 * h); // mostly cancels gravity
-    if (this.time - r.attachedAt > 1.0 || dist < 2.0) {
+    if (this.time - r.attachedAt > 1.0 || dist < (this.zipTarget ? 0.6 : 2.0)) {
       r.active = false;
       this.emit({ type: 'lineReleased', hand: r === this.ropes.left ? 'left' : 'right', quality: 0, perfect: false, boost: 0, streak: 0 });
       this.setMode('airborne');
@@ -567,7 +569,7 @@ export class SyntheticSim {
       const speed = this.v.length();
       const angleFromWall = Math.asin(Math.min(1, into / Math.max(speed, 1e-6)));
       const anyRope = this.ropes.left.active || this.ropes.right.active;
-      if (!anyRope && speed > 8 && angleFromWall < (60 * Math.PI) / 180 && this.mode !== 'zipping') {
+      if (!anyRope && !this.zipTarget && speed > 8 && angleFromWall < (60 * Math.PI) / 180 && this.mode !== 'zipping') {
         this.v.addScaledVector(tmp, into);
         // Catch the fall on the wall: most of the vertical speed goes.
         const vy = this.v.dot(up);
@@ -1011,24 +1013,35 @@ const zipToRoof = (): Step => ({
   enter: (s) => {
     s.aimAt('right', s.memoV, s.memoN);
     s.fire('right', { zip: true });
+    s.zipTarget = new Vector3().copy(s.memoV).addScaledVector(new Vector3().copy(s.memoV).normalize(), s.standHeight);
   },
   tick: (s) => {
     const up = new Vector3().copy(s.p).normalize();
-    const toEdge = new Vector3().subVectors(s.memoV, s.p);
+    // Where the hero will stand: the edge, raised by the standing height.
+    const perch = new Vector3().copy(s.memoV).addScaledVector(up, s.standHeight);
+    const toPerch = new Vector3().subVectors(perch, s.p);
     if (s.mode !== 'zipping' && s.mode !== 'airborne') return true;
-    const level = -toEdge.dot(up); // how far above the edge we are
-    const across = toEdge.addScaledVector(up, -toEdge.dot(up)).length();
-    if (s.stepTime > 0.2 && level > -0.6 && across < 1.8) {
-      // Over the edge: perch on the roof just behind it, facing out over the street.
-      s.ropes.left.active = s.ropes.right.active = false;
-      s.p.copy(s.memoV);
+    const dist = toPerch.length();
+    if (s.stepTime > 0.2 && dist < 0.8) {
+      // Arrived over the edge: perch on it, facing out over the street.
+      for (const h of ['left', 'right'] as const) if (s.ropes[h].active) s.release(h);
       s.v.set(0, 0, 0);
+      s.zipTarget = null;
       s.setMode('perched');
       s.emit({ type: 'perched' });
       s.snapToGround(true);
       return true;
     }
-    return s.stepTime > 3;
+    // The last metre: ease onto the edge rather than overshooting it.
+    if (s.stepTime > 0.2 && dist < 3) {
+      const want = toPerch.multiplyScalar(Math.min(14, dist * 9) / Math.max(dist, 1e-6));
+      s.v.lerp(want, 0.25);
+    }
+    if (s.stepTime > 3) {
+      s.zipTarget = null;
+      return true;
+    }
+    return false;
   },
 });
 

@@ -14,7 +14,7 @@ import { DEFAULT_SETTINGS } from '../contracts/game';
 import { FrameState } from '../character/frame';
 import { HERO_COLORS } from '../character/model';
 import { DEFAULT_STAND_HEIGHT } from '../character/pose';
-import type { HeroView } from '../character/view';
+import { type HeroView, isTeleport } from '../character/view';
 import { GlowEffects } from './glow';
 import { AnchorMarkers } from './markers';
 import { Particles, type Spawn } from './particles';
@@ -71,7 +71,7 @@ export class FxView implements EffectsView {
     const f = this.frame.set(prev, next, alpha);
     dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
     // Teleports clear the trail and the particles rather than smearing them across the city.
-    if (this.first || f.position.distanceToSquared(this.lastPos) > 12 * 12) {
+    if (this.first || isTeleport(f.position, this.lastPos, f.speed, dt)) {
       this.glow.reset();
       this.particles.clear();
     }

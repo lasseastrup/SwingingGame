@@ -30,9 +30,19 @@ export interface LayerContext {
   gaitPhase: number;
   /** Landing crouch, 0 … 1. */
   crouch: number;
-  /** Unit directions from the centre of mass to each rope's tip (left, right), and attached flags. */
+  /**
+   * Unit directions from the centre of mass to each rope's tip (left, right), and whether each is
+   * on. Both are sticky for a moment after a line lets go, so a swing layer that is fading out
+   * keeps posing against the line it had rather than snapping to something else.
+   */
   readonly ropeDir: [Vector3, Vector3];
   ropeOn: [boolean, boolean];
+  /** The wall's normal during a wall-run, kept for a moment after leaving the wall (same reason). */
+  readonly wallNormal: Vector3;
+  /** The direction of travel along the wall, kept likewise. */
+  readonly wallTravel: Vector3;
+  /** How far through the landing roll's rotation the hero is (0 … 1; 1 when not rolling). */
+  rollProgress: number;
 }
 
 export type LayerFn = (c: LayerContext, o: PoseTarget) => void;
@@ -54,9 +64,9 @@ function airPivot(o: PoseTarget): void {
   o.pivotBody.set(0, DIM.comY, 0);
 }
 
-/** On a surface the pelvis stands `pelvisH` above the contact plane along `upAxis`. */
-function groundPivot(c: LayerContext, o: PoseTarget, upAxis: Vector3, pelvisH: number): void {
-  o.pivotOffset.copy(c.f.normal).multiplyScalar(-c.standHeight).addScaledVector(upAxis, pelvisH);
+/** On a surface (normal `normal`) the pelvis stands `pelvisH` above it along `upAxis`. */
+function groundPivot(c: LayerContext, o: PoseTarget, normal: Vector3, upAxis: Vector3, pelvisH: number): void {
+  o.pivotOffset.copy(normal).multiplyScalar(-c.standHeight).addScaledVector(upAxis, pelvisH);
   o.pivotBody.set(0, 0, 0);
 }
 
@@ -103,6 +113,8 @@ function sideOf(i: number): number {
 // Running, wall-running, water: one gait in a plane.
 
 interface GaitFrame {
+  /** The point on the feet's plane under the centre of mass. */
+  ground: Vector3;
   /** Body up before leaning: the planet's up on the ground, the wall's normal on a wall. */
   up: Vector3;
   /** The plane the feet are on. */
@@ -122,6 +134,7 @@ interface GaitFrame {
 }
 
 const gf: GaitFrame = {
+  ground: new Vector3(),
   up: new Vector3(),
   normal: new Vector3(),
   travel: new Vector3(),
@@ -151,7 +164,7 @@ function gaitLayer(c: LayerContext, o: PoseTarget, g: GaitFrame): void {
   // Pelvis: lower and bobbing at speed, dipping into the landing crouch.
   const bob = pelvisBob(c.gaitPhase, v) * moving;
   const pelvisH = (DIM.pelvisHeight - 0.02) * (1 - moving) + runPelvisHeight(v) * moving - bob - 0.3 * c.crouch;
-  groundPivot(c, o, g.up, pelvisH);
+  groundPivot(c, o, g.normal, g.up, pelvisH);
 
   // Legs: feet on the plane, planted while in stance.
   let swingL = 0;
@@ -165,7 +178,7 @@ function gaitLayer(c: LayerContext, o: PoseTarget, g: GaitFrame): void {
     if (i === LEG_L) swingL = foot.swing * moving;
     // A confident stance when still (feet apart, the left a little forward), narrowing at a run.
     const width = 0.13 * (1 - moving) + (0.1 - 0.03 * run) * moving;
-    underHip.copy(c.ground).addScaledVector(side, width * s).addScaledVector(g.travel, 0.05 * (1 - moving) * s);
+    underHip.copy(g.ground).addScaledVector(side, width * s).addScaledVector(g.travel, 0.05 * (1 - moving) * s);
     footWorld(underHip, g.travel, g.normal, foot, footW);
     const l = limb(o, i);
     l.contact.copy(footW);
@@ -201,11 +214,14 @@ function gaitLayer(c: LayerContext, o: PoseTarget, g: GaitFrame): void {
 
 export const layerRun: LayerFn = (c, o) => {
   const f = c.f;
+  gf.ground.copy(c.ground);
   gf.up.copy(f.up);
   gf.normal.copy(f.normal);
   gf.travel.copy(f.forward);
   orthonormalTo(gf.travel, gf.normal);
-  gf.facing.copy(gf.travel);
+  // The body faces the heading: a bounce that sends the hero backward must not spin them round.
+  gf.facing.copy(f.heading);
+  orthonormalTo(gf.facing, gf.normal);
   gf.speed = f.horizontalSpeed;
   gf.lift = 0;
   gf.arms = 1;
@@ -221,11 +237,13 @@ export const layerRun: LayerFn = (c, o) => {
 
 export const layerWater: LayerFn = (c, o) => {
   const f = c.f;
+  gf.ground.copy(c.ground);
   gf.up.copy(f.up);
   gf.normal.copy(f.normal);
   gf.travel.copy(f.forward);
   orthonormalTo(gf.travel, gf.normal);
-  gf.facing.copy(gf.travel);
+  gf.facing.copy(f.heading);
+  orthonormalTo(gf.facing, gf.normal);
   gf.speed = f.horizontalSpeed;
   gf.lift = 1;
   gf.arms = 1.25;
@@ -238,14 +256,11 @@ export const layerWater: LayerFn = (c, o) => {
 export const layerWall: LayerFn = (c, o) => {
   const f = c.f;
   // Feet on the wall, body perpendicular to it, running along it.
-  gf.normal.copy(f.inContact ? f.contactNormal : f.up);
+  gf.normal.copy(c.wallNormal);
   gf.up.copy(gf.normal);
-  gf.travel.copy(f.velocity);
+  gf.ground.copy(f.position).addScaledVector(gf.normal, -c.standHeight);
+  gf.travel.copy(c.wallTravel);
   orthonormalTo(gf.travel, gf.normal);
-  if (f.velocity.lengthSq() < 0.25) {
-    gf.travel.copy(f.heading);
-    orthonormalTo(gf.travel, gf.normal);
-  }
   gf.facing.copy(gf.travel);
   v1.copy(f.velocity).addScaledVector(gf.normal, -f.velocity.dot(gf.normal));
   gf.speed = v1.length();
@@ -259,6 +274,7 @@ export const layerStumble: LayerFn = (c, o) => {
   const f = c.f;
   const t = f.modeTime;
   const recoil = Math.exp(-3.5 * t) * (1 - Math.exp(-25 * t));
+  gf.ground.copy(c.ground);
   gf.up.copy(f.up);
   gf.normal.copy(f.normal);
   // Feet step the way the body is moving (back from the wall); the body keeps facing the wall.
@@ -341,8 +357,10 @@ export const layerDive: LayerFn = (c, o) => {
   clearPoseTarget(o);
   airPivot(o);
   const f = c.f;
-  // Head first along the velocity, belly down (belly forward in a vertical dive).
-  zAxis.copy(f.up).multiplyScalar(-1).addScaledVector(f.forward, 0.3);
+  // Head first along the velocity, belly down: a forward pitch of the upright body, so at a
+  // vertical dive the belly faces back the way the hero came, and a roll out of the dive carries
+  // straight on round.
+  zAxis.copy(f.up).multiplyScalar(-1).addScaledVector(f.forward, -0.3);
   frameQ(f.velDir, zAxis, o.body);
   // A little shiver at speed: the air is pushing back.
   const shiver = 0.025 * smoothstep(20, 50, f.speed);
@@ -369,6 +387,7 @@ export const layerDive: LayerFn = (c, o) => {
 export const layerSwing: LayerFn = (c, o) => {
   const [onL, onR] = c.ropeOn;
   if (!onL && !onR) {
+    // No line for a while (a swing mode with nothing attached): pose as if in the air.
     layerAir(c, o);
     return;
   }
@@ -404,6 +423,8 @@ export const layerSwing: LayerFn = (c, o) => {
       setLimb(limb(o, i), s, -0.01, -0.52, -0.15, 0.06, 0, 1);
       rotXYZ(0.6, 0, 0, limb(o, i).end);
     }
+    // Both hands are on lines; their free pose (seen only as a line lets go) is up and out.
+    for (const i of [ARM_L, ARM_R]) setLimb(limb(o, i), sideOf(i), 0.3, 0.3, 0.05, 0.4, -0.3, -1);
     rotXYZ(0.08, 0, 0, o.spine1);
     rotXYZ(0.04, 0, 0, o.spine2);
   } else {
@@ -486,7 +507,7 @@ export const layerPerch: LayerFn = (c, o) => {
   // Crouched on the edge, leaning out over it, one hand down on the roof.
   yAxis.copy(f.up).addScaledVector(f.forward, 0.42);
   frameQ(yAxis, f.forward, o.body);
-  groundPivot(c, o, f.up, 0.5 + 0.006 * breathe);
+  groundPivot(c, o, f.normal, f.up, 0.5 + 0.006 * breathe);
   side.copy(f.leftDir);
   for (const i of [LEG_L, LEG_R]) {
     const s = sideOf(i);
@@ -542,7 +563,8 @@ export const layerRoll: LayerFn = (c, o) => {
   // Roll round the ball's centre, a tuck's radius above the ground.
   o.pivotOffset.copy(f.normal).multiplyScalar(0.44 - c.standHeight);
   o.pivotBody.set(0, -0.06, 0.1);
-  tuckLimbs(o, 1);
+  // Tuck in over the first moments of the roll rather than all at once.
+  tuckLimbs(o, smoothstep(0, 0.22, c.rollProgress));
   o.lookW = 0.3;
 };
 

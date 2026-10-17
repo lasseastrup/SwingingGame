@@ -48,8 +48,13 @@ interface Move {
   duration: number;
   /** Rotation direction (±1). */
   dir: number;
-  /** When set, finish within this many seconds from now. */
+  /** When set, the move was interrupted and unwinds to upright over this many seconds. */
   hurry: number;
+  /** Progress when interrupted, and how far the unwind has got (0 … 1). */
+  unwindFrom: number;
+  unwindT: number;
+  /** Angle the rotation starts from (rad): a roll picks up the body's pitch. */
+  start: number;
 }
 
 /** Per-layer cross-fade speed (Hz of the weight spring) when that layer becomes active. */
@@ -71,22 +76,23 @@ const FADE_HZ: Record<LayerName, number> = {
 const BODY_HZ: Record<LayerName, number> = {
   run: 9,
   water: 8,
-  wall: 8,
-  stumble: 8,
+  wall: 6,
+  stumble: 7,
   air: 5,
   dive: 5,
   swing: 4.5,
   sling: 5,
-  zip: 7,
-  perch: 6,
-  roll: 12,
+  zip: 6,
+  perch: 5,
+  roll: 7,
 };
 
 const LIMB_HZ = 12;
 const POLE_HZ = 10;
 const SPINE_HZ = 11;
 const LOOK_HZ = 8;
-const ROPE_HZ = 14;
+/** A hand throwing a line reaches for it in about a tenth of a second (DESIGN §10, anticipation). */
+const ROPE_HZ = 7;
 
 interface LimbSprings {
   goal: VecSpring;
@@ -110,8 +116,12 @@ const rootP = new Vector3();
 const midP = new Vector3();
 const endP = new Vector3();
 const ropeGoal = new Vector3();
+const hinge = new Vector3();
 const lookDir = new Vector3();
 const toAnchor = new Vector3();
+const IDENTITY = new Quaternion();
+const ZERO = new Vector3();
+const mq = new Quaternion();
 
 export class PoseSolver {
   /** Joint positions and rotations in the root's frame, written by `update`. */
@@ -156,9 +166,29 @@ export class PoseSolver {
   private prevMode = '';
   private move: Move | null = null;
   private readonly overlay = new Quaternion();
+  private readonly unwindQ = new Quaternion();
+  private rollTakeover = false;
   private pendingRelease: { hand: Hand; perfect: boolean } | null = null;
   private sinceLineEvent = 10;
   private lastFlipEnd = -10;
+  private readonly sticky = [
+    { dir: new Vector3(0, 1, 0), tip: new Vector3(), hasTip: false, age: 10 },
+    { dir: new Vector3(0, 1, 0), tip: new Vector3(), hasTip: false, age: 10 },
+  ];
+  private readonly wallNormal = new Vector3(0, 1, 0);
+  private readonly wallTravel = new Vector3();
+  private wallAge = 10;
+  /** Each limb's last world contact point and planted end rotation (in its parent's frame), held while their weights fade. */
+  private readonly contacts = LIMBS.map(() => ({
+    point: new Vector3(),
+    rot: new Quaternion(),
+    /** The target last frame, and an offset easing out a jump in it. */
+    target: new Vector3(),
+    valid: false,
+    offset: new VecSpring(hz(9), 1),
+  }));
+  /** Each limb's bend direction last frame (world, across its reach), for swivel continuity. */
+  private readonly lastBend = LIMBS.map(() => new Vector3());
 
   constructor(options: PoseOptions = {}) {
     this.standHeight = options.standHeight ?? DEFAULT_STAND_HEIGHT;
@@ -190,6 +220,9 @@ export class PoseSolver {
       crouch: 0,
       ropeDir: [new Vector3(), new Vector3()],
       ropeOn: [false, false],
+      wallNormal: new Vector3(0, 1, 0),
+      wallTravel: new Vector3(1, 0, 0),
+      rollProgress: 1,
     };
   }
 
@@ -211,12 +244,12 @@ export class PoseSolver {
       case 'lineAttached':
         this.sinceLineEvent = 0;
         // A new line mid-flip: finish the flip quickly so the swing starts upright.
-        if (e.type === 'lineAttached' && this.move && this.move.kind !== 'roll') this.hurry(0.2);
+        if (e.type === 'lineAttached' && this.move && this.move.kind !== 'roll') this.hurry(0.3);
         break;
       case 'landed':
         // The crouch absorbs the impact (DESIGN §10): deeper for harder landings.
         this.crouch.v += Math.min(30, 2.1 * Math.max(0, e.impact));
-        if (this.move && this.move.kind !== 'roll') this.hurry(0.1);
+        if (this.move && this.move.kind !== 'roll') this.hurry(0.25);
         break;
       case 'footstep': {
         // Lock the gait to the simulation's footsteps, softly: the left foot plants at phase 0, the
@@ -239,7 +272,10 @@ export class PoseSolver {
     dt = Math.min(Math.max(Number.isFinite(dt) ? dt : 0, 0), 0.1);
 
     // Teleports (respawn, a sandbox reset) snap rather than spring across the world.
-    if (!this.needsSnap && fr.position.distanceToSquared(this.prevPos) > 12 * 12) this.needsSnap = true;
+    if (!this.needsSnap && this.prevPos.lengthSq() > 0) {
+      const limit = 3 * fr.speed * Math.max(dt, 1 / 30) + 2;
+      if (fr.position.distanceToSquared(this.prevPos) > limit * limit) this.needsSnap = true;
+    }
     const snap = this.needsSnap;
     if (snap) {
       this.prevVel.copy(fr.velocity);
@@ -287,24 +323,55 @@ export class PoseSolver {
     c.latAcc = this.accel.x.dot(fr.leftDir);
     c.gaitPhase = this.gaitPhase;
     c.crouch = Math.min(1, Math.max(0, this.crouch.step(0, dt)));
+    c.rollProgress = this.move?.kind === 'roll' ? this.move.p : 1;
     if (snap) c.crouch = 0;
+    // Lines and walls, kept for a moment after they go so fading layers keep their bearings.
     for (let h = 0; h < 2; h++) {
       const rope = h === 0 ? fr.left : fr.right;
-      c.ropeOn[h] = rope.active && rope.phase === 'attached';
-      c.ropeDir[h].copy(rope.tip).sub(fr.position);
-      if (c.ropeDir[h].lengthSq() < 1e-8) c.ropeDir[h].copy(fr.up);
-      c.ropeDir[h].normalize();
+      const st = this.sticky[h];
+      if (snap) st.age = 10;
+      if (rope.active) {
+        st.tip.copy(rope.tip);
+        st.hasTip = true;
+      }
+      if (rope.active && rope.phase === 'attached') {
+        st.dir.copy(rope.tip).sub(fr.position);
+        if (st.dir.lengthSq() < 1e-8) st.dir.copy(fr.up);
+        st.dir.normalize();
+        st.age = 0;
+      } else st.age += dt;
+      c.ropeOn[h] = st.age === 0;
+      c.ropeDir[h].copy(st.age < 10 ? st.dir : fr.up);
     }
+    // With no line attached, a line that let go a moment ago still counts, so a swing layer
+    // fading out keeps posing against it. Never while another line is actually on.
+    if (!c.ropeOn[0] && !c.ropeOn[1]) {
+      c.ropeOn[0] = this.sticky[0].age < 0.6;
+      c.ropeOn[1] = this.sticky[1].age < 0.6;
+      if (c.ropeOn[0] && c.ropeOn[1]) c.ropeOn[this.sticky[0].age <= this.sticky[1].age ? 1 : 0] = false;
+    }
+    if (snap) this.wallAge = 10;
+    if (fr.mode === 'wallrun' && fr.inContact) {
+      this.wallNormal.copy(fr.contactNormal);
+      this.wallAge = 0;
+      // Travel along the wall, while there is enough of it to have a direction.
+      tv.copy(fr.velocity).addScaledVector(fr.contactNormal, -fr.velocity.dot(fr.contactNormal));
+      if (tv.lengthSq() > 4) this.wallTravel.copy(tv).normalize();
+      else if (this.wallTravel.lengthSq() < 0.5) this.wallTravel.copy(fr.heading);
+    } else this.wallAge += dt;
+    c.wallNormal.copy(this.wallAge < 1 ? this.wallNormal : fr.normal);
+    c.wallTravel.copy(this.wallAge < 1 ? this.wallTravel : fr.forward);
 
     // Layer weights.
     const active = this.layerFor(fr);
     this.activeLayer = active;
     const fade = hz(FADE_HZ[active]);
+    const takeover = this.rollTakeover;
     let total = 0;
     for (const n of LAYER_NAMES) {
       const s = this.weightSprings[n];
       const want = n === active ? 1 : 0;
-      if (snap) s.snap(want);
+      if (snap || takeover) s.snap(want);
       else {
         s.omega = fade;
         s.step(want, dt);
@@ -331,6 +398,11 @@ export class PoseSolver {
     if (tuck > 0) tuckLimbs(target, tuck);
 
     this.spring(target, dt, snap, active);
+    if (takeover) {
+      // The roll's overlay now carries the body's pitch: the body itself starts from upright.
+      this.bodySpring.snap(target.body);
+      this.rollTakeover = false;
+    }
     this.solve(target, dt, snap);
     this.needsSnap = false;
     this.prevMode = fr.mode;
@@ -383,9 +455,22 @@ export class PoseSolver {
   private updateMoves(dt: number, snap: boolean): void {
     const f = this.frame;
     if (snap) this.move = null;
-    // Entering a roll starts a full tuck rotation, which finishes even if the roll mode ends first.
+    // Entering a roll starts a tuck rotation that finishes even if the roll mode ends first. It
+    // carries on from however far forward the body is already pitched (a dive lands head first),
+    // so the roll takes over the body's orientation without a turn.
     if (f.mode === 'rolling' && this.prevMode !== 'rolling' && !snap) {
-      this.move = { kind: 'roll', p: 0, duration: 0.55, dir: 1, hurry: 0 };
+      tq.copy(this.bodySpring.q).multiply(this.overlay);
+      tv.set(0, 1, 0).applyQuaternion(tq);
+      let start = Math.atan2(tv.dot(f.forward), tv.dot(f.up));
+      if (start < -0.5) start += 2 * Math.PI; // pitched back past upright: roll the long way, forward
+      start = Math.max(-0.5, Math.min(start, 1.6 * Math.PI));
+      // Only take over when the body really is the upright frame pitched forward; otherwise (a
+      // twisted landing) cross-fade as usual and roll from upright.
+      tq2.setFromAxisAngle(tv.set(1, 0, 0), start);
+      frameQ(f.up, f.forward, mq).multiply(tq2);
+      const fits = mq.angleTo(tq) < 0.6;
+      this.move = { kind: 'roll', p: 0, duration: 0.55, dir: 1, hurry: 0, unwindFrom: 0, unwindT: 0, start: fits ? start : 0 };
+      this.rollTakeover = fits;
     }
     // A release at speed throws in a flip: forward when rising steeply, a corkscrew out of a hard turn.
     if (this.pendingRelease) {
@@ -395,24 +480,32 @@ export class PoseSolver {
       const ok = !snap && air && !other.active && f.speed > 17 && this.time - this.lastFlipEnd > 0.4 && (!this.move || this.move.kind === 'roll');
       if (ok && this.move?.kind !== 'roll') {
         if (rising > 0.45 || (this.pendingRelease.perfect && rising > 0.15)) {
-          this.move = { kind: 'flip', p: 0, duration: 0.75, dir: 1, hurry: 0 };
+          this.move = { kind: 'flip', p: 0, duration: 0.75, dir: 1, hurry: 0, unwindFrom: 0, unwindT: 0, start: 0 };
         } else if (Math.abs(this.turnRate) > 0.9) {
-          this.move = { kind: 'corkscrew', p: 0, duration: 0.62, dir: Math.sign(this.turnRate), hurry: 0 };
+          this.move = { kind: 'corkscrew', p: 0, duration: 0.62, dir: Math.sign(this.turnRate), hurry: 0, unwindFrom: 0, unwindT: 0, start: 0 };
         }
       }
       this.pendingRelease = null;
     }
-    // Landing mid-flip: finish it fast.
+    // Landing mid-flip: unwind to upright.
     if (this.move && this.move.kind !== 'roll' && (f.mode === 'running' || f.mode === 'wallrun' || f.mode === 'perched' || f.mode === 'waterRun')) {
-      if (this.move.hurry === 0 || this.move.hurry > 0.1) this.hurry(0.1);
+      this.hurry(0.25);
     }
     const m = this.move;
+    if (m && m.hurry > 0) {
+      // Unwinding an interrupted flip toward upright.
+      m.unwindT += dt / m.hurry;
+      if (m.unwindT >= 1) {
+        this.move = null;
+        this.lastFlipEnd = this.time;
+        this.overlay.identity();
+        return;
+      }
+      this.overlay.copy(this.unwindQ).slerp(IDENTITY, smootherstep(m.unwindT));
+      return;
+    }
     if (m) {
-      if (m.hurry > 0) {
-        const rate = (1 - m.p) / Math.max(m.hurry, dt, 1e-3);
-        m.p += rate * dt;
-        m.hurry = Math.max(0, m.hurry - dt) || 1e-3;
-      } else m.p += dt / m.duration;
+      m.p += dt / m.duration;
       if (m.p >= 1) {
         this.move = null;
         this.lastFlipEnd = this.time;
@@ -423,19 +516,30 @@ export class PoseSolver {
       this.overlay.identity();
       return;
     }
-    const e = smootherstep(mv.p) * 2 * Math.PI * mv.dir;
+    const e = mv.start + smootherstep(mv.p) * (2 * Math.PI - mv.start) * mv.dir;
     if (mv.kind === 'corkscrew') this.overlay.setFromAxisAngle(tv.set(0, 1, 0), e);
     else this.overlay.setFromAxisAngle(tv.set(1, 0, 0), e);
   }
 
+  /**
+   * Interrupt a flip (a line caught, a landing): rather than spinning the rest of the way round at
+   * once, the overlay eases back to upright along the shortest arc, forward if the flip is past
+   * halfway and back if not, over `seconds`.
+   */
   private hurry(seconds: number): void {
-    if (this.move) this.move.hurry = seconds;
+    const m = this.move;
+    if (!m || m.kind === 'roll' || m.hurry > 0) return;
+    m.hurry = seconds;
+    m.unwindFrom = m.p;
+    m.unwindT = 0;
+    this.unwindQ.copy(this.overlay);
   }
 
   private tuckWeight(): number {
     const m = this.move;
     if (!m || m.kind === 'roll') return 0;
-    const s = Math.sin(Math.PI * Math.min(1, m.p));
+    const unwind = m.hurry > 0 ? 1 - smootherstep(m.unwindT) : 1;
+    const s = Math.sin(Math.PI * Math.min(1, m.p)) * unwind;
     return m.kind === 'flip' ? 0.9 * Math.pow(s, 0.6) : 0.35 * s;
   }
 
@@ -514,37 +618,70 @@ export class PoseSolver {
       rootP.copy(REST_OFFSET[L.root]).applyQuaternion(baseQ).add(wp[L.base]);
       goalW.copy(springs.goal.x).applyQuaternion(baseQ).add(rootP);
       poleW.copy(springs.pole.x).applyQuaternion(baseQ);
+      // A contact fading out is blended toward where it last was: the target's own contact is
+      // meaningless (zero) once no layer has one.
+      const tl = t.limbs[i];
+      const cs = this.contacts[i];
+      if (tl.contactW > 1e-3) {
+        // Inertialize jumps: a contact target that moved further in a frame than a foot or hand
+        // can travel (a bounce reversing the gait, a push-off) keeps the contact where it was and
+        // eases it over, instead of teleporting the limb.
+        if (cs.valid && !snap) {
+          tv.subVectors(tl.contact, cs.target);
+          const allowed = 2.5 * f.speed * dt + 0.08;
+          if (tv.lengthSq() > allowed * allowed) cs.offset.x.sub(tv);
+        }
+        cs.target.copy(tl.contact);
+        cs.valid = true;
+        cs.offset.step(ZERO, dt);
+        if (snap) cs.offset.snap(ZERO);
+        cs.point.copy(tl.contact).add(cs.offset.x);
+      } else cs.valid = false;
       const cw = Math.min(1, Math.max(0, springs.contactW.x));
-      if (cw > 1e-4) goalW.lerp(t.limbs[i].contact, cw);
+      if (cw > 1e-3) blendAround(rootP, goalW, cs.point, cw, poleW, goalW);
       let ropeW = 0;
       if (i === ARM_L || i === ARM_R) {
         const h = i === ARM_L ? 0 : 1;
         const rope = h === 0 ? f.left : f.right;
         ropeW = this.ropeW[h];
-        if (ropeW > 1e-4) {
+        if (ropeW > 1e-4 && (rope.active || this.sticky[h].hasTip)) {
           // The wrist sits just short of full reach along the line from the shoulder to the tip, so
-          // the grip (and the line leaving it) lies on that line.
-          ropeGoal.copy(rope.tip).sub(rootP);
+          // the grip (and the line leaving it) lies on that line. After a release the arm lets go
+          // from where the line was, not from wherever the snapshot's stale tip now is.
+          ropeGoal.copy(rope.active ? rope.tip : this.sticky[h].tip).sub(rootP);
           if (ropeGoal.lengthSq() < 1e-8) ropeGoal.copy(f.up);
           ropeGoal.normalize().multiplyScalar(0.97 * (L.l1 + L.l2)).add(rootP);
-          goalW.lerp(ropeGoal, ropeW);
-          // Elbow out and down while reaching up a line.
-          tv.copy(f.up).multiplyScalar(-ropeW);
-          poleW.lerp(tv.addScaledVector(poleW, 0.4), ropeW * 0.6);
+          blendAround(rootP, goalW, ropeGoal, ropeW, poleW, goalW);
+          // Elbow out to the side and back while reaching along a line: a pole across the reach,
+          // never along it (an arm reaching up with its elbow 'down' has no defined bend).
+          tv.set(L.side, 0, -0.6).applyQuaternion(baseQ);
+          poleW.lerp(tv, ropeW);
         }
       }
+      // Swivel: the side of the reach line the elbow or knee bends to. It turns toward where the
+      // pole says, round the reach line, at a bounded rate, so it can never flip from one side of
+      // the limb to the other in a frame however the pole moves.
+      swivel(this.lastBend[i], rootP, goalW, poleW, snap ? Math.PI : SWIVEL_RATE * dt, poleW);
       solveTwoBone(rootP, goalW, poleW, L.l1, L.l2, midP, endP, { soft: i >= 2 ? 0.975 : 0.992 });
-      const sign = i >= 2 ? 1 : -1; // knees point along the pole, elbows away from it
-      boneRotation(rootP, midP, poleW, sign, wq[L.root]);
-      boneRotation(midP, endP, poleW, sign, wq[L.mid]);
+      // The hinge axis comes from the solved chain itself (upper × lower bone), so both bones share
+      // it and it turns smoothly with the bend plane; the pole only decides it for a straight limb.
+      // Knees bend about the bone's +X, elbows about −X (rig.ts rest frames).
+      const sign = i >= 2 ? 1 : -1;
+      hingeAxis(rootP, midP, endP, poleW, sign, hinge);
+      boneFrame(rootP, midP, hinge, wq[L.root]);
+      boneFrame(midP, endP, hinge, wq[L.mid]);
       wp[L.root].copy(rootP);
       wp[L.mid].copy(midP);
       wp[L.end].copy(endP);
-      // End bone: relative to its parent, or set in the world while in contact.
+      // End bone: relative to its parent, turned toward its contact's rotation while in contact.
+      // The blend happens in the parent's frame, against the last planted angle, so a foot never
+      // swings the long way round between a stale world rotation and its free pose.
       const endQ = wq[L.end];
-      endQ.copy(wq[L.mid]).multiply(springs.end.q);
+      if (tl.contactRotW > 1e-3) cs.rot.copy(wq[L.mid]).invert().multiply(tl.contactRot);
       const rw = Math.min(1, Math.max(0, springs.contactRotW.x));
-      if (rw > 1e-4) endQ.slerp(t.limbs[i].contactRot, rw);
+      tq2.copy(springs.end.q);
+      if (rw > 1e-3) tq2.slerp(cs.rot, rw);
+      endQ.copy(wq[L.mid]).multiply(tq2);
       if (ropeW > 1e-4) endQ.slerp(wq[L.mid], ropeW); // a fist along the forearm, gripping the line
     }
   }
@@ -603,19 +740,113 @@ export class PoseSolver {
   }
 }
 
+/** How fast a limb's swivel can turn round its reach line (rad/s). */
+const SWIVEL_RATE = 12;
+
+const sw = new Vector3();
+const sd = new Vector3();
+const sr = new Vector3();
+const sq = new Quaternion();
+
 /**
- * The world rotation of a limb bone from its two joint positions: −Y along the bone (from `a` to
- * `b`), +Z toward the pole for a knee (sign +1) or away from it for an elbow (sign −1).
+ * Turn `bend` (a unit direction across the reach line from `root` to `goal`) toward the pole's
+ * direction across that line by at most `maxStep` radians, and write it to `out` as the pole to
+ * solve with. `bend` is the limb's state and is updated in place.
  */
-function boneRotation(a: Vector3, b: Vector3, pole: Vector3, sign: number, out: Quaternion): Quaternion {
+function swivel(bend: Vector3, root: Vector3, goal: Vector3, pole: Vector3, maxStep: number, out: Vector3): Vector3 {
+  sr.subVectors(goal, root);
+  if (sr.lengthSq() < 1e-12) return out.copy(bend.lengthSq() > 0.5 ? bend : pole);
+  sr.normalize();
+  // Where the pole wants the bend, across the reach.
+  sd.copy(pole).addScaledVector(sr, -pole.dot(sr));
+  // Where it was, re-projected across this frame's reach.
+  sw.copy(bend).addScaledVector(sr, -bend.dot(sr));
+  if (sw.lengthSq() < 1e-8) sw.copy(sd);
+  if (sd.lengthSq() < 1e-8) sd.copy(sw);
+  if (sw.lengthSq() < 1e-8) {
+    // Both degenerate: any perpendicular will do.
+    sw.set(1, 0, 0).addScaledVector(sr, -sr.x);
+    if (sw.lengthSq() < 1e-8) sw.set(0, 0, 1).addScaledVector(sr, -sr.z);
+    sd.copy(sw);
+  }
+  sw.normalize();
+  sd.normalize();
+  const angle = Math.atan2(sb.crossVectors(sw, sd).dot(sr), sw.dot(sd));
+  const step = Math.max(-maxStep, Math.min(maxStep, angle));
+  sq.setFromAxisAngle(sr, step);
+  bend.copy(sw).applyQuaternion(sq);
+  return out.copy(bend);
+}
+
+const sb = new Vector3();
+const ba = new Vector3();
+const bb = new Vector3();
+const bAxis = new Vector3();
+const bq = new Quaternion();
+
+/**
+ * Blend two limb goals by swinging round the limb's root rather than along a straight line: the
+ * direction turns (slerp) and the reach changes linearly. A straight-line blend between a hand
+ * overhead and a hand at the hip passes through the shoulder, folding the arm and flipping the
+ * elbow; this never does. `hint` picks the turning plane when the two are exactly opposite.
+ */
+function blendAround(root: Vector3, a: Vector3, b: Vector3, w: number, hint: Vector3, out: Vector3): Vector3 {
+  if (w <= 0) return out.copy(a);
+  if (w >= 1) return out.copy(b);
+  ba.subVectors(a, root);
+  bb.subVectors(b, root);
+  const la = ba.length();
+  const lb = bb.length();
+  if (la < 1e-6 || lb < 1e-6) return out.lerpVectors(a, b, w);
+  ba.divideScalar(la);
+  bb.divideScalar(lb);
+  const cos = Math.min(1, Math.max(-1, ba.dot(bb)));
+  if (cos > 0.9999) return out.lerpVectors(a, b, w);
+  bAxis.crossVectors(ba, bb);
+  if (bAxis.lengthSq() < 1e-10) {
+    bAxis.crossVectors(ba, hint);
+    if (bAxis.lengthSq() < 1e-10) bAxis.set(ba.y, -ba.x, 0).lengthSq() > 1e-10 ? bAxis.set(ba.y, -ba.x, 0) : bAxis.set(0, ba.z, -ba.y);
+  }
+  bAxis.normalize();
+  bq.setFromAxisAngle(bAxis, Math.acos(cos) * w);
+  return out
+    .copy(ba)
+    .applyQuaternion(bq)
+    .multiplyScalar(la + (lb - la) * w)
+    .add(root);
+}
+
+/**
+ * The hinge axis of a solved two-bone chain, as the bones' +X axis: the normal of the bend plane,
+ * (mid − root) × (end − mid), signed for knees (+1) or elbows (−1). A nearly straight limb has no
+ * bend plane, so a small pole-based term takes over there; it agrees in sign with the geometric
+ * term whenever the limb bends toward its pole, so the blend between them is seamless.
+ */
+function hingeAxis(root: Vector3, mid: Vector3, end: Vector3, pole: Vector3, sign: number, out: Vector3): Vector3 {
+  ax.subVectors(mid, root);
+  ay.subVectors(end, mid);
+  out.crossVectors(ax, ay).multiplyScalar(sign);
+  // Pole term: (root − mid) × pole, signed the same way, weighted to matter only when straight.
+  ay.subVectors(root, mid).normalize();
+  az.copy(pole).multiplyScalar(sign);
+  ax.crossVectors(ay, az);
+  out.addScaledVector(ax, 0.01);
+  if (out.lengthSq() < 1e-14) out.set(1, 0, 0);
+  return out.normalize();
+}
+
+/**
+ * The world rotation of a limb bone from its two joint positions and the chain's hinge axis: −Y
+ * along the bone (from `a` to `b`), +X along the hinge, +Z completing the frame.
+ */
+function boneFrame(a: Vector3, b: Vector3, hingeX: Vector3, out: Quaternion): Quaternion {
   ay.subVectors(a, b);
   if (ay.lengthSq() < 1e-12) ay.set(0, 1, 0);
   ay.normalize();
-  az.copy(pole).multiplyScalar(sign);
-  az.addScaledVector(ay, -az.dot(ay));
-  if (az.lengthSq() < 1e-10) return frameQ(ay, tv2.set(0, 0, 1), out);
-  az.normalize();
-  ax.crossVectors(ay, az);
+  ax.copy(hingeX).addScaledVector(ay, -hingeX.dot(ay));
+  if (ax.lengthSq() < 1e-10) return frameQ(ay, tv2.set(0, 0, 1), out);
+  ax.normalize();
+  az.crossVectors(ax, ay);
   mat.makeBasis(ax, ay, az);
   return out.setFromRotationMatrix(mat);
 }

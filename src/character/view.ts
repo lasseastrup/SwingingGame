@@ -47,7 +47,7 @@ export class HeroView implements CharacterView {
 
   update(prev: PlayerSnapshot, next: PlayerSnapshot, alpha: number, dt: number): void {
     const f = this.frame.set(prev, next, alpha);
-    const teleport = this.first || f.position.distanceToSquared(this.lastPos) > 12 * 12;
+    const teleport = this.first || isTeleport(f.position, this.lastPos, f.speed, dt);
     if (teleport) {
       this.solver.reset();
       this.lines.reset();
@@ -113,6 +113,15 @@ export class HeroView implements CharacterView {
     this.lines.dispose();
     this.root.removeFromParent();
   }
+}
+
+/**
+ * A jump the velocity cannot explain (a respawn, a restart): snap instead of springing across it.
+ * Generous enough that a long frame at top speed never trips it.
+ */
+export function isTeleport(now: THREE.Vector3, before: THREE.Vector3, speed: number, dt: number): boolean {
+  const limit = 3 * speed * Math.max(dt, 1 / 30) + 2;
+  return now.distanceToSquared(before) > limit * limit;
 }
 
 /** Create the hero. Add `view.root` to the game group (planet-local metres). */
