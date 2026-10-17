@@ -1995,16 +1995,27 @@
   transform: none;
 }
 
+/*
+ * A side prompt sits over its thumb's indicator and stops short of the middle of the screen, where
+ * the camera frames the hero (centred, in the lower third): never closer than --hero-clear to the
+ * centre line, whatever the phone's width and safe areas.
+ */
+.ps-tut {
+  --hero-clear: 52px;
+}
+
 .ps-tut[data-side='left'] .ps-tut__prompt {
   --c: var(--left-lo);
   bottom: calc(var(--sa-b) + 108px);
   left: calc(var(--sa-l) + 18px);
+  max-width: min(400px, calc(50vw - var(--sa-l) - 18px - var(--hero-clear)));
 }
 
 .ps-tut[data-side='right'] .ps-tut__prompt {
   --c: var(--right-lo);
   right: calc(var(--sa-r) + 18px);
   bottom: calc(var(--sa-b) + 108px);
+  max-width: min(400px, calc(50vw - var(--sa-r) - 18px - var(--hero-clear)));
 }
 
 .ps-tut[data-side='both'] .ps-tut__prompt {
@@ -2081,12 +2092,42 @@
 
 .ps-tut__text {
   font: 850 18px/1.15 var(--font-display);
+  text-wrap: balance;
 }
 
 .ps-tut__hint {
   margin-top: 3px;
   font: 500 13.5px/1.25 var(--font-body);
   color: var(--text-2);
+  text-wrap: balance;
+}
+
+/* Small phones (iPhone SE and mini in landscape): a tighter prompt, so the side ones keep to one or two lines. */
+@media (max-width: 760px), (max-height: 380px) {
+  .ps-tut__prompt {
+    gap: 10px;
+    padding: 9px 14px 9px 9px;
+    border-radius: 18px;
+  }
+
+  .ps-tut__icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+  }
+
+  .ps-tut__icon .ps-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .ps-tut__text {
+    font-size: 16px;
+  }
+
+  .ps-tut__hint {
+    font-size: 12.5px;
+  }
 }
 
 .ps-tut__praise {
