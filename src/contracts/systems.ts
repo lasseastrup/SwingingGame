@@ -20,6 +20,8 @@ export interface CharacterView {
    */
   update(prev: PlayerSnapshot, next: PlayerSnapshot, alpha: number, dt: number): void;
   onEvent(e: GameEvent): void;
+  /** Light the suit's trim as night falls: 0 by day … 1 at full night. */
+  setNightGlow?(amount: number): void;
   dispose(): void;
 }
 

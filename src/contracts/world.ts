@@ -53,10 +53,10 @@ export type AnchorKind = 'roofCorner' | 'ledge' | 'spire' | 'tree' | 'crane' | '
 
 /**
  * Who owns which `objectId`s, so colliders and anchors from different producers never clash:
- * buildings use their lot id, trees and countryside props start at TREES, street furniture at
- * FURNITURE; −1 is the ground, terrain and sea.
+ * buildings use their lot id, the city's trees start at TREES, street furniture at FURNITURE, the
+ * countryside's trees and props at COUNTRYSIDE; −1 is the ground, terrain and sea.
  */
-export const OBJECT_IDS = Object.freeze({ NONE: -1, BUILDINGS: 0, TREES: 1_000_000, FURNITURE: 2_000_000 });
+export const OBJECT_IDS = Object.freeze({ NONE: -1, BUILDINGS: 0, TREES: 1_000_000, FURNITURE: 2_000_000, COUNTRYSIDE: 3_000_000 });
 
 /** A point worth swinging from, read off the world's data rather than found by rays (DESIGN §5). */
 export interface AnchorFeature {

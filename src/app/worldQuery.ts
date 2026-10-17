@@ -6,7 +6,6 @@
  */
 import type * as THREE from 'three';
 import type { AnchorFeature } from '../contracts/world';
-import { OBJECT_IDS } from '../contracts/world';
 import { BELT_HALF_LATITUDE, GROUND_RADIUS } from '../world/chart';
 import { StaticWorldQuery, beltGroundRay, type GroundFunction } from '../world/physics/staticWorld';
 
@@ -17,13 +16,11 @@ export interface WorldParts {
 }
 
 export function buildWorldQuery(parts: WorldParts): StaticWorldQuery {
-  // The city's trees and the countryside's are both numbered from OBJECT_IDS.TREES: move the
-  // countryside's on past the city's, so the aim's "same object" checks never confuse two trees.
-  const base = OBJECT_IDS.TREES + parts.cityTrees.anchors.length;
-  const countryside = parts.planet.anchors.map((a, i) => ({ position: a.position, normal: a.normal, kind: a.kind, objectId: base + i }));
+  // Every producer numbers its objects in its own OBJECT_IDS range, so the aim's "same object"
+  // checks never confuse a city tree with a countryside one.
   return new StaticWorldQuery({
     colliders: [parts.buildings.colliders, ...parts.planet.colliders, parts.cityTrees.colliders],
-    anchors: [...parts.buildings.anchors, ...parts.cityTrees.anchors, ...countryside],
+    anchors: [...parts.buildings.anchors, ...parts.cityTrees.anchors, ...parts.planet.anchors],
     ground: parts.planet.ground,
     // Rays meet the city ground only within the belt, and the sea outside it; the terrain beyond
     // the belt is among the colliders.

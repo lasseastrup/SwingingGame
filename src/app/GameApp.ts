@@ -34,7 +34,7 @@ type Mode = FreeSwingMode | ChallengeMode;
 
 /** What lives as long as the app, whichever world is loaded. */
 export interface Views {
-  character?: CharacterView & { setNightGlow?(amount: number): void };
+  character?: CharacterView;
   effects?: EffectsView;
   audio?: AudioSystem;
 }

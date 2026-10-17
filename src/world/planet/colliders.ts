@@ -4,13 +4,14 @@
  */
 import * as THREE from 'three';
 import type { AnchorFeature } from '../../contracts/world';
+import { OBJECT_IDS } from '../../contracts/world';
 import { BELT_HALF_LATITUDE } from '../chart';
 import { SURFACE_KINDS } from '../physics/staticWorld';
 import type { PropKind, PropSet, SurfaceMesh } from '../../vendor/tinyplanet/planet/props';
 import type { PlanetScale } from './config';
 
-/** Object ids of the countryside's trees start here (buildings use their lot ids, far below). */
-export const TREE_OBJECT_ID_BASE = 1_000_000;
+/** Object ids of the countryside's trees start here, clear of the city's trees and furniture. */
+export const TREE_OBJECT_ID_BASE = OBJECT_IDS.COUNTRYSIDE;
 
 /**
  * Where on a tree model (height above its base, in model units: the models are about one unit
