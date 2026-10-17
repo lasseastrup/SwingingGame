@@ -72,8 +72,11 @@ function frame(dt: number): void {       // once per render frame
 target, up with the bank roll, vertical fov). `rig.startDiveIn(fromPose, seconds)` flies from the
 menu's orbit pose to the chase pose along a great circle (the radius drops late, so the path curves
 over the planet). The numbers are in `CAMERA` (camera.ts): 6.5–9 m back, 1.5–2.5 m up, fov 62–80°,
-8° bank, kicks on perfect releases and slingshots, pull-in at once on a raycast hit with a 4 m/s
-recovery, framing toward the active line's anchor (or the two offered markers), trauma shake.
+critically damped springs for yaw, pitch and speed, 6° bank, kicks on perfect releases and
+slingshots, wall avoidance that climbs over the hero or slides in (never inside a wall, never a
+pop; trees and furniture are passed through), trauma shake. It frames the hero, not the anchors
+(DESIGN §8). `node tools/camera/jank.mjs` measures its smoothness behind the bots on the real city;
+`node tools/camera/shots.mjs` takes frame sequences of five moves in the real game.
 
 ### Sandbox, bots and benchmark
 
