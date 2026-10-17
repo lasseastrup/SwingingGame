@@ -1,0 +1,100 @@
+/**
+ * What the countryside adds to the world query (DESIGN §5, §15.6): the terrain outside the belt as
+ * a collider, and the trees as anchor features. Both are in planet-local metres.
+ */
+import * as THREE from 'three';
+import type { AnchorFeature } from '../../contracts/world';
+import { BELT_HALF_LATITUDE } from '../chart';
+import { SURFACE_KINDS } from '../physics/staticWorld';
+import type { PropKind, PropSet, SurfaceMesh } from '../../vendor/tinyplanet/planet/props';
+import type { PlanetScale } from './config';
+
+/** Object ids of the countryside's trees start here (buildings use their lot ids, far below). */
+export const TREE_OBJECT_ID_BASE = 1_000_000;
+
+/**
+ * Where on a tree model (height above its base, in model units: the models are about one unit
+ * tall) a line attaches: the upper crown, where a swing would grab. Per kind and variant.
+ */
+const CROWN: Partial<Record<PropKind, readonly number[]>> = {
+  conifer: [0.78, 0.82],
+  broadleaf: [0.8, 0.88, 0.55],
+  jungle: [0.8, 0.85],
+  palm: [0.88, 0.95],
+};
+
+/**
+ * The terrain mesh outside the belt, as a collider in the StaticWorldQuery format: positions in
+ * metres, an index, objectId −1 and surface 'terrain'. The belt is the analytic city ground, and
+ * triangles wholly under the sea are left out (the hero runs on the water's surface). Full
+ * resolution, so the collider is exactly the drawn ground.
+ */
+export function terrainCollider(mesh: SurfaceMesh, scale: PlanetScale): THREE.BufferGeometry {
+  const P = mesh.positions;
+  const V = P.length / 3;
+  const I = mesh.indices ?? Uint32Array.from({ length: V }, (_, i) => i);
+  const M = scale.metresPerUnit;
+  const sinBelt = Math.sin(BELT_HALF_LATITUDE);
+  // A triangle with a vertex just below the sea surface still shapes the shore: keep a margin.
+  const seaCut = scale.seaRadius - 0.5 / M;
+  const outside = new Uint8Array(V);
+  const dry = new Uint8Array(V);
+  for (let v = 0; v < V; v++) {
+    const r = Math.hypot(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
+    outside[v] = Math.abs(P[v * 3 + 1] / r) > sinBelt - 1e-6 ? 1 : 0;
+    dry[v] = r >= seaCut ? 1 : 0;
+  }
+  const remap = new Int32Array(V).fill(-1);
+  const index: number[] = [];
+  let used = 0;
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t], b = I[t + 1], c = I[t + 2];
+    if (!(outside[a] | outside[b] | outside[c])) continue;
+    if (!(dry[a] | dry[b] | dry[c])) continue;
+    for (const v of [a, b, c]) {
+      if (remap[v] < 0) remap[v] = used++;
+      index.push(remap[v]);
+    }
+  }
+  const pos = new Float32Array(used * 3);
+  for (let v = 0; v < V; v++) {
+    const k = remap[v];
+    if (k < 0) continue;
+    pos[k * 3] = P[v * 3] * M;
+    pos[k * 3 + 1] = P[v * 3 + 1] * M;
+    pos[k * 3 + 2] = P[v * 3 + 2] * M;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('objectId', new THREE.BufferAttribute(new Float32Array(used).fill(-1), 1));
+  g.setAttribute('surface', new THREE.BufferAttribute(new Float32Array(used).fill(SURFACE_KINDS.indexOf('terrain')), 1));
+  g.setIndex(used > 65535 ? new THREE.BufferAttribute(Uint32Array.from(index), 1) : new THREE.BufferAttribute(Uint16Array.from(index), 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** Anchor features at the crowns of the countryside's trees (kind 'tree', normal along the trunk). */
+export function treeAnchors(sets: readonly PropSet[], scale: PlanetScale): AnchorFeature[] {
+  const M = scale.metresPerUnit;
+  const out: AnchorFeature[] = [];
+  let id = TREE_OBJECT_ID_BASE;
+  for (const set of sets) {
+    const crown = CROWN[set.kind];
+    if (!crown) continue;
+    for (let i = 0; i < set.count; i++) {
+      const h = set.scales[i] * crown[Math.min(crown.length - 1, set.variants[i])];
+      const ux = set.ups[i * 3], uy = set.ups[i * 3 + 1], uz = set.ups[i * 3 + 2];
+      out.push({
+        position: {
+          x: (set.positions[i * 3] + ux * h) * M,
+          y: (set.positions[i * 3 + 1] + uy * h) * M,
+          z: (set.positions[i * 3 + 2] + uz * h) * M,
+        },
+        normal: { x: ux, y: uy, z: uz },
+        kind: 'tree',
+        objectId: id++,
+      });
+    }
+  }
+  return out;
+}
