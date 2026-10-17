@@ -35,15 +35,28 @@ describe('objective arrow', () => {
     expect(placeArrow({ show: true, x: Number.NaN, y: 10, behind: false }, z, out).show).toBe(false);
   });
 
-  it('puts an objective straight behind at the bottom edge, pointing down', () => {
+  it('puts an objective straight behind at the bottom edge, pointing down, beside the hero', () => {
     for (const [w, h, ins] of VIEWS) {
       const z = arrowZones(w, h, ins);
       // Mirrored, a point behind and above lands below the middle; the arrow must not follow it up.
       const p = placeArrow(behind(z, 0, -80), z, out);
       expect(p.show).toBe(true);
       expect(p.angle).toBeCloseTo(Math.PI / 2, 5);
-      expect(p.x).toBeCloseTo(w / 2, 5);
+      expect(p.x).toBeCloseTo(w / 2 + G.heroClear, 5);
       expect(p.y).toBeCloseTo(h - ins.bottom - G.reach - G.gap, 5);
+      // Just to the left of dead behind, it stands on the left of the hero.
+      expect(placeArrow(behind(z, -0.02), z, out).x).toBeCloseTo(w / 2 - G.heroClear, 5);
+    }
+  });
+
+  it('never stands on the hero: the middle of the bottom edge stays clear', () => {
+    for (const [w, h, ins] of VIEWS) {
+      const z = arrowZones(w, h, ins);
+      for (let a = 0.2; a < Math.PI - 0.2; a += 0.01) {
+        for (const p of [placeArrow(front(z, a, 5000), z, out), placeArrow(behind(z, a - Math.PI / 2), z, out)]) {
+          if (p.y > h - ins.bottom - G.reach - G.gap - 1) expect(Math.abs(p.x - w / 2)).toBeGreaterThanOrEqual(G.heroClear - 1e-6);
+        }
+      }
     }
   });
 
@@ -116,11 +129,17 @@ describe('objective arrow', () => {
     const z = arrowZones(667, 375, INSET_PRESETS.notch);
     let prev = placeArrow(front(z, -Math.PI, 5000), z, newArrowPlacement());
     const p = newArrowPlacement();
+    let jumps = 0;
     for (let a = -Math.PI + 0.002; a < Math.PI; a += 0.002) {
       placeArrow(front(z, a, 5000), z, p);
-      // A step of 0.002 rad never moves it more than a few pixels, corners and cut-backs included.
-      expect(Math.hypot(p.x - prev.x, p.y - prev.y)).toBeLessThan(6);
+      // A step of 0.002 rad never moves it more than a few pixels, corners and cut-backs included,
+      // except once: across the hero, straight down.
+      if (Math.hypot(p.x - prev.x, p.y - prev.y) >= 6) {
+        jumps++;
+        expect(Math.abs(prev.x - p.x)).toBeCloseTo(2 * G.heroClear, 0);
+      }
       prev = { ...p };
     }
+    expect(jumps).toBe(1);
   });
 });

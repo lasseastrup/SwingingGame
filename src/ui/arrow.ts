@@ -14,7 +14,8 @@
  * has no meaningful projection (the app hands over its mirror image), so only its bearing counts:
  * straight behind puts the arrow at the bottom edge pointing down (turn round), and the further it
  * lies to one side, the further the arrow moves round toward that side's edge, which is the shorter
- * way to turn.
+ * way to turn. The middle of the bottom edge is the hero's (the camera frames them there), so the
+ * arrow stops beside them, on the objective's side.
  */
 import type { Insets } from './safeArea';
 
@@ -38,6 +39,8 @@ export const ARROW_GEOMETRY = Object.freeze({
   handClear: 84,
   /** A target this far inside the safe area is on screen: no arrow. */
   onScreen: 28,
+  /** On the bottom edge, the arrow's centre keeps this far from the middle, where the hero stands. */
+  heroClear: 66,
   /**
    * tan(vertical field of view / 2) assumed when reading a target behind the camera from its
    * mirrored projection. The camera's field of view runs from 62° to 80° (DESIGN §8); 70° is close
@@ -147,6 +150,10 @@ export function placeArrow(t: ArrowTarget, z: ArrowZones, out: ArrowPlacement): 
   out.x = z.cx + dx * d;
   out.y = z.cy + dy * d;
   out.angle = angle;
+  // Beside the hero, not on them: along the bottom edge the arrow stops short of the middle, on the
+  // side it points to (the right, for an objective dead behind).
+  const clear = ARROW_GEOMETRY.heroClear;
+  if (out.y >= z.bottom - 0.5 && Math.abs(out.x - z.cx) < clear) out.x = z.cx + (dx < -1e-6 ? -clear : clear);
   return out;
 }
 

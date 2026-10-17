@@ -97,7 +97,8 @@ ring count, the arrow's badge swells once; no flash).
 The objective arrow (`arrow.ts`, pure and tested) sits where a ray from the middle of the screen toward
 the objective meets a track inside the safe area: below the top row, cut back round the meter and the
 hand indicators. Behind the camera only the objective's bearing counts: straight behind is the bottom
-edge pointing down, and the arrow moves round toward the nearer side as the objective comes abeam.
+edge pointing down, and the arrow moves round toward the nearer side as the objective comes abeam. On
+the bottom edge it keeps to one side of the middle, where the camera frames the hero.
 
 A frame writes only transforms, opacity (via classes on state changes) and text, and only values
 that changed; it creates no elements and reads no layout. Flashes use the Web Animations API.
