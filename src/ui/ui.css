@@ -1059,6 +1059,20 @@
 /* ------------------------------------------------------------------------------------------- */
 /* Pause and results */
 
+.ps-pause {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 11px;
+  max-height: 100%;
+}
+
+.ps-pause__body {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+}
+
 .ps-pause__box {
   display: flex;
   flex-direction: column;
@@ -1079,6 +1093,74 @@
   font: 700 14px/1.2 var(--font-display);
   text-align: center;
   color: var(--text-2);
+}
+
+/* Free Swing's tallies, beside the buttons (DESIGN §11). */
+.ps-pause__stats {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: min(250px, 37vw);
+  padding: 12px 16px 12px 14px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(28, 38, 82, 0.86), rgba(14, 20, 46, 0.9));
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.1);
+}
+
+.ps-screen.has-stats .ps-pause__stats {
+  display: flex;
+}
+
+.ps-screen.has-stats .ps-pause__box {
+  width: min(300px, 37vw);
+}
+
+.ps-pause__kicker {
+  margin: 0 0 4px 2px;
+  font: 800 11px/1.2 var(--font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.ps-stat {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 34px;
+}
+
+.ps-stat + .ps-stat {
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.ps-stat__icon .ps-icon {
+  width: 19px;
+  height: 19px;
+  color: var(--teal-hi);
+}
+
+.ps-stat__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: 700 14px/1.2 var(--font-display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.ps-stat__value {
+  font: 900 19px/1 var(--font-display);
+  white-space: nowrap;
+}
+
+.ps-stat__value small {
+  margin-left: 4px;
+  font: 800 11px/1 var(--font-display);
+  letter-spacing: 0.06em;
+  color: var(--text-3);
 }
 
 .ps-pause__box .ps-btn {
@@ -1311,16 +1393,83 @@
   color: var(--coral-hi);
 }
 
+.ps-chip--progress .ps-icon {
+  color: var(--gold);
+}
+
+.ps-chip__icon {
+  display: contents;
+}
+
+/* What the progress chip counts ("gates", "perfect"), where the top row has room for it. */
+.ps-chip__label {
+  margin-left: 1px;
+  font: 850 10.5px/1 var(--font-display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* Free Swing's style points beside the sparks: quieter than the count it sits by. */
+.ps-chip--style {
+  gap: 5px;
+  height: 32px;
+  margin-top: 4px;
+  padding: 0 12px;
+  font-size: 15px;
+  background: rgba(8, 12, 30, 0.42);
+}
+
+.ps-chip--style small {
+  margin-left: 0;
+  font: 850 10px/1 var(--font-display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 .ps-chip--time b {
   min-width: 5.4ch;
 }
 
+/* The ring count and the note under it; the note sits outside the chip, which clips its paint. */
+.ps-chipwrap {
+  position: relative;
+}
+
+.ps-chip__missed {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  padding: 4px 9px 5px;
+  border-radius: 9px;
+  font: 850 12px/1 var(--font-display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--coral-hi);
+  background: rgba(8, 12, 30, 0.62);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 143, 118, 0.35);
+  opacity: 0;
+  transform: translate(-50%, 0);
+  pointer-events: none;
+}
+
 .ps-hud[data-mode='free'] .ps-chip--time,
-.ps-hud[data-mode='free'] .ps-chip--rings,
+.ps-hud[data-mode='free'] .ps-chipwrap,
+.ps-hud[data-mode='free'] .ps-chip--progress,
 .ps-hud[data-mode='challenge'] .ps-chip--sparks,
+.ps-hud[data-mode='challenge'] .ps-chip--style,
 .ps-hud[data-mode='none'] .ps-hud__mode,
-.ps-hud[data-rings='0'] .ps-chip--rings {
+.ps-hud[data-rings='0'] .ps-chipwrap,
+.ps-hud[data-progress='0'] .ps-chip--progress,
+.ps-hud[data-style='0'] .ps-chip--style {
   display: none;
+}
+
+@media (max-width: 760px) {
+  .ps-chip__label {
+    display: none;
+  }
 }
 
 .ps-hud__meter {
@@ -1720,14 +1869,15 @@
   filter: drop-shadow(0 0 4px rgba(255, 207, 63, 0.6));
 }
 
+/* The distance, on the badge's inner side (placed by the HUD opposite the pointer). */
 .ps-arrow__label {
   position: absolute;
-  top: 27px;
+  top: 0;
   left: 0;
   font: 850 12px/1 var(--font-display);
   white-space: nowrap;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
-  transform: translateX(-50%);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  transform: translate(0, 34px) translate(-50%, -50%);
 }
 
 /* A perfect release flashes the screen edge. */
@@ -1814,6 +1964,14 @@
   padding: 0 16px;
   font-size: 14px;
   pointer-events: none;
+  /* The HUD's dark glass, not the menus' quiet white: over a sunlit facade or the sky the quiet button's
+     white text all but vanished. */
+  background: rgba(8, 12, 30, 0.55);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.13);
+}
+
+.ps-tut__skip.is-pressed {
+  background: rgba(8, 12, 30, 0.72);
 }
 
 .ps-tut.is-active .ps-tut__skip {
@@ -1845,16 +2003,27 @@
   transform: none;
 }
 
+/*
+ * A side prompt sits over its thumb's indicator and stops short of the middle of the screen, where
+ * the camera frames the hero (centred, in the lower third): never closer than --hero-clear to the
+ * centre line, whatever the phone's width and safe areas.
+ */
+.ps-tut {
+  --hero-clear: 52px;
+}
+
 .ps-tut[data-side='left'] .ps-tut__prompt {
   --c: var(--left-lo);
   bottom: calc(var(--sa-b) + 108px);
   left: calc(var(--sa-l) + 18px);
+  max-width: min(400px, calc(50vw - var(--sa-l) - 18px - var(--hero-clear)));
 }
 
 .ps-tut[data-side='right'] .ps-tut__prompt {
   --c: var(--right-lo);
   right: calc(var(--sa-r) + 18px);
   bottom: calc(var(--sa-b) + 108px);
+  max-width: min(400px, calc(50vw - var(--sa-r) - 18px - var(--hero-clear)));
 }
 
 .ps-tut[data-side='both'] .ps-tut__prompt {
@@ -1931,12 +2100,42 @@
 
 .ps-tut__text {
   font: 850 18px/1.15 var(--font-display);
+  text-wrap: balance;
 }
 
 .ps-tut__hint {
   margin-top: 3px;
   font: 500 13.5px/1.25 var(--font-body);
   color: var(--text-2);
+  text-wrap: balance;
+}
+
+/* Small phones (iPhone SE and mini in landscape): a tighter prompt, so the side ones keep to one or two lines. */
+@media (max-width: 760px), (max-height: 380px) {
+  .ps-tut__prompt {
+    gap: 10px;
+    padding: 9px 14px 9px 9px;
+    border-radius: 18px;
+  }
+
+  .ps-tut__icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+  }
+
+  .ps-tut__icon .ps-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .ps-tut__text {
+    font-size: 16px;
+  }
+
+  .ps-tut__hint {
+    font-size: 12.5px;
+  }
 }
 
 .ps-tut__praise {

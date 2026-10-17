@@ -358,6 +358,7 @@ export class BuildingLod {
       g.setAttribute('position', new THREE.BufferAttribute(shell.pos, 3));
       g.setAttribute('normal', new THREE.BufferAttribute(shell.nrm, 3, true));
       g.setAttribute('color', new THREE.BufferAttribute(shell.col, 3, true));
+      g.setAttribute('aWin', new THREE.BufferAttribute(shell.win, 1));
       g.setIndex(new THREE.BufferAttribute(shell.idx, 1));
       g.computeBoundingSphere();
       const mesh = new THREE.Mesh(g, this.material);
@@ -371,7 +372,7 @@ export class BuildingLod {
       mesh.receiveShadow = true;
       this.shells.add(mesh);
       if (o.renderer) this.preUpload(o.renderer, mesh, camera);
-      const b = shell.pos.byteLength + shell.nrm.byteLength + shell.col.byteLength + shell.idx.byteLength;
+      const b = shell.pos.byteLength + shell.nrm.byteLength + shell.col.byteLength + shell.win.byteLength + shell.idx.byteLength;
       this.res[index][lod] = { mesh, used: this.frameNo, bytes: b, tris: shell.tris };
       this.stats.resident[lod]++;
       this.stats.uploaded++;
@@ -394,6 +395,7 @@ export class BuildingLod {
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(9), 3, true));
     g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(9), 3, true));
+    g.setAttribute('aWin', new THREE.BufferAttribute(new Float32Array(3), 1));
     g.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2]), 1));
     const dummy = new THREE.Mesh(g, this.material);
     renderer.compile(dummy, camera);

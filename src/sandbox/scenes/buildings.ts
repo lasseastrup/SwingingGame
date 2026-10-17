@@ -6,9 +6,11 @@
  *   &lod=0|1|2       show every building at that LOD (default: by size on screen, as in the game)
  *   &view=corner|street|top|close|far|needle|crane|tower   the opening camera (default corner)
  *   &worker=0        build on the main thread instead of the buildings worker
+ *   &night=<0..1>    light the windows as at that much night (0 day, 1 full night), the sky and sun dimmed to match
  *   &inspect         orbit controls
  *
- * Hooks: view(name), focus(building, distance?, height fraction?, side?), lod(n | null), stats(), settled().
+ * Hooks: view(name), focus(building, distance?, height fraction?, side?), lod(n | null), night(n | null), stats(),
+ * settled().
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
@@ -18,6 +20,7 @@ import { CIRCUMFERENCE } from '../../world/chart';
 import { STANDIN_STREET_COUNT, buildPlaceholderWorld } from '../../world/placeholder';
 import { generateCityBuildings } from '../../world/buildings/city';
 import { chartPoint, standInWithLandmarks, sunAt, upAt } from '../../world/buildings/sandbox';
+import { windowUniforms } from '../../world/buildings/windows';
 
 const SPACING = CIRCUMFERENCE / STANDIN_STREET_COUNT;
 
@@ -71,6 +74,17 @@ export default async function buildings(ctx: SandboxContext): Promise<void> {
   ctx.camera.far = 8000;
   ctx.camera.updateProjectionMatrix();
   ctx.scene.background = new THREE.Color(0x9ec3ea);
+  // Night for the window lights: the stand-in has no planet to tell day from night, so it is forced, and the
+  // sun, fill and sky dimmed with it.
+  const day = { sun: lights.sun.intensity, fill: lights.fill.intensity, sky: new THREE.Color(0x9ec3ea), dark: new THREE.Color(0x0b1226) };
+  const setNight = (n: number | null) => {
+    windowUniforms.uWindowNight.value = n === null ? -1 : n;
+    const k = n === null ? 0 : n;
+    lights.sun.intensity = day.sun * (1 - 0.97 * k);
+    lights.fill.intensity = day.fill * (1 - 0.88 * k);
+    (ctx.scene.background as THREE.Color).copy(day.sky).lerp(day.dark, k);
+  };
+  if (ctx.params.has('night')) setNight(Number(ctx.params.get('night')));
 
   const tall = Math.max(...city.records.map((r) => r.bounds.y1));
   // Eyes stay over the streets: the crossing is at (xs, 0); the street runs north-south, the avenue east-west.
@@ -109,6 +123,7 @@ export default async function buildings(ctx: SandboxContext): Promise<void> {
   ctx.hook('focus', (i: number, dist?: number, at?: number, side?: number) => focus(i, dist, at, side));
   ctx.hook('view', (name: string) => views[name]?.());
   ctx.hook('lod', (n: 0 | 1 | 2 | null) => void (city.lod.opts.force = n));
+  ctx.hook('night', (n: number | null) => setNight(n));
   ctx.hook('stats', () => ({ ...city.lod.stats, residentMB: +(city.lod.residentBytes() / 1048576).toFixed(2) }));
   ctx.hook('settled', () => city.lod.settled());
 

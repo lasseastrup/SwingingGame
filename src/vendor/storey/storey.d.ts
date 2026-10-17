@@ -134,6 +134,10 @@ export interface StoreyHost {
   buildings: StoreyBuilding[];
   /** LOD1 with flat walls and window panes 3 cm proud of them (the Unity port's lean shell), not cut openings. */
   flatShell: boolean;
+  /** LOD2: the window seed (16 bits) of the facade run on edge `i` of building `idx` from storey `k0`; 0 for none. */
+  windowSeed(b: StoreyBuilding, idx: number, i: number, k0: number): number;
+  /** LOD0/LOD1: the light tag of the window in bay `j` of edge `i` on storey `k` of building `idx`; 0 for none. */
+  windowTag(b: StoreyBuilding, idx: number, k: number, i: number, j: number): number;
 }
 export const host: StoreyHost;
 
@@ -165,6 +169,10 @@ export class GB {
   n: number[];
   c: number[];
   i: number[];
+  /** Per vertex: the window light tag it was written with (`host.windowTag`; 0 for none). */
+  wl: number[];
+  /** The tag the next vertices get. */
+  WL: number;
   tag: number;
   lean: boolean;
   solids: unknown[] | null;
@@ -204,6 +212,8 @@ export interface Lod2Arrays {
   fac2: Float32Array;
   /** Per vertex: the run's parameter slot. */
   slot: Float32Array;
+  /** Per vertex: the facade run's window seed (`host.windowSeed`; 0 where there are no windows). */
+  win: Uint16Array;
   idx: Uint32Array;
   tag: number;
   count: number;
@@ -291,7 +301,7 @@ export function edgeInfo(Wp: number[][], i: number, ccw: boolean): { a: number[]
 export function corners(fp: XZ[], ccw: boolean): { sg: number; t: number }[];
 export function miter(cor: { sg: number; t: number }[], i: number, L: number): { S: { s: number; k: number }; E: { s: number; k: number } };
 export function facadeSpan(m: { S: { s: number; k: number }; E: { s: number; k: number } }, L: number): [number, number];
-export function facadeOps(b: StoreyBuilding, k: number, i: number, L: number, uS: number, uE: number): { u0: number; u1: number; y0: number; y1: number; door?: boolean; full?: boolean }[];
+export function facadeOps(b: StoreyBuilding, k: number, i: number, L: number, uS: number, uE: number): { u0: number; u1: number; y0: number; y1: number; door?: boolean; full?: boolean; j?: number }[];
 export function bayLayout(st: StoreyStyle, uS: number, uE: number): { n: number; bay: number };
 export function winSpec(kind: string, h: number, st: StoreyStyle): { sp: number; w?: number; full?: number; y0: number; y1: number } | null;
 export function groundKind(st: StoreyStyle): string;

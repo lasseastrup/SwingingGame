@@ -51,6 +51,12 @@ export function formatDelta(seconds: number): string {
   return `${sign}${Math.floor(cs / 100)}.${pad2(cs % 100)}`;
 }
 
+/** A tally (style points, laps) in whole numbers, thin spaces between thousands: `12 480`. */
+export function formatCount(n: number): string {
+  const v = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  return v < 1000 ? String(v) : String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2009');
+}
+
 /** 0–1 as a whole percentage. */
 export function formatPercent(fraction: number): string {
   const f = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;

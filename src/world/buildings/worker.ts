@@ -26,7 +26,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
     } else if (m.type === 'shell') {
       const plan = plans.get(m.index);
       const s = plan ? buildShell(plan, m.index, m.lod, m.flat) : null;
-      post({ type: 'shell', index: m.index, lod: m.lod, shell: s }, s ? [s.pos.buffer, s.nrm.buffer, s.col.buffer, s.idx.buffer] : []);
+      post({ type: 'shell', index: m.index, lod: m.lod, shell: s }, s ? [s.pos.buffer, s.nrm.buffer, s.col.buffer, s.win.buffer, s.idx.buffer] : []);
     }
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? `${err.message}\n${err.stack}` : String(err), request: m.type === 'shell' ? { index: m.index, lod: m.lod } : null });
