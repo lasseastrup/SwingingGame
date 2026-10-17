@@ -5,11 +5,12 @@
  *   are drawn, so a foot never floats over or sinks into what the player sees;
  * - the sea wherever that terrain lies under water.
  *
- * Pure data and maths, no rendering: it runs in Node tests and bots. Queries allocate nothing.
+ * Pure data and maths, no rendering: it runs in Node tests and bots. Queries allocate nothing
+ * (`hypot3` is `Math.hypot` to the last bit, without the array V8 allocates for every call).
  */
 import type { GroundSample, Vec3 } from '../../contracts/world';
 import { BELT_HALF_LATITUDE, GROUND_RADIUS } from '../chart';
-import type { GroundFunction } from '../physics/staticWorld';
+import { hypot3, type GroundFunction } from '../physics/staticWorld';
 import { locatorFor, type SurfaceMesh, type TriangleLocator } from '../../vendor/tinyplanet/planet/props';
 import type { PlanetScale } from './config';
 
@@ -36,7 +37,7 @@ export class PlanetSurface {
 
   /** The ground or sea along the radial line through `p` (the contract's GroundFunction). */
   readonly ground: GroundFunction = (p: Vec3, out: GroundSample): GroundSample => {
-    const r = Math.hypot(p.x, p.y, p.z);
+    const r = hypot3(p.x, p.y, p.z);
     const dx = r > 0 ? p.x / r : 0;
     const dy = r > 0 ? p.y / r : 1;
     const dz = r > 0 ? p.z / r : 0;
@@ -71,10 +72,10 @@ export class PlanetSurface {
       const nx = N[ia * 3] * wa + N[ib * 3] * wb + N[ic * 3] * wc;
       const ny = N[ia * 3 + 1] * wa + N[ib * 3 + 1] * wb + N[ic * 3 + 1] * wc;
       const nz = N[ia * 3 + 2] * wa + N[ib * 3 + 2] * wb + N[ic * 3 + 2] * wc;
-      const nl = Math.hypot(nx, ny, nz) || 1;
+      const nl = hypot3(nx, ny, nz) || 1;
       setV(normal, nx / nl, ny / nl, nz / nl);
     }
-    return Math.hypot(x, y, z) * this.M;
+    return hypot3(x, y, z) * this.M;
   }
 
   /** Terrain height (terrain units, the mesh's data.x) under a unit direction. */

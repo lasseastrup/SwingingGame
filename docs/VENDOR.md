@@ -75,6 +75,9 @@ Rules:
     (sunTransmittance, and the haze's glow in the atmosphere pass); white leaves both as upstream.
   - `PlanetView.update()` no longer forces a matrix update of the whole subtree, so a static scene
     graph under the planet (the game's city, matrixAutoUpdate off) is not recomputed every frame.
+  - **No garbage in the ground lookup** (`planet/props.ts`). `TriangleLocator.locate` picks the
+    direction's components without building an array per call (the game's ground lookup runs it
+    every simulation step outside the belt); the same arithmetic on the same numbers.
   - **Fewer triangles** (`render/PlanetView.ts`). The ocean gets its own index with only the
     triangles that reach down to the sea (it redrew the whole terrain mesh and discarded most of it;
     on the game's planet that is mostly land and city). `setPropsVisible()` hides the props for a
