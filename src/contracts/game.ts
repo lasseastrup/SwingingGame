@@ -264,6 +264,7 @@ export type GameEvent =
   // gameplay (modes)
   | { type: 'collect'; kind: 'spark'; id: number; count: number; total: number }
   | { type: 'ringPassed'; index: number; total: number }
+  | { type: 'ringMissed'; index: number }
   | { type: 'challengeStart'; id: string }
   | { type: 'challengeEnd'; id: string; time: number; medal: Medal | null; best: boolean }
   // interface

@@ -1,0 +1,43 @@
+/**
+ * The real city as the simulation sees it, built headless (tools and tests): the layout, every
+ * building's collider and anchors, the street trees, and the city ground as a sphere. The planet's
+ * terrain and countryside are left out: inside the belt the ground is the sphere, and no course
+ * leaves the belt.
+ */
+import type { CityLayout } from '../../contracts/city';
+import type { WorldQuery } from '../../contracts/world';
+import { GROUND_RADIUS } from '../../world/chart';
+import { generateCityBuildingsSync } from '../../world/buildings/city';
+import { generateCityPlan } from '../../world/layout/index';
+import { StaticWorldQuery, sphereGround } from '../../world/physics/staticWorld';
+import { buildCityRoads, treeAnchors, treeColliders } from '../../world/roads/index';
+
+export interface HeadlessCity {
+  seed: number;
+  layout: CityLayout;
+  query: WorldQuery;
+  /** Milliseconds to build the layout, the buildings, the roads' trees and the query. */
+  timings: { layout: number; buildings: number; roads: number; query: number };
+}
+
+export function buildHeadlessCity(seed: number): HeadlessCity {
+  const t0 = now();
+  const plan = generateCityPlan(seed);
+  const t1 = now();
+  const buildings = generateCityBuildingsSync(plan.layout);
+  const t2 = now();
+  const roads = buildCityRoads(plan);
+  const t3 = now();
+  const query = new StaticWorldQuery({
+    colliders: [buildings.colliders, treeColliders(roads.furniture.trees)],
+    anchors: [...buildings.anchors, ...treeAnchors(roads.furniture.trees)],
+    ground: sphereGround(GROUND_RADIUS),
+    groundSphereRadius: GROUND_RADIUS,
+  });
+  const t4 = now();
+  return { seed, layout: plan.layout, query, timings: { layout: t1 - t0, buildings: t2 - t1, roads: t3 - t2, query: t4 - t3 } };
+}
+
+function now(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
