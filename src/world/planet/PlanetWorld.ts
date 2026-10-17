@@ -57,7 +57,6 @@ import { gameQuality, type GameQuality } from '../../render/quality';
 import { effectiveHeightScale, type PlanetParams } from '../../vendor/tinyplanet/planet/params';
 import { createHeightField, type HeightAt } from '../../vendor/tinyplanet/planet/heightField';
 import type { MeshData } from '../../vendor/tinyplanet/planet/generator';
-import type { GenResponse } from '../../vendor/tinyplanet/planet/protocol';
 import { adoptLocator } from '../../vendor/tinyplanet/planet/props';
 import { PlanetView } from '../../vendor/tinyplanet/render/PlanetView';
 import { PostFX } from '../../vendor/tinyplanet/render/PostFX';
@@ -65,7 +64,8 @@ import { SpaceBackground } from '../../vendor/tinyplanet/render/SpaceBackground'
 import { CASCADE_LAYER, SHADOW_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
 import { terrainCollider, treeAnchors } from './colliders';
 import { DEFAULT_PLANET_SEED, PROP_EXCLUSION_LATITUDE, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
-import { generatePlanet, planetRequest } from './generate';
+import { generatePlanet, planetRequest, type PlanetResponse } from './generate';
+import { PatchedMesh } from './patchedMesh';
 import { PlanetSurface } from './surface';
 
 export { SHADOW_LAYER, CASCADE_LAYER };
@@ -160,6 +160,8 @@ export interface PlanetStats {
   /** Draw calls and triangles of the last main pass (the scene into PostFX's target: what is on screen). */
   mainCalls: number;
   mainTriangles: number;
+  /** Worker time spent cutting the terrain and the sea into render patches (ms). */
+  patchMs: number;
 }
 
 export class PlanetWorld {
@@ -188,7 +190,11 @@ export class PlanetWorld {
     shadowMapDraws: 0,
     mainCalls: 0,
     mainTriangles: 0,
+    patchMs: 0,
   };
+  /** The terrain and the sea drawn patch by patch (null until built, or without patches). */
+  terrainPatches: PatchedMesh | null = null;
+  oceanPatches: PatchedMesh | null = null;
 
   private quality: GameQuality;
   /** The camera of the frame being rendered, and the renderer's counters when its main pass began. */
@@ -240,7 +246,19 @@ export class PlanetWorld {
     // The main pass's own draws and triangles (the shadow passes render this scene too, with their
     // own cameras): two counter reads a frame, for the harness and the ?stats=1 overlay.
     this.scene.onBeforeRender = (renderer, _scene, camera) => {
-      if (camera !== this.mainCamera) return;
+      if (camera !== this.mainCamera) {
+        // A shadow pass: the near cascade draws the terrain patches in its own box, the
+        // planet-wide map (drawn once per sun position) all of them.
+        const cascade = camera.layers.isEnabled(CASCADE_LAYER) && !camera.layers.isEnabled(SHADOW_LAYER);
+        if (cascade) this.terrainPatches?.cull(camera, null);
+        else this.terrainPatches?.all();
+        return;
+      }
+      // The main view: patches in the frustum and above the horizon of the sea's sphere (nothing
+      // that can hide a patch lies below it but water, which is drawn and hides what is under it).
+      const horizon = this.scale.seaRadius - 0.5 / this.metresPerUnit;
+      this.terrainPatches?.cull(camera, horizon);
+      this.oceanPatches?.cull(camera, horizon);
       this.mainStart.calls = renderer.info.render.calls;
       this.mainStart.triangles = renderer.info.render.triangles;
     };
@@ -263,7 +281,7 @@ export class PlanetWorld {
   }
 
   /** Use a generated response (from build(), or generatePlanetSync() in tests and tools). */
-  install(p: PlanetParams, res: GenResponse): void {
+  install(p: PlanetParams, res: PlanetResponse): void {
     if (!res.terrain) throw new Error('PlanetWorld: no terrain in the response');
     const t1 = performance.now();
     this.params = p;
@@ -280,6 +298,11 @@ export class PlanetWorld {
     if (res.moons) view.setMoons(res.moons, false);
     if (res.props) view.setProps(res.props);
     view.setSunDirection(this.sun);
+    // Draw the terrain and the sea patch by patch (the view has just made their geometries; the
+    // sea's has its own index once the sea level is applied).
+    this.terrainPatches = res.patches ? new PatchedMesh(view.terrain, res.patches.terrain) : null;
+    this.oceanPatches = res.patches?.ocean && view.ocean.geometry !== view.terrain.geometry ? new PatchedMesh(view.ocean, res.patches.ocean, 3000, 6) : null;
+    this.stats.patchMs = res.patches?.ms ?? 0;
     this.space.setSun(this.sun, new THREE.Color(1, 0.95, 0.88), p.sunIntensity);
 
     // The worker built the surface lookup for the props already: adopt it rather than rebuild it.

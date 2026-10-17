@@ -35,7 +35,7 @@ export function buildWorldSync(seed: number): SyncWorld {
     return ms;
   };
   const params = gamePlanetParams(seed);
-  const res = generatePlanetSync(planetRequest(params));
+  const res = generatePlanetSync(planetRequest(params, { patches: false }));
   if (!res.terrain) throw new Error('buildWorldSync: no terrain');
   const scale = planetScale(params);
   const surface = new PlanetSurface(res.terrain.mesh, scale);
