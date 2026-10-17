@@ -11,7 +11,7 @@ import type { Vec3, WorldQuery } from '../../contracts/world';
 import { newRayHit } from '../../contracts/world';
 import { AimAssist, type AimState } from '../../sim/aim';
 import { tuningFor } from '../../sim/tuning';
-import { chartToLocal, localToChart } from '../chart';
+import { localToChart } from '../chart';
 import { avenueZs, chartDirection, districtSpan, groundPlacement } from './route';
 import { roofAt } from './sparks';
 import type { Placement } from './types';
@@ -142,9 +142,4 @@ function openAhead(query: WorldQuery, spot: Placement, distance: number): boolea
   const r = Math.hypot(p.x, p.y, p.z);
   const from = { x: p.x * (1 + 1 / r), y: p.y * (1 + 1 / r), z: p.z * (1 + 1 / r) };
   return !query.raycast(from, spot.heading, distance, hit);
-}
-
-/** A chart point `h` metres up, planet-local (for callers that place things by the chart). */
-export function chartPoint(x: number, h: number, z: number): Vec3 {
-  return chartToLocal(x, h, z, { x: 0, y: 0, z: 0 });
 }

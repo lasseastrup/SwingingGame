@@ -116,10 +116,6 @@ export function districtSpan(layout: CityLayout, id: DistrictId): { x0: number; 
   return d ? { x0: d.x0, x1: d.x1 } : { x0: 0, x1: 0 };
 }
 
-export function streetById(layout: CityLayout, id: string): StreetLine | undefined {
-  return layout.streets.find((s) => s.id === id);
-}
-
 /** The width of the road at a street line, kerb to kerb (m); the avenue's when unknown. */
 export function kerbWidth(layout: CityLayout, kind: StreetLine['kind']): number {
   return layout.streets.find((s) => s.kind === kind)?.width ?? 14.8;

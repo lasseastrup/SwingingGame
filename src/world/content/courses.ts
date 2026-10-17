@@ -18,7 +18,7 @@
 import type { CityLayout, Point2 } from '../../contracts/city';
 import type { Vec3, WorldQuery } from '../../contracts/world';
 import { newAnchorFeature, newRayHit } from '../../contracts/world';
-import { CIRCUMFERENCE, GROUND_RADIUS, chartToLocal, frameAt, localToChart, newFrame } from '../chart';
+import { CIRCUMFERENCE, GROUND_RADIUS, chartToLocal, localToChart } from '../chart';
 import {
   avenueZs,
   chartDirection,
@@ -34,7 +34,7 @@ import {
   toLocal,
   type ChartRoute,
 } from './route';
-import type { Course, FlowCourse, Gate, LapCourse, Placement, Ring, RingCourse, SummitCourse } from './types';
+import type { Course, FlowCourse, Gate, LapCourse, Ring, RingCourse, SummitCourse } from './types';
 
 /** Path points are at most this far apart (chart metres). */
 const PATH_STEP = 5;
@@ -531,22 +531,4 @@ function flowCourse(layout: CityLayout, id: string, goal: FlowCourse['goal']): F
   const local = toLocal(densify(route, PATH_STEP));
   const along = cumulative(local);
   return { id, kind: 'flow', start: groundPlacement(x0, zs[2], 1, 0), path: local, length: along[along.length - 1], goal };
-}
-
-/** The placement of the course's start, as a chart point (for tests and tools). */
-export function startChart(p: Placement): { x: number; z: number } {
-  const c = localToChart(p.position.x, p.position.y, p.position.z, { x: 0, y: 0, z: 0 });
-  return { x: c.x, z: c.z };
-}
-
-/** Up at a planet-local point. */
-export function upAt(p: Vec3): Vec3 {
-  const r = Math.hypot(p.x, p.y, p.z);
-  return { x: p.x / r, y: p.y / r, z: p.z / r };
-}
-
-/** The chart frame at a point (for views that orient things along the ground). */
-export function frameAtLocal(p: Vec3): ReturnType<typeof newFrame> {
-  const c = localToChart(p.x, p.y, p.z, { x: 0, y: 0, z: 0 });
-  return frameAt(c.x, c.z, newFrame());
 }
