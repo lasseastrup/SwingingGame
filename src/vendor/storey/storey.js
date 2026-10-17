@@ -45,6 +45,7 @@ export const host = {
   params: null,                       // the ParamTable LOD2 writes its parameter rows into
   seq: 1,                             // the page's state.seq (ids of the test city's buildings)
   buildings: [],                      // the page's state.buildings (the test city keeps clear of the hand-made ones)
+  flatShell: false,                   // LOD1 with flat walls and proud panes (the Unity port's lean shell) instead of cut ones
 };
 const nearRecs = (x, z, rad) => host.nearRecs(x, z, rad);   // SWING: the page's bgrid lookup, passed in
 const bById = id => host.bById(id);                          // SWING: the page's building index, passed in
@@ -1080,9 +1081,9 @@ function* lod1Steps(b, idx){
       for(const pc of wallPieces(b,k,i,L,m)){
         if(pc.kind==='skip') continue;
         const party=pc.kind==='party', ops = party ? [] : all.filter(o=>o.u0>=pc.lo && o.u1<=pc.hi);
-        wallPanel(op,a,u,w,{S:pc.S,E:pc.E},0,T,y,h,ops,party?pc.r.pInner:C.wall,C.wall,{inner:false, revealFrom:T*0.45, threshold:k===0});
+        wallPanel(op,a,u,w,{S:pc.S,E:pc.E},0,T,y,h,host.flatShell ? ops.filter(o=>o.door) : ops,party?pc.r.pInner:C.wall,C.wall,{inner:false, revealFrom:T*0.45, threshold:k===0});   // SWING: host.flatShell: the Unity port's lean LOD1 (Lod1.cs): plain windows are panes on a flat wall, not holes in it
         for(const o of ops){
-          pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,T*0.45,o.door?C.door:C.glassDark,false);
+          pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,host.flatShell && !o.door ? T+0.03 : T*0.45,o.door?C.door:C.glassDark,false);   // SWING: host.flatShell: a window pane 3 cm proud of the flat wall (Lod1.cs PaneProud)
           if(o.door) op.obox(a,u,w,o.u0-0.35,o.u1+0.35,y+o.y1+0.1,y+o.y1+0.24,T,T+1.1,C.trim,C.trim,SK.IN);
         }
         if(!party) pieceStrips(op,b,k,a,u,w,m,pc,ops,y,h,N,C);

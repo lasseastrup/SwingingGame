@@ -29,7 +29,7 @@ export const DISTRICT_PALETTES: Record<BuiltDistrict, Partial<Record<PresetName,
       wall: ['#C3CCD0', '#AEB9C1', '#D5DADF', '#8E9EAB', '#B9C4CF', '#9FB0BC'],
       trim: ['#33414A', '#22303A', '#4A5864', '#2C3A40', '#5B6670'],
       roof: ['#7F888D', '#6B7378', '#8A9095'],
-      glass: ['#79A9C4', '#5E8FB0', '#6C9DB5', '#4F7F9F', '#7FB2C2', '#5A8C9C'],
+      glass: ['#79A9C4', '#6A9BBA', '#6C9DB5', '#6E9CB8', '#7FB2C2', '#689AA8'],
     },
     concrete: {
       wall: ['#B8B4AB', '#A9AAA6', '#C9C6BF', '#9DA3A6', '#BFC3C4'],
@@ -244,7 +244,7 @@ export function recipeFor(district: BuiltDistrict, storeyRange: [number, number]
       const st = districtStyle(district, preset, rng);
       if (rng.chance(0.25)) windows(st, preset === 'brick' ? 'tall' : 'punched', between(rng, 1.0, 1.3), between(rng, 2.2, 2.8));
       st.ground = rng.chance(0.8) ? 'storefront' : 'match';
-      st.details = { ac: rng.int(20, 45), vents: 12 };
+      st.details = { ac: rng.int(10, 25), vents: 12 };
       st.bands = rng.chance(0.8);
       r.style = st;
       r.groundHeight = between(rng, 3.6, 4.2);
@@ -289,7 +289,7 @@ export function recipeFor(district: BuiltDistrict, storeyRange: [number, number]
       if (preset === 'concrete' && rng.chance(0.6)) windows(st, 'punched', between(rng, 1.3, 1.7), between(rng, 2.6, 3.0));
       if (preset === 'stucco' && rng.chance(0.4)) windows(st, 'punched', between(rng, 1.1, 1.4), between(rng, 2.4, 2.8));
       st.ground = rng.chance(0.4) ? 'storefront' : 'match';
-      st.details = { ac: rng.int(15, 35), vents: 12 };
+      st.details = { ac: rng.int(8, 20), vents: 12 };
       r.style = st;
       r.groundHeight = between(rng, 3.6, 4.2);
       r.floorHeight = between(rng, 2.9, 3.15);
@@ -313,7 +313,7 @@ export function needleRecipe(rng: Rng): Recipe {
   const st = districtStyle('downtown', 'glass', rng);
   st.wall = '#D5DADF';
   st.trim = '#22303A';
-  st.glass = '#5E8FB0';
+  st.glass = '#6A9BBA';
   st.bay = 1.6;
   st.ground = 'storefront';
   st.details = { ac: 0, vents: 0 };

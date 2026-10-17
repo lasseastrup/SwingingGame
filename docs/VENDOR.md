@@ -59,6 +59,9 @@ Rules:
     the generator calls retries a failed operation with the other polygons nudged by 0.1–10 µm. Operations that
     succeed are untouched, so the golden tests still pass. Upstream has the same bug;
   - LOD0 uses the lean geometry builder (`new GB(tag, true)`): no per-vertex cutaway data;
+  - `host.flatShell` (off by default, so the golden tests see Storey's own LOD1): the Unity port's lean LOD1
+    (`Runtime/Generate/Lod1.cs`): a storey's wall is cut for its doors only, and each plain window is a pane
+    3 cm proud of the flat wall instead of a hole with reveals (two places in `lod1Steps`);
   - LOD2's parameter rows go into a `ParamTable` object its owner uploads, instead of the page's global
     `paramArr`/`paramTex` (`slotWrite`, `freeSlots`);
   - `resetCaches()` empties the page's memo caches (`CC`, `partyMemo`, `terraceRoofMemo`, which the page

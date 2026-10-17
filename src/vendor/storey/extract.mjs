@@ -128,6 +128,18 @@ const patches = [
     why: "the page's state.buildings, passed in (host)",
   },
   {
+    name: 'flat-wall shells: walls cut for doors only',
+    find: 'wallPanel(op,a,u,w,{S:pc.S,E:pc.E},0,T,y,h,ops,party?pc.r.pInner:C.wall,C.wall,{inner:false, revealFrom:T*0.45, threshold:k===0});',
+    replace: 'wallPanel(op,a,u,w,{S:pc.S,E:pc.E},0,T,y,h,host.flatShell ? ops.filter(o=>o.door) : ops,party?pc.r.pInner:C.wall,C.wall,{inner:false, revealFrom:T*0.45, threshold:k===0});',
+    why: "host.flatShell: the Unity port's lean LOD1 (Lod1.cs): plain windows are panes on a flat wall, not holes in it",
+  },
+  {
+    name: 'flat-wall shells: panes stand proud of the wall',
+    find: 'pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,T*0.45,o.door?C.door:C.glassDark,false);',
+    replace: 'pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,host.flatShell && !o.door ? T+0.03 : T*0.45,o.door?C.door:C.glassDark,false);',
+    why: 'host.flatShell: a window pane 3 cm proud of the flat wall (Lod1.cs PaneProud)',
+  },
+  {
     name: "leave out the editor's detail tool",
     from: "// the editor's detail tool at a facade hit",
     to: 'return {d:{kind, k, edge:ed.i, t:u/L, y:+y.toFixed(2)}, box:box(u, floorBase(b,k)+y, floorBase(b,k)+y+spec.h, spec.w, spec.d)};\n}\n',
@@ -208,6 +220,7 @@ export const host = {
   params: null,                       // the ParamTable LOD2 writes its parameter rows into
   seq: 1,                             // the page's state.seq (ids of the test city's buildings)
   buildings: [],                      // the page's state.buildings (the test city keeps clear of the hand-made ones)
+  flatShell: false,                   // LOD1 with flat walls and proud panes (the Unity port's lean shell) instead of cut ones
 };
 const nearRecs = (x, z, rad) => host.nearRecs(x, z, rad);   // SWING: the page's bgrid lookup, passed in
 const bById = id => host.bById(id);                          // SWING: the page's building index, passed in

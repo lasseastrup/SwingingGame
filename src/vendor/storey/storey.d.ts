@@ -132,6 +132,8 @@ export interface StoreyHost {
   params: ParamTable | null;
   seq: number;
   buildings: StoreyBuilding[];
+  /** LOD1 with flat walls and window panes 3 cm proud of them (the Unity port's lean shell), not cut openings. */
+  flatShell: boolean;
 }
 export const host: StoreyHost;
 

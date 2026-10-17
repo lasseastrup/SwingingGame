@@ -198,8 +198,15 @@ function makeBuilding(lot: Lot, frame: LotFrame, r: Recipe, margin: number, rng:
     interior: false,
   };
   if (r.roof !== 'flat') {
+    // A pitched roof over a wide block would rise higher than its storeys: keep the rise to under half the
+    // building's height (3.5–7 m) by lowering the pitch, as real wide roofs are lower.
+    const height = r.groundHeight + (r.storeys - 1) * r.floorHeight;
+    const maxRise = Math.min(7, Math.max(3.5, 0.45 * height));
+    const halfWidth = minWidth(footprint) / 2;
+    const pitch = r.pitch ?? 30;
+    const capped = (Math.atan(maxRise / Math.max(1, halfWidth)) * 180) / Math.PI;
     b.style.roofType = r.roof;
-    b.style.pitch = r.pitch;
+    b.style.pitch = r.roof === 'shed' ? pitch : Math.round(Math.max(12, Math.min(pitch, capped)));
     b.style.eave = r.eave;
   }
   addSetbacks(b, r);

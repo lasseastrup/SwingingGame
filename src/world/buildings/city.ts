@@ -147,8 +147,8 @@ class WorkerShellSource implements ShellSource {
       }
     };
   }
-  request(index: number, lod: 0 | 1): void {
-    this.worker.postMessage({ type: 'shell', index, lod } satisfies ToWorker);
+  request(index: number, lod: 0 | 1, flat: boolean): void {
+    this.worker.postMessage({ type: 'shell', index, lod, flat } satisfies ToWorker);
   }
   dispose(): void {
     this.worker.terminate();
@@ -158,11 +158,11 @@ class WorkerShellSource implements ShellSource {
 /** Shells built on this thread, a storey at a time within a per-frame budget (no worker: tests, tools). */
 export class InlineShellSource implements ShellSource {
   onShell: ShellSource['onShell'] = null;
-  private readonly queue: [number, 0 | 1][] = [];
+  private readonly queue: [number, 0 | 1, boolean][] = [];
   private job: { index: number; lod: 0 | 1; it: Generator<void, ShellArrays | null> } | null = null;
   constructor(private readonly plans: LotPlan[]) {}
-  request(index: number, lod: 0 | 1): void {
-    this.queue.push([index, lod]);
+  request(index: number, lod: 0 | 1, flat: boolean): void {
+    this.queue.push([index, lod, flat]);
   }
   pump(budgetMs: number): void {
     const t0 = performance.now();
@@ -170,7 +170,7 @@ export class InlineShellSource implements ShellSource {
       if (!this.job) {
         const next = this.queue.shift();
         if (!next) return;
-        this.job = { index: next[0], lod: next[1], it: shellJob(this.plans[next[0]], next[0], next[1]) };
+        this.job = { index: next[0], lod: next[1], it: shellJob(this.plans[next[0]], next[0], next[1], next[2]) };
       }
       const r = this.job.it.next();
       if (r.done) {

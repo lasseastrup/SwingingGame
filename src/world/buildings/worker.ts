@@ -7,7 +7,7 @@ import { buildCityData, transferables } from './massing';
 import { buildShell } from './shell';
 import type { LotPlan } from './lot';
 
-export type ToWorker = { type: 'city'; lots: Lot[] } | { type: 'shell'; index: number; lod: 0 | 1 };
+export type ToWorker = { type: 'city'; lots: Lot[] } | { type: 'shell'; index: number; lod: 0 | 1; flat: boolean };
 
 let plans: LotPlan[] = [];
 
@@ -21,7 +21,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
       plans = r.plans;
       post({ type: 'city', data: r.data }, transferables(r.data));
     } else if (m.type === 'shell') {
-      const s = plans[m.index] ? buildShell(plans[m.index], m.index, m.lod) : null;
+      const s = plans[m.index] ? buildShell(plans[m.index], m.index, m.lod, m.flat) : null;
       post({ type: 'shell', index: m.index, lod: m.lod, shell: s }, s ? [s.pos.buffer, s.nrm.buffer, s.col.buffer, s.idx.buffer] : []);
     }
   } catch (err) {

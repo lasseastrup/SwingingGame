@@ -22,8 +22,8 @@ import type { ShellArrays } from './shell';
 
 /** Where shells come from: the buildings worker, or a builder on the main thread (tests, tools). */
 export interface ShellSource {
-  /** Ask for building `index`'s shell (lod 1) or full detail (lod 0); the answer comes through `onShell`. */
-  request(index: number, lod: 0 | 1): void;
+  /** Ask for building `index`'s shell (lod 1, flat-walled or cut) or full detail (lod 0); the answer comes through `onShell`. */
+  request(index: number, lod: 0 | 1, flat: boolean): void;
   onShell: ((shell: ShellArrays | null, index: number, lod: 0 | 1) => void) | null;
   /** Main-thread sources build here, within `budgetMs`; worker sources ignore it. */
   pump?(budgetMs: number): void;
@@ -31,8 +31,10 @@ export interface ShellSource {
 }
 
 export interface BuildingLodOptions {
-  /** Device pixels per metre at a building's nearest point from which it shows its shell. Default 5. */
+  /** Device pixels per metre at a building's nearest point from which it shows its shell. Default 8. */
   shellPx?: number;
+  /** Shells with flat walls and panes standing on them (default), or with every window cut out (Storey's own LOD1). */
+  flatShells?: boolean;
   /** …and its full detail (LOD0, High quality). Default Infinity: off. */
   detailPx?: number;
   /** Hysteresis on both thresholds (fraction). Default 0.12. */
@@ -52,6 +54,12 @@ export interface BuildingLodOptions {
   horizonRadius?: number;
   /** Show every building at this LOD (sandboxes). */
   force?: 0 | 1 | 2 | null;
+  /**
+   * With a renderer, a new mesh's buffers are uploaded to the GPU as it is made (drawn with an empty draw range
+   * into a 1×1 target, as Storey's page does), so the upload falls inside `update()` and its budget, not in a
+   * later render.
+   */
+  renderer?: THREE.WebGLRenderer | null;
 }
 
 export interface BuildingLodStats {
@@ -98,7 +106,7 @@ export class BuildingLod {
     shells: 0,
   };
   readonly shells = new THREE.Group();
-  readonly opts: Required<Omit<BuildingLodOptions, 'force'>> & { force: 0 | 1 | 2 | null };
+  readonly opts: Required<Omit<BuildingLodOptions, 'force' | 'renderer'>> & { force: 0 | 1 | 2 | null; renderer: THREE.WebGLRenderer | null };
 
   private readonly n: number;
   private readonly shown: Int8Array;
@@ -131,7 +139,8 @@ export class BuildingLod {
     opts: BuildingLodOptions = {},
   ) {
     this.opts = {
-      shellPx: opts.shellPx ?? 5,
+      shellPx: opts.shellPx ?? 8,
+      flatShells: opts.flatShells ?? true,
       detailPx: opts.detailPx ?? Infinity,
       hysteresis: opts.hysteresis ?? 0.12,
       maxShells: opts.maxShells ?? 48,
@@ -142,6 +151,7 @@ export class BuildingLod {
       inlineBudgetMs: opts.inlineBudgetMs ?? 3,
       horizonRadius: opts.horizonRadius ?? GROUND_RADIUS - 2,
       force: opts.force ?? null,
+      renderer: opts.renderer ?? null,
     };
     const n = (this.n = records.length);
     this.shown = new Int8Array(n).fill(2);
@@ -204,7 +214,7 @@ export class BuildingLod {
     // Beyond this distance nothing can show more than its massing.
     const shellRange = o.force !== null && o.force < 2 ? Infinity : pxm / (o.shellPx * (1 - h));
 
-    this.uploads();
+    this.uploads(camera);
     if (this.source.pump) this.source.pump(o.inlineBudgetMs);
 
     st.cellsDrawn = st.cellsHorizon = st.cellsFrustum = 0;
@@ -250,7 +260,7 @@ export class BuildingLod {
       if (this.pending.size >= o.inFlight) break;
       if (this.pending.has(k)) continue;
       this.pending.add(k);
-      this.source.request(k >> 1, (k & 1) as 0 | 1);
+      this.source.request(k >> 1, (k & 1) as 0 | 1, o.flatShells);
     }
     st.pending = this.pending.size;
     this.evict(1, o.maxShells);
@@ -333,7 +343,7 @@ export class BuildingLod {
   }
 
   /** Turn arrived shells into meshes, within the per-frame budget. */
-  private uploads(): void {
+  private uploads(camera: THREE.Camera): void {
     const o = this.opts;
     let made = 0;
     let bytes = 0;
@@ -358,12 +368,38 @@ export class BuildingLod {
       mesh.castShadow = false; // the massing casts for every building (DESIGN §15.7, shadow proxies)
       mesh.receiveShadow = true;
       this.shells.add(mesh);
+      if (o.renderer) this.preUpload(o.renderer, mesh, camera);
       const b = shell.pos.byteLength + shell.nrm.byteLength + shell.col.byteLength + shell.idx.byteLength;
       this.res[index][lod] = { mesh, used: this.frameNo, bytes: b, tris: shell.tris };
       this.stats.resident[lod]++;
       this.stats.uploaded++;
       made++;
       bytes += b;
+    }
+  }
+
+  private uploadTarget: THREE.WebGLRenderTarget | null = null;
+
+  private preUpload(renderer: THREE.WebGLRenderer, mesh: THREE.Mesh, camera: THREE.Camera): void {
+    const g = mesh.geometry;
+    const count = g.drawRange.count;
+    const target = renderer.getRenderTarget();
+    const autoClear = renderer.autoClear;
+    this.uploadTarget ??= new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    g.drawRange.count = 0;
+    mesh.visible = true;
+    mesh.frustumCulled = false;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(this.uploadTarget);
+    try {
+      mesh.updateMatrixWorld();
+      renderer.render(mesh, camera);
+    } finally {
+      renderer.setRenderTarget(target);
+      renderer.autoClear = autoClear;
+      g.drawRange.count = count;
+      mesh.visible = false;
+      mesh.frustumCulled = true;
     }
   }
 
@@ -416,6 +452,7 @@ export class BuildingLod {
     }
     this.root.remove(this.shells);
     this.material.dispose();
+    this.uploadTarget?.dispose();
     this.source.dispose();
   }
 }

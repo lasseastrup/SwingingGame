@@ -4,7 +4,7 @@
  * positions, Int8 normals, Uint8 linear colours, 16-bit indices where they fit (DESIGN §15.7). Runs in the
  * buildings worker; the main thread only uploads.
  */
-import { lod0Steps, lod1Steps, partyMemo, type GB } from '../../vendor/storey/storey.js';
+import { host, lod0Steps, lod1Steps, partyMemo, type GB } from '../../vendor/storey/storey.js';
 import type { LotPlan } from './lot';
 
 export interface ShellArrays {
@@ -19,27 +19,42 @@ export interface ShellArrays {
   ms: number;
 }
 
-/** Build a shell (lod 1) or full detail (lod 0). Null for a lot with no Storey building (a crane). */
-export function buildShell(plan: LotPlan, index: number, lod: 0 | 1): ShellArrays | null {
-  const it = shellJob(plan, index, lod);
+/**
+ * Build a shell (lod 1) or full detail (lod 0). Null for a lot with no Storey building (a crane). A flat shell
+ * (the default) draws plain windows as panes on a flat wall instead of cutting them out: a fifth of the
+ * triangles, and since the massing's shader paints the same windows in the same places, the switch between the
+ * two stays quiet.
+ */
+export function buildShell(plan: LotPlan, index: number, lod: 0 | 1, flat = true): ShellArrays | null {
+  const it = shellJob(plan, index, lod, flat);
   let r = it.next();
   while (!r.done) r = it.next();
   return r.value;
 }
 
 /** The same, a storey at a time: each `next()` builds one storey, the last returns the arrays. */
-export function* shellJob(plan: LotPlan, index: number, lod: 0 | 1): Generator<void, ShellArrays | null> {
+export function* shellJob(plan: LotPlan, index: number, lod: 0 | 1, flat = true): Generator<void, ShellArrays | null> {
   const b = plan.building;
   if (!b) return null;
   let ms = 0;
   let t = performance.now();
   const it = lod === 0 ? lod0Steps(b, index) : lod1Steps(b, index);
-  let r = it.next();
+  // The switch is module state: set it around every step, since another job may run between steps.
+  const step = () => {
+    const was = host.flatShell;
+    host.flatShell = flat;
+    try {
+      return it.next();
+    } finally {
+      host.flatShell = was;
+    }
+  };
+  let r = step();
   while (!r.done) {
     ms += performance.now() - t;
     yield;
     t = performance.now();
-    r = it.next();
+    r = step();
   }
   partyMemo.delete(b.id);
   const op: GB = r.value.op;
