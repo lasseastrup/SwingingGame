@@ -195,6 +195,8 @@ export class PlanetView {
   atmoScaleRayleigh = 0.26;
   atmoScaleMie = 0.11;
   skyLightScale = 1;
+  /** SWING: how far the sky light leans from white towards the sky colour (upstream 0.55). */
+  skyLightTint = 0.55;
   /** Frames since the shadow map was drawn, and the sun direction it was drawn for. */
 
   /** Prop models, meshes and contact shadows keyed by "kind:variant". */
@@ -692,7 +694,7 @@ export class PlanetView {
     // Daylight from the sky dome (tinted by the scattering colour); airless worlds keep a little fill.
     u.uSkyLight.value
       .setRGB(1, 1, 1)
-      .lerp(new THREE.Color(p.cSky), 0.55)
+      .lerp(new THREE.Color(p.cSky), this.skyLightTint) // SWING: was 0.55
       .multiplyScalar((0.05 + 0.24 * atmoAmbient) * p.sunIntensity * this.skyLightScale); // SWING: skyLightScale
     this.propMat.uniforms.uWind.value = 0.008 + 0.022 * p.cloudSpeed;
 

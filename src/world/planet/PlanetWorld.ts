@@ -112,6 +112,8 @@ export interface PlanetLook {
   mieScale: number;
   /** Multiplier on the sky light (shade, and surfaces facing away from the sun). */
   skyLight: number;
+  /** How far the sky light leans from white towards the sky's colour (Tiny Planet: 0.55). */
+  skyTint: number;
   /** Atmosphere brightness seen from space (Tiny Planet's 3.4) and from the ground. */
   atmosphereSpace: number;
   atmosphereGround: number;
@@ -130,6 +132,7 @@ export const DEFAULT_LOOK: PlanetLook = {
   rayleighScale: 0.42,
   mieScale: 0.11,
   skyLight: 1.7,
+  skyTint: 0.35,
   atmosphereSpace: 3.4,
   atmosphereGround: 14,
   mieGround: 0.5,
@@ -215,6 +218,7 @@ export class PlanetWorld {
     this.view.atmoScaleRayleigh = this.look.rayleighScale;
     this.view.atmoScaleMie = this.look.mieScale;
     this.view.skyLightScale = this.look.skyLight;
+    this.view.skyLightTint = this.look.skyTint;
     this.view.uniforms.uNightLight.value.setRGB(...this.look.nightLight);
     this.view.uniforms.uSunsetTint.value.setRGB(...this.look.sunsetTint);
     this.bounce.value = this.look.bounce;

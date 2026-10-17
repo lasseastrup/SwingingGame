@@ -66,7 +66,8 @@ Rules:
     is jittered per pixel (thick atmosphere, few steps: rings otherwise); `setLook()` takes the haze
     (Mie) share of the intensity, so the sky can be brightened from the ground without blowing out
     the glow round the sun. `PlanetView.atmoScaleRayleigh`/`atmoScaleMie` (scale heights as
-    fractions of the atmosphere, upstream 0.26/0.11) and `skyLightScale`. The terrain's
+    fractions of the atmosphere, upstream 0.26/0.11), `skyLightScale` and `skyLightTint` (how far
+    the sky light leans towards the sky colour, upstream 0.55). The terrain's
     `uFineDetail` (`PlanetView.fineDetail`) adds metre-scale ground detail at street level.
   - **Light at the ends of the day** (`render/shaders/common.ts` and the terrain, prop, ocean and
     cloud materials). `uNightLight`/`nightLight()`: a cool fill on the night side, added to each
