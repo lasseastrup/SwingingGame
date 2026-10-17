@@ -62,10 +62,13 @@ export interface HudInfo {
    * is then mirrored, and the arrow flips it back). `distance` in metres, 0 to hide the label.
    */
   target: { show: boolean; x: number; y: number; behind: boolean; distance: number };
+  /** The slingshot cooldown's full length (s): the indicators' ring fills over it. Default 3 (DESIGN §3.6). */
+  slingshotCooldown: number;
 }
 
 export function newHudInfo(): HudInfo {
   return {
+    slingshotCooldown: 3,
     mode: 'free',
     sparks: 0,
     sparksTotal: 0,

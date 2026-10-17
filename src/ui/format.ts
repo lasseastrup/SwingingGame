@@ -30,8 +30,8 @@ export function formatTime(seconds: number): string {
 }
 
 /**
- * A short time for medal thresholds and summaries: `1:15`, `48.5`, `1:02.25`, trailing zero
- * centiseconds dropped.
+ * A short time for medal thresholds and summaries: `1:15`, `0:48.5`, `1:02.25`, trailing zero
+ * centiseconds dropped. Always with minutes, so a bare number is never mistaken for a count.
  */
 export function formatTimeShort(seconds: number): string {
   if (Number.isNaN(seconds) || seconds === Infinity) return '–';
@@ -40,7 +40,7 @@ export function formatTimeShort(seconds: number): string {
   const s = Math.floor((cs % 6000) / 100);
   const c = cs % 100;
   const frac = c === 0 ? '' : c % 10 === 0 ? `.${c / 10}` : `.${pad2(c)}`;
-  return m > 0 ? `${m}:${pad2(s)}${frac}` : `${s}${frac}`;
+  return `${m}:${pad2(s)}${frac}`;
 }
 
 /** A signed difference in seconds against a reference time: `+1.23`, `−0.40`. */

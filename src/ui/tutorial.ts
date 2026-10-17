@@ -33,6 +33,11 @@ export interface TutorialStep {
   celebrate?: boolean | (() => boolean);
   /** The prompt stays up at least this long before it can be done (s), so it is read. Default 0.6. */
   minTime?: number;
+  /**
+   * Move on without praise after this long (s), for a step the surroundings may not allow (turning
+   * needs a place with nothing to swing from). Default: wait for ever.
+   */
+  timeout?: number;
 }
 
 export type TutorialPhase = 'idle' | 'prompt' | 'praise' | 'done';
@@ -98,6 +103,11 @@ export class TutorialMachine {
         } else {
           this.held = 0;
         }
+      }
+      if (!this.satisfied && step.timeout !== undefined && this.stepTime >= step.timeout) {
+        if (this.index + 1 < this.steps.length) this.enter(this.index + 1);
+        else this.finish(false);
+        return;
       }
       if (this.satisfied && this.stepTime >= (step.minTime ?? 0.6)) {
         this.phase = 'praise';

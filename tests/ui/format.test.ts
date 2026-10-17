@@ -58,9 +58,9 @@ describe('race clock', () => {
 
   it('has a short form for medal thresholds', () => {
     expect(formatTimeShort(75)).toBe('1:15');
-    expect(formatTimeShort(48.5)).toBe('48.5');
+    expect(formatTimeShort(48.5)).toBe('0:48.5');
     expect(formatTimeShort(62.25)).toBe('1:02.25');
-    expect(formatTimeShort(9)).toBe('9');
+    expect(formatTimeShort(9)).toBe('0:09');
     expect(formatTimeShort(Number.NaN)).toBe('–');
   });
 

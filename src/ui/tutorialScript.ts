@@ -94,12 +94,14 @@ export function standardTutorial(src: TutorialSource): TutorialStep[] {
       side: 'both',
       icon: 'turn',
       text: 'On the ground, hold a side to turn',
-      hint: 'Land on a street or a roof first',
+      hint: 'With nothing to swing from, holding a side steers',
       check: () => {
         const s = src.snapshot();
         return s.mode === 'running' && (src.held('left') || src.held('right'));
       },
       hold: 0.5,
+      // In the middle of the city a press lifts off on a line instead, so do not wait for ever.
+      timeout: 15,
       praise: "You're ready!",
       celebrate: true,
     },

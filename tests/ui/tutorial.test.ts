@@ -64,6 +64,26 @@ describe('TutorialMachine', () => {
     expect(m.phase).toBe('praise');
   });
 
+  it('moves on quietly after a step times out', () => {
+    const finished: boolean[] = [];
+    const m = new TutorialMachine(
+      [
+        { id: 'a', side: 'both', icon: 'turn', text: 'a', check: () => false, timeout: 2 },
+        { id: 'b', side: 'both', icon: 'turn', text: 'b', check: () => false, timeout: 1 },
+      ],
+      { onFinish: (s) => finished.push(s) },
+    );
+    m.start();
+    run(m, 1.9);
+    expect(m.step?.id).toBe('a');
+    run(m, 0.2);
+    expect(m.step?.id).toBe('b');
+    expect(m.phase).toBe('prompt');
+    run(m, 1.1);
+    expect(m.phase).toBe('done');
+    expect(finished).toEqual([false]);
+  });
+
   it('ignores events outside a prompt', () => {
     const m = new TutorialMachine([{ id: 'z', side: 'both', icon: 'tap', text: 'z', onEvent: (e) => e.type === 'zip', minTime: 0 }]);
     m.event({ type: 'zip', hand: 'left' }); // before start
