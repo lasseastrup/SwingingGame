@@ -82,7 +82,10 @@ export interface WorldRuntime {
   applySettings(s: Settings): void;
   /** Where play starts now (a mode's start): the time-of-day setting is about its longitude. */
   setStart(p: Vec3): void;
+  /** Switch to a quality tier (once its shaders are compiled: the current tier draws until then). */
   setQuality(q: GameQuality): void;
+  /** Compile every shader program the world now draws with, without stalling a frame. */
+  precompile(camera: THREE.Camera): Promise<void>;
   /** The WebGL context came back after being lost (iOS under memory pressure). */
   onContextRestored(): void;
   /** Load timings and the latest frame's numbers, for the harness. */

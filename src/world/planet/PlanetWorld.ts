@@ -592,14 +592,63 @@ export class PlanetWorld {
     if (this.built) this.installLighting();
   }
 
-  private installLighting(): void {
-    setPlanetLighting({ uniforms: this.lightingUniforms, defines: { ...this.quality.planet.defines } });
+  private installLighting(defines = this.quality.planet.defines): void {
+    setPlanetLighting({ uniforms: this.lightingUniforms, defines: { ...defines } });
   }
 
   /** The tier's per-fragment counts, as the shared shaders read them (uniforms: no new programs). */
   private applyCounts(): void {
     this.view.uniforms.uSunSteps.value = this.quality.sunSteps;
     this.view.uniforms.uShadowTaps.value = this.quality.shadowTaps;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Compiling ahead
+
+  /**
+   * Compile the shader programs quality `q` draws with while the current quality keeps drawing, so
+   * that `setQuality(q)` then compiles nothing (a tier switch would otherwise compile every program
+   * of the city and the planet in one frame: seconds in software, a long hitch on a phone). Every
+   * material in the scene, for the main pass's target, and PostFX's atmosphere; then the current
+   * quality's state again. Resolves when the driver reports the programs ready.
+   */
+  async prepareQuality(renderer: THREE.WebGLRenderer, camera: THREE.Camera, q: GameQuality): Promise<void> {
+    if (!this.built) return;
+    const programs: unknown[] = [];
+    const post = this.prepare(renderer);
+    try {
+      this.view.setDefines(q.planet.defines);
+      this.installLighting(q.planet.defines);
+      programs.push(...this.compile(renderer, camera, this.scene));
+      programs.push(...post.precompile(camera));
+    } finally {
+      this.view.setDefines(this.quality.planet.defines);
+      this.installLighting();
+    }
+    await programsReady(renderer, programs);
+  }
+
+  /**
+   * Compile the programs `object`'s materials need for the main pass (the city's parts, before they
+   * are first drawn) and resolve when they are ready.
+   */
+  async compileObject(renderer: THREE.WebGLRenderer, camera: THREE.Camera, object: THREE.Object3D): Promise<void> {
+    if (!this.built) return;
+    this.prepare(renderer);
+    await programsReady(renderer, this.compile(renderer, camera, object));
+  }
+
+  private compile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, object: THREE.Object3D): unknown[] {
+    const target = renderer.getRenderTarget();
+    try {
+      // The scene pass draws into PostFX's target: linear output, no tone mapping (another variant
+      // than the canvas's).
+      renderer.setRenderTarget(this.post!.sceneTarget);
+      const materials = renderer.compile(object, camera, this.scene);
+      return [...materials].map((m) => (renderer.properties.get(m) as { currentProgram?: unknown }).currentProgram);
+    } finally {
+      renderer.setRenderTarget(target);
+    }
   }
 
   /**
@@ -651,4 +700,22 @@ export class PlanetWorld {
     this.colliders = [];
     this.built = false;
   }
+}
+
+/**
+ * Wait until the driver has compiled and linked these programs (three's `isReady`, which asks
+ * KHR_parallel_shader_compile; without the extension it answers at once, and the first draw with a
+ * program finishes its compile), or at most `timeoutMs`.
+ */
+function programsReady(renderer: THREE.WebGLRenderer, programs: unknown[], timeoutMs = 10000): Promise<void> {
+  const list = programs.filter((p): p is { isReady(): boolean } => !!p && typeof (p as { isReady?: unknown }).isReady === 'function');
+  const parallel = renderer.extensions.has('KHR_parallel_shader_compile');
+  const t0 = performance.now();
+  return new Promise((resolve) => {
+    const check = () => {
+      if (!parallel || list.every((p) => p.isReady()) || performance.now() - t0 > timeoutMs) resolve();
+      else setTimeout(check, 16);
+    };
+    check();
+  });
 }

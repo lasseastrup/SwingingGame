@@ -287,6 +287,40 @@ export class PostFX {
     (this.finalMat.uniforms.uResolution.value as THREE.Vector2).set(this.width, this.height);
   }
 
+  /** SWING: the target the scene is drawn into (the game compiles shaders for it ahead of use). */
+  get sceneTarget(): THREE.WebGLRenderTarget {
+    return this.sceneRT;
+  }
+
+  /**
+   * SWING: compile the atmosphere pass and the bloom's passes ahead of their first use (the bloom
+   * is off on the lowest quality: switching up would compile it); returns their programs, for the
+   * game to wait on.
+   */
+  precompile(camera: THREE.Camera): unknown[] {
+    const r = this.renderer;
+    const target = r.getRenderTarget();
+    try {
+      r.setRenderTarget(this.hdrRT);
+      r.compile((this.atmoQuad as unknown as { _mesh: THREE.Mesh })._mesh, camera);
+      const programs = [(r.properties.get(this.atmoMat) as { currentProgram?: unknown }).currentProgram];
+      // The bloom's passes too (the same on every tier, but off on the lowest).
+      const b = this.bloom as unknown as { _fsQuad: { material: THREE.Material; _mesh: THREE.Mesh }; materialHighPassFilter: THREE.Material; separableBlurMaterials: THREE.Material[]; compositeMaterial: THREE.Material; blendMaterial?: THREE.Material; copyMaterial?: THREE.Material };
+      const quad = b._fsQuad;
+      const before = quad.material;
+      for (const m of [b.materialHighPassFilter, ...b.separableBlurMaterials, b.compositeMaterial, b.blendMaterial ?? b.copyMaterial]) {
+        if (!m) continue;
+        quad.material = m;
+        r.compile(quad._mesh, camera);
+        programs.push((r.properties.get(m) as { currentProgram?: unknown }).currentProgram);
+      }
+      quad.material = before;
+      return programs;
+    } finally {
+      r.setRenderTarget(target);
+    }
+  }
+
   setLook(bloomStrength: number, atmosphereIntensity: number, mieScale = 1): void {
     this.bloom.strength = bloomStrength;
     this.bloom.enabled = bloomStrength > 0.001;

@@ -92,6 +92,11 @@ Rules:
     draw (the game skips them while the countryside is below the horizon), and
     `setTerrainInCascade()` keeps the terrain out of the near cascade when its hills are too far
     to shadow it.
+  - **Compiling ahead** (`render/PlanetView.ts`, `render/PostFX.ts`). `PlanetView.setDefines()` is
+    `setQuality()`'s define half alone (no shadow-map changes); `PostFX.sceneTarget`, and
+    `PostFX.precompile(camera)` compiles the atmosphere pass and the bloom's passes ahead of their
+    first use (the bloom is off on the lowest quality) and returns their programs. The game compiles
+    a quality's programs, and the city's as it arrives, while the current frame keeps drawing.
   - **Props by distance** (`render/propGeometry.ts`, `render/PlanetView.ts`). `propGeometryFar(kind,
     variant)`: a far level of detail from the same builder (each conifer tier a five-sided cone, a
     crown one low blob, a three-sided trunk; same parts, ambient occlusion and sway), null for

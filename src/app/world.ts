@@ -190,6 +190,10 @@ export class GameWorld implements WorldRuntime {
   private parkBoxes: [number, number, number, number][] = [];
   private timeOfDay: TimeOfDay;
   private quality: GameQuality;
+  /** A tier being compiled, to switch to when it is ready. */
+  private wantQuality: GameQuality | null = null;
+  /** The camera of the last frame (shaders are compiled ahead with it). */
+  private camera: THREE.PerspectiveCamera | null = null;
   private staticShadowsPending = true;
   private disposed = false;
   /** The longitude the time-of-day setting is about: the start district's, then the spawn's. */
@@ -293,7 +297,7 @@ export class GameWorld implements WorldRuntime {
     t.buildingsWorker = city.stats.ms;
     t.buildingsWall = city.stats.wallMs;
     this.buildings = city;
-    this.gameGroup.add(city.group);
+    this.reveal(city.group);
     this.staticShadowsPending = true;
     this.finish('buildings');
     const roads = await roadsDone;
@@ -368,7 +372,8 @@ export class GameWorld implements WorldRuntime {
         if (s) this.cullables.push({ object: mesh, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, kind, chunk, hidden: false });
       }
     }
-    this.gameGroup.add(roads.group, furniture.group);
+    this.reveal(roads.group);
+    this.reveal(furniture.group);
     this.staticShadowsPending = true;
     t.roadViews = performance.now() - r0;
     this.finish('roads');
@@ -430,6 +435,7 @@ export class GameWorld implements WorldRuntime {
   // Frame
 
   update(dt: number, camera: THREE.PerspectiveCamera, pose: CameraPose, focus: Vec3 | null): void {
+    this.camera = camera;
     const p = this.planet;
     if (focus) this.focus.set(focus.x, focus.y, focus.z);
     p.setShadowFocus(focus);
@@ -601,12 +607,54 @@ export class GameWorld implements WorldRuntime {
     this.furniture?.updateLighting(this.planet.sunDirection);
   }
 
+  /**
+   * Switch to a quality tier once its shader programs are compiled (`PlanetWorld.prepareQuality`):
+   * until then the current tier keeps drawing, so neither a change in Settings nor Auto's drop to a
+   * lower tier stalls a frame on compiling the whole city's shaders.
+   */
   setQuality(q: GameQuality): void {
-    if (q.tier === this.quality.tier && q === this.quality) return;
+    if (q === this.quality || q === this.wantQuality) return;
+    this.wantQuality = q;
+    const camera = this.camera;
+    if (!camera || !this.planet.ready) {
+      this.applyQuality(q);
+      return;
+    }
+    void this.planet.prepareQuality(this.renderer, camera, q).then(() => {
+      if (!this.disposed && this.wantQuality === q) this.applyQuality(q);
+    });
+  }
+
+  private applyQuality(q: GameQuality): void {
+    this.wantQuality = null;
+    if (q === this.quality) return;
     this.quality = q;
     this.planet.setQuality(q);
     this.staticShadowsPending = true;
     if (this.buildings) this.buildings.lod.opts.detailPx = q.tier === 'high' ? 24 : Infinity;
+  }
+
+  /** Compile every program the world draws with now, while drawing goes on (the shell's warm-up). */
+  precompile(camera: THREE.Camera): Promise<void> {
+    return this.planet.prepareQuality(this.renderer, camera, this.quality);
+  }
+
+  /**
+   * Put a part of the city in the scene once its materials' programs are compiled, so its first
+   * frame does not compile them (the menu keeps turning while the city arrives).
+   */
+  private reveal(object: THREE.Object3D): void {
+    object.visible = false;
+    this.gameGroup.add(object);
+    const camera = this.camera;
+    const show = () => {
+      if (this.disposed) return;
+      object.visible = true;
+      // The planet-wide shadow map was drawn without it.
+      this.staticShadowsPending = true;
+    };
+    if (!camera || !this.planet.ready) show();
+    else this.planet.compileObject(this.renderer, camera, object).then(show, show);
   }
 
   onContextRestored(): void {

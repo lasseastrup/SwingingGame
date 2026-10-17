@@ -264,6 +264,10 @@ export class GameApp {
     // Its start is the shell's spawn (the same roof as content.freeSpawn, but facing east along the avenues).
     this.freeSwing = createFreeSwing(content, this.ui.progress.get(), { spawn: playable.spawn });
     this.setMode(this.freeSwing);
+    // Compile what play draws (the hero, effects, markers, sparks) while the menu keeps turning,
+    // then draw it once under the menu for the buffers.
+    await world.precompile(this.camera);
+    if (token !== this.loadToken) return;
     this.warmUp();
     this.hooks.playable = true;
     this.hooks.info.playableAt ??= performance.now();

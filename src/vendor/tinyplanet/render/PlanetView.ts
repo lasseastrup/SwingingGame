@@ -469,11 +469,16 @@ export class PlanetView {
   }
 
   setQuality(quality: QualityDefines): void {
+    this.setDefines(quality); // SWING: split out, for compiling a tier ahead of switching to it
+    this.configureShadows(quality);
+  }
+
+  /** SWING: the quality's shader defines on every material, without touching the shadow maps. */
+  setDefines(quality: QualityDefines): void {
     for (const m of [this.terrainMat, this.oceanMat, this.moonMat, this.cloudMat, this.cirrusMat, this.ringBackMat, this.ringFrontMat, this.propMat, this.puffMat]) {
       Object.assign(m.defines, quality);
       m.needsUpdate = true;
     }
-    this.configureShadows(quality);
   }
 
   private configureShadows(quality: QualityDefines): void {
