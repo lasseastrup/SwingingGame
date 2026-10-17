@@ -132,6 +132,9 @@ export class GameApp {
   };
   private readonly hudInfo = newHudInfo();
   private readonly objective = new THREE.Vector3();
+  /** The container's CSS size at the last resize (reading it every frame could force a layout). */
+  private viewWidth = 1;
+  private viewHeight = 1;
   private readonly eventLog: GameEvent[] = [];
   private readonly frameMs: number[] = [];
   private readonly profile: FrameProfile = { total: 0, sim: 0, views: 0, world: 0, other: 0, render: 0, calls: 0, triangles: 0 };
@@ -303,9 +306,12 @@ export class GameApp {
     world.applyCamera(this.camera, this.chase, 'street');
     this.poseEffects(sim, 0, 1);
     world.update(0, this.camera, this.chase, sim.current.position);
+    // The markers' and sparks' shaders compile now, not on the dive's last frames.
+    this.showPlayViews(true);
     world.render(this.renderer, this.camera, 0);
     if (this.state === 'menu') {
       // And the menu's own view again, so this frame shows what the menu shows.
+      this.showPlayViews(false);
       world.applyCamera(this.camera, this.pose, 'orbit');
       world.update(0, this.camera, this.pose, null);
       world.render(this.renderer, this.camera, 0);
@@ -695,8 +701,8 @@ export class GameApp {
     // In front of the camera it looks down −z; a point behind projects mirrored (the HUD flips it back).
     t.behind = v.z > 0;
     v.applyMatrix4(this.camera.projectionMatrix);
-    t.x = ((v.x + 1) / 2) * this.container.clientWidth;
-    t.y = ((1 - v.y) / 2) * this.container.clientHeight;
+    t.x = ((v.x + 1) / 2) * this.viewWidth;
+    t.y = ((1 - v.y) / 2) * this.viewHeight;
     t.show = true;
   }
 
@@ -753,6 +759,8 @@ export class GameApp {
   private resize(): void {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
+    this.viewWidth = w;
+    this.viewHeight = h;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
