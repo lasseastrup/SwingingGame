@@ -38,7 +38,9 @@ Rules:
     direction (the game's ground function).
   - **Worker** (`planet/protocol.ts`, `planet/worker.ts`). A `GenRequest` may carry `props`
     (params, budget, options): the worker places them on the mesh it just generated and returns
-    them with their time (`propsMs`), as transferables. `GeneratorClient` is unchanged.
+    them with their time (`propsMs`), as transferables, together with the terrain's direction
+    lookup grid (`TriangleLocator.grid`, adopted on the main thread with `adoptLocator()`), so the
+    game's ground function does not build it a second time. `GeneratorClient` is unchanged.
   - **Sun control** (`render/PlanetView.ts`). `setSunDirection(dir)` holds the sun in a world
     direction instead of `sunAzimuth`/`sunElevation` (the game's planet does not spin; time of day
     is where you are). `moonSpeed` (0 holds the moons still) and `pointMoonAt(i, dir)` place the

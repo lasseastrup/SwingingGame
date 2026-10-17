@@ -6,7 +6,7 @@
 import { generateMoons, generateTerrain } from '../../vendor/tinyplanet/planet/generator';
 import type { PlanetParams } from '../../vendor/tinyplanet/planet/params';
 import type { GenRequest, GenResponse } from '../../vendor/tinyplanet/planet/protocol';
-import { placeProps } from '../../vendor/tinyplanet/planet/props';
+import { locatorFor, placeProps } from '../../vendor/tinyplanet/planet/props';
 import { gamePropOptions, gameShapeParams, planetScale, PROP_BUDGET } from './config';
 
 let nextId = 1;
@@ -32,6 +32,7 @@ export function generatePlanetSync(req: GenRequest): GenResponse {
       const t1 = performance.now();
       res.props = placeProps(res.terrain.mesh, req.props.params, req.props.maxInstances, req.props.options);
       res.propsMs = performance.now() - t1;
+      res.locator = locatorFor(res.terrain.mesh).grid;
     }
   }
   if (req.moons) res.moons = generateMoons(req.shape.seed, req.shape.moons, req.shape.lowPoly);

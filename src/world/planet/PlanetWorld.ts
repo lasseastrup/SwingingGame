@@ -54,6 +54,7 @@ import { effectiveHeightScale, type PlanetParams } from '../../vendor/tinyplanet
 import { createHeightField, type HeightAt } from '../../vendor/tinyplanet/planet/heightField';
 import type { MeshData } from '../../vendor/tinyplanet/planet/generator';
 import type { GenResponse } from '../../vendor/tinyplanet/planet/protocol';
+import { adoptLocator } from '../../vendor/tinyplanet/planet/props';
 import { PlanetView } from '../../vendor/tinyplanet/render/PlanetView';
 import { PostFX } from '../../vendor/tinyplanet/render/PostFX';
 import { SpaceBackground } from '../../vendor/tinyplanet/render/SpaceBackground';
@@ -242,6 +243,8 @@ export class PlanetWorld {
     view.setSunDirection(this.sun);
     this.space.setSun(this.sun, new THREE.Color(1, 0.95, 0.88), p.sunIntensity);
 
+    // The worker built the surface lookup for the props already: adopt it rather than rebuild it.
+    if (res.locator) adoptLocator(this.mesh, res.locator);
     this.surface = new PlanetSurface(this.mesh, this.scale);
     this.ground = this.surface.ground;
     this.heightField = createHeightField(gameShapeParams(p));

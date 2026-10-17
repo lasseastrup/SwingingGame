@@ -1,5 +1,5 @@
 import { generateMoons, generateTerrain, type MeshData } from './generator';
-import { placeProps, type PropPlacement } from './props'; // SWING: props in the worker
+import { locatorFor, placeProps, type PropPlacement } from './props'; // SWING: props in the worker
 import type { GenRequest, GenResponse } from './protocol';
 
 /** Minimal typing for the dedicated worker scope (avoids pulling in the WebWorker lib next to DOM). */
@@ -37,6 +37,8 @@ ctx.onmessage = (event: MessageEvent<GenRequest>) => {
         response.props = placeProps(response.terrain.mesh, req.props.params, req.props.maxInstances, req.props.options);
         response.propsMs = performance.now() - t1;
         propTransferables(response.props, transfer);
+        response.locator = locatorFor(response.terrain.mesh).grid;
+        transfer.push(response.locator.start.buffer, response.locator.items.buffer);
       }
     }
     if (req.moons) {

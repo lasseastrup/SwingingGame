@@ -124,6 +124,13 @@ const FACES: ReadonlyArray<readonly [axis: number, sign: number, u: number, v: n
  * cube-map grid; a triangle goes into every face whose hemisphere holds all its vertices,
  * so a lookup only has to test one cell.
  */
+/** SWING: a locator's lookup grid, as plain data that can move between threads. */
+export interface LocatorGrid {
+  n: number;
+  start: Uint32Array;
+  items: Uint32Array;
+}
+
 export class TriangleLocator { // SWING: exported
   private readonly m: SurfaceMesh;
   private readonly n: number;
@@ -137,8 +144,15 @@ export class TriangleLocator { // SWING: exported
   wb = 0;
   wc = 0;
 
-  constructor(m: SurfaceMesh) {
+  constructor(m: SurfaceMesh, grid?: LocatorGrid) {
     this.m = m;
+    if (grid) {
+      // SWING: adopt a grid built for the same mesh elsewhere (the generator worker).
+      this.n = grid.n;
+      this.start = grid.start;
+      this.items = grid.items;
+      return;
+    }
     const T = triangleCount(m);
     const n = (this.n = Math.max(2, Math.min(160, Math.round(Math.sqrt(T / 30)))));
     const cells = 6 * n * n;
@@ -153,6 +167,11 @@ export class TriangleLocator { // SWING: exported
     });
     this.start = start;
     this.items = items;
+  }
+
+  /** SWING: the lookup grid, to hand to another thread. */
+  get grid(): LocatorGrid {
+    return { n: this.n, start: this.start, items: this.items };
   }
 
   private visitCells(T: number, visit: (cell: number, t: number) => void): void {
@@ -240,6 +259,13 @@ function triangleCount(m: SurfaceMesh): number {
 }
 
 const locators = new WeakMap<Float32Array, TriangleLocator>();
+
+/** SWING: use a grid built for this mesh in another thread instead of building it again. */
+export function adoptLocator(m: SurfaceMesh, grid: LocatorGrid): TriangleLocator {
+  const loc = new TriangleLocator(m, grid);
+  locators.set(m.positions, loc);
+  return loc;
+}
 
 export function locatorFor(m: SurfaceMesh): TriangleLocator { // SWING: exported
   let loc = locators.get(m.positions);
