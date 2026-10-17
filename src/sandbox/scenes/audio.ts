@@ -89,6 +89,8 @@ export default function audioScene(ctx: SandboxContext): void {
   left.appendChild(scenes);
 
   const sliders = new Map<string, HTMLInputElement>();
+  /** Move a slider to show a value set elsewhere (autoplay). */
+  const showers = new Map<string, (v: number) => void>();
   const slider = (label: string, min: number, max: number, step: number, value: number, set: (v: number) => void, fmt = (v: number) => v.toFixed(0)): void => {
     const l = document.createElement('label');
     l.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${value}"><output>${fmt(value)}</output>`;
@@ -100,6 +102,10 @@ export default function audioScene(ctx: SandboxContext): void {
       set(v);
     });
     sliders.set(label, input);
+    showers.set(label, (v) => {
+      input.value = String(v);
+      out.textContent = fmt(v);
+    });
     left.appendChild(l);
   };
   slider('speed m/s', 0, 60, 0.5, state.speed, (v) => (state.speed = v));
@@ -243,6 +249,12 @@ export default function audioScene(ctx: SandboxContext): void {
       const i = audio.info();
       status.textContent = `${i.state} · ${i.style} · ${i.chord} · bar ${i.bar}.${i.beat + 1} · energy ${i.energy} · voices ${i.voices} · LP ${i.fallCutoff} Hz · synth ${Math.round(i.bank.totalMs)} ms`;
       for (const s of STEMS) bars.get(s)!.style.height = `${Math.round(i.layers[s] * 100)}%`;
+      if (autoplay) {
+        showers.get('speed m/s')!(Math.round(state.speed));
+        showers.get('altitude m')!(Math.round(state.altitude));
+        showers.get('wall')!(state.wallProximity);
+        showers.get('flow')!([0, 35, 70, 95][state.flowLevel]);
+      }
       if (!analyser && audio.context && audio.graph) {
         analyser = audio.context.createAnalyser();
         analyser.fftSize = 1024;
