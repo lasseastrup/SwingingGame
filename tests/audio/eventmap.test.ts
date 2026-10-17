@@ -34,6 +34,7 @@ const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
   ui: { type: 'ui', action: 'tap' },
   leap: { type: 'leap' },
   respawned: { type: 'respawned' },
+  ringMissed: { type: 'ringMissed', index: 3 },
 };
 
 const out: Cue[] = Array.from({ length: MAX_CUES }, newCue);

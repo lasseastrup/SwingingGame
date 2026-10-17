@@ -34,6 +34,10 @@ export interface ModeStatus {
   timer?: number;
   /** Ring runs: rings passed / total. */
   rings?: { passed: number; total: number };
+  /** Any other count toward the goal, e.g. the Lap's gates (3/8) or a perfect streak (4/10). */
+  progress?: { value: number; total: number; label: string };
+  /** Free Swing's running tallies (DESIGN §11). */
+  stats?: { style: number; topSpeed: number; longestChain: number; laps: number };
   /** Where the next objective is (planet-local metres), for the off-screen arrow; null if none. */
   objective: Vec3 | null;
   /** Set when a challenge has just ended, for the results screen. */
