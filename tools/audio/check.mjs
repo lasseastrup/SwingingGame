@@ -54,6 +54,7 @@ export async function run(h) {
   if (info.state !== 'running') fail(`audio state ${info.state}`);
   const bank = await h.sandbox('bankStats');
   if (bank.error) fail(`bank: ${bank.error}`);
+  // Nothing may edit the sources while this runs: Vite would reload the page under the script.
   h.log('bank (in the sandbox page)', `${Math.round(bank.totalMs)} ms wall`, `${Math.round(bank.mainThreadMs)} ms main thread`, `${(bank.bytes / 1e6).toFixed(1)} MB in ${bank.buffers} buffers`);
 
   // 2. Start-up synthesis, isolated: a page with no renderer, several runs.
@@ -153,16 +154,17 @@ export async function run(h) {
     const mean = (ids) => ids.reduce((a, id) => a + short[id], 0) / ids.length;
     const ladder = [
       ['feet', mean(['stepGround', 'stepRoof', 'stepTerrain', 'stepWall', 'stepWood'])],
-      ['ui', mean(['uiTap', 'uiBack', 'uiToggle'])],
       ['release snap', short.release],
       ['line fired', short.thwip],
       ['hard landing', short.landHeavy],
       ['slingshot launch', short.slingLaunch],
     ];
-    h.log('balance (loudest 100 ms, LUFS): ' + ladder.map(([n, v]) => `${n} ${v.toFixed(1)}`).join(' < '));
+    const ui = mean(['uiTap', 'uiOpen', 'uiClose', 'uiBack', 'uiToggle']);
+    h.log('balance (loudest 100 ms, LUFS): ' + ladder.map(([n, v]) => `${n} ${v.toFixed(1)}`).join(' ≤ ') + `; UI (menus) ${ui.toFixed(1)}`);
     for (let i = 1; i < ladder.length; i++) {
       if (ladder[i][1] < ladder[i - 1][1] - 1) fail(`balance: ${ladder[i][0]} (${ladder[i][1].toFixed(1)}) is quieter than ${ladder[i - 1][0]} (${ladder[i - 1][1].toFixed(1)})`);
     }
+    if (ui < -32 || ui > -18) fail(`balance: UI at ${ui.toFixed(1)} LUFS`);
     const cues = await h.sandbox('cueStats');
     h.log(
       'musical cues through the system: ' +

@@ -133,9 +133,9 @@ export const SFX_MIX: Readonly<Record<SfxId | MusicCueId, SoundMix>> = {
   fanfareBronze: m(-2, 1, 10, 0.2, 0),
   fanfareDone: m(-7, 1, 10, 0.2, 0),
 
-  chime: m(-6, 6, 8, 0.3, 0),
-  spark: m(-9, 10, 6, 0.25, 0),
-  ringChord: m(-10, 8, 7, 0.25, 0),
+  chime: m(-8, 6, 8, 0.3, 0),
+  spark: m(-12, 10, 6, 0.25, 0),
+  ringChord: m(-12, 8, 7, 0.25, 0),
 };
 
 /** The soundtrack's layers (DESIGN §13.2). */

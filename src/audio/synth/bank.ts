@@ -21,6 +21,11 @@ import { SFX_RECIPES } from './sfx';
 
 export type NoteFamily = 'bassShort' | 'bassLong' | 'keysShort' | 'keysLong' | 'pluck' | 'bell';
 
+/** Render rate for the bass and the e-piano, whose content stays under 6 kHz. */
+const LOW_RATE = 24000;
+/** Render rate for the city beds (a little tyre hiss, nothing above 12 kHz worth keeping). */
+const MID_RATE = 32000;
+
 /** MIDI ranges rendered per instrument (in-key notes only). */
 export const NOTE_RANGES: Readonly<Record<NoteFamily, readonly [number, number]>> = {
   bassShort: [37, 61],
@@ -33,6 +38,7 @@ export const NOTE_RANGES: Readonly<Record<NoteFamily, readonly [number, number]>
 
 export interface BatchStats {
   name: string;
+  sampleRate: number;
   /** Wall time from the batch's start to its sounds being ready (ms). */
   ms: number;
   /** Main-thread time spent building the graph and slicing (ms). */
@@ -81,16 +87,23 @@ interface Job {
   variant: number;
   recipe: SoundRecipe;
   /** Where the sliced result goes. */
-  store: (channels: Float32Array[]) => void;
+  store: (r: { channels: Float32Array[]; sampleRate: number }) => void;
 }
 
 interface Batch {
   name: string;
   jobs: Job[];
+  /**
+   * Render rate for this batch when lower than the bank's: families whose content stays far below
+   * its Nyquist frequency (bass, e-piano, the city's hum) render faster and take less memory, and
+   * play back at any context rate all the same.
+   */
+  sampleRate?: number;
 }
 
 interface Rendered {
   buffer: AudioBuffer;
+  sampleRate: number;
   from: number;
   length: number;
   channels: number;
@@ -263,7 +276,7 @@ export class SoundBank {
           family: id,
           variant: v,
           recipe,
-          store: (ch: Float32Array[]) => this.push(this.sfx, id, v, ch),
+          store: (r) => this.push(this.sfx, id, v, r),
         }));
       });
     const notes = (family: NoteFamily, build: (k: Kit, midi: number) => void, duration: number): Job[] => {
@@ -276,7 +289,7 @@ export class SoundBank {
           family: `${family}:${m}`,
           variant: 0,
           recipe: { duration, channels: 1, variants: 1, normalise: 'each', build: (k) => build(k, midi) },
-          store: (ch) => (this.notes[family][midi] = this.wrap(ch)),
+          store: (r) => (this.notes[family][midi] = this.wrap(r)),
         });
       }
       return jobs;
@@ -298,17 +311,19 @@ export class SoundBank {
             family: id,
             variant: v,
             recipe,
-            store: (ch: Float32Array[]) => this.push(this.drums, id, v, ch),
+            store: (r) => this.push(this.drums, id, v, r),
           }));
         }),
       },
       {
         name: 'bass',
         jobs: [...notes('bassShort', (k, m) => bassNote(k, m, false), 0.32), ...notes('bassLong', (k, m) => bassNote(k, m, true), 0.6)],
+        sampleRate: LOW_RATE,
       },
       {
         name: 'keys',
         jobs: [...notes('keysShort', (k, m) => keysNote(k, m, false), 0.36), ...notes('keysLong', (k, m) => keysNote(k, m, true), 1.0)],
+        sampleRate: LOW_RATE,
       },
       { name: 'bells', jobs: notes('bell', (k, m) => bellNote(k, 0, m, 1, k.out, 1.15), 1.15) },
       {
@@ -318,9 +333,10 @@ export class SoundBank {
       {
         name: 'ambience',
         jobs: [
-          { family: 'cityHum', variant: 0, recipe: CITY_HUM, store: (ch) => (this.cityHum = this.wrap(loopify(ch, this.sampleRate))) },
-          { family: 'traffic', variant: 0, recipe: TRAFFIC, store: (ch) => (this.traffic = this.wrap(loopify(ch, this.sampleRate))) },
+          { family: 'cityHum', variant: 0, recipe: CITY_HUM, store: (r) => (this.cityHum = this.wrap(loopify(r))) },
+          { family: 'traffic', variant: 0, recipe: TRAFFIC, store: (r) => (this.traffic = this.wrap(loopify(r))) },
         ],
+        sampleRate: MID_RATE,
       },
       { name: 'modes', jobs: sfx(['ringWhoosh', 'challengeGo', 'fanfareGold', 'fanfareSilver', 'fanfareBronze', 'fanfareDone']) },
     ];
@@ -348,7 +364,7 @@ export class SoundBank {
     const worker = async (): Promise<void> => {
       while (nextChunk < chunks.length) {
         const i = nextChunk++;
-        results[i] = await this.renderChunk(chunks[i], timer);
+        results[i] = await this.renderChunk(chunks[i], batch.sampleRate ?? this.sampleRate, timer);
       }
     };
     await Promise.all(Array.from({ length: Math.max(1, this.concurrency) }, worker));
@@ -368,12 +384,18 @@ export class SoundBank {
     this.stats.sliceMs += sliced;
     this.stats.mainThreadMs += timer.main;
     const total = batch.jobs.reduce((n, j) => n + j.recipe.duration, 0);
-    this.stats.batches.push({ name: batch.name, ms: now() - started, mainMs: timer.main, seconds: total, sounds: batch.jobs.length });
+    this.stats.batches.push({
+      name: batch.name,
+      sampleRate: batch.sampleRate ?? this.sampleRate,
+      ms: now() - started,
+      mainMs: timer.main,
+      seconds: total,
+      sounds: batch.jobs.length,
+    });
   }
 
   /** Render jobs end to end in one context; returns where each sound lies and its peak. */
-  private async renderChunk(jobs: Job[], timer: { main: number }): Promise<Rendered[]> {
-    const sr = this.sampleRate;
+  private async renderChunk(jobs: Job[], sr: number, timer: { main: number }): Promise<Rendered[]> {
     let t = now();
     const gap = 0.01;
     const channels = jobs.some((j) => j.recipe.channels === 2) ? 2 : 1;
@@ -407,7 +429,7 @@ export class SoundBank {
           if (a > peak) peak = a;
         }
       }
-      return { buffer, from, length, channels: j.recipe.channels, peak, fade: Math.min(0.15, Math.max(0.008, j.recipe.duration * 0.08)) };
+      return { buffer, sampleRate: sr, from, length, channels: j.recipe.channels, peak, fade: Math.min(0.15, Math.max(0.008, j.recipe.duration * 0.08)) };
     });
     const sliced = now() - t;
     timer.main += sliced;
@@ -416,8 +438,8 @@ export class SoundBank {
   }
 
   /** A rendered sound's channels, scaled by `gain`, with its tail faded so truncation never clicks. */
-  private extract(r: Rendered, gain: number): Float32Array[] {
-    const fade = Math.max(1, Math.round(r.fade * this.sampleRate));
+  private extract(r: Rendered, gain: number): { channels: Float32Array[]; sampleRate: number } {
+    const fade = Math.max(1, Math.round(r.fade * r.sampleRate));
     const out: Float32Array[] = [];
     for (let c = 0; c < r.channels; c++) {
       const src = r.buffer.getChannelData(Math.min(c, r.buffer.numberOfChannels - 1));
@@ -426,16 +448,16 @@ export class SoundBank {
       for (let k = 0; k < r.length; k++) ch[k] = src[r.from + k] * (k < fadeFrom ? gain : (gain * (r.length - k)) / fade);
       out.push(ch);
     }
-    return out;
+    return { channels: out, sampleRate: r.sampleRate };
   }
 
-  private wrap(channels: Float32Array[]): AudioBuffer {
-    return makeBuffer(channels, this.sampleRate, this.factory);
+  private wrap(r: { channels: Float32Array[]; sampleRate: number }): AudioBuffer {
+    return makeBuffer(r.channels, r.sampleRate, this.factory);
   }
 
-  private push<K>(map: Map<K, AudioBuffer[]>, key: K, variant: number, channels: Float32Array[]): void {
+  private push<K>(map: Map<K, AudioBuffer[]>, key: K, variant: number, r: { channels: Float32Array[]; sampleRate: number }): void {
     const list = map.get(key) ?? [];
-    list[variant] = this.wrap(channels);
+    list[variant] = this.wrap(r);
     map.set(key, list);
   }
 
@@ -473,9 +495,9 @@ function hashFamily(s: string): number {
 }
 
 /** Turn a rendered bed into a seamless loop: half a second of its end cross-faded into its start. */
-function loopify(channels: Float32Array[], sampleRate: number): Float32Array[] {
-  const fade = Math.round(0.5 * sampleRate);
-  return channels.map((ch) => {
+function loopify(r: { channels: Float32Array[]; sampleRate: number }): { channels: Float32Array[]; sampleRate: number } {
+  const fade = Math.round(0.5 * r.sampleRate);
+  const channels = r.channels.map((ch) => {
     const n = ch.length - fade;
     const out = new Float32Array(n);
     out.set(ch.subarray(0, n));
@@ -485,4 +507,5 @@ function loopify(channels: Float32Array[], sampleRate: number): Float32Array[] {
     }
     return out;
   });
+  return { channels, sampleRate: r.sampleRate };
 }
