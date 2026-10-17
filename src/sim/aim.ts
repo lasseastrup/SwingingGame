@@ -82,6 +82,8 @@ const W_HUG = 0.6;
  */
 const W_PAIR = 0.5;
 const PAIR_TOLERANCE = 15;
+/** Half-angle of the wider cone for open ground, when the aim cone holds nothing (deg). */
+const FALLBACK_CONE = 70;
 /** Golden angle: spreads the fan's rays evenly over the cone (a Vogel spiral). */
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
@@ -135,6 +137,7 @@ export class AimAssist {
   private currentValid = false;
   private readonly current = v3();
   private pairing = false;
+  private aheadOnly = false;
   private pairAhead = 0;
 
   constructor(
@@ -240,6 +243,37 @@ export class AimAssist {
     }
 
     // 4. Check the best few carefully, then take the best that survives.
+    let best = this.pick();
+
+    // 5. Nothing in the cone: open ground, where the only anchors stand well below the steep line a
+    //    low hero looks along (the park's trees, the next building across a plaza). A hand always
+    //    has an anchor when one is in reach (§5), so features anywhere ahead on this side count.
+    if (!best && n > 0 && process.env.NOFALLBACK !== "1") {
+      this.count = 0;
+      this.cone = FALLBACK_CONE * DEG;
+      this.aheadOnly = true;
+      for (let i = 0; i < n; i++) {
+        const a = this.features[i];
+        this.consider(a.position, a.normal, a.kind, a.objectId, true, false);
+      }
+      this.aheadOnly = false;
+      best = this.pick();
+    }
+
+    if (!best) {
+      target.valid = false;
+      target.objectId = -1;
+      return;
+    }
+    target.valid = true;
+    copy(target.point, best.point);
+    copy(target.normal, best.normal);
+    target.kind = best.kind;
+    target.objectId = best.objectId;
+  }
+
+  /** Check the best few candidates carefully and return the best that survives. */
+  private pick(): Candidate | null {
     let best: Candidate | null = null;
     for (let k = 0; k < REFINE && k < this.count; k++) {
       // Selection: move the k-th best to slot k.
@@ -254,17 +288,7 @@ export class AimAssist {
       if (this.arcBlocked(c)) c.score -= ARC_BLOCKED_PENALTY * W_CLEAR;
       if (!best || c.score > best.score) best = c;
     }
-
-    if (!best) {
-      target.valid = false;
-      target.objectId = -1;
-      return;
-    }
-    target.valid = true;
-    copy(target.point, best.point);
-    copy(target.normal, best.normal);
-    target.kind = best.kind;
-    target.objectId = best.objectId;
+    return best;
   }
 
   /** Score a candidate and keep it, or drop it if it breaks a hard rule. */
@@ -285,6 +309,7 @@ export class AimAssist {
     const angle = Math.acos(cosA);
     const cone = incumbent ? this.cone * INCUMBENT_CONE : this.cone;
     if (angle > cone) return;
+    if (this.aheadOnly && ix * this.forward.x + iy * this.forward.y + iz * this.forward.z < 0) return;
     // A swing from here must clear the ground (§3.3): the longest usable line is the anchor's
     // height above the ground under it, less the clearance.
     this.world.groundAt(point, this.ground);
@@ -352,7 +377,7 @@ export class AimAssist {
     set(d, (c.point.x - this.origin.x) / c.distance, (c.point.y - this.origin.y) / c.distance, (c.point.z - this.origin.z) / c.distance);
     this.lastRayCount++;
     if (!this.world.raycast(this.origin, d, c.distance, this.hit)) return true;
-    return this.hit.distance >= c.distance - SIGHT_TOLERANCE;
+    return this.hit.distance >= c.distance - SIGHT_TOLERANCE || (c.kind === 'tree' && this.hit.objectId === c.objectId);
   }
 
   /**

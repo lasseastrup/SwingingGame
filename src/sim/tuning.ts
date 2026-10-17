@@ -36,6 +36,11 @@ export interface Tuning {
   catchMinSpeed: number;
   /** Reel-in speed when the chosen length is shorter than the distance on attach (m/s). */
   reelSpeed: number;
+  /**
+   * A reel-in brings the hero up to this speed and no further (m/s): past it, the reel turns the
+   * hero toward the anchor without adding speed. Speed above it is earned (DESIGN §6).
+   */
+  reelCap: number;
   /** How fast the stretch left over after a soft catch is taken back up (m/s). */
   stretchTakeUp: number;
   /** Shortest line (m). */
@@ -217,8 +222,10 @@ export interface Tuning {
   flowDecayPerPoint: number;
   /** Standing still this long empties the meter (s); 0 = never (Relaxed). */
   flowStillReset: number;
-  /** Each flow level raises the soft cap and the release boost by this fraction. */
+  /** Each flow level raises the release boost by this fraction. */
   flowLevelBonus: number;
+  /** Each flow level raises the swing's soft cap (the pump's cruise speed) by this fraction. */
+  flowCapBonus: number;
   nearMissDistance: number;
   nearMissSpeed: number;
 }
@@ -237,6 +244,7 @@ const STANDARD: Tuning = {
   catchDamping: 18,
   catchMinSpeed: 2,
   reelSpeed: 25,
+  reelCap: 24,
   stretchTakeUp: 6,
   minLength: 5,
 
@@ -332,6 +340,7 @@ const STANDARD: Tuning = {
   flowDecayPerPoint: 0.1,
   flowStillReset: 1,
   flowLevelBonus: 0.1,
+  flowCapBonus: 0.1,
   nearMissDistance: 1.5,
   nearMissSpeed: 25,
 };
