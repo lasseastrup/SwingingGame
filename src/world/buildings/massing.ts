@@ -41,6 +41,7 @@ import { LANDMARK_COLOURS, landmarkGeometry, type LocalAnchor } from './landmark
 import { planLot, type LotPlan } from './lot';
 import { KIND_WALL, MassingBuilder, normalise, type V3 } from './mesh';
 import { area2, offsetPolygon } from './polygon';
+import { installWindowHooks } from './windows';
 
 /** Chart size of a massing cell (DESIGN §15.7). */
 export const CELL_SIZE = 128;
@@ -97,6 +98,8 @@ export interface CellData {
   fac2: Float32Array;
   slot: Float32Array;
   tag: Float32Array;
+  /** Each vertex's window seed (windows.ts): its facade run's, 0 where there are no windows. */
+  win: Uint16Array;
   idx: Uint16Array | Uint32Array;
 }
 
@@ -129,6 +132,8 @@ interface LocalMassing {
   fac: ArrayLike<number> | null;
   fac2: ArrayLike<number>;
   slot: ArrayLike<number>;
+  /** Window seeds per vertex, or none (no windows). */
+  win: ArrayLike<number> | null;
   idx: ArrayLike<number>;
   lodTag: number;
 }
@@ -176,7 +181,7 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
 
   if (b) {
     const L = buildLOD2(b, index, rec);
-    parts.push({ pos: L.posD, nrm: L.nrm, fac: L.fac, fac2: L.fac2, slot: L.slot, idx: L.idx, lodTag: TAG_MASSING });
+    parts.push({ pos: L.posD, nrm: L.nrm, fac: L.fac, fac2: L.fac2, slot: L.slot, win: L.win, idx: L.idx, lodTag: TAG_MASSING });
     const surface: number[] = new Array(L.count);
     for (let v = 0; v < L.count; v++) surface[v] = L.nrm[v * 3 + 1] > 0.7 * 127 ? SURFACE_ROOF : SURFACE_WALL;
     collide.push({ pos: L.posD, idx: L.idx, surface });
@@ -254,7 +259,7 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
 }
 
 function toPart(m: MassingBuilder, lodTag: number): LocalMassing {
-  return { pos: m.pos, nrm: m.nrm.map((v) => Math.round(v * 127)), fac: null, fac2: m.fac2, slot: m.slot, idx: m.idx, lodTag };
+  return { pos: m.pos, nrm: m.nrm.map((v) => Math.round(v * 127)), fac: null, fac2: m.fac2, slot: m.slot, win: null, idx: m.idx, lodTag };
 }
 
 /**
@@ -422,6 +427,7 @@ export function buildCityData(layout: Pick<CityLayout, 'lots'>, opts: CityBuildO
   params.next = slotBase;
   params.slots = Math.min(params.slots, slotBase + (opts.slotLimit ?? params.slots));
   host.params = params;
+  installWindowHooks();
   const plans = opts.plans ?? layout.lots.map((lot: Lot) => planLot(lot));
   const geos = plans.map((p, i) => buildingGeometry(p, opts.indices ? opts.indices[i] : i));
   if (params.next > params.slots) throw new Error(`buildings: parameter table overflow (${params.next - slotBase} slots of ${params.slots - slotBase})`);
@@ -515,6 +521,7 @@ function mergeCell(key: string, o: V3, members: BuildingGeometry[], cellIndex: n
   const fac2 = new Float32Array(nv * 2);
   const slot = new Float32Array(nv);
   const tag = new Float32Array(nv);
+  const win = new Uint16Array(nv);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let v = 0, i = 0;
   let lo: V3 = [Infinity, Infinity, Infinity];
@@ -552,6 +559,7 @@ function mergeCell(key: string, o: V3, members: BuildingGeometry[], cellIndex: n
         fac2[v * 2 + 1] = p.fac2[j * 2 + 1];
         slot[v] = p.slot[j];
         tag[v] = t;
+        if (p.win) win[v] = p.win[j];
       }
       for (let j = 0; j < p.idx.length; j++) idx[i++] = p.idx[j] + base;
     }
@@ -559,7 +567,7 @@ function mergeCell(key: string, o: V3, members: BuildingGeometry[], cellIndex: n
   if (!nv) lo = hi = [0, 0, 0];
   const c: V3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
   const r = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2;
-  return { key, origin: o, sphere: [c[0], c[1], c[2], r], members: members.map((g) => g.record.index), pos, nrm, fac, fac2, slot, tag, idx };
+  return { key, origin: o, sphere: [c[0], c[1], c[2], r], members: members.map((g) => g.record.index), pos, nrm, fac, fac2, slot, tag, win, idx };
 }
 
 /** Unpack `CityData.anchors`. */
@@ -575,6 +583,6 @@ export function unpackAnchors(a: Float32Array): { position: V3; normal: V3; kind
 export function transferables(d: CityData): ArrayBuffer[] {
   const out: ArrayBuffer[] = [d.params.buffer as ArrayBuffer, d.anchors.buffer as ArrayBuffer];
   for (const k of ['position', 'index', 'objectId', 'surface'] as const) out.push(d.colliders[k].buffer as ArrayBuffer);
-  for (const c of d.cells) for (const k of ['pos', 'nrm', 'fac', 'fac2', 'slot', 'tag', 'idx'] as const) out.push(c[k].buffer as ArrayBuffer);
+  for (const c of d.cells) for (const k of ['pos', 'nrm', 'fac', 'fac2', 'slot', 'tag', 'win', 'idx'] as const) out.push(c[k].buffer as ArrayBuffer);
   return out;
 }

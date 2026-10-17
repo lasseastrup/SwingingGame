@@ -172,7 +172,20 @@ Rules:
   - `resetCaches()` empties the page's memo caches (`CC`, `partyMemo`, `terraceRoofMemo`, which the page
     never cleared);
   - `detailPlace` (the editor's detail tool) is left out;
-  - an export list at the end (the page exported nothing).
+  - an export list at the end (the page exported nothing);
+  - **night lights** (the game's lit windows, `src/world/buildings/windows.ts`), so every LOD names a window the
+    same way:
+    - `host.windowSeed(b, idx, i, k0)` and `host.windowTag(b, idx, k, i, j)` (default: 0, no lights);
+    - `buildLOD2` writes each vertex's window seed (`win`, a `Uint16Array`): its facade run's (edge `i`, first
+      storey `r.k0`), 0 on parapets, caps, roofs and terraces (five places);
+    - the geometry builder keeps a window light tag per vertex (`GB.wl`, written from `GB.WL`), `facadeOps`
+      gives each window op its bay (`j`), and `lod1Steps` and `buildFacade` (LOD0, shell buildings) set the tag
+      round each window pane (two places);
+  - the massing's facade shader (`shader.js`, patched by `shaderPatches` in the same script) records the window
+    under the fragment for the night lights: `facadeWin` (its coverage across and up, and the windows' share of
+    the run's width and of a storey's height) and `facadeCell` (its bay, its storey in the run, and the pixels a
+    bay and a storey cover); a floor band zeroes it, since the shells' band covers the pane there too. The
+    shader's colour is unchanged.
 - **Licence note:** BuildingInterior's Unity packages are marked Triband-internal. The prototype has no notice
   of its own. Three.js (MIT, including its port of earcut, ISC) and polygon-clipping (MIT) are npm
   dependencies.

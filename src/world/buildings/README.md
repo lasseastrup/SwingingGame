@@ -67,8 +67,28 @@ built on the main thread a storey at a time, within `inlineBudgetMs` per frame).
 Both come from `createLitMaterial`, so they take the planet's lighting when workstream A fills it in. The
 massing material patches Storey's `facadeColor` into the material's shader with `onBeforeCompile`, chained
 after any the factory sets, through three.js's standard chunks (`common`, `begin_vertex`, `project_vertex`,
-`color_fragment`). Shells use vertex colours. Cells cast shadows for every building (the massing is the shadow
-proxy); shells cast none. Everything is single-sided: shells and massings are closed from outside.
+`color_fragment`, `emissivemap_fragment`). Shells use vertex colours. Cells cast shadows for every building (the
+massing is the shadow proxy); shells cast none. Everything is single-sided: shells and massings are closed from
+outside.
+
+### Lit windows (`windows.ts`)
+
+At dusk and night a share of the windows lights up (DESIGN §9.7, §14), on every LOD and the same windows on
+each: about a third at full night, none by day, more and more as the sun sinks (the terminator sweeps across the
+city), with a per-storey occupancy so some floors are busier, warm, pale or (rarely) cool tints, and the
+brightest few over the bloom threshold. Night is read per fragment from the planet's sun the way the lit material
+exposes it (`vLitWorldPos`, `uPlanetCenter`, `uSunDir`, when `planetLighting()` is installed); without the planet
+it is day unless `windowUniforms.uWindowNight` (−1 follows the sun, 0–1 forces) says otherwise
+(`?scene=buildings&night=1`).
+
+A window is named by its building, footprint edge, facade run, storey in the run and bay, and hashed with one
+integer hash in JS and GLSL. Massing cells carry each facade run's 16-bit seed per vertex (`aWin`, `Uint16`;
+Storey's `buildLOD2` writes it through `host.windowSeed`) and the facade shader finds the bay and storey under the
+fragment; shells and full detail carry each pane's finished light value (`aWin`, `Float32`: 1 + value, 0 for no
+window) through `host.windowTag`. `tests/buildings/windows.test.ts` checks every pane of a sample of buildings
+against an emulation of the massing's shader at the pane's centre. Emission only: no textures, no extra draw
+calls, no `discard`; a far massing keeps its windows down to about a pixel a bay, then glows with their dimmed
+average.
 
 ## Lots to buildings (`lot.ts`, `districts.ts`)
 
@@ -116,13 +136,14 @@ time below is inflated by contention; nothing here has run on a phone):
 
 ## Sandboxes
 
-- `?scene=buildings&district=downtown|midtown|oldtown|harbour|residential|landmarks&lod=0|1|2&view=corner|street|top|close|far|needle|crane|tower`
+- `?scene=buildings&district=downtown|midtown|oldtown|harbour|residential|landmarks&lod=0|1|2&view=corner|street|top|close|far|needle|crane|tower&night=0..1`
 - `?scene=city-standin&view=orbit|100|street|needle&lots=1300&workers=n` with a `fly(seconds, speed, height)` hook
   that measures streaming.
 
 ## Files
 
 `lot.ts` lots to buildings · `districts.ts` recipes and palettes · `landmarks.ts` spire, water tower, crane ·
-`massing.ts` placement, skirts, cells, colliders, anchors · `material.ts` · `shell.ts` LOD1/LOD0 packing ·
+`massing.ts` placement, skirts, cells, colliders, anchors · `material.ts` · `windows.ts` lit windows ·
+`shell.ts` LOD1/LOD0 packing ·
 `lod.ts` LOD manager · `worker.ts` · `city.ts` the entry point · `mesh.ts`, `polygon.ts` helpers ·
 `sandbox.ts` helpers for the scenes (`standInWithLandmarks`, `densify`) · `index.ts` the public exports.
