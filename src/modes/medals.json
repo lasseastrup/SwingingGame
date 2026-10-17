@@ -1,0 +1,88 @@
+{
+  "note": "Written by `node tools/modes/medals.mjs --write`: the planner bot's time per course on seed 1 (Standard assist). Medal times are gold = ceil(time), silver = ceil(1.25 × time), bronze = ceil(1.6 × time). Entries with \"estimate\": true were not finished by a bot and come from the course length at an assumed speed.",
+  "seed": 1,
+  "assist": "standard",
+  "courses": {
+    "rings-avenue": {
+      "seconds": 28.87,
+      "estimate": false,
+      "reference": {
+        "lengthM": 640,
+        "skilledBot": "2 of 8 in 120 s",
+        "masher": "0 of 8 in 120 s"
+      }
+    },
+    "flow-level3": {
+      "seconds": 7.94,
+      "estimate": false,
+      "reference": {
+        "lengthM": 2750,
+        "skilledBot": "0 of 1 in 120 s",
+        "masher": "0 of 1 in 120 s"
+      }
+    },
+    "rings-corners": {
+      "seconds": 37.84,
+      "estimate": false,
+      "reference": {
+        "lengthM": 863,
+        "skilledBot": "0 of 12 in 120 s",
+        "masher": "0 of 12 in 120 s"
+      }
+    },
+    "rings-oldtown": {
+      "seconds": 46.41,
+      "estimate": false,
+      "reference": {
+        "lengthM": 802,
+        "skilledBot": "0 of 12 in 139 s",
+        "masher": "0 of 12 in 139 s"
+      }
+    },
+    "flow-perfect10": {
+      "seconds": 14.67,
+      "estimate": false,
+      "reference": {
+        "lengthM": 2750,
+        "skilledBot": "0 of 1 in 120 s",
+        "masher": "0 of 1 in 120 s"
+      }
+    },
+    "rings-boulevard": {
+      "seconds": 48.34,
+      "estimate": false,
+      "reference": {
+        "lengthM": 1049,
+        "skilledBot": "0 of 12 in 145 s",
+        "masher": "0 of 12 in 145 s"
+      }
+    },
+    "rings-slalom": {
+      "seconds": 55.01,
+      "estimate": false,
+      "reference": {
+        "lengthM": 966,
+        "skilledBot": "0 of 13 in 165 s",
+        "masher": "0 of 13 in 165 s"
+      }
+    },
+    "summit": {
+      "seconds": 41.6,
+      "estimate": false,
+      "reference": {
+        "lengthM": 203,
+        "skilledBot": "0 of 1 in 125 s",
+        "masher": "0 of 1 in 125 s"
+      }
+    },
+    "lap": {
+      "seconds": 141.38,
+      "estimate": false,
+      "reference": {
+        "lengthM": 4340,
+        "skilledBot": "1 of 9 in 400 s",
+        "masher": "2 of 9 in 400 s"
+      }
+    }
+  }
+}
