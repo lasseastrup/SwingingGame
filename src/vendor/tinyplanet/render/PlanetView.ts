@@ -533,11 +533,16 @@ export class PlanetView {
     const o = this.shadowOptions;
     if (near && o && this.nearFocus) {
       near.renderFocused(renderer, scene, this.nearFocus, u.uSunDir.value, o.nearHalfSize, o.nearReach);
+      u.uShadowMapNear.value = near.texture; // SWING
       u.uShadowMatrixNear.value.copy(near.matrix);
       u.uShadowTexelNear.value.set(1 / near.mapSize, near.texelWorld);
       u.uShadowBias.value.y = o.nearBias / near.depthRange;
       u.uShadowNearOn.value = 1;
     } else {
+      // SWING: a cascade not drawn since it was made (a new size, from the menu) has no texture on
+      // the GPU, and a shadow sampler bound to none fails every draw that declares it: bind the
+      // planet map, drawn above, which is never sampled while the cascade is off.
+      u.uShadowMapNear.value = u.uShadowMap.value;
       u.uShadowNearOn.value = 0;
     }
   }

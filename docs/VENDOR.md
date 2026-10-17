@@ -55,8 +55,10 @@ Rules:
     on the new `CASCADE_LAYER` (terrain, puffs, the game's meshes; props via
     `setPropsInCascade()`). `sunShadowMap()` uses the cascade where it covers the receiver and fades
     to the planet map over its outer tenth; depth biases are per map (`uShadowBias`), and
-    `SHADOW_TAPS` 4 gives a 2×2 filter instead of 4×4. Without a cascade the planet map is bound to
-    its sampler (three's empty shadow texture is never uploaded and the draw fails).
+    `SHADOW_TAPS` 4 gives a 2×2 filter instead of 4×4. Without a cascade, or on a frame it is not
+    drawn, the planet map is bound to its sampler: three's empty shadow texture is never uploaded,
+    nor is a new cascade's before its first draw (the menu, after a tier change), and every draw
+    that declares the sampler then fails.
     `casterRadius` widens the planet map for the city's towers.
   - **Ground-level rendering.** Terrain material gets a polygon offset, so ground-level geometry
     5 cm above the flattened terrain never z-fights with it. `SpaceBackground.follow(camera,
