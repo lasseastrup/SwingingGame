@@ -43,9 +43,10 @@
  *   the drawing buffer's size, and a 'tierDown' answer means `setQuality(gameQuality(lower))`.
  *
  * Meshes in `gameGroup` cast sun shadows (planet map and near cascade) unless they are transparent
- * or have `userData.castShadow === false`; they are picked up when added directly to `gameGroup`
- * and on `invalidateShadows()`. Lit materials (render/litMaterial.ts) take the planet's lighting
- * once `build()` has installed it.
+ * or have `userData.castShadow === false` (`'map'` or `'cascade'`: into that one alone); they are
+ * picked up when added directly to `gameGroup` and on `invalidateShadows()`. Lit materials
+ * (render/litMaterial.ts) take the planet's lighting once `build()` has installed it.
+ * `prepareQuality()` and `compileObject()` compile shader programs ahead of their first draw.
  */
 import * as THREE from 'three';
 import type { TimeOfDay } from '../../contracts/game';
@@ -464,14 +465,12 @@ export class PlanetWorld {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      const casts = o.userData.castShadow !== false && mats.every((m) => !m.transparent);
-      if (casts) {
-        o.layers.enable(SHADOW_LAYER);
-        o.layers.enable(CASCADE_LAYER);
-      } else {
-        o.layers.disable(SHADOW_LAYER);
-        o.layers.disable(CASCADE_LAYER);
-      }
+      const flag = o.userData.castShadow as boolean | 'map' | 'cascade' | undefined;
+      const casts = flag !== false && mats.every((m) => !m.transparent);
+      if (casts && flag !== 'cascade') o.layers.enable(SHADOW_LAYER);
+      else o.layers.disable(SHADOW_LAYER);
+      if (casts && flag !== 'map') o.layers.enable(CASCADE_LAYER);
+      else o.layers.disable(CASCADE_LAYER);
     });
     this.view.invalidateShadows();
   }

@@ -139,15 +139,16 @@ const ROAD_FAR = 300;
  * draws, so from high up (the menu, the dive) the furniture alone was nearly ninety.
  */
 const FURNITURE_FAR = { poles: 320, heads: 650, trees: 700 } as const;
+const FURNITURE_GRID = { countX: 16, splitsZ: [0] };
 /**
- * From this high (m above the ground) the buildings are drawn as merged sectors of their massings
- * (`render/farMerge.ts`) instead of cell by cell; below `FAR_EXIT` cell by cell again. Shells show
- * within about 80 m, so neither ever shows one there.
+ * The main view and the near cascade draw the buildings' massings merged into sectors
+ * (`render/farMerge.ts`: 16 of longitude in two bands, north and south) rather than cell by cell:
+ * a draw per sector in view where there was one per 128 m cell (about 20 at street level, 130 from
+ * orbit). The massing shader hides a building that shows its shell per vertex, so the merged copies
+ * do too; the cells stay for the planet-wide shadow map.
  */
-const FAR_ENTER = 320;
-const FAR_EXIT = 280;
-/** Sectors of longitude the far buildings are merged into. */
 const FAR_SECTORS = 16;
+const FAR_BANDS = 2;
 
 export class GameWorld implements WorldRuntime {
   readonly seed: number;
@@ -203,11 +204,10 @@ export class GameWorld implements WorldRuntime {
   private readonly chart = { x: 0, y: 0, z: 0 };
   private readonly focus = new THREE.Vector3();
   private readonly frameStats = { culledChunks: 0, cascadeCells: 0, farSectors: 0 };
-  /** The buildings' massings merged by sector for views from altitude (made once the city is playable). */
-  private farCells: { mesh: THREE.Mesh; x: number; y: number; z: number; r: number }[] | null = null;
+  /** The buildings' massings merged by sector (made once the city is playable). */
+  private farCells: { mesh: THREE.Mesh; x: number; y: number; z: number; r: number; hidden: boolean }[] | null = null;
   /** The roads' far build by chunk index, once the city worker has sent it. */
   private farRoads: Map<number, THREE.Mesh> | null = null;
-  private farMode = false;
 
   constructor(o: GameWorldOptions) {
     this.seed = o.seed;
@@ -327,6 +327,7 @@ export class GameWorld implements WorldRuntime {
     t.content = performance.now() - c0;
     t.playableAt = this.since();
     this.finish('content');
+    setTimeout(() => this.makeFarCells(), 0);
     return {
       query,
       spawn: { position: spawn.position, heading: spawn.heading },
@@ -344,7 +345,9 @@ export class GameWorld implements WorldRuntime {
     const roads = new RoadsView(data.chunks);
     // Flat on the ground, roads shadow nothing: keep them out of both shadow passes.
     roads.group.traverse((o) => void (o.userData.castShadow = false));
-    const furniture = new FurnitureView(data.furniture);
+    // Furniture in half as many chunks as the roads (16 round the planet, north and south): three
+    // draws a chunk, so about ten fewer draws at street level; lamps light up per 275 m of street.
+    const furniture = new FurnitureView(data.furniture, FURNITURE_GRID);
     // A lamp head's shadow is a smudge under a pole that casts one already: one draw per chunk saved
     // in the near cascade, every frame.
     for (const o of furniture.group.children) {
@@ -445,8 +448,9 @@ export class GameWorld implements WorldRuntime {
     const R = GROUND_RADIUS - 2;
     if (city) {
       city.lod.update(camera, this.renderer.getDrawingBufferSize(this.drawSize).y, eye);
-      this.frameStats.cascadeCells = focus ? this.restoreCascadeCasters(city) : 0;
-      this.updateFarCity(city, eye, R);
+      // Once the merged sectors draw the cascade, the cells are only in the planet-wide map.
+      this.frameStats.cascadeCells = focus && !this.farCells ? this.restoreCascadeCasters(city) : 0;
+      this.updateFarCity(eye, R);
     }
     this.roads?.update(eye);
     // Chunks behind the horizon, and furniture too far to see, stay out of the main view only
@@ -474,35 +478,46 @@ export class GameWorld implements WorldRuntime {
   }
 
   /**
-   * From altitude, the buildings as a few merged sectors in the main view instead of a draw per cell
-   * (the cells keep their visibility for the shadow passes, out of layer 0 only). The sectors are
-   * made the first time they are wanted, after the city is playable.
+   * The buildings' massings merged by sector for the main view and the near cascade (made once,
+   * after the city is playable: merging costs a few milliseconds). The cells then draw only into the
+   * planet-wide shadow map (its frustum is the whole planet: a few big sectors would do as well, but
+   * the cells are there already); in the cascade a sector is a draw where the cells in its column
+   * were twenty-odd, and the massing is the buildings' shadow proxy either way.
    */
-  private updateFarCity(city: CityBuildings, eye: THREE.Vector3, R: number): void {
-    const alt = eye.length() - GROUND_RADIUS;
-    const want = this.farMode ? alt > FAR_EXIT : alt > FAR_ENTER;
-    if (want && !this.farCells) {
-      if (!this.spawn) return; // not before the city is playable: merging costs a few milliseconds
-      this.farCells = mergeBySector(city.cells, FAR_SECTORS, 'far-cells').map((mesh) => {
-        mesh.userData.castShadow = false;
-        mesh.visible = false;
-        mesh.updateMatrix();
-        this.gameGroup.add(mesh);
-        const s = mesh.geometry.boundingSphere!;
-        return { mesh, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius };
-      });
+  private makeFarCells(): void {
+    const city = this.buildings;
+    if (this.disposed || !city || this.farCells) return;
+    this.farCells = mergeBySector(city.cells, FAR_SECTORS, FAR_BANDS, 'far-cells').map((mesh) => {
+      mesh.userData.castShadow = 'cascade';
+      mesh.receiveShadow = true;
+      mesh.updateMatrix();
+      this.gameGroup.add(mesh);
+      const s = mesh.geometry.boundingSphere!;
+      return { mesh, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, hidden: false };
+    });
+    for (const m of city.cells) {
+      m.layers.disable(0);
+      m.userData.castShadow = 'map';
     }
-    if (want !== this.farMode) {
-      this.farMode = want;
-      for (const m of city.cells) {
-        if (want) m.layers.disable(0);
-        else m.layers.enable(0);
-      }
-    }
+    // The cells' layers change with the flag (PlanetWorld.updateCasters).
+    this.planet.invalidateShadows();
+    this.staticShadowsPending = true;
+  }
+
+  /**
+   * The merged sectors behind the horizon stay out of the main view (layer 0; three culls by the
+   * frustum), not out of the cascade, whose own frustum culls them.
+   */
+  private updateFarCity(eye: THREE.Vector3, R: number): void {
     let shown = 0;
     for (const f of this.farCells ?? []) {
-      f.mesh.visible = want && !hiddenByHorizon(eye.x, eye.y, eye.z, f.x, f.y, f.z, f.r, R);
-      if (f.mesh.visible) shown++;
+      const hidden = hiddenByHorizon(eye.x, eye.y, eye.z, f.x, f.y, f.z, f.r, R);
+      if (hidden !== f.hidden) {
+        f.hidden = hidden;
+        if (hidden) f.mesh.layers.disable(0);
+        else f.mesh.layers.enable(0);
+      }
+      if (!hidden) shown++;
     }
     this.frameStats.farSectors = shown;
   }

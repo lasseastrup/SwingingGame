@@ -1,11 +1,11 @@
 /**
- * Many small static meshes drawn as a few, for views from altitude (DESIGN §16: at most 150 draws).
- * From the menu's orbit or high in the dive the city's 128 m building cells are well over a hundred
- * draws of a few hundred triangles each, every one paying the CPU cost of a draw. `mergeBySector`
- * copies meshes that share one material into one mesh per sector of longitude round the planet's
- * axis, each mesh's offset baked into its positions (planet-local metres; float32 is ample at that
- * distance). The sources stay as they are: they are what is drawn up close, where per-cell culling
- * and the buildings' LOD matter; the copies cost their memory once more.
+ * Many small static meshes drawn as a few (DESIGN §16: at most 150 draws). The city's 128 m building
+ * cells are about 20 draws at street level and well over a hundred from orbit, of a few hundred
+ * triangles each, every one paying the CPU cost of a draw. `mergeBySector` copies meshes that share
+ * one material into one mesh per sector of longitude round the planet's axis (and per band north
+ * and south), each mesh's offset baked into its positions (planet-local metres: float32 keeps them
+ * to a tenth of a millimetre). The sources stay (the shadow passes cull them cell by cell); the
+ * copies cost their memory once more.
  *
  * Only translation is baked (the cells are placed by position alone); every attribute is copied
  * as it is, so a material that reads per-vertex data (the massing's facade and state slots) draws
@@ -13,9 +13,12 @@
  */
 import * as THREE from 'three';
 
-/** Merge `meshes` (one material, translated only) into one mesh per sector of longitude. */
-export function mergeBySector(meshes: readonly THREE.Mesh[], sectors: number, name: string): THREE.Mesh[] {
-  const bySector: THREE.Mesh[][] = Array.from({ length: sectors }, () => []);
+/**
+ * Merge `meshes` (one material, translated only) into one mesh per sector of longitude, and per
+ * band (with `bands` 2: north and south of the equator).
+ */
+export function mergeBySector(meshes: readonly THREE.Mesh[], sectors: number, bands: 1 | 2, name: string): THREE.Mesh[] {
+  const bySector: THREE.Mesh[][] = Array.from({ length: sectors * bands }, () => []);
   const c = new THREE.Vector3();
   for (const m of meshes) {
     const g = m.geometry;
@@ -24,7 +27,7 @@ export function mergeBySector(meshes: readonly THREE.Mesh[], sectors: number, na
     c.copy(g.boundingSphere!.center).add(m.position);
     const lon = Math.atan2(-c.z, c.x);
     const k = Math.min(sectors - 1, Math.floor(((lon / (2 * Math.PI) + 1) % 1) * sectors));
-    bySector[k].push(m);
+    bySector[k * bands + (bands === 2 && c.y < 0 ? 1 : 0)].push(m);
   }
   const out: THREE.Mesh[] = [];
   bySector.forEach((list, k) => {
