@@ -37,7 +37,7 @@ document.addEventListener('visibilitychange', () => (document.hidden ? audio.sus
 | `applySettings(s: Settings)` | Uses `musicVolume` and `sfxVolume` (0–1, curve 40·log10 v dB: half is −12 dB). |
 | `setScene(scene: AudioScene)` | Music style and layers, ambience on or off, pause muffling. Changes land on the next bar. |
 | `onEvent(e: GameEvent)` | Plays the event's sound(s); see the table below. Allocates only the buffer source. |
-| `update(dt: number, s: AudioListenerState)` | Wind, ambience, music layers, the fall filter, note scheduling. Allocation-free, about 6 µs. |
+| `update(dt: number, s: AudioListenerState)` | Wind, ambience, music layers, the fall filter, note scheduling. Allocates nothing of its own; about 4 µs on a desktop core. |
 | `suspend()` / `resume()` | App hidden / shown. `resume()` re-arms gesture unlocking in case iOS refuses outside a gesture. |
 | `ready: Promise<void>` | Every sound synthesised (sounds already rendered play before that; missing ones are skipped). |
 | `state` | `'locked'` (waiting for a gesture), `'running'`, `'suspended'` (by `suspend()`), `'unavailable'` (no Web Audio: every call is a no-op). |

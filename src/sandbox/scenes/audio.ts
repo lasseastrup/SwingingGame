@@ -130,7 +130,8 @@ export default function audioScene(ctx: SandboxContext): void {
   const fallBox = check('falling', (v) => (state.falling = v));
   const diveBox = check('diving', (v) => (state.diving = v));
   check('autoplay', (v) => {
-    autoplay = v ? { t0: performance.now() / 1000, next: 0, script: demoScript() } : null;
+    // The script runs on the sandbox's own clock, from the first frame after it is switched on.
+    autoplay = v ? { t0: -1, next: 0, script: demoScript() } : null;
     if (v) void audio.unlock();
   });
   left.appendChild(checks);
@@ -277,6 +278,7 @@ export default function audioScene(ctx: SandboxContext): void {
 
   function runAutoplay(time: number): void {
     const a = autoplay!;
+    if (a.t0 < 0) a.t0 = time;
     const period = 36;
     const t = (time - a.t0 + period) % period;
     if (t < 0.05 && a.next > 0) a.next = 0;
