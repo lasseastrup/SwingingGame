@@ -678,8 +678,6 @@ export class GameApp {
     const info = this.hudInfo;
     const st = this.mode?.status;
     if (!st) return;
-    // Free Swing keeps its tallies beside its status (modes/free.ts): hand them over until the status carries them.
-    if (!st.stats && this.mode instanceof FreeSwingMode) st.stats = this.mode.stats;
     // Sparks, clock, rings, other progress (the Lap's gates) and Free Swing's tallies.
     hudInfoFromStatus(st, info);
     // The arrow points at a challenge's next ring or goal; Free Swing's nearest spark is left out.
