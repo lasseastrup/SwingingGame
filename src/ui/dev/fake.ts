@@ -48,10 +48,12 @@ export class FakeGame {
   private flowValue = 34;
   // Input mode
   private hold = { left: -1, right: -1 };
+  /** When each finger touched the glass (ms): taps and release timing use real time, like the game (DESIGN §2.2). */
+  private pressedAt = { left: 0, right: 0 };
   private airborne = 0;
 
   constructor(
-    readonly mode: 'auto' | 'input',
+    public mode: 'auto' | 'input',
     readonly kind: 'free' | 'challenge' = 'free',
   ) {
     this.info.mode = kind;
@@ -86,6 +88,17 @@ export class FakeGame {
     t.behind = Math.cos(a) < -0.8;
     t.distance = 140 + 60 * Math.sin(a * 1.7);
     if (this.kind === 'challenge') this.info.time = this.time + 12.4;
+  }
+
+  /** Switch between the script and live input, starting from a clean state (no lines held). */
+  setMode(mode: 'auto' | 'input'): void {
+    this.mode = mode;
+    this.hold.left = this.hold.right = -1;
+    this.airborne = 0;
+    rope(this.snapshot.left, false, false, false);
+    rope(this.snapshot.right, false, false, false);
+    this.snapshot.mode = 'airborne';
+    this.snapshot.targetLeft.valid = this.snapshot.targetRight.valid = true;
   }
 
   /** Set the clock (screenshots of a known moment). */
@@ -154,8 +167,9 @@ export class FakeGame {
         }
         this.fire(e.hand);
         this.hold[e.hand] = 0;
+        this.pressedAt[e.hand] = e.time;
       } else if (this.hold[e.hand] >= 0) {
-        const held = this.hold[e.hand];
+        const held = (e.time - this.pressedAt[e.hand]) / 1000;
         this.hold[e.hand] = -1;
         rope(s[e.hand], false, false, false);
         if (held < 0.18) {
@@ -176,8 +190,9 @@ export class FakeGame {
       swinging = true;
     }
     this.airborne = swinging ? 0 : this.airborne + dt;
-    // Down on the ground after a while without a line, in a plaza with nothing to swing from.
-    const grounded = this.airborne > 1.4;
+    // Down on the ground after a while without a line, in a plaza with nothing to swing from. Long
+    // enough that the tutorial's zip prompt comes up while still in the air.
+    const grounded = this.airborne > 3.2;
     s.mode = swinging ? 'swinging' : grounded ? 'running' : 'airborne';
     s.targetLeft.valid = !grounded;
     s.targetRight.valid = !grounded;

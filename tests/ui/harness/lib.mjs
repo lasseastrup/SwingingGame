@@ -108,7 +108,8 @@ export async function waitFor(h, pred, label, timeout = 8000) {
     if (pred(s)) return s;
     await h.wait(80);
   }
-  throw new Error(`timed out waiting for ${label}; last state: ${JSON.stringify({ screen: s?.screen, tutorial: s?.tutorial, calls: s?.calls })}`);
+  const { screen, tutorial, calls, presses, gameEvents, mode } = s ?? {};
+  throw new Error(`timed out waiting for ${label}; last state: ${JSON.stringify({ screen, tutorial, mode, presses, calls, gameEvents })}`);
 }
 
 /** Reload the page and wait for the sandbox again (same origin, so storage survives). */

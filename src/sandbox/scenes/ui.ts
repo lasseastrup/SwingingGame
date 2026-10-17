@@ -9,6 +9,8 @@
  *   medal=gold|silver|bronze|none     the results screen's medal
  *   progress=demo|none                seed fake progress into empty storage (default demo)
  *   unlock=all                        every challenge open
+ *   backdrop=none                     no 3D world behind the UI (fast interaction checks: software
+ *                                     WebGL is by far the slowest part of a harness run)
  *
  * Menus sit over the planet seen from orbit, slowly turning; the HUD, pause, results and tutorial
  * over a fake swing down an avenue. An InputController on the container (with the UI's
@@ -45,6 +47,10 @@ export default function uiScene(ctx: SandboxContext): void {
   const ground = world.group.getObjectByName('placeholder-ground') as THREE.Mesh;
   ground.geometry.dispose();
   ground.geometry = new THREE.SphereGeometry(700, 192, 96);
+  if (params.get('backdrop') === 'none') {
+    world.group.visible = false;
+    ctx.renderer.setPixelRatio(0.25);
+  }
   ctx.scene.add(world.group);
   const lights = new StandInLights();
   ctx.scene.add(lights.group);
@@ -107,6 +113,8 @@ export default function uiScene(ctx: SandboxContext): void {
     seeds: [] as number[],
     settingsChanges: [] as string[],
     uiEvents: 0,
+    /** The fake game's last few events, newest last. */
+    gameEvents: [] as string[],
     rotate: false,
     tutorialDone: null as null | boolean,
   };
@@ -174,6 +182,9 @@ export default function uiScene(ctx: SandboxContext): void {
         ui.show('play');
         break;
       case 'tutorial':
+        // The tutorial runs on live touch, not on the HUD's script.
+        game.setMode('input');
+        paused = false;
         ui.show('play');
         ui.tutorial.start(standardTutorial({ snapshot: () => game.snapshot, held: (hand) => input.isDown(hand) }));
         break;
@@ -214,7 +225,11 @@ export default function uiScene(ctx: SandboxContext): void {
     const running = !paused && !ui.rotate.blocked && ui.screen === 'play' && frozen === null;
     if (running) game.update(dt, frame, w(), hgt());
     else game.events.length = 0;
-    for (const e of game.events) ui.onEvent(e);
+    for (const e of game.events) {
+      ui.onEvent(e);
+      log.gameEvents.push('hand' in e ? `${e.type}:${e.hand}` : e.type);
+      if (log.gameEvents.length > 16) log.gameEvents.shift();
+    }
     ui.update(running ? dt : 0, game.snapshot, game.info);
 
     if (orbit) {
@@ -231,12 +246,14 @@ export default function uiScene(ctx: SandboxContext): void {
     paused,
     blocked: ui.rotate.blocked,
     gameTime: game.time,
+    mode: game.snapshot.mode,
     tutorial: { active: ui.tutorial.active, step: ui.tutorial.step, phase: ui.tutorial.phase },
     settings: { ...ui.settings.get() },
     progress: structuredClone(ui.progress.get()),
     ...log,
     presses: { ...log.presses },
     calls: [...log.calls],
+    gameEvents: [...log.gameEvents],
   }));
   ctx.hook('show', (s: SandboxScreen) => open(s));
   ctx.hook('results', (medal: Medal | 'none') => ui.results.open(resultsFor(medal)));
