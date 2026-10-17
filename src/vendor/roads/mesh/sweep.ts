@@ -233,7 +233,10 @@ const STATION_TOLERANCE = 1e-3;
  * and a few wide is a sliver to everything downstream — culling, shadows, the precision of whatever
  * interpolates across it. Fifty metres keeps a grid street to two or three rows.
  */
-const MAX_STATION_RUN = 50;
+// SWING: 5 m, not 50: the game cuts the paving into a 2.5 m grid before bending it onto the 700 m
+// sphere (a 50 m chord would sag 45 cm); quads two cells long grid cleanly, and the fan the sweep lays
+// over a road's end station stays as short as one step.
+const MAX_STATION_RUN = 5;
 
 /**
  * Close the road off underneath, turning the swept ribbon into a slab.

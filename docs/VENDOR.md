@@ -36,7 +36,21 @@ Rules:
   `source.ts`'s `SRC`, which points at the vendored copy (marked `// SWING:`). All pass on
   three 0.186 with no patch to the vendored code: `RoadSpline`'s reliance on `CurvePath`'s
   arc-length behaviour holds.
-- **Patches:** *(none yet)*
+- **Patches** (each marked `// SWING:` in the code):
+  - `mesh/sweep.ts`: `MAX_STATION_RUN` 50 → 5 m. The game cuts the paving into a 2.5 m grid
+    before bending it onto the 700 m sphere (a 50 m chord would sag 45 cm below it); quads one or
+    two cells long grid cleanly, and the fan the sweep lays over a road's end station stays one
+    short step long. Paint follows the same stations.
+  - `model/Profile.ts`: `WALK_SLOPE` 0.015 → 0 (level footways). The kerb top and the footway
+    then lie in one plane and the sweep paves them as one strip, which removes one thin strip per
+    side of every road from what has to be subdivided (about 55k triangles over the city).
+  - `graph/corners.ts`: new `KERB_SEGMENTS` = 6, used by `cornerSegments` as the ceiling for kerb
+    arcs instead of `CORNER_SEGMENTS` (12). Low-poly kerb corners, about 1.3 m a segment at the
+    city's 5 m radius; it halves every junction's corner triangles. Lane turn paths still use
+    `CORNER_SEGMENTS`, so the traffic layer's geometry is unchanged.
+- **Test patches:** `tests/roads/vendor/determinism.test.ts` re-pins the golden *crowd*
+  checksum (417601004 → 1278009754) because level footways move every walker's height; the
+  traffic checksum is unchanged. `source.ts` points `SRC` at the vendored copy.
 - **Visibility:** the upstream repository is private. See PLAN §7 before pushing this directory.
 
 ## `src/vendor/storey`

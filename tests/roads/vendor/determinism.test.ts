@@ -327,7 +327,9 @@ describe('the golden run', () => {
       // And a third time, for the room a driver asks for before changing lane. The two
       // simulations share an occupancy, so a crossing held for a car that is somewhere
       // else is a pedestrian who steps off at a different tick.
-      crowd: 417601004,
+      // SWING: re-pinned (was 417601004) for level footways (WALK_SLOPE = 0 in model/Profile.ts),
+      // which moves every walker's height; the traffic checksum is untouched.
+      crowd: 1278009754,
     });
   });
 
@@ -352,6 +354,6 @@ describe('the golden run', () => {
 
     expect(traffic.tick).toBe(TICKS);
     expect(traffic.checksum()).toBe(736389158);
-    expect(crowd.checksum()).toBe(417601004);
+    expect(crowd.checksum()).toBe(1278009754); // SWING: was 417601004, see above
   });
 });

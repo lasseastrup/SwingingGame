@@ -153,6 +153,11 @@ const BEZIER_ARC_K = 0.5523;
  */
 export const CORNER_SEGMENTS = 12;
 
+// SWING: the ceiling for kerb arcs alone, 6 rather than CORNER_SEGMENTS: low-poly kerb corners, about
+// 1.3 m a segment at the game's 5 m radius, which halves every junction's corner triangles. Lanes
+// (`cornerCurve`) keep CORNER_SEGMENTS, so the traffic layer's geometry and checksums are unchanged.
+export const KERB_SEGMENTS = 6;
+
 /**
  * Kerb curve from `p1` (leaving along `-d1`) to `p2` (arriving along `d2`),
  * bending around `apex`.
@@ -324,7 +329,7 @@ export function cornerSegments(arcLength: number): number {
   // Half a metre, which is about a paving slab and comfortably finer than anything a camera on the
   // pavement resolves. Three at the floor: two would make the arc a single chord and lose the
   // corner altogether.
-  return clamp(Math.ceil(arcLength / 0.5), 3, CORNER_SEGMENTS);
+  return clamp(Math.ceil(arcLength / 0.5), 3, KERB_SEGMENTS); // SWING: was CORNER_SEGMENTS
 }
 
 function cubicBezier2(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, t: number): Vec2 {

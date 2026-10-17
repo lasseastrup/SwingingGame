@@ -294,7 +294,9 @@ export function kerbUVs(section: CrossSection): { left: number; right: number } 
 /** How far the top of the curb leans back from its base. */
 const CURB_BATTER = 0.02;
 /** Sidewalks fall this fraction toward the road so water runs off. */
-export const WALK_SLOPE = 0.015;
+// SWING: level footways (was 0.015): the kerb top and the footway then lie in one plane and the sweep
+// paves them as one strip, which halves the thin strips the game has to subdivide for bending.
+export const WALK_SLOPE = 0;
 
 /**
  * Largest fall from crown to carriageway edge, in metres.
