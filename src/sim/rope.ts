@@ -1,0 +1,138 @@
+/**
+ * One hand's line (DESIGN §3.2): its anchor, its flight out to the anchor, its length (which reels
+ * in after attaching), the soft-catch state and, for a slingshot, its elastic rest length.
+ *
+ * The constraint maths lives in `player.ts`, next to the rest of the step, so the order of
+ * operations reads in one place; this file is the state and its bookkeeping.
+ */
+import type { Hand, RopeSnapshot } from '../contracts/game';
+import type { AnchorKind, SurfaceKind } from '../contracts/world';
+import { copy, v3 } from './vec';
+
+/** Steps of swing-angle history kept for judging late releases (16 steps = 133 ms at 120 Hz). */
+const HISTORY = 16;
+
+export class Rope {
+  active = false;
+  phase: 'flying' | 'attached' = 'flying';
+  readonly anchor = v3();
+  /**
+   * The point the hero swings about. The anchor itself, except for a line on a wall alongside the
+   * hero's path, whose pivot is moved part of the way toward the path (tuning: pivotShift).
+   */
+  readonly pivot = v3();
+  /** Surface normal at the anchor (out of the solid). */
+  readonly normal = v3();
+  surface: SurfaceKind = 'wall';
+  kind: AnchorKind | 'surface' = 'surface';
+  objectId = -1;
+  /** Where the end of the line is: travelling out to the anchor, then at it. */
+  readonly tip = v3();
+  flightTime = 0;
+  flightLeft = 0;
+  /** Current constraint length (m): starts at the distance on attach and reels in to `targetLength`. */
+  length = 0;
+  targetLength = 0;
+  /** Stretch left over after a soft catch (m), taken back up at `stretchTakeUp`. */
+  takeUp = 0;
+  /** Slingshot line: a spring toward `restLength` instead of an inextensible constraint. */
+  elastic = false;
+  restLength = 0;
+  /** Simulation time the line was fired and attached (s). */
+  firedAt = 0;
+  attachedAt = 0;
+  /** The press was a tap: zip as soon as the line lands (DESIGN §3.5). */
+  zipOnAttach = false;
+  /** Fired from the ground: reel in so the swing starts in the air (DESIGN §3.3). */
+  liftOff = false;
+  /** The reel-in finished this step (the player turns the pull into a swing). */
+  reelDone = false;
+  /** How long the hero had been diving when this line was fired (s): the dive bonus. */
+  diveTime = 0;
+  /** At the end of its length (or beyond it, in the soft catch). */
+  taut = false;
+  /** Time into the soft catch (s), or −1 when not catching. */
+  catchTimer = -1;
+  /** The hero touched the ground or a roof while this line was attached (no flow for the swing). */
+  touchedGround = false;
+  /** 0 slack … 1 at full stretch, for the line's look. */
+  tension = 0;
+  /** Signed swing angle of this line (rad), see `Player.swingAngleOf`. */
+  theta = 0;
+
+  private readonly histTime = new Float64Array(HISTORY);
+  private readonly histTheta = new Float64Array(HISTORY);
+  private histCount = 0;
+  private histNext = 0;
+
+  constructor(readonly hand: Hand) {}
+
+  /** Back to an unused line (keeps nothing from the last one). */
+  reset(): void {
+    this.active = false;
+    this.phase = 'flying';
+    this.flightTime = 0;
+    this.flightLeft = 0;
+    this.length = 0;
+    this.targetLength = 0;
+    this.takeUp = 0;
+    this.elastic = false;
+    this.restLength = 0;
+    this.zipOnAttach = false;
+    this.liftOff = false;
+    this.reelDone = false;
+    this.diveTime = 0;
+    this.taut = false;
+    this.catchTimer = -1;
+    this.touchedGround = false;
+    this.tension = 0;
+    this.theta = 0;
+    this.histCount = 0;
+    this.histNext = 0;
+  }
+
+  get attached(): boolean {
+    return this.active && this.phase === 'attached';
+  }
+
+  /** Remember this step's swing angle, for releases that arrive after the step they happened in. */
+  recordTheta(time: number, theta: number): void {
+    this.histTime[this.histNext] = time;
+    this.histTheta[this.histNext] = theta;
+    this.histNext = (this.histNext + 1) % HISTORY;
+    if (this.histCount < HISTORY) this.histCount++;
+    this.theta = theta;
+  }
+
+  /**
+   * The swing angle at simulation time `t`: the latest one for anything at or after the last step,
+   * linearly interpolated from the history for an event that happened during an earlier step.
+   */
+  thetaAt(t: number): number {
+    if (this.histCount === 0) return this.theta;
+    const newest = (this.histNext - 1 + HISTORY) % HISTORY;
+    if (t >= this.histTime[newest]) return this.histTheta[newest];
+    let later = newest;
+    for (let k = 1; k < this.histCount; k++) {
+      const i = (newest - k + HISTORY) % HISTORY;
+      if (this.histTime[i] <= t) {
+        const t0 = this.histTime[i];
+        const t1 = this.histTime[later];
+        const f = t1 > t0 ? (t - t0) / (t1 - t0) : 0;
+        return this.histTheta[i] + (this.histTheta[later] - this.histTheta[i]) * f;
+      }
+      later = i;
+    }
+    return this.histTheta[later];
+  }
+
+  writeSnapshot(out: RopeSnapshot): void {
+    out.active = this.active;
+    out.phase = this.phase;
+    copy(out.anchor, this.anchor);
+    copy(out.tip, this.tip);
+    out.length = this.elastic ? this.restLength : this.length;
+    out.tension = this.tension;
+    out.elastic = this.elastic;
+  }
+}
