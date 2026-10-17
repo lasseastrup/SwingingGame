@@ -1,0 +1,103 @@
+/**
+ * What the simulation may ask of the world (DESIGN §15.5, §15.6).
+ *
+ * Every position and direction here is in **planet-local metres**: origin at the planet's centre,
+ * +Y through the north pole (see `world/chart.ts`). Queries write into caller-owned objects, so the
+ * simulation's hot path allocates nothing.
+ *
+ * Owned by the orchestrator: change requests go through it (PLAN §3).
+ */
+
+export interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** What a surface is, for footsteps, landing, aim scoring and effects. */
+export type SurfaceKind = 'ground' | 'roof' | 'wall' | 'terrain' | 'water' | 'tree' | 'prop';
+
+export interface RayHit {
+  point: Vec3;
+  /** Unit normal of the surface hit, facing the ray's origin side. */
+  normal: Vec3;
+  distance: number;
+  surface: SurfaceKind;
+  /** The building, prop or tree the hit belongs to; −1 for ground and terrain. */
+  objectId: number;
+}
+
+export interface SphereContact {
+  /** Closest point on the geometry to the sphere's centre. */
+  point: Vec3;
+  /** Unit vector from the geometry toward the sphere's centre: push the sphere this way. */
+  normal: Vec3;
+  /** How far the sphere overlaps the geometry along `normal` (≥ 0). */
+  depth: number;
+  surface: SurfaceKind;
+  objectId: number;
+}
+
+/** The solid ground or sea straight below (or above) a point, along the planet's radius. */
+export interface GroundSample {
+  /** Distance of the surface from the planet's centre. */
+  radius: number;
+  /** Unit normal of the surface. */
+  normal: Vec3;
+  /** True when the surface is the sea (the hero runs across it, DESIGN §3.7). */
+  water: boolean;
+  surface: SurfaceKind;
+}
+
+export type AnchorKind = 'roofCorner' | 'ledge' | 'spire' | 'tree' | 'crane' | 'other';
+
+/** A point worth swinging from, read off the world's data rather than found by rays (DESIGN §5). */
+export interface AnchorFeature {
+  position: Vec3;
+  /** Unit vector pointing out of the solid at the feature (a corner's bisector, a ledge's facing). */
+  normal: Vec3;
+  kind: AnchorKind;
+  objectId: number;
+}
+
+/**
+ * The world as the simulation sees it. Implemented over a BVH of the static colliders plus
+ * analytic surfaces for the city ground and the sea.
+ */
+export interface WorldQuery {
+  /** First solid hit along a ray (buildings, props, trees, terrain, ground). `dir` is unit length. */
+  raycast(origin: Vec3, dir: Vec3, maxDistance: number, out: RayHit): boolean;
+
+  /**
+   * Contacts between a sphere and the static colliders: buildings, props, trees and terrain outside
+   * the belt, but not the city ground or the sea (use `groundAt`). Writes up to `out.length` contacts,
+   * deepest first, and returns how many.
+   */
+  collideSphere(center: Vec3, radius: number, out: SphereContact[]): number;
+
+  /** The ground or sea along the radial line through `p`. */
+  groundAt(p: Vec3, out: GroundSample): GroundSample;
+
+  /** Anchor features within `radius` of `center`. Writes up to `out.length`, returns the count. */
+  anchorFeaturesNear(center: Vec3, radius: number, out: AnchorFeature[]): number;
+}
+
+export function vec3(x = 0, y = 0, z = 0): Vec3 {
+  return { x, y, z };
+}
+
+export function newRayHit(): RayHit {
+  return { point: vec3(), normal: vec3(), distance: 0, surface: 'ground', objectId: -1 };
+}
+
+export function newSphereContact(): SphereContact {
+  return { point: vec3(), normal: vec3(), depth: 0, surface: 'wall', objectId: -1 };
+}
+
+export function newGroundSample(): GroundSample {
+  return { radius: 0, normal: vec3(0, 1, 0), water: false, surface: 'ground' };
+}
+
+export function newAnchorFeature(): AnchorFeature {
+  return { position: vec3(), normal: vec3(), kind: 'other', objectId: -1 };
+}

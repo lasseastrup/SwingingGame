@@ -1,0 +1,64 @@
+/**
+ * The interfaces the app shell drives each frame (PLAN §3). The workstreams implement them; the
+ * orchestrator wires them together in M3.
+ *
+ * Views are added to the **game group**, whose units are metres in planet-local coordinates (the
+ * same frame as the simulation, DESIGN §15.3), so a view can copy simulation positions straight
+ * into its objects.
+ *
+ * Owned by the orchestrator: change requests go through it.
+ */
+import type { Object3D, PerspectiveCamera } from 'three';
+import type { GameEvent, PlayerSnapshot, Settings } from './game';
+
+/** The procedural hero and its lines (DESIGN §10). */
+export interface CharacterView {
+  readonly root: Object3D;
+  /**
+   * Pose the hero between two consecutive simulation steps. `alpha` in [0, 1) is how far the frame
+   * lies between them; `dt` is the render frame's duration (s).
+   */
+  update(prev: PlayerSnapshot, next: PlayerSnapshot, alpha: number, dt: number): void;
+  onEvent(e: GameEvent): void;
+  dispose(): void;
+}
+
+/** Speed lines, trails, rings, dust, spray, anchor markers (DESIGN §14). */
+export interface EffectsView {
+  readonly root: Object3D;
+  update(prev: PlayerSnapshot, next: PlayerSnapshot, alpha: number, dt: number, camera: PerspectiveCamera): void;
+  onEvent(e: GameEvent): void;
+  applySettings(s: Settings): void;
+  dispose(): void;
+}
+
+/** What the audio needs every frame besides events. */
+export interface AudioListenerState {
+  speed: number;
+  /** Metres above the ground. */
+  altitude: number;
+  flow: number;
+  flowLevel: number;
+  swinging: boolean;
+  falling: boolean;
+  diving: boolean;
+  /** 0 far from walls … 1 brushing one (for wind gusts). */
+  wallProximity: number;
+  /** −1 (night) … 1 (midday) where the hero is, for ambience. */
+  daylight: number;
+}
+
+export type AudioScene = 'menu' | 'play' | 'challenge' | 'pause' | 'results';
+
+/** Effects, ambience and the adaptive soundtrack (DESIGN §13). */
+export interface AudioSystem {
+  /** Call from inside a user gesture: iOS starts audio only then. */
+  unlock(): Promise<void>;
+  applySettings(s: Settings): void;
+  setScene(scene: AudioScene): void;
+  onEvent(e: GameEvent): void;
+  update(dt: number, s: AudioListenerState): void;
+  /** App hidden / shown. */
+  suspend(): void;
+  resume(): void;
+}

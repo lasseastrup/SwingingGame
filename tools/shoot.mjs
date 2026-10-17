@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+/**
+ * The browser harness (PLAN §3, §6): opens a sandbox scene in headless Chromium with software
+ * WebGL, at a phone's landscape size, waits until the scene says it is ready, runs an optional
+ * script against it, takes screenshots and reports what it measured and every console error.
+ *
+ *   node tools/shoot.mjs <scene> [options]
+ *
+ *   --query "view=orbit&seed=2"  extra URL parameters for the scene
+ *   --size 844x390               CSS viewport (default: iPhone 14 in landscape)
+ *   --dpr 2                      device pixel ratio (default 2)
+ *   --touch                      emulate a touch phone (isMobile, hasTouch, an iOS user agent)
+ *   --wait 600                   ms to let the scene run after it is ready, before the first shot
+ *   --out shots/<scene>          where screenshots go (default shots/<scene>)
+ *   --name <base>                base name for the default screenshot (default: the scene name)
+ *   --script <file.mjs>          a module exporting `async function run(h)`; see below
+ *   --url http://host:port/      use a running dev server instead of starting one
+ *   --timeout 120000             ms to wait for the scene to be ready
+ *   --no-shot                    skip the default screenshot (when the script takes its own)
+ *
+ * A script's `run(h)` gets:
+ *   h.page                 the Playwright page
+ *   h.shot(name)           screenshot to <out>/<name>.png
+ *   h.sandbox(fn, ...args) call window.__sandbox[fn](...args) in the page and return the result
+ *   h.touch.down(id, x, y) / h.touch.move(id, x, y) / h.touch.up(id) / h.touch.tap(x, y, ms)
+ *                          multi-touch through Chrome's touch emulation (needs --touch)
+ *   h.key.down(code) / h.key.up(code) / h.key.press(code, ms)
+ *   h.wait(ms)
+ *   h.log(...)             add a line to the report
+ *
+ * Prints a JSON report and exits 1 if the page logged an error, threw, or never became ready.
+ * Chromium comes from /opt/pw-browsers (override with CHROME=path); nothing is downloaded.
+ */
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+
+const args = parseArgs(process.argv.slice(2));
+if (!args._[0]) {
+  console.error('usage: node tools/shoot.mjs <scene> [--query q] [--size WxH] [--dpr n] [--touch] [--script f.mjs] ...');
+  process.exit(2);
+}
+const scene = args._[0];
+const [width, height] = String(args.size ?? '844x390').split('x').map(Number);
+const dpr = Number(args.dpr ?? 2);
+const out = resolve(args.out ?? join('shots', scene));
+const waitMs = Number(args.wait ?? 600);
+const timeout = Number(args.timeout ?? 120000);
+const touchMode = Boolean(args.touch);
+mkdirSync(out, { recursive: true });
+
+const report = { scene, url: '', viewport: `${width}x${height}@${dpr}`, ready: false, info: {}, timing: null, shots: [], log: [], errors: [] };
+
+let server = null;
+let baseUrl = args.url;
+if (!baseUrl) {
+  const { createServer } = await import('vite');
+  server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
+  await server.listen();
+  baseUrl = server.resolvedUrls.local[0];
+}
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME ?? '/opt/pw-browsers/chromium',
+  headless: true,
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'],
+});
+
+let exitCode = 0;
+try {
+  const context = await browser.newContext({
+    viewport: { width, height },
+    deviceScaleFactor: dpr,
+    isMobile: touchMode,
+    hasTouch: touchMode,
+    userAgent: touchMode
+      ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+      : undefined,
+  });
+  const page = await context.newPage();
+  page.on('console', (m) => {
+    if (m.type() === 'error') report.errors.push(`console: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => report.errors.push(`pageerror: ${e.message}`));
+
+  const query = new URLSearchParams(String(args.query ?? ''));
+  query.set('scene', scene);
+  report.url = `${baseUrl.replace(/\/$/, '')}/?${query}`;
+  await page.goto(report.url, { waitUntil: 'load', timeout });
+  await page.waitForFunction(() => window.__sandbox?.ready === true, null, { timeout });
+  report.ready = true;
+  await page.waitForTimeout(waitMs);
+
+  const cdp = touchMode ? await context.newCDPSession(page) : null;
+  const active = new Map();
+  const touchSend = (type) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...active.values()].map(({ x, y, id }) => ({ x, y, id })) });
+  const h = {
+    page,
+    wait: (ms) => page.waitForTimeout(ms),
+    log: (...a) => report.log.push(a.map(String).join(' ')),
+    shot: async (name) => {
+      const path = join(out, `${name}.png`);
+      await page.screenshot({ path });
+      report.shots.push(path);
+      return path;
+    },
+    sandbox: (fn, ...a) => page.evaluate(([f, a2]) => window.__sandbox[f](...a2), [fn, a]),
+    touch: {
+      down: async (id, x, y) => {
+        active.set(id, { id, x, y });
+        await touchSend('touchStart');
+      },
+      move: async (id, x, y) => {
+        active.set(id, { id, x, y });
+        await touchSend('touchMove');
+      },
+      up: async (id) => {
+        active.delete(id);
+        await touchSend('touchEnd');
+      },
+      tap: async (x, y, ms = 60) => {
+        const id = 900 + active.size;
+        await h.touch.down(id, x, y);
+        await page.waitForTimeout(ms);
+        await h.touch.up(id);
+      },
+    },
+    key: {
+      down: (code) => page.keyboard.down(code),
+      up: (code) => page.keyboard.up(code),
+      press: async (code, ms = 80) => {
+        await page.keyboard.down(code);
+        await page.waitForTimeout(ms);
+        await page.keyboard.up(code);
+      },
+    },
+  };
+
+  if (!args['no-shot']) await h.shot(args.name ?? scene);
+  if (args.script) {
+    const mod = await import(pathToFileURL(resolve(args.script)).href);
+    await mod.run(h);
+  }
+  report.info = await page.evaluate(() => window.__sandbox?.info ?? {});
+  report.timing = await page.evaluate(() => (typeof window.__sandbox?.timing === 'function' ? window.__sandbox.timing() : null));
+} catch (e) {
+  report.errors.push(`harness: ${e instanceof Error ? e.message : String(e)}`);
+} finally {
+  await browser.close();
+  await server?.close();
+}
+
+if (!report.ready || report.errors.length) exitCode = 1;
+console.log(JSON.stringify(report, null, 2));
+process.exit(exitCode);
+
+function parseArgs(argv) {
+  const o = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const key = a.slice(2);
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--')) o[key] = true;
+      else {
+        o[key] = next;
+        i++;
+      }
+    } else o._.push(a);
+  }
+  return o;
+}

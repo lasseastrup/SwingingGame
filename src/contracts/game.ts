@@ -1,0 +1,280 @@
+/**
+ * Input, the simulation's output, events and settings: the seams between the simulation and
+ * everything that reacts to it (character, camera, effects, audio, UI, modes).
+ *
+ * Positions and directions are planet-local metres (see `contracts/world.ts`). Times from the input
+ * layer are milliseconds on the `performance.now()` clock; simulation times are seconds.
+ *
+ * Owned by the orchestrator: change requests go through it (PLAN §3).
+ */
+import type { AnchorKind, SurfaceKind, Vec3 } from './world';
+import { vec3 } from './world';
+
+// ---------------------------------------------------------------------------------------------
+// Input (DESIGN §2)
+
+export type Hand = 'left' | 'right';
+
+/** One press or release, stamped with when the finger touched or left the glass. */
+export interface InputEvent {
+  hand: Hand;
+  kind: 'press' | 'release';
+  /** Milliseconds, `performance.now()` clock (a pointer event's `timeStamp`). */
+  time: number;
+}
+
+export interface HandState {
+  down: boolean;
+  /** When the hand last went down or up (ms). */
+  since: number;
+}
+
+/** What the input layer hands the game each frame. */
+export interface InputFrame {
+  left: HandState;
+  right: HandState;
+  /** Presses and releases since the previous frame, oldest first. */
+  events: InputEvent[];
+  /** A pause was asked for since the previous frame (P, Esc, or the app going to the background). */
+  pause: boolean;
+}
+
+export function newInputFrame(): InputFrame {
+  return { left: { down: false, since: 0 }, right: { down: false, since: 0 }, events: [], pause: false };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Simulation output (DESIGN §3–§5)
+
+export type PlayerMode =
+  | 'running' // on a street, a roof or terrain
+  | 'airborne' // no line, not diving
+  | 'diving' // falling fast, nose down (§3.7)
+  | 'swinging' // one or two lines attached
+  | 'slingshot' // two elastic lines (§3.6)
+  | 'zipping' // pulled toward an anchor (§3.5)
+  | 'wallrun'
+  | 'perched' // crouched on a roof edge after a zip
+  | 'rolling' // a hard landing turned into a roll
+  | 'stumbling' // a head-on wall hit
+  | 'waterRun';
+
+export interface RopeSnapshot {
+  active: boolean;
+  /** 'flying' while the line travels out (about 0.1 s), then 'attached'. */
+  phase: 'flying' | 'attached';
+  anchor: Vec3;
+  /** Where the end of the line is now: travelling toward the anchor, then at it. */
+  tip: Vec3;
+  /** Current rest length (m). */
+  length: number;
+  /** 0 when slack, 1 at full stretch. */
+  tension: number;
+  /** True for the two elastic lines of a slingshot. */
+  elastic: boolean;
+}
+
+/** The anchor the aim assist currently offers one hand (§5); drawn as that hand's marker. */
+export interface TargetSnapshot {
+  valid: boolean;
+  point: Vec3;
+  normal: Vec3;
+  kind: AnchorKind | 'surface';
+  objectId: number;
+}
+
+export type FlowLevel = 0 | 1 | 2 | 3;
+
+export interface PlayerSnapshot {
+  /** Simulation time (s). */
+  time: number;
+  mode: PlayerMode;
+  /** Seconds since `mode` last changed. */
+  modeTime: number;
+  /** Centre of mass. */
+  position: Vec3;
+  velocity: Vec3;
+  /** Unit vector away from the planet's centre at `position`. */
+  up: Vec3;
+  /** Unit vector tangent to the planet: where the hero faces and runs. */
+  heading: Vec3;
+  /** Normal of the surface stood on or run along; zero when not in contact. */
+  contactNormal: Vec3;
+  /** The last surface touched. */
+  surface: SurfaceKind;
+  left: RopeSnapshot;
+  right: RopeSnapshot;
+  targetLeft: TargetSnapshot;
+  targetRight: TargetSnapshot;
+  /** Signed angle (rad) of the main line from straight down, positive once past the bottom; 0 when not swinging. */
+  swingAngle: number;
+  /** |velocity| (m/s). */
+  speed: number;
+  /** Flow meter 0–100 and its level (§3.8). */
+  flow: number;
+  flowLevel: FlowLevel;
+  /** Seconds until a slingshot can fire again. */
+  slingshotCooldown: number;
+}
+
+function newRope(): RopeSnapshot {
+  return { active: false, phase: 'flying', anchor: vec3(), tip: vec3(), length: 0, tension: 0, elastic: false };
+}
+
+function newTarget(): TargetSnapshot {
+  return { valid: false, point: vec3(), normal: vec3(), kind: 'surface', objectId: -1 };
+}
+
+export function newPlayerSnapshot(): PlayerSnapshot {
+  return {
+    time: 0,
+    mode: 'airborne',
+    modeTime: 0,
+    position: vec3(),
+    velocity: vec3(),
+    up: vec3(0, 1, 0),
+    heading: vec3(1, 0, 0),
+    contactNormal: vec3(),
+    surface: 'ground',
+    left: newRope(),
+    right: newRope(),
+    targetLeft: newTarget(),
+    targetRight: newTarget(),
+    swingAngle: 0,
+    speed: 0,
+    flow: 0,
+    flowLevel: 0,
+    slingshotCooldown: 0,
+  };
+}
+
+/** Deep copy without allocating, for keeping the previous step for interpolation. */
+export function copyPlayerSnapshot(src: PlayerSnapshot, dst: PlayerSnapshot): PlayerSnapshot {
+  dst.time = src.time;
+  dst.mode = src.mode;
+  dst.modeTime = src.modeTime;
+  copyV(src.position, dst.position);
+  copyV(src.velocity, dst.velocity);
+  copyV(src.up, dst.up);
+  copyV(src.heading, dst.heading);
+  copyV(src.contactNormal, dst.contactNormal);
+  dst.surface = src.surface;
+  copyRope(src.left, dst.left);
+  copyRope(src.right, dst.right);
+  copyTarget(src.targetLeft, dst.targetLeft);
+  copyTarget(src.targetRight, dst.targetRight);
+  dst.swingAngle = src.swingAngle;
+  dst.speed = src.speed;
+  dst.flow = src.flow;
+  dst.flowLevel = src.flowLevel;
+  dst.slingshotCooldown = src.slingshotCooldown;
+  return dst;
+}
+
+function copyV(a: Vec3, b: Vec3): void {
+  b.x = a.x;
+  b.y = a.y;
+  b.z = a.z;
+}
+
+function copyRope(a: RopeSnapshot, b: RopeSnapshot): void {
+  b.active = a.active;
+  b.phase = a.phase;
+  copyV(a.anchor, b.anchor);
+  copyV(a.tip, b.tip);
+  b.length = a.length;
+  b.tension = a.tension;
+  b.elastic = a.elastic;
+}
+
+function copyTarget(a: TargetSnapshot, b: TargetSnapshot): void {
+  b.valid = a.valid;
+  copyV(a.point, b.point);
+  copyV(a.normal, b.normal);
+  b.kind = a.kind;
+  b.objectId = a.objectId;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Events: what happened this frame, for audio, effects, UI and modes
+
+export type Medal = 'bronze' | 'silver' | 'gold';
+
+export type GameEvent =
+  // movement (simulation)
+  | { type: 'lineFired'; hand: Hand; target: Vec3 }
+  | { type: 'lineAttached'; hand: Hand; point: Vec3; surface: SurfaceKind }
+  | { type: 'lineFizzled'; hand: Hand }
+  | { type: 'lineReleased'; hand: Hand; quality: number; perfect: boolean; boost: number; streak: number }
+  | { type: 'zip'; hand: Hand }
+  | { type: 'perched' }
+  | { type: 'slingshotFired' }
+  | { type: 'slingshotLaunched'; speed: number }
+  | { type: 'landed'; impact: number; surface: SurfaceKind; roll: boolean }
+  | { type: 'footstep'; foot: Hand; surface: SurfaceKind; speed: number }
+  | { type: 'wallrunStart'; surface: SurfaceKind }
+  | { type: 'wallrunEnd' }
+  | { type: 'wallJump'; hand: Hand }
+  | { type: 'stumble' }
+  | { type: 'diveStart' }
+  | { type: 'diveEnd' }
+  | { type: 'nearMiss'; distance: number; speed: number }
+  | { type: 'waterEnter' }
+  | { type: 'waterExit' }
+  | { type: 'flowLevel'; level: FlowLevel; previous: FlowLevel }
+  // gameplay (modes)
+  | { type: 'collect'; kind: 'spark'; id: number; count: number; total: number }
+  | { type: 'ringPassed'; index: number; total: number }
+  | { type: 'challengeStart'; id: string }
+  | { type: 'challengeEnd'; id: string; time: number; medal: Medal | null; best: boolean }
+  // interface
+  | { type: 'ui'; action: 'tap' | 'open' | 'close' | 'back' | 'toggle' };
+
+export type GameEventType = GameEvent['type'];
+
+// ---------------------------------------------------------------------------------------------
+// Settings and progress (DESIGN §7, §11, §12.4)
+
+export type AssistLevel = 'relaxed' | 'standard' | 'pro';
+export type QualityLevel = 'auto' | 'low' | 'medium' | 'high';
+export type TimeOfDay = 'morning' | 'day' | 'golden' | 'night';
+
+export interface Settings {
+  /** 0–1. */
+  musicVolume: number;
+  /** 0–1. */
+  sfxVolume: number;
+  assist: AssistLevel;
+  quality: QualityLevel;
+  anchorMarkers: boolean;
+  cameraShake: boolean;
+  reduceMotion: boolean;
+  timeOfDay: TimeOfDay;
+  /** The first-run tutorial has been completed or skipped. */
+  tutorialDone: boolean;
+}
+
+export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
+  musicVolume: 0.8,
+  sfxVolume: 0.9,
+  assist: 'standard',
+  quality: 'auto',
+  anchorMarkers: true,
+  cameraShake: true,
+  reduceMotion: false,
+  timeOfDay: 'golden',
+  tutorialDone: false,
+});
+
+/** Everything saved on the device besides settings. */
+export interface Progress {
+  version: 1;
+  /** Best time per challenge id (s). */
+  bestTimes: Record<string, number>;
+  medals: Record<string, Medal>;
+  /** Collected spark ids per planet seed. */
+  sparks: Record<string, number[]>;
+  /** Cosmetics unlocked by medals, and the one worn. */
+  unlocked: string[];
+  suit: string;
+}
