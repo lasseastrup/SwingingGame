@@ -1,0 +1,30 @@
+/**
+ * Game modes (workstream H, DESIGN §11): Free Swing with its sparks, and the challenges (ring runs,
+ * the Lap, the Summit, the flow trials) with their timers, medals and results. Each mode is a
+ * `ModeRuntime` (contracts/modes.ts) the app shell drives; `ModesView` draws what the running mode
+ * needs. See README.md in this directory.
+ */
+import type { Progress } from '../contracts/game';
+import type { CityContent } from '../world/content/types';
+import { ChallengeMode } from './challenge';
+import { challengeById } from './challenges';
+import { FreeSwingMode, type FreeSwingOptions } from './free';
+
+export { ChallengeMode, GATE_LATITUDE, type ChallengeOptions, type ChallengePhase } from './challenge';
+export { FreeSwingMode, STYLE_POINTS, type FreeSwingOptions, type FreeSwingStats } from './free';
+export { CHALLENGES, MEDAL_BASIS, SILVER_FACTOR, BRONZE_FACTOR, challengeById, medalFor, medalTimesFrom } from './challenges';
+export { crossGate, crossRing, crossingAt, reachSphere, segmentDistanceSq, type RingCrossing, type RingLike } from './crossing';
+
+/** Free Swing on this planet, with the sparks the player has already collected here. */
+export function createFreeSwing(content: CityContent, progress?: Progress, options: FreeSwingOptions = {}): FreeSwingMode {
+  const collected = progress?.sparks[String(content.seed)] ?? [];
+  return new FreeSwingMode(content.sparks, content.freeSpawn, { collected, ...options });
+}
+
+/** The challenge `id` on this planet, timed against the player's best; null if the id or its course is unknown. */
+export function createChallenge(id: string, content: CityContent, progress?: Progress): ChallengeMode | null {
+  const descriptor = challengeById(id);
+  const course = content.courses[id];
+  if (!descriptor || !course) return null;
+  return new ChallengeMode(descriptor, course, { best: progress?.bestTimes[id] });
+}

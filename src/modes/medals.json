@@ -1,0 +1,16 @@
+{
+  "note": "Written by `node tools/modes/medals.mjs --write`: the planner bot's time per course on seed 1 (Standard assist). Medal times are gold = ceil(time), silver = ceil(1.25 × time), bronze = ceil(1.6 × time). Entries with \"estimate\": true were not finished by a bot and come from the course length at an assumed speed.",
+  "seed": 1,
+  "assist": "standard",
+  "courses": {
+    "rings-avenue": { "seconds": 30, "estimate": true },
+    "flow-level3": { "seconds": 30, "estimate": true },
+    "rings-corners": { "seconds": 45, "estimate": true },
+    "rings-oldtown": { "seconds": 45, "estimate": true },
+    "flow-perfect10": { "seconds": 30, "estimate": true },
+    "rings-boulevard": { "seconds": 50, "estimate": true },
+    "rings-slalom": { "seconds": 50, "estimate": true },
+    "summit": { "seconds": 40, "estimate": true },
+    "lap": { "seconds": 180, "estimate": true }
+  }
+}
