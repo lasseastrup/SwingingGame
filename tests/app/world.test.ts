@@ -1,0 +1,150 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { START_X } from '../../src/app/spawn';
+import { buildWorldSync, type SyncWorld } from '../../src/app/worldSync';
+import { MasherBot, Simulation, runBot } from '../../src/sim';
+import { BELT_HALF_WIDTH_Z, GROUND_RADIUS, frameAt, localToChart, newFrame } from '../../src/world/chart';
+import { OBJECT_IDS, type AnchorFeature } from '../../src/contracts/world';
+import { DEFAULT_SETTINGS, newInputFrame, type GameEvent, type Hand, type InputFrame } from '../../src/contracts/game';
+import { SimAdapter } from '../../src/app/sim';
+import { challengesFor, createChallenge, createFreeSwing, type ChallengeMode, type FreeSwingMode } from '../../src/modes';
+import { generateContent, type ContentResult } from '../../src/world/content';
+
+// The world the game plays in, built the way the app builds it (planet, layout, roads' trees,
+// buildings, one query): a few seconds in Node.
+let world: SyncWorld;
+let content: ContentResult;
+beforeAll(() => {
+  world = buildWorldSync(5150);
+  content = generateContent({ seed: 5150, layout: world.layout, query: world.query, countryside: world.countryside });
+}, 120_000);
+
+/**
+ * The app's frame for the modes (GameApp.step in play): the adapter's steps, then the mode with the
+ * simulation's events; returns the mode's events. One 60 Hz frame of game time, the wall clock in step.
+ */
+function frame(sim: SimAdapter, mode: ChallengeMode | FreeSwingMode, wall: { ms: number }, press?: Hand, release?: Hand): GameEvent[] {
+  wall.ms += 1000 / 60;
+  const f: InputFrame = newInputFrame();
+  if (press) f.events.push({ hand: press, kind: 'press', time: wall.ms });
+  if (release) f.events.push({ hand: release, kind: 'release', time: wall.ms });
+  sim.advance(f, 1 / 60, wall.ms);
+  const out: GameEvent[] = [];
+  mode.update(1 / 60, sim.current, sim.events, out);
+  return out;
+}
+
+describe('the real world', () => {
+  it('starts on a flat downtown roof near the start district, with an anchor for each hand, facing east', () => {
+    const { spawn } = world;
+    expect(spawn.district).toBe('downtown');
+    expect(spawn.anchored).toBe(true);
+    expect(spawn.roofHeight).toBeGreaterThan(30);
+    expect(spawn.roofHeight).toBeLessThan(110);
+    expect(Math.abs(spawn.x - START_X)).toBeLessThan(120);
+    const c = localToChart(spawn.position.x, spawn.position.y, spawn.position.z, { x: 0, y: 0, z: 0 });
+    expect(Math.abs(c.z)).toBeLessThan(140);
+    const east = frameAt(c.x, c.z, newFrame()).east;
+    const h = spawn.heading;
+    expect(h.x * east.x + h.y * east.y + h.z * east.z).toBeGreaterThan(0.999);
+  });
+
+  it('stands the hero on that roof, and the first press is a swing', () => {
+    const sim = new Simulation(world.query, { spawn: world.spawn });
+    for (let i = 0; i < 30; i++) sim.step();
+    const s = sim.snapshot;
+    expect(s.supported).toBe(true);
+    expect(s.surface).toBe('roof');
+    expect(s.altitude).toBeCloseTo(world.spawn.roofHeight + 1, 0);
+    expect(Math.hypot(s.position.x, s.position.y, s.position.z)).toBeGreaterThan(GROUND_RADIUS + 30);
+    expect(s.targetLeft.valid && s.targetRight.valid).toBe(true);
+    sim.clearEvents();
+    sim.pushInput({ hand: 'right', kind: 'press', time: sim.inputClockNow() });
+    for (let i = 0; i < 60; i++) sim.step();
+    const types = sim.events.map((e) => e.type);
+    expect(types).toContain('lineAttached');
+    expect(types).not.toContain('lineFizzled');
+    expect(sim.snapshot.mode).toBe('swinging');
+  });
+
+  it('numbers the city trees and the countryside trees apart', () => {
+    const ids = new Set<number>();
+    const near: AnchorFeature[] = new Array(4096).fill(0).map(() => ({ position: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, kind: 'other', objectId: -1 }));
+    // Every tree anchor on the planet, from a query wide enough to hold the whole world.
+    let trees = 0;
+    for (let lat = -80; lat <= 80; lat += 20) {
+      for (let lon = 0; lon < 360; lon += 20) {
+        const la = (lat * Math.PI) / 180, lo = (lon * Math.PI) / 180;
+        const p = { x: 700 * Math.cos(la) * Math.cos(lo), y: 700 * Math.sin(la), z: -700 * Math.cos(la) * Math.sin(lo) };
+        const n = world.query.anchorFeaturesNear(p, 140, near);
+        for (let i = 0; i < n; i++) {
+          if (near[i].kind !== 'tree' || ids.has(near[i].objectId)) continue;
+          ids.add(near[i].objectId);
+          trees++;
+        }
+      }
+    }
+    expect(trees).toBeGreaterThan(world.counts.cityTrees);
+    for (const id of ids) expect(id).toBeGreaterThanOrEqual(OBJECT_IDS.TREES);
+  });
+
+  it('holds the game modes: every challenge has its course, and Free Swing starts on the spawn', () => {
+    expect(content.warnings).toEqual([]);
+    expect(challengesFor(content).length).toBe(9);
+    expect(content.sparks.length).toBeGreaterThan(100);
+    expect(content.tutorial.turnSpot).not.toBeNull();
+    const free = createFreeSwing(content, undefined, { spawn: world.spawn });
+    expect(free.start().position).toEqual(world.spawn.position);
+  });
+
+  it('collects a spark the hero is moved onto, once', () => {
+    const free = createFreeSwing(content, undefined, { spawn: world.spawn });
+    const start = free.start();
+    const sim = new SimAdapter(world.query, start, { ...DEFAULT_SETTINGS });
+    const wall = { ms: 0 };
+    const spark = content.sparks[0];
+    sim.teleport(spark.position, start.heading);
+    const got: GameEvent[] = [];
+    for (let i = 0; i < 30; i++) got.push(...frame(sim, free, wall));
+    expect(got.filter((e) => e.type === 'collect').map((e) => (e.type === 'collect' ? e.id : -1))).toEqual([spark.id]);
+    expect(free.isCollected(spark.id)).toBe(true);
+  });
+
+  it('times a challenge from the first press, and a teleport to its start restarts it', () => {
+    const mode = createChallenge('summit', content)!;
+    const start = mode.start();
+    const sim = new SimAdapter(world.query, start, { ...DEFAULT_SETTINGS });
+    const wall = { ms: 0 };
+    const got: GameEvent[] = [];
+    // Standing at the start, the clock waits.
+    for (let i = 0; i < 30; i++) got.push(...frame(sim, mode, wall));
+    expect(mode.phase).toBe('ready');
+    got.push(...frame(sim, mode, wall, 'right'));
+    for (let i = 0; i < 20; i++) got.push(...frame(sim, mode, wall));
+    got.push(...frame(sim, mode, wall, undefined, 'right'));
+    expect(mode.phase).toBe('running');
+    expect(got.some((e) => e.type === 'challengeStart')).toBe(true);
+    // Moved to the goal (the shell's harness check of the results flow): the run ends there.
+    const goal = mode.course.kind === 'summit' ? mode.course.goal : start.position;
+    sim.teleport(goal, start.heading);
+    got.push(...frame(sim, mode, wall));
+    const end = got.find((e) => e.type === 'challengeEnd');
+    expect(end && end.type === 'challengeEnd' && end.time).toBeGreaterThan(0);
+    expect(mode.phase).toBe('finished');
+    // Restart (pause → Restart, results → Retry): the mode's start again, and the clock waits again.
+    const again = mode.start();
+    sim.teleport(again.position, again.heading);
+    for (let i = 0; i < 10; i++) frame(sim, mode, wall);
+    expect(mode.phase).toBe('ready');
+    expect(mode.status.timer).toBe(0);
+  });
+
+  it('lets a button-masher swing through it for 20 s, staying in the city', () => {
+    const m = runBot(world.query, new MasherBot({ seed: 3 }), { seconds: 20, spawn: world.spawn });
+    expect(Number.isFinite(m.meanSpeed)).toBe(true);
+    expect(m.meanSpeed).toBeGreaterThan(8);
+    expect(m.releases).toBeGreaterThan(5);
+    expect(m.respawns).toBe(0);
+    expect(m.distance).toBeGreaterThan(100);
+    expect(BELT_HALF_WIDTH_Z).toBeGreaterThan(300);
+  });
+});

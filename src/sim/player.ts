@@ -495,7 +495,13 @@ export class Player {
     const d = Math.max(0.01, this.distanceTo(rope.pivot));
     rope.length = d;
     rope.touchedGround = this.supported;
-    this.emit({ type: 'lineAttached', hand: rope.hand, point: { x: rope.anchor.x, y: rope.anchor.y, z: rope.anchor.z }, surface: rope.surface });
+    this.emit({
+      type: 'lineAttached',
+      hand: rope.hand,
+      point: { x: rope.anchor.x, y: rope.anchor.y, z: rope.anchor.z },
+      surface: rope.surface,
+      normal: { x: rope.normal.x, y: rope.normal.y, z: rope.normal.z },
+    });
     if (rope.elastic) {
       rope.restLength = Math.max(T.minLength * 0.5, d * T.slingRestFraction);
       rope.targetLength = d;
@@ -734,6 +740,7 @@ export class Player {
     addScaled(this.v, this.v, this.up, T.leapUp);
     this.supported = false;
     this.setMode('airborne');
+    this.emit({ type: 'leap' });
   }
 
   // --- Slingshot (DESIGN §3.6) ---------------------------------------------------------------
@@ -1298,6 +1305,7 @@ export class Player {
     } else if (!this.supported && wasSupported && !anyLine && (this.mode === 'running' || this.mode === 'rolling') && dot(this.v, this.up) < JUMP_SPEED) {
       // Running off a roof is a leap that keeps the speed (DESIGN §3.7).
       addScaled(this.v, this.v, this.up, T.edgeLeapUp);
+      this.emit({ type: 'leap' });
     } else if (this.supported && anyLine) {
       for (const rope of this.ropes()) if (rope.attached) rope.touchedGround = true;
     }
@@ -1478,7 +1486,7 @@ export class Player {
     if (prev === 'wallrun') this.emit({ type: 'wallrunEnd' });
     if (prev === 'waterRun') this.emit({ type: 'waterExit' });
     if (next === 'diving') this.emit({ type: 'diveStart' });
-    if (next === 'wallrun') this.emit({ type: 'wallrunStart', surface: this.wallSurface });
+    if (next === 'wallrun') this.emit({ type: 'wallrunStart', surface: this.wallSurface, side: this.sideOf(this.wallNormal) });
     if (next === 'waterRun') this.emit({ type: 'waterEnter' });
     if (next === 'perched') this.emit({ type: 'perched' });
   }
@@ -1531,7 +1539,7 @@ export class Player {
     if (distance <= T.bodyRadius + 0.02) return;
     this.nearMissCooldown = NEAR_MISS_COOLDOWN;
     this.addFlow(T.flowNearMiss);
-    this.emit({ type: 'nearMiss', distance, speed });
+    this.emit({ type: 'nearMiss', distance, speed, side: this.sideOf(this.nearContacts[best].normal) });
   }
 
   /** One event per stride from a gait phase driven by speed (DESIGN §13.1 footsteps). */
@@ -1552,7 +1560,25 @@ export class Player {
     }
   }
 
+  /**
+   * The gait as the snapshot reports it: a cycle in [0, 1) over two footsteps, 0 when the left foot
+   * goes down and 0.5 the right; 0 outside running, water-running and wall-running.
+   */
+  gaitCycle(): number {
+    if (this.gaitPhase === 0) return 0;
+    const step = this.gaitPhase - Math.floor(this.gaitPhase);
+    return (this.footIndex === 0 ? 0 : 0.5) + step / 2;
+  }
+
   // --- Geometry helpers ---------------------------------------------------------------------
+
+  /** Which side of the hero a surface lies on, from its normal (pointing from it toward the hero). */
+  private sideOf(n: Vec3): Hand {
+    // n · (up × heading): positive when the normal points to the hero's left, so the surface is on the right.
+    const u = this.up, h = this.heading;
+    const s = n.x * (u.y * h.z - u.z * h.y) + n.y * (u.z * h.x - u.x * h.z) + n.z * (u.x * h.y - u.y * h.x);
+    return s > 0 ? 'right' : 'left';
+  }
 
   /**
    * The point the hero swings about: the anchor of a single line, or for two lines the closest

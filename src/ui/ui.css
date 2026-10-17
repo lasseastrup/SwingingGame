@@ -1324,6 +1324,8 @@
 }
 
 .ps-hud__meter {
+  /* The third column even when the mode chips are hidden (mode 'none'), not the middle one. */
+  grid-column: 3;
   justify-self: end;
   width: var(--meter-w);
   display: flex;
@@ -1856,14 +1858,15 @@
 }
 
 .ps-tut[data-side='both'] .ps-tut__prompt {
-  bottom: calc(var(--sa-b) + 26px);
+  /* Under the progress dots: the camera frames the hero in the bottom middle of the screen. */
+  top: calc(var(--sa-t) + 64px);
   left: 50%;
   margin-left: calc(min(400px, 48vw) / -2);
   width: min(400px, 48vw);
 }
 
 .ps-tut[data-side='center'] .ps-tut__prompt {
-  top: 56%;
+  top: calc(var(--sa-t) + 64px);
   left: 50%;
   width: min(400px, 48vw);
   margin-left: calc(min(400px, 48vw) / -2);

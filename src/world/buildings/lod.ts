@@ -367,6 +367,7 @@ export class BuildingLod {
       mesh.matrixWorldNeedsUpdate = true;
       mesh.visible = false;
       mesh.castShadow = false; // the massing casts for every building (DESIGN §15.7, shadow proxies)
+      mesh.userData.castShadow = false; // what the planet's caster pass reads (PlanetWorld.updateCasters)
       mesh.receiveShadow = true;
       this.shells.add(mesh);
       if (o.renderer) this.preUpload(o.renderer, mesh, camera);
