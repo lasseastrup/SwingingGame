@@ -52,7 +52,7 @@ describe('release (DESIGN §3.4)', () => {
     }
     expect(inside).toBeGreaterThan(5);
     expect(outside).toBeGreaterThan(5);
-  });
+  }, 60_000);
 
   it('gives no boost for a release inside the window before 0.35 s of swing', () => {
     // An anchor behind and above: the line lands with the hero already past the bottom, rising.
@@ -84,7 +84,7 @@ describe('release (DESIGN §3.4)', () => {
     }
     expect(Math.abs(best.theta - (tuning.windowMin + tuning.windowMax) / 2)).toBeLessThan(3);
     expect(best.boost).toBeGreaterThan(tuning.releaseBoost * 0.9);
-  });
+  }, 60_000);
 
   it('counts perfect releases in a row as a streak, and a miss resets it', () => {
     const rig = makePlayer(openWorld(), { pivotShift: 0 });

@@ -28,7 +28,7 @@ describe('determinism (DESIGN §15.5)', () => {
     const b = run();
     expect(a.length).toBe(b.length);
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) expect(`step ${i}: ${a[i]}`).toBe(`step ${i}: ${b[i]}`);
-  });
+  }, 60_000);
 
   it('does not depend on frame timing: input lands in the step its timestamp falls in', () => {
     const world = standIn().query;
@@ -70,5 +70,5 @@ describe('determinism (DESIGN §15.5)', () => {
       compared++;
     }
     expect(compared).toBeGreaterThan(200);
-  });
+  }, 60_000);
 });

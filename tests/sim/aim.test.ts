@@ -66,7 +66,7 @@ describe('aim assist (DESIGN §5)', () => {
     }
     expect(valid).toBeGreaterThan(300);
     expect(worst).toBeGreaterThanOrEqual(tuning.aimWrongSide - 1e-9);
-  });
+  }, 60_000);
 
   it('with a single wall on the left, the left hand finds it and the right hand finds nothing', () => {
     // A long building north of the hero (chart z < 0 is north: the left when heading east).

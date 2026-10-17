@@ -36,7 +36,9 @@ export interface AimState {
 export const AIM_RAYS = 25;
 /** Candidates checked carefully after the first scoring pass. */
 const REFINE = 4;
-const MAX_FEATURES = 96;
+const MAX_FEATURES = 128;
+/** The anchor-feature query is reused while the hero stays this close to where it was made (m). */
+const FEATURE_REUSE = 3;
 const MAX_CANDIDATES = AIM_RAYS + MAX_FEATURES + 1;
 /** Rays leave from the shoulders, not the centre of mass. */
 const SHOULDER = 0.5;
@@ -105,6 +107,9 @@ export class AimAssist {
   private readonly candidates: Candidate[] = Array.from({ length: MAX_CANDIDATES }, newCandidate);
   private count = 0;
   private readonly features: AnchorFeature[] = Array.from({ length: MAX_FEATURES }, newAnchorFeature);
+  private featureCount = -1;
+  private featureRange = 0;
+  private readonly featureCentre = v3();
   private readonly hit: RayHit = newRayHit();
   private readonly ground: GroundSample = newGroundSample();
 
@@ -221,9 +226,9 @@ export class AimAssist {
       this.consider(hit.point, hit.normal, 'surface', hit.objectId, false, false);
     }
 
-    // 3. Anchor features: corners, spires, trees (§5, §9.5).
-    const n = this.world.anchorFeaturesNear(o, T.aimRange, this.features);
-    this.lastRayCount++;
+    // 3. Anchor features: corners, spires, trees (§5, §9.5). The two hands update a couple of steps
+    //    apart, so they share one query, made a little wider than the range.
+    const n = this.queryFeatures(o, T.aimRange);
     for (let i = 0; i < n; i++) {
       const a = this.features[i];
       this.consider(a.position, a.normal, a.kind, a.objectId, true, false);
@@ -316,6 +321,24 @@ export class AimAssist {
     c.score = score;
     c.needsSight = needsSight;
     c.maxLength = maxLength;
+  }
+
+  /**
+   * Anchor features within `range` of `o`, reusing the previous query while `o` is within
+   * FEATURE_REUSE of where it was made (the query looked FEATURE_REUSE further out). Candidates
+   * are still range-checked in `consider`.
+   */
+  private queryFeatures(o: Vec3, range: number): number {
+    const c = this.featureCentre;
+    const dx = o.x - c.x, dy = o.y - c.y, dz = o.z - c.z;
+    if (this.featureCount >= 0 && dx * dx + dy * dy + dz * dz < FEATURE_REUSE * FEATURE_REUSE && this.featureRange === range) {
+      return this.featureCount;
+    }
+    copy(c, o);
+    this.featureRange = range;
+    this.featureCount = this.world.anchorFeaturesNear(o, range + FEATURE_REUSE, this.features);
+    this.lastRayCount++;
+    return this.featureCount;
   }
 
   /** Line of sight from the shoulders to a candidate: nothing in the way short of it. */
