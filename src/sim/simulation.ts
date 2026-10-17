@@ -40,7 +40,10 @@ export interface SimulationOptions {
   spawn?: { position: Vec3; heading: Vec3 };
 }
 
-/** Simulation state that is not (yet) in the `PlayerSnapshot` contract. */
+/**
+ * Simulation state besides the `PlayerSnapshot`. The snapshot now carries altitude, perfect streak
+ * and support too, and the gait as a two-step cycle; these are the raw values, plus the dive time.
+ */
 export interface SimExtras {
   /** Height of the centre of mass above the city ground or sea (m). */
   altitude: number;
@@ -75,6 +78,8 @@ export class Simulation {
   private queue: QueuedInput[] = [];
   private spare: QueuedInput[] = [];
   private stepIndex = 0;
+  /** A spawn happened since the last step: the next step reports it ('respawned'). */
+  private respawned = false;
   /** Input-clock milliseconds at simulation time 0. Bots use 0; the first `update` resyncs it. */
   private originMs = 0;
   private synced = false;
@@ -114,6 +119,8 @@ export class Simulation {
     this.updateAim('right');
     this.writeSnapshot(this.snapshot);
     copyPlayerSnapshot(this.snapshot, this.previous);
+    // Reported by the next step rather than here: `update` clears the event list before stepping.
+    this.respawned = true;
   }
 
   /**
@@ -196,6 +203,10 @@ export class Simulation {
       }
       this.queue.length = kept;
     }
+    if (this.respawned) {
+      this.respawned = false;
+      this.events.push({ type: 'respawned' });
+    }
     // 2. Player state, lines, assists, collision, flow (DESIGN §15.5 order).
     copyPlayerSnapshot(this.snapshot, this.previous);
     p.step(SIM_DT);
@@ -243,6 +254,10 @@ export class Simulation {
     s.flow = p.flow;
     s.flowLevel = p.flowLevel;
     s.slingshotCooldown = p.slingCooldown;
+    s.altitude = p.altitude;
+    s.gaitPhase = p.gaitCycle();
+    s.perfectStreak = p.perfectStreak;
+    s.supported = p.supported;
     const x = this.extras;
     x.altitude = p.altitude;
     x.gaitPhase = p.gaitPhase;
