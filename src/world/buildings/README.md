@@ -111,8 +111,8 @@ time below is inflated by contention; nothing here has run on a phone):
 | Colliders, anchors | 77k triangles, 3.8 MB; 7,063 anchors |
 | Shells (flat), per building | downtown 2.8k triangles (max 4.0k), midtown 2.0k, residential 1.5k, Old Town 1.0k, harbour 0.4k; 1–22 ms in the worker (downtown towers most) |
 | Shells (cut, Storey's LOD1) / full detail | downtown 15k / 41k, midtown 9k / 23k, residential 6k / 15k, Old Town 3k / 9k |
-| Street level, downtown | 17 shells + 17 cells: 63k triangles, about 35 draws |
-| Streaming at 30 m/s along an avenue | frames that make and upload a shell: 1.3 ms median, 2.3 ms max; other frames 0.1 ms median |
+| Street level, downtown | 17 shells + 17 cells: 63k triangles, about 35 draws (467k with Storey's cut shells) |
+| Streaming at 30 m/s, 1,300 buildings | frames that make and upload a shell: 1.0 ms median, 2.3 ms p95 at street level (1.2 / 4.9 ms at 40 m); other frames 0.1 ms. 3 of 600 frames over 4 ms, as many as a fixed 0.3 ms probe timed in the same frames (the machine's own stalls) |
 
 ## Sandboxes
 
