@@ -42,10 +42,11 @@ describe('objective arrow', () => {
       const p = placeArrow(behind(z, 0, -80), z, out);
       expect(p.show).toBe(true);
       expect(p.angle).toBeCloseTo(Math.PI / 2, 5);
-      expect(p.x).toBeCloseTo(w / 2 + G.heroClear, 5);
+      expect(z.heroClear).toBeGreaterThanOrEqual(G.heroClear);
+      expect(p.x).toBeCloseTo(w / 2 + z.heroClear, 5);
       expect(p.y).toBeCloseTo(h - ins.bottom - G.reach - G.gap, 5);
       // Just to the left of dead behind, it stands on the left of the hero.
-      expect(placeArrow(behind(z, -0.02), z, out).x).toBeCloseTo(w / 2 - G.heroClear, 5);
+      expect(placeArrow(behind(z, -0.02), z, out).x).toBeCloseTo(w / 2 - z.heroClear, 5);
     }
   });
 
@@ -54,7 +55,7 @@ describe('objective arrow', () => {
       const z = arrowZones(w, h, ins);
       for (let a = 0.2; a < Math.PI - 0.2; a += 0.01) {
         for (const p of [placeArrow(front(z, a, 5000), z, out), placeArrow(behind(z, a - Math.PI / 2), z, out)]) {
-          if (p.y > h - ins.bottom - G.reach - G.gap - 1) expect(Math.abs(p.x - w / 2)).toBeGreaterThanOrEqual(G.heroClear - 1e-6);
+          if (p.y > h - ins.bottom - G.reach - G.gap - 1) expect(Math.abs(p.x - w / 2)).toBeGreaterThanOrEqual(z.heroClear - 1e-6);
         }
       }
     }
@@ -136,7 +137,7 @@ describe('objective arrow', () => {
       // except once: across the hero, straight down.
       if (Math.hypot(p.x - prev.x, p.y - prev.y) >= 6) {
         jumps++;
-        expect(Math.abs(prev.x - p.x)).toBeCloseTo(2 * G.heroClear, 0);
+        expect(Math.abs(prev.x - p.x)).toBeCloseTo(2 * z.heroClear, 0);
       }
       prev = { ...p };
     }

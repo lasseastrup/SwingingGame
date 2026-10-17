@@ -39,8 +39,13 @@ export const ARROW_GEOMETRY = Object.freeze({
   handClear: 84,
   /** A target this far inside the safe area is on screen: no arrow. */
   onScreen: 28,
-  /** On the bottom edge, the arrow's centre keeps this far from the middle, where the hero stands. */
+  /**
+   * On the bottom edge, the arrow's centre keeps this far from the middle, where the hero stands: at
+   * least this, and more on taller screens, where the camera's fixed field of view draws the hero
+   * bigger (`heroShare` of the viewport's height).
+   */
   heroClear: 66,
+  heroShare: 0.17,
   /**
    * tan(vertical field of view / 2) assumed when reading a target behind the camera from its
    * mirrored projection. The camera's field of view runs from 62° to 80° (DESIGN §8); 70° is close
@@ -66,6 +71,8 @@ export interface ArrowZones {
   avoid: { x0: number; y0: number; x1: number; y1: number }[];
   /** The hand indicators' centres. */
   hands: { x: number; y: number }[];
+  /** How far from the middle the arrow keeps on the bottom edge. */
+  heroClear: number;
   /** The safe area, for deciding whether a target is on screen. */
   safe: { x0: number; y0: number; x1: number; y1: number };
 }
@@ -100,6 +107,7 @@ export function arrowZones(width: number, height: number, insets: Insets): Arrow
       { x: handL, y: handY },
       { x: handR, y: handY },
     ],
+    heroClear: Math.max(g.heroClear, g.heroShare * height),
     safe: { x0: sx0, y0: sy0, x1: sx1, y1: sy1 },
   };
 }
@@ -152,7 +160,7 @@ export function placeArrow(t: ArrowTarget, z: ArrowZones, out: ArrowPlacement): 
   out.angle = angle;
   // Beside the hero, not on them: along the bottom edge the arrow stops short of the middle, on the
   // side it points to (the right, for an objective dead behind).
-  const clear = ARROW_GEOMETRY.heroClear;
+  const clear = z.heroClear;
   if (out.y >= z.bottom - 0.5 && Math.abs(out.x - z.cx) < clear) out.x = z.cx + (dx < -1e-6 ? -clear : clear);
   return out;
 }
