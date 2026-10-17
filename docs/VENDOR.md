@@ -14,7 +14,11 @@ Rules:
 
 ## `src/vendor/tinyplanet`
 
-- **Upstream:** Tinyplanet `src/` (core, planet, render) at `ca47de3`.
+- **Upstream:** Tinyplanet `src/core`, `src/planet` and `src/render` at
+  `ca47de3544ff9d4acb929c3e19e719310b8c8749` ("Let the camera tumble freely over the poles"),
+  copied with `git archive` into the same layout. `src/app`, `src/ui` and `src/export` are not used.
+- **Licence:** Tiny Planet is the owner's own repository and has no licence file. The GLSL simplex
+  noise in `render/shaders/noise.ts` is from webgl-noise (MIT); its notice is kept in that file.
 - **Patches:** *(none yet)*
 
 ## `src/vendor/roads`
