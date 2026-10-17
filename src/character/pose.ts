@@ -186,6 +186,10 @@ export class PoseSolver {
     target: new Vector3(),
     valid: false,
     offset: new VecSpring(hz(9), 1),
+    /** The same for the planted rotation. */
+    rotTarget: new Quaternion(),
+    rotValid: false,
+    rotOffset: new QuatSpring(hz(9), 1),
   }));
   /** Each limb's bend direction last frame (world, across its reach), for swivel continuity. */
   private readonly lastBend = LIMBS.map(() => new Vector3());
@@ -677,7 +681,20 @@ export class PoseSolver {
       // The blend happens in the parent's frame, against the last planted angle, so a foot never
       // swings the long way round between a stale world rotation and its free pose.
       const endQ = wq[L.end];
-      if (tl.contactRotW > 1e-3) cs.rot.copy(wq[L.mid]).invert().multiply(tl.contactRot);
+      if (tl.contactRotW > 1e-3) {
+        // Like contact points, a planted rotation that turns faster than a foot can (the heading
+        // swung round in one step) keeps its old rotation and eases over.
+        if (cs.rotValid && !snap && cs.rotTarget.angleTo(tl.contactRot) > 0.45) {
+          tq2.copy(cs.rotOffset.q).multiply(cs.rotTarget);
+          cs.rotOffset.q.copy(tq2).multiply(tq.copy(tl.contactRot).invert());
+        }
+        cs.rotTarget.copy(tl.contactRot);
+        cs.rotValid = true;
+        if (snap) cs.rotOffset.snap(IDENTITY);
+        else cs.rotOffset.step(IDENTITY, dt);
+        tq.copy(cs.rotOffset.q).multiply(tl.contactRot);
+        cs.rot.copy(wq[L.mid]).invert().multiply(tq);
+      } else cs.rotValid = false;
       const rw = Math.min(1, Math.max(0, springs.contactRotW.x));
       tq2.copy(springs.end.q);
       if (rw > 1e-3) tq2.slerp(cs.rot, rw);
