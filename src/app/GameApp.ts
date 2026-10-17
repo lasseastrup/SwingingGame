@@ -76,6 +76,9 @@ interface FrameProfile {
   render: number;
   calls: number;
   triangles: number;
+  /** The main pass alone (the scene into PostFX's target): what is on screen. */
+  mainCalls: number;
+  mainTriangles: number;
 }
 
 export class GameApp {
@@ -137,7 +140,9 @@ export class GameApp {
   private viewHeight = 1;
   private readonly eventLog: GameEvent[] = [];
   private readonly frameMs: number[] = [];
-  private readonly profile: FrameProfile = { total: 0, sim: 0, views: 0, world: 0, other: 0, render: 0, calls: 0, triangles: 0 };
+  private readonly profile: FrameProfile = { total: 0, sim: 0, views: 0, world: 0, other: 0, render: 0, calls: 0, triangles: 0, mainCalls: 0, mainTriangles: 0 };
+  /** Frames drawn since the start (the ?stats=1 overlay takes the frame rate from it). */
+  frameCount = 0;
 
   constructor(
     private readonly container: HTMLElement,
@@ -594,6 +599,9 @@ export class GameApp {
     prof.render = t5 - t4;
     prof.calls = this.renderer.info.render.calls;
     prof.triangles = this.renderer.info.render.triangles;
+    prof.mainCalls = world.mainPass.mainCalls;
+    prof.mainTriangles = world.mainPass.mainTriangles;
+    this.frameCount++;
     this.frameMs.push(prof.total);
     if (this.frameMs.length > 300) this.frameMs.shift();
   }
@@ -768,6 +776,22 @@ export class GameApp {
     this.world?.resize(w, h, this.renderer.getPixelRatio());
   }
 
+  /** The CPU time (ms) of the last frames, oldest first (up to 300). */
+  get recentFrameMs(): readonly number[] {
+    return this.frameMs;
+  }
+
+  /** Where the last frame's CPU time went, and its draws and triangles. */
+  get lastFrame(): Readonly<FrameProfile> {
+    return this.profile;
+  }
+
+  /** When the menu showed and the city became playable (ms since navigation), once they have. */
+  get loadTimes(): { menuAt: number | null; playableAt: number | null } {
+    const i = this.hooks.info;
+    return { menuAt: (i.menuAt as number | undefined) ?? null, playableAt: (i.playableAt as number | undefined) ?? null };
+  }
+
   // -------------------------------------------------------------------------------------------
   // Harness hooks
 
@@ -851,7 +875,7 @@ export class GameApp {
         const s = rows.map((r) => r[k]).sort((a, b) => a - b);
         return { mean: +(s.reduce((x, y) => x + y, 0) / s.length).toFixed(3), p50: +s[Math.floor(s.length / 2)].toFixed(3), p95: +s[Math.floor(s.length * 0.95)].toFixed(3), max: +s[s.length - 1].toFixed(3) };
       };
-      return { frames, total: stat('total'), sim: stat('sim'), views: stat('views'), world: stat('world'), other: stat('other'), render: stat('render'), calls: stat('calls'), triangles: stat('triangles') };
+      return { frames, total: stat('total'), sim: stat('sim'), views: stat('views'), world: stat('world'), other: stat('other'), render: stat('render'), calls: stat('calls'), triangles: stat('triangles'), mainCalls: stat('mainCalls'), mainTriangles: stat('mainTriangles') };
     };
     h.teleport = (position: number[], heading: number[]) => {
       if (!this.sim) return false;

@@ -513,6 +513,10 @@ export class GameWorld implements WorldRuntime {
     this.staticShadowsPending = true;
   }
 
+  get mainPass(): { readonly mainCalls: number; readonly mainTriangles: number } {
+    return this.planet.stats;
+  }
+
   stats(): Record<string, unknown> {
     const lod = this.buildings?.lod;
     return {

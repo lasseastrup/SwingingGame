@@ -157,6 +157,9 @@ export interface PlanetStats {
   shadowMs: number;
   /** Planet-wide shadow map draws so far. */
   shadowMapDraws: number;
+  /** Draw calls and triangles of the last main pass (the scene into PostFX's target: what is on screen). */
+  mainCalls: number;
+  mainTriangles: number;
 }
 
 export class PlanetWorld {
@@ -183,9 +186,14 @@ export class PlanetWorld {
     anchors: 0,
     shadowMs: 0,
     shadowMapDraws: 0,
+    mainCalls: 0,
+    mainTriangles: 0,
   };
 
   private quality: GameQuality;
+  /** The camera of the frame being rendered, and the renderer's counters when its main pass began. */
+  private mainCamera: THREE.Camera | null = null;
+  private mainStart = { calls: 0, triangles: 0 };
   private post: PostFX | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private heightField: HeightAt | null = null;
@@ -229,6 +237,20 @@ export class PlanetWorld {
     this.view.spin.add(this.gameGroup);
     this.gameGroup.addEventListener('childadded', () => void (this.castersDirty = true));
     this.applyShadowOptions();
+    // The main pass's own draws and triangles (the shadow passes render this scene too, with their
+    // own cameras): two counter reads a frame, for the harness and the ?stats=1 overlay.
+    this.scene.onBeforeRender = (renderer, _scene, camera) => {
+      if (camera !== this.mainCamera) return;
+      this.mainStart.calls = renderer.info.render.calls;
+      this.mainStart.triangles = renderer.info.render.triangles;
+    };
+    this.scene.onAfterRender = (renderer, _scene, camera) => {
+      if (camera !== this.mainCamera) return;
+      const info = renderer.info;
+      // With autoReset on, three zeroes the counters after onBeforeRender: they hold this pass alone.
+      this.stats.mainCalls = info.render.calls - (info.autoReset ? 0 : this.mainStart.calls);
+      this.stats.mainTriangles = info.render.triangles - (info.autoReset ? 0 : this.mainStart.triangles);
+    };
   }
 
   /** Generate the planet for a seed; resolves when it can be drawn and queried. */
@@ -491,7 +513,9 @@ export class PlanetWorld {
     // shadow pass, whose static map must keep them).
     const hidden = !this.propsInView(cam);
     if (hidden) this.view.setPropsVisible(false);
+    this.mainCamera = camera;
     post.render(this.scene, camera, dt);
+    this.mainCamera = null;
     if (hidden) this.view.setPropsVisible(true);
   }
 

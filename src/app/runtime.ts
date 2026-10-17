@@ -87,6 +87,8 @@ export interface WorldRuntime {
   onContextRestored(): void;
   /** Load timings and the latest frame's numbers, for the harness. */
   stats(): Record<string, unknown>;
+  /** Draw calls and triangles of the last main pass (what is on screen), kept up to date by `render`. */
+  readonly mainPass: { readonly mainCalls: number; readonly mainTriangles: number };
   dispose(): void;
 }
 
