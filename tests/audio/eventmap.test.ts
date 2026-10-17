@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import type { GameEvent, GameEventType } from '../../src/contracts/game';
+import { MAX_CUES, SILENT_EVENTS, cuesForEvent, newCue, type Cue } from '../../src/audio/eventmap';
+import { SFX_IDS, SFX_MIX } from '../../src/audio/mix';
+
+const p = { x: 0, y: 0, z: 0 };
+
+/** One example of every event type: the mapped type makes TypeScript insist on all of them. */
+const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
+  lineFired: { type: 'lineFired', hand: 'left', target: p },
+  lineAttached: { type: 'lineAttached', hand: 'right', point: p, surface: 'wall' },
+  lineFizzled: { type: 'lineFizzled', hand: 'left' },
+  lineReleased: { type: 'lineReleased', hand: 'right', quality: 0.5, perfect: false, boost: 2, streak: 0 },
+  zip: { type: 'zip', hand: 'left' },
+  perched: { type: 'perched' },
+  slingshotFired: { type: 'slingshotFired' },
+  slingshotLaunched: { type: 'slingshotLaunched', speed: 30 },
+  landed: { type: 'landed', impact: 12, surface: 'roof', roll: false },
+  footstep: { type: 'footstep', foot: 'left', surface: 'ground', speed: 10 },
+  wallrunStart: { type: 'wallrunStart', surface: 'wall' },
+  wallrunEnd: { type: 'wallrunEnd' },
+  wallJump: { type: 'wallJump', hand: 'right' },
+  stumble: { type: 'stumble' },
+  diveStart: { type: 'diveStart' },
+  diveEnd: { type: 'diveEnd' },
+  nearMiss: { type: 'nearMiss', distance: 0.8, speed: 32 },
+  waterEnter: { type: 'waterEnter' },
+  waterExit: { type: 'waterExit' },
+  flowLevel: { type: 'flowLevel', level: 2, previous: 1 },
+  collect: { type: 'collect', kind: 'spark', id: 3, count: 4, total: 150 },
+  ringPassed: { type: 'ringPassed', index: 2, total: 8 },
+  challengeStart: { type: 'challengeStart', id: 'ring-1' },
+  challengeEnd: { type: 'challengeEnd', id: 'ring-1', time: 61.2, medal: 'gold', best: true },
+  ui: { type: 'ui', action: 'tap' },
+};
+
+const out: Cue[] = Array.from({ length: MAX_CUES }, newCue);
+const cues = (e: GameEvent): Cue[] => out.slice(0, cuesForEvent(e, out)).map((c) => ({ ...c }));
+
+describe('event → sound map', () => {
+  it('gives every event type a sound unless it is documented as silent', () => {
+    for (const [type, e] of Object.entries(SAMPLES) as [GameEventType, GameEvent][]) {
+      const list = cues(e);
+      expect(list.length, type).toBeLessThanOrEqual(MAX_CUES);
+      if (SILENT_EVENTS[type]) expect(list.length, type).toBe(0);
+      else expect(list.some((c) => c.kind === 'sfx' || c.kind === 'music' || c.kind === 'musicAction'), type).toBe(true);
+    }
+  });
+
+  it('uses every rendered effect for some event', () => {
+    const used = new Set<string>();
+    const variants: GameEvent[] = [
+      ...Object.values(SAMPLES),
+      { type: 'lineAttached', hand: 'left', point: p, surface: 'tree' },
+      { type: 'landed', impact: 4, surface: 'ground', roll: false },
+      { type: 'landed', impact: 22, surface: 'roof', roll: true },
+      ...(['ground', 'roof', 'wall', 'terrain', 'water', 'tree', 'prop'] as const).map(
+        (surface): GameEvent => ({ type: 'footstep', foot: 'right', surface, speed: 9 }),
+      ),
+      ...(['silver', 'bronze', null] as const).map(
+        (medal): GameEvent => ({ type: 'challengeEnd', id: 'x', time: 1, medal, best: false }),
+      ),
+      ...(['open', 'close', 'back', 'toggle'] as const).map((action): GameEvent => ({ type: 'ui', action })),
+    ];
+    for (const e of variants) for (const c of cues(e)) if (c.kind === 'sfx') used.add(c.sfx);
+    for (const id of SFX_IDS) expect(used.has(id), id).toBe(true);
+  });
+
+  it('pans lines to their hand', () => {
+    const l = cues({ type: 'lineFired', hand: 'left', target: p })[0];
+    const r = cues({ type: 'lineFired', hand: 'right', target: p })[0];
+    expect(l.pan).toBeLessThan(-0.3);
+    expect(r.pan).toBeGreaterThan(0.3);
+    expect(l.pan).toBeCloseTo(-r.pan, 9);
+  });
+
+  it('chimes on a perfect release with the streak', () => {
+    const list = cues({ type: 'lineReleased', hand: 'left', quality: 1, perfect: true, boost: 6, streak: 3 });
+    const chime = list.find((c) => c.kind === 'music');
+    expect(chime?.music).toBe('chime');
+    expect(chime?.value).toBe(3);
+    expect(list.some((c) => c.kind === 'sfx' && c.sfx === 'release')).toBe(true);
+  });
+
+  it('scales landings by impact and footsteps by speed', () => {
+    const soft = cues({ type: 'landed', impact: 3, surface: 'ground', roll: false })[0];
+    const firm = cues({ type: 'landed', impact: 8, surface: 'ground', roll: false })[0];
+    const hard = cues({ type: 'landed', impact: 15, surface: 'ground', roll: false })[0];
+    const huge = cues({ type: 'landed', impact: 30, surface: 'ground', roll: false })[0];
+    expect(soft.sfx).toBe('landLight');
+    expect(soft.gainDb).toBeLessThan(firm.gainDb);
+    expect(hard.sfx).toBe('landHeavy');
+    expect(hard.gainDb).toBeLessThan(huge.gainDb);
+    expect(huge.gainDb).toBeLessThanOrEqual(0);
+    const slow = cues({ type: 'footstep', foot: 'left', surface: 'roof', speed: 3 })[0];
+    const fast = cues({ type: 'footstep', foot: 'left', surface: 'roof', speed: 12 })[0];
+    expect(slow.gainDb).toBeLessThan(fast.gainDb);
+    expect(fast.sfx).toBe('stepRoof');
+  });
+
+  it('splashes when landing on water', () => {
+    expect(cues({ type: 'landed', impact: 12, surface: 'water', roll: false })[0].sfx).toBe('splashBig');
+  });
+
+  it('resolves the music on the last ring only', () => {
+    const mid = cues({ type: 'ringPassed', index: 3, total: 8 });
+    const last = cues({ type: 'ringPassed', index: 7, total: 8 });
+    expect(mid.some((c) => c.kind === 'musicAction' && c.action === 'resolve')).toBe(false);
+    expect(last.some((c) => c.kind === 'musicAction' && c.action === 'resolve')).toBe(true);
+    expect(last.find((c) => c.kind === 'music')?.value).toBe(2);
+  });
+
+  it('plays the medal fanfare and ducks the music under it', () => {
+    const gold = cues({ type: 'challengeEnd', id: 'a', time: 1, medal: 'gold', best: false });
+    expect(gold[0].sfx).toBe('fanfareGold');
+    const duck = gold.find((c) => c.kind === 'musicAction');
+    expect(duck?.action).toBe('duck');
+    expect(duck?.value).toBeLessThan(0);
+    expect(duck?.hold).toBeGreaterThan(1);
+    expect(cues({ type: 'challengeEnd', id: 'a', time: 1, medal: null, best: false })[0].sfx).toBe('fanfareDone');
+  });
+
+  it('accents the music only when the flow level rises', () => {
+    expect(cues({ type: 'flowLevel', level: 3, previous: 2 })[0].action).toBe('accent');
+    expect(cues({ type: 'flowLevel', level: 1, previous: 2 }).length).toBe(0);
+  });
+
+  it('only names sounds that are in the mix table', () => {
+    for (const e of Object.values(SAMPLES)) {
+      for (const c of cues(e)) {
+        if (c.kind === 'sfx') expect(SFX_MIX[c.sfx]).toBeDefined();
+        if (c.kind === 'music') expect(SFX_MIX[c.music]).toBeDefined();
+        expect(c.gainDb).toBeLessThanOrEqual(2);
+        expect(Math.abs(c.pan)).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});

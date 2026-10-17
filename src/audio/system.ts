@@ -1,0 +1,573 @@
+/**
+ * The audio system (DESIGN §13, §15.8): implements the app's `AudioSystem` contract on top of the
+ * sound bank, the mix graph, the music player, the ambience and the effects players.
+ *
+ * Lifecycle: synthesis starts at construction, offline, without an AudioContext. The context is
+ * created lazily by `unlock()`, which must run inside a user gesture (iOS starts audio only then;
+ * for touches that means a pointerup, touchend or click, not a touch's pointerdown). By default the
+ * system also listens for gestures itself and unlocks on the first one, and again after iOS
+ * interrupts audio (a call, Siri). Nothing here throws into the game loop: every entry point
+ * catches, and without Web Audio every call is a no-op.
+ */
+import type { GameEvent, Settings } from '../contracts/game';
+import { DEFAULT_SETTINGS } from '../contracts/game';
+import type { AudioListenerState, AudioScene, AudioSystem } from '../contracts/systems';
+import { Rng } from '../core/rng';
+import { AmbienceLayers } from './ambience';
+import type { MusicStyle } from './composer';
+import { MAX_CUES, cuesForEvent, newCue, type Cue } from './eventmap';
+import { buildMixGraph, type MixGraph } from './graph';
+import { Intensity } from './intensity';
+import { MUSIC_CUE_IDS, PAUSE, SFX_IDS, SFX_MIX, STEMS, dbToGain, volumeToGain, type MusicCueId, type SfxId } from './mix';
+import { MusicPlayer } from './music';
+import { SmoothParam, duck, glide } from './params';
+import { SfxPlayer } from './sfxplayer';
+import { SoundBank, type BankStats } from './synth/bank';
+import type { OfflineContextClass } from './synth/render';
+import { TONIC, chimeHarmony, isChordTone, nextChimeMidi, pickVoicing, voicingCandidates, type Chord } from './theory';
+
+export type AudioContextClass = new (options?: AudioContextOptions) => AudioContext;
+
+/** 'locked' waits for a gesture; 'suspended' is the app's own suspend(); 'unavailable' has no Web Audio. */
+export type AudioState = 'locked' | 'running' | 'suspended' | 'unavailable';
+
+export interface AudioSystemOptions {
+  /** Seed for the music and the effects' variations (default fixed: the same soundtrack for all). */
+  seed?: number;
+  /** Sample rate the bank renders at (default 48000, the usual hardware rate). */
+  sampleRate?: number;
+  /** Listen for gestures and unlock on the first one, and after interruptions (default true). */
+  autoUnlock?: boolean;
+  /** Override the AudioContext class (tests); null means none. */
+  contextClass?: AudioContextClass | null;
+  /** Override the OfflineAudioContext class (tests); null means none. */
+  offlineClass?: OfflineContextClass | null;
+  /** Use this sound bank instead of synthesising one (offline renders, tests). */
+  bank?: SoundBank;
+  /**
+   * Run on this context instead of creating an AudioContext: an OfflineAudioContext for renders
+   * of the real mix, or a fake in tests. It counts as running, `timeSource` is its clock, and no
+   * gesture listeners or timers are installed.
+   */
+  offlineContext?: BaseAudioContext;
+  /** The clock for `offlineContext` (s). */
+  timeSource?: () => number;
+}
+
+export interface AudioInfo {
+  state: AudioState;
+  scene: AudioScene;
+  sampleRate: number;
+  baseLatency: number;
+  chord: string;
+  bar: number;
+  beat: number;
+  style: MusicStyle;
+  energy: number;
+  layers: Record<string, number>;
+  voices: number;
+  fallCutoff: number;
+  bank: BankStats;
+}
+
+/** The audio system the app drives, plus what the sandbox and the shell need besides the contract. */
+export interface GameAudio extends AudioSystem {
+  readonly bank: SoundBank;
+  /** Resolves when every sound has been synthesised; never rejects. */
+  readonly ready: Promise<void>;
+  readonly state: AudioState;
+  readonly context: AudioContext | null;
+  readonly graph: MixGraph | null;
+  readonly music: MusicPlayer | null;
+  /** A snapshot for debugging displays (allocates; not for every frame). */
+  info(): AudioInfo;
+  /** Close the context and stop listening for gestures. */
+  dispose(): void;
+}
+
+export function createAudioSystem(options: AudioSystemOptions = {}): GameAudio {
+  return new AudioSystemImpl(options);
+}
+
+const SOUND_INDEX = Object.fromEntries([...SFX_IDS, ...MUSIC_CUE_IDS].map((id, i) => [id, i])) as Record<SfxId | MusicCueId, number>;
+const GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const;
+const STYLE: Readonly<Record<Exclude<AudioScene, 'pause'>, MusicStyle>> = {
+  menu: 'menu',
+  play: 'play',
+  challenge: 'challenge',
+  results: 'results',
+};
+const OPEN = 20000;
+
+class AudioSystemImpl implements GameAudio {
+  readonly bank: SoundBank;
+  readonly ready: Promise<void>;
+  graph: MixGraph | null = null;
+  music: MusicPlayer | null = null;
+  private ctx: BaseAudioContext | null = null;
+  private readonly offline: boolean;
+  private readonly timeSource: (() => number) | null;
+
+  private readonly ctxClass: AudioContextClass | null;
+  private readonly seed: number;
+  private readonly autoUnlock: boolean;
+  private failed = false;
+  private wantRunning = true;
+  private armed = false;
+  private disposed = false;
+  private silent: AudioBuffer | null = null;
+  private world: SfxPlayer | null = null;
+  private ui: SfxPlayer | null = null;
+  private amb: AmbienceLayers | null = null;
+  private fall: SmoothParam | null = null;
+  private readonly intensity = new Intensity();
+  private scene: AudioScene = 'menu';
+  private beforePause: Exclude<AudioScene, 'pause'> = 'menu';
+  private musicVolume = DEFAULT_SETTINGS.musicVolume;
+  private sfxVolume = DEFAULT_SETTINGS.sfxVolume;
+  private readonly listener: AudioListenerState = {
+    speed: 0,
+    altitude: 0,
+    flow: 0,
+    flowLevel: 0,
+    swinging: false,
+    falling: false,
+    diving: false,
+    wallProximity: 0,
+    daylight: 0.5,
+  };
+  private clock = 0;
+  private fallTime = 0;
+  private fallCut = OPEN;
+  private lastUpdateWall = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly cues: Cue[] = Array.from({ length: MAX_CUES }, newCue);
+  private readonly lastVariant = new Int8Array(SFX_IDS.length).fill(-1);
+  private readonly rng: Rng;
+  private lastChime = -1;
+  private readonly tmp = { buffer: null as AudioBuffer | null, rate: 1 };
+  private readonly voicing: number[] = [];
+  private readonly voicings = new Map<Chord, number[][]>();
+  private warnings = 0;
+  private readonly onGesture = (): void => void this.unlock();
+
+  constructor(o: AudioSystemOptions) {
+    const g = globalThis as unknown as { AudioContext?: AudioContextClass; webkitAudioContext?: AudioContextClass };
+    this.ctxClass = o.contextClass === undefined ? (g.AudioContext ?? g.webkitAudioContext ?? null) : o.contextClass;
+    this.seed = o.seed ?? 0x5717c4;
+    this.autoUnlock = o.autoUnlock ?? true;
+    this.rng = new Rng(this.seed ^ 0xe77ec7);
+    this.bank = o.bank ?? new SoundBank({ sampleRate: o.sampleRate, seed: this.seed, offline: o.offlineClass });
+    if (!o.bank) this.bank.onBatch = () => this.amb?.attach();
+    this.ready = this.bank.ready;
+    this.offline = !!o.offlineContext;
+    this.timeSource = o.timeSource ?? null;
+    if (o.offlineContext) {
+      this.ctx = o.offlineContext;
+      this.build(o.offlineContext);
+    } else if (!this.ctxClass) this.failed = true;
+    else this.arm();
+  }
+
+  get context(): AudioContext | null {
+    return this.offline ? null : (this.ctx as AudioContext | null);
+  }
+
+  get state(): AudioState {
+    if (this.failed) return 'unavailable';
+    if (this.offline) return 'running';
+    const ctx = this.ctx;
+    if (!ctx) return 'locked';
+    if (ctx.state === 'running') return 'running';
+    return this.wantRunning ? 'locked' : 'suspended';
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // AudioSystem
+
+  unlock(): Promise<void> {
+    try {
+      if (this.disposed || this.offline) return Promise.resolve();
+      this.wantRunning = true;
+      if (!this.ctx && !this.failed) this.createContext();
+      const ctx = this.ctx as AudioContext | null;
+      if (!ctx) return Promise.resolve();
+      // iOS: a buffer started inside the gesture is what actually opens the output.
+      const src = ctx.createBufferSource();
+      src.buffer = this.silent ??= ctx.createBuffer(1, 1, ctx.sampleRate);
+      src.connect(ctx.destination);
+      src.start(0);
+      if (ctx.state === 'running') {
+        this.onRunning();
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve) => {
+        let settled = false;
+        const done = (): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          if (ctx.state === 'running') this.onRunning();
+          resolve();
+        };
+        const timeout = setTimeout(done, 1500);
+        ctx.resume().then(done, done);
+      });
+    } catch (e) {
+      this.warn(e);
+      return Promise.resolve();
+    }
+  }
+
+  applySettings(s: Settings): void {
+    try {
+      this.musicVolume = s.musicVolume;
+      this.sfxVolume = s.sfxVolume;
+      const g = this.graph;
+      if (!g) return;
+      const now = this.now();
+      glide(g.musicVolume.gain, volumeToGain(s.musicVolume), now, 0.05);
+      glide(g.sfxVolume.gain, volumeToGain(s.sfxVolume), now, 0.05);
+      glide(g.uiVolume.gain, volumeToGain(s.sfxVolume), now, 0.05);
+    } catch (e) {
+      this.warn(e);
+    }
+  }
+
+  setScene(scene: AudioScene): void {
+    try {
+      if (scene === this.scene) return;
+      const prev = this.scene;
+      if (scene === 'pause' && prev !== 'pause') this.beforePause = prev;
+      this.scene = scene;
+      this.applyScene(prev);
+    } catch (e) {
+      this.warn(e);
+    }
+  }
+
+  onEvent(e: GameEvent): void {
+    try {
+      if (!this.graph || !this.isRunning()) return;
+      const n = cuesForEvent(e, this.cues);
+      for (let i = 0; i < n; i++) this.cue(this.cues[i]);
+    } catch (err) {
+      this.warn(err);
+    }
+  }
+
+  update(dt: number, s: AudioListenerState): void {
+    try {
+      const l = this.listener;
+      l.speed = s.speed;
+      l.altitude = s.altitude;
+      l.flow = s.flow;
+      l.flowLevel = s.flowLevel;
+      l.swinging = s.swinging;
+      l.falling = s.falling;
+      l.diving = s.diving;
+      l.wallProximity = s.wallProximity;
+      l.daylight = s.daylight;
+      const step = dt > 0 ? (dt < 0.25 ? dt : 0.25) : 0;
+      this.clock += step;
+      this.lastUpdateWall = wallClock();
+      if (!this.graph || !this.isRunning()) return;
+      const now = this.now();
+      this.tickMusic(now);
+      // A long fall closes a low-pass over the music; catching a line throws it open.
+      if (l.falling && !l.swinging) this.fallTime += step;
+      else this.fallTime = 0;
+      const target = this.fallTime < 0.8 ? OPEN : Math.max(320, OPEN * Math.pow(2, -(this.fallTime - 0.8) * 2.4));
+      const k = target > this.fallCut ? Math.min(1, step * 12) : Math.min(1, step * 5);
+      this.fallCut = Math.exp(Math.log(this.fallCut) + (Math.log(target) - Math.log(this.fallCut)) * k);
+      this.fall?.set(this.fallCut, now, this.clock);
+      this.amb?.update(step, l, now, this.clock, this.ambienceLevel());
+    } catch (e) {
+      this.warn(e);
+    }
+  }
+
+  suspend(): void {
+    try {
+      this.wantRunning = false;
+      const ctx = this.context;
+      if (ctx && ctx.state === 'running') ctx.suspend().catch(noop);
+    } catch (e) {
+      this.warn(e);
+    }
+  }
+
+  resume(): void {
+    try {
+      this.wantRunning = true;
+      const ctx = this.context;
+      if (!ctx || ctx.state === 'running') return;
+      // Outside a gesture iOS may refuse; then the next gesture unlocks.
+      this.arm();
+      ctx.resume().catch(noop);
+    } catch (e) {
+      this.warn(e);
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Extras
+
+  info(): AudioInfo {
+    const ctx = this.ctx;
+    const now = ctx ? this.now() : 0;
+    const pos = this.music?.position(now) ?? { bar: 0, beat: 0 };
+    const layers: Record<string, number> = {};
+    for (const s of STEMS) layers[s] = this.music?.target(s) ?? 0;
+    return {
+      state: this.state,
+      scene: this.scene,
+      sampleRate: ctx?.sampleRate ?? 0,
+      baseLatency: (ctx as AudioContext | null)?.baseLatency ?? 0,
+      chord: this.music?.chordAt(now).name ?? TONIC.name,
+      bar: pos.bar,
+      beat: pos.beat,
+      style: this.music?.composer.currentStyle ?? 'menu',
+      energy: this.intensity.energy,
+      layers,
+      voices: (this.world?.active(now) ?? 0) + (this.ui?.active(now) ?? 0),
+      fallCutoff: Math.round(this.fallCut),
+      bank: this.bank.stats,
+    };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.disarm();
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    this.context?.close().catch(noop);
+    this.ctx = null;
+    this.graph = null;
+  }
+
+  // -------------------------------------------------------------------------------------------
+
+  private createContext(): void {
+    const C = this.ctxClass;
+    if (!C) {
+      this.failed = true;
+      return;
+    }
+    let ctx: AudioContext;
+    try {
+      ctx = new C({ latencyHint: 'interactive' });
+    } catch {
+      try {
+        ctx = new C();
+      } catch (e) {
+        this.failed = true;
+        this.warn(e);
+        return;
+      }
+    }
+    this.ctx = ctx;
+    ctx.onstatechange = () => this.onStateChange();
+    try {
+      this.build(ctx);
+    } catch (e) {
+      this.warn(e);
+      this.failed = true;
+      this.graph = null;
+      ctx.close().catch(noop);
+      this.ctx = null;
+    }
+  }
+
+  private build(ctx: BaseAudioContext): void {
+    const g = buildMixGraph(ctx, ctx.destination, {
+      musicIR: this.bank.impulse('hall', ctx.sampleRate),
+      streetIR: this.bank.impulse('street', ctx.sampleRate),
+      musicVolume: volumeToGain(this.musicVolume),
+      sfxVolume: volumeToGain(this.sfxVolume),
+    });
+    this.graph = g;
+    this.music = new MusicPlayer(ctx, g.music, g.musicSend, this.bank, this.seed, this.styleFor(this.scene));
+    this.world = new SfxPlayer(ctx, g.world, g.worldSend, 28, 20);
+    this.ui = new SfxPlayer(ctx, g.ui, null, 6, 4);
+    this.amb = new AmbienceLayers(ctx, g.ambience, this.bank, this.seed);
+    this.fall = new SmoothParam(g.musicFall.frequency, 0.03, 0.03, 0.03, 5);
+    this.applyScene(this.scene, true);
+    // Keeps the music scheduled when the game loop stops calling update() (a stall, a menu that
+    // does not tick). update() itself does the scheduling whenever it runs.
+    if (!this.offline) this.timer = setInterval(() => this.idlePump(), 50);
+  }
+
+  /** The audio clock's present. */
+  private now(): number {
+    return this.timeSource ? this.timeSource() : this.ctx!.currentTime;
+  }
+
+  private isRunning(): boolean {
+    return this.offline || this.ctx?.state === 'running';
+  }
+
+  private applyScene(prev: AudioScene, initial = false): void {
+    const g = this.graph;
+    if (!g) return;
+    const now = this.now();
+    if (this.scene !== 'pause') this.music?.setStyle(this.styleFor(this.scene));
+    const paused = this.scene === 'pause';
+    if (paused || prev === 'pause' || initial) {
+      const tc = paused ? 0.1 : 0.15;
+      glide(g.musicScene.gain, paused ? dbToGain(PAUSE.musicDb) : 1, now, tc);
+      glide(g.musicPause.frequency, paused ? PAUSE.musicCutoff : OPEN, now, tc);
+      glide(g.worldScene.gain, paused ? dbToGain(PAUSE.worldDb) : 1, now, tc);
+      glide(g.worldPause.frequency, paused ? PAUSE.worldCutoff : OPEN, now, tc);
+    }
+    this.tickMusic(now);
+  }
+
+  private styleFor(scene: AudioScene): MusicStyle {
+    return STYLE[scene === 'pause' ? this.beforePause : scene];
+  }
+
+  private ambienceLevel(): number {
+    const s = this.scene === 'pause' ? this.beforePause : this.scene;
+    return s === 'play' || s === 'challenge' ? 1 : s === 'results' ? 0.5 : 0;
+  }
+
+  /** Start the music if it has not started, update its layers, schedule what is due. */
+  private tickMusic(now: number): void {
+    const m = this.music;
+    if (!m || !this.isRunning()) return;
+    if (!m.running) m.start(now + 0.12);
+    const scene = this.scene === 'pause' ? this.beforePause : this.scene;
+    if (this.intensity.update(scene, this.listener, this.clock)) m.setTargets(this.intensity.targets, now);
+    m.energy = this.intensity.energy;
+    m.pump(now);
+  }
+
+  private idlePump(): void {
+    try {
+      if (wallClock() - this.lastUpdateWall < 120) return;
+      if (this.isRunning()) this.tickMusic(this.now());
+    } catch (e) {
+      this.warn(e);
+    }
+  }
+
+  private onRunning(): void {
+    this.disarm();
+    if (this.ctx) this.tickMusic(this.now());
+  }
+
+  private onStateChange(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (ctx.state === 'running') this.onRunning();
+    else if (this.wantRunning) this.arm();
+  }
+
+  private arm(): void {
+    if (this.armed || !this.autoUnlock || this.disposed || typeof window === 'undefined') return;
+    for (const t of GESTURES) window.addEventListener(t, this.onGesture, { capture: true, passive: true });
+    this.armed = true;
+  }
+
+  private disarm(): void {
+    if (!this.armed || typeof window === 'undefined') return;
+    for (const t of GESTURES) window.removeEventListener(t, this.onGesture, { capture: true });
+    this.armed = false;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Cues
+
+  private cue(c: Cue): void {
+    const now = this.now();
+    switch (c.kind) {
+      case 'sfx':
+        this.playSfx(c.sfx, c.gainDb, c.pan, c.rate, c.delay, now);
+        return;
+      case 'music':
+        if (c.music === 'chime') this.chime(c.value, now);
+        else if (c.music === 'spark') this.spark(c.value, c.gainDb, c.delay, now);
+        else this.ringChord(c.value, now);
+        return;
+      case 'gust':
+        this.amb?.gust(c.value, now);
+        return;
+      case 'musicAction':
+        if (c.action === 'accent') this.music?.accent();
+        else if (c.action === 'resolve') this.music?.resolve();
+        else if (c.action === 'duck' && this.graph) duck(this.graph.musicDuck.gain, now, dbToGain(c.value), c.hold);
+        return;
+    }
+  }
+
+  private playSfx(id: SfxId, gainDb: number, pan: number, rate: number, delay: number, now: number): void {
+    const bufs = this.bank.sfx.get(id);
+    if (!bufs || bufs.length === 0) return;
+    const idx = SOUND_INDEX[id];
+    const n = bufs.length;
+    // A different variation from last time.
+    let v = 0;
+    if (n > 1) {
+      v = Math.floor(this.rng.next() * (n - 1));
+      if (v >= this.lastVariant[idx]) v++;
+      if (v >= n) v = 0;
+    }
+    this.lastVariant[idx] = v;
+    const mix = SFX_MIX[id];
+    const r = rate * (1 + (this.rng.next() * 2 - 1) * mix.jitter);
+    const player = mix.group === 'ui' ? this.ui : this.world;
+    player?.play(idx, bufs[v], now, now + delay, dbToGain(mix.gainDb + gainDb), pan, r, mix.verb, mix.priority, mix.maxVoices);
+  }
+
+  private bell(id: MusicCueId, family: 'bell' | 'keysLong', midi: number, vel: number, delay: number, pan: number, now: number): void {
+    if (!this.bank.note(family, midi, this.tmp) || !this.tmp.buffer) return;
+    const mix = SFX_MIX[id];
+    this.world?.play(SOUND_INDEX[id], this.tmp.buffer, now, now + delay, dbToGain(mix.gainDb) * vel, pan, this.tmp.rate, mix.verb, mix.priority, mix.maxVoices);
+  }
+
+  /** The perfect-release chime: on the current chord, one step higher per perfect in a row. */
+  private chime(streak: number, now: number): void {
+    const chord = this.music?.chordAt(now) ?? TONIC;
+    const midi = nextChimeMidi(chord, streak, streak <= 1 ? -1 : this.lastChime);
+    this.lastChime = midi;
+    this.bell('chime', 'bell', midi, 1, 0, 0.15, now);
+    this.bell('chime', 'bell', chimeHarmony(chord, midi), 0.5, 0.012, -0.15, now);
+    if (streak >= 4) this.bell('chime', 'bell', midi + 12, 0.25, 0.024, 0, now);
+  }
+
+  /** A spark: a quick arpeggio up the current chord; the last spark runs further. */
+  private spark(value: number, gainDb: number, delay: number, now: number): void {
+    const chord = this.music?.chordAt(now + delay) ?? TONIC;
+    const count = value >= 2 ? 7 : 4;
+    const vel = dbToGain(gainDb);
+    let m = 79;
+    for (let i = 0; i < count && m <= 100; m++) {
+      if (!isChordTone(chord, m)) continue;
+      this.bell('spark', 'bell', m, vel * (0.75 + (0.25 * i) / count), delay + i * 0.055, i % 2 ? 0.2 : -0.2, now);
+      i++;
+    }
+  }
+
+  /** A ring: the current chord as a bright stab; the last ring lands on the tonic. */
+  private ringChord(value: number, now: number): void {
+    const chord = value >= 2 ? TONIC : (this.music?.chordAt(now) ?? TONIC);
+    let cands = this.voicings.get(chord);
+    if (!cands) this.voicings.set(chord, (cands = voicingCandidates(chord, 4, 62, 79)));
+    pickVoicing(cands, null, 70, this.voicing);
+    for (let i = 0; i < this.voicing.length; i++) this.bell('ringChord', 'keysLong', this.voicing[i], 0.9, 0.03, (i - 1.5) * 0.15, now);
+    const top = this.voicing[this.voicing.length - 1] + 12;
+    this.bell('ringChord', 'bell', top, 0.6, 0.03, 0, now);
+    if (value >= 2) this.bell('ringChord', 'bell', 93, 0.5, 0.12, 0.2, now);
+  }
+
+  private warn(e: unknown): void {
+    if (this.warnings++ < 5) console.warn('[audio]', e instanceof Error ? e.message : e);
+  }
+}
+
+function noop(): void {}
+
+function wallClock(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
