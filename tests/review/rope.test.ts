@@ -64,3 +64,44 @@ describe('review: the soft catch and its stretch take-up', () => {
     expect(catches.length).toBe(1);
   });
 });
+
+describe('review: the energy guard', () => {
+  /** A swing from rest with drag, every assist and the soft catch off: swing energy kept after `seconds`. */
+  function kept(seconds: number): { kept: number; rises: number } {
+    const { player, targets, tuning } = makePlayer(openWorld(), { ...BARE, catchMinSpeed: 1e9 });
+    const { east } = axes(0, 0);
+    player.spawn(at(0, 40, 0), east);
+    player.standing = false;
+    targets.set('right', at(20, 70, 6));
+    player.press('right', 0);
+    let first = NaN;
+    let last = NaN;
+    let rises = 0;
+    for (let i = 0; i < seconds * 120; i++) {
+      player.step(DT);
+      const r = player.right;
+      if (!r.attached || r.length > r.targetLength) continue;
+      const e = energy(player.p, player.v, tuning.gravity);
+      if (Number.isNaN(first)) first = e;
+      if (e > last + 1e-9) rises++;
+      last = e;
+    }
+    // Swing energy is measured from the bottom of the arc.
+    const r = player.right;
+    const bottom = tuning.gravity * (Math.hypot(r.pivot.x, r.pivot.y, r.pivot.z) - r.length);
+    return { kept: (last - bottom) / (first - bottom), rises };
+  }
+
+  it('the projection scheme never gains energy in a plain swing', () => {
+    expect(kept(5).rises).toBe(0);
+  });
+
+  // Finding "guard over-damps": Player.solveLines' energy guard charges the kinetic energy for the
+  // height the projection gives back, which the free step had just lost by drifting outward along
+  // the line: it removes energy nothing added. With the guard, a 36 m pendulum released from 35°
+  // keeps 89% of its swing energy after 5 s (no drag, no pump); without it, 97%, and the energy still
+  // never rises in a step.
+  it.fails('a plain swing keeps at least 95% of its energy over 5 s (integrator error only)', () => {
+    expect(kept(5).kept).toBeGreaterThan(0.95);
+  });
+});
