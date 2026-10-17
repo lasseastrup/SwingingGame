@@ -469,16 +469,13 @@ export class PlanetView {
   }
 
   setQuality(quality: QualityDefines): void {
-    this.setDefines(quality); // SWING: split out, for compiling a tier ahead of switching to it
-    this.configureShadows(quality);
-  }
-
-  /** SWING: the quality's shader defines on every material, without touching the shadow maps. */
-  setDefines(quality: QualityDefines): void {
     for (const m of [this.terrainMat, this.oceanMat, this.moonMat, this.cloudMat, this.cirrusMat, this.ringBackMat, this.ringFrontMat, this.propMat, this.puffMat]) {
+      // SWING: defines that do not change keep the material's program as it is (no re-evaluation).
+      if (Object.entries(quality).every(([k, v]) => m.defines[k] === v)) continue;
       Object.assign(m.defines, quality);
       m.needsUpdate = true;
     }
+    this.configureShadows(quality);
   }
 
   private configureShadows(quality: QualityDefines): void {
@@ -486,6 +483,7 @@ export class PlanetView {
     // SWING: the game picks the map size (and a near cascade) with setShadowOptions().
     const opts = this.shadowOptions;
     const size = quality.SUN_SHADOWS > 0 ? (opts ? opts.mapSize : 2048) : 0;
+    const map = this.sunShadow?.texture; // SWING
     if (size === 0) {
       this.sunShadow?.dispose();
       this.sunShadow = null;
@@ -508,7 +506,8 @@ export class PlanetView {
     // the draw fails); without a cascade, bind the planet map, which is then never sampled.
     this.uniforms.uShadowMapNear.value = this.nearShadow ? this.nearShadow.texture : this.uniforms.uShadowMap.value;
     this.uniforms.uShadowNearOn.value = 0;
-    this.shadowsDirty = true;
+    // SWING: a static map is redrawn only when it is new or a new size (a quality change keeps it).
+    if (!this.shadowOptions?.staticMap || this.sunShadow?.texture !== map) this.shadowsDirty = true;
     // With real shadows the contact discs only darken where props meet the ground.
     this.shadowMat.uniforms.uOffset.value = size ? 0 : 0.35;
     this.shadowMat.uniforms.uStrength.value = size ? 0.4 : 0.75;

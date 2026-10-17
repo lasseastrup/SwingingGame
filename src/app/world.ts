@@ -191,8 +191,6 @@ export class GameWorld implements WorldRuntime {
   private parkBoxes: [number, number, number, number][] = [];
   private timeOfDay: TimeOfDay;
   private quality: GameQuality;
-  /** A tier being compiled, to switch to when it is ready. */
-  private wantQuality: GameQuality | null = null;
   /** The camera of the last frame (shaders are compiled ahead with it). */
   private camera: THREE.PerspectiveCamera | null = null;
   private staticShadowsPending = true;
@@ -623,35 +621,21 @@ export class GameWorld implements WorldRuntime {
   }
 
   /**
-   * Switch to a quality tier once its shader programs are compiled (`PlanetWorld.prepareQuality`):
-   * until then the current tier keeps drawing, so neither a change in Settings nor Auto's drop to a
-   * lower tier stalls a frame on compiling the whole city's shaders.
+   * Switch to a quality tier: uniforms, render targets and the shadow maps (every tier draws with the
+   * same shader programs, compiled at load: nothing compiles). The planet-wide shadow map is redrawn
+   * only at a new size.
    */
   setQuality(q: GameQuality): void {
-    if (q === this.quality || q === this.wantQuality) return;
-    this.wantQuality = q;
-    const camera = this.camera;
-    if (!camera || !this.planet.ready) {
-      this.applyQuality(q);
-      return;
-    }
-    void this.planet.prepareQuality(this.renderer, camera, q).then(() => {
-      if (!this.disposed && this.wantQuality === q) this.applyQuality(q);
-    });
-  }
-
-  private applyQuality(q: GameQuality): void {
-    this.wantQuality = null;
     if (q === this.quality) return;
+    if (q.shadowMapSize !== this.quality.shadowMapSize) this.staticShadowsPending = true;
     this.quality = q;
     this.planet.setQuality(q);
-    this.staticShadowsPending = true;
     if (this.buildings) this.buildings.lod.opts.detailPx = q.tier === 'high' ? 24 : Infinity;
   }
 
-  /** Compile every program the world draws with now, while drawing goes on (the shell's warm-up). */
+  /** Compile every program the world draws with, a frame at a time, ahead of its first draw. */
   precompile(camera: THREE.Camera): Promise<void> {
-    return this.planet.prepareQuality(this.renderer, camera, this.quality);
+    return this.planet.precompile(this.renderer, camera);
   }
 
   /**
@@ -669,7 +653,7 @@ export class GameWorld implements WorldRuntime {
       this.staticShadowsPending = true;
     };
     if (!camera || !this.planet.ready) show();
-    else this.planet.compileObject(this.renderer, camera, object).then(show, show);
+    else this.planet.precompile(this.renderer, camera, object).then(show, show);
   }
 
   onContextRestored(): void {

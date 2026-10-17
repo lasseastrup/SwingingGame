@@ -75,13 +75,16 @@ let nextUniformId = 1;
  * Light every lit material with the planet (or with the stand-in lights again, given null).
  * Materials made before or after the call both follow it: they take another program on their
  * next draw. The program cache key is the uniform set's identity and the defines, so going back to
- * lighting used before (a quality tier switched back to) finds its programs compiled already.
+ * lighting used before finds its programs compiled already, and lighting with the same key (a
+ * quality tier switched to: they share their defines) leaves the materials as they are.
  */
 export function setPlanetLighting(l: PlanetLighting | null): void {
   lighting = l;
   let id = l ? uniformIds.get(l.uniforms) : undefined;
   if (l && id === undefined) uniformIds.set(l.uniforms, (id = nextUniformId++));
-  lightingKey = l ? `planet${id}:${JSON.stringify(l.defines)}` : 'stand-in';
+  const key = l ? `planet${id}:${JSON.stringify(l.defines)}` : 'stand-in';
+  if (key === lightingKey) return;
+  lightingKey = key;
   for (const ref of live) {
     const m = ref.deref();
     if (m) m.needsUpdate = true;
