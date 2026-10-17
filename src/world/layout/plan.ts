@@ -147,12 +147,15 @@ function planBoulevard(rng: Rng, xs: number[], firsts: number[]): BoulevardWaypo
 
   // Streets crossed per row: eight in all over the four rows, so the run is eight blocks long and
   // straddles the two districts.
+  // Never the same count in every row: the angles the boulevard crosses at come from how far it
+  // has to drop in each row, and a mix of one, two and three crossings gives a spread of them.
   const patterns = [
-    [2, 2, 2, 2],
     [1, 2, 3, 2],
     [2, 3, 2, 1],
     [3, 2, 1, 2],
     [2, 1, 2, 3],
+    [1, 3, 2, 2],
+    [2, 2, 3, 1],
   ];
   const perRow = patterns[rng.int(0, patterns.length - 1)];
   const total = perRow.reduce((a, b) => a + b, 0);

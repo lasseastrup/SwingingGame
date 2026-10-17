@@ -26,7 +26,8 @@ import {
   type RoadClassId,
 } from './params';
 import { generateStreetPlan, type StreetPlan } from './plan';
-import { area, centroid, type Polygon } from './polygon';
+import { area, centroid, pointSegment2, type Polygon } from './polygon';
+import type { Junction } from '../../vendor/roads/graph/NetworkGraph';
 
 /** Lots are kept at least this far from any road surface (the contract asks for 1 m). */
 export const LOT_CLEARANCE = 1.05;
@@ -60,8 +61,17 @@ export function generateCityPlan(seed: number): CityPlan {
   const { blocks, parks } = buildBlocks(plan, hw);
   const drafts = lotsForBlocks(blocks, new Rng(mixSeed(seed, 0x10751)));
   const paving = new PavingIndex(flat.pieces);
+  // Away from junctions a lot is clear by construction: its block is set back from the back edge of
+  // every footway, and a straight road's footway never reaches past its back edge (the road
+  // generator only ever trims a footway near a junction, never widens it). Near a junction, where a
+  // kerb corner's footway swells into the block, every lot is measured against the paving itself.
+  const near = new JunctionReach(flat.graph.junctions);
   const cleared: LotDraft[] = [];
   for (const d of drafts) {
+    if (!near.touches(d.outline)) {
+      cleared.push(d);
+      continue;
+    }
     const ok = clearLot(paving, d.outline, d.frontEdge, LOT_CLEARANCE);
     if (ok) cleared.push({ ...d, outline: ok.outline, frontEdge: ok.frontEdge });
   }
@@ -85,6 +95,53 @@ export function generateCityPlan(seed: number): CityPlan {
     layout,
     timings: { planMs: t1 - t0, networkMs: t2 - t1, roadsMs: t3 - t2, lotsMs: t4 - t3, totalMs: t4 - t0 },
   };
+}
+
+/**
+ * Each junction's reach: a circle round its centre past every arm's gate and footway. Seam-aware:
+ * a lot near x = 0 sees the junctions just short of x = CIRCUMFERENCE and the other way round.
+ */
+class JunctionReach {
+  private readonly cells = new Map<number, { x: number; z: number; r: number }[]>();
+  private static readonly CELL = 64;
+
+  constructor(junctions: readonly Junction[]) {
+    for (const j of junctions) {
+      if (j.arms.length < 3) continue;
+      const r = Math.max(...j.arms.map((a) => a.trim + Math.max(a.outLeft, a.outRight))) + 6;
+      for (const shift of [0, -CIRCUMFERENCE, CIRCUMFERENCE]) {
+        const x = j.center.x + shift;
+        if (x < -200 || x > CIRCUMFERENCE + 200) continue;
+        const c = { x, z: j.center.z, r };
+        const k = JunctionReach.CELL;
+        for (let cx = Math.floor((x - r) / k); cx <= Math.floor((x + r) / k); cx++) {
+          for (let cz = Math.floor((c.z - r) / k); cz <= Math.floor((c.z + r) / k); cz++) {
+            const key = cx * 4096 + cz;
+            const list = this.cells.get(key);
+            if (list) list.push(c);
+            else this.cells.set(key, [c]);
+          }
+        }
+      }
+    }
+  }
+
+  /** Whether any of the polygon's corners or edges comes within a junction's reach. */
+  touches(poly: Polygon): boolean {
+    const k = JunctionReach.CELL;
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, az] = poly[i];
+      const [bx, bz] = poly[(i + 1) % poly.length];
+      for (let cx = Math.floor(Math.min(ax, bx) / k); cx <= Math.floor(Math.max(ax, bx) / k); cx++) {
+        for (let cz = Math.floor(Math.min(az, bz) / k); cz <= Math.floor(Math.max(az, bz) / k); cz++) {
+          for (const c of this.cells.get(cx * 4096 + cz) ?? []) {
+            if (pointSegment2(c.x, c.z, ax, az, bx, bz) < c.r * c.r) return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
 }
 
 /** Storeys at a chart z: the district's range, scaled down toward the belt's edges. */

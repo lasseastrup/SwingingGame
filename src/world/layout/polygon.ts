@@ -193,3 +193,24 @@ export function pointSegment2(px: number, pz: number, ax: number, az: number, bx
 export function shifted(p: Polygon, dx: number, dz = 0): Polygon {
   return p.map(([x, z]) => [x + dx, z + dz] as Point2);
 }
+
+/**
+ * Cut a convex polygon into convex tiles of at most `maxArea`, halving across the longer side of
+ * its bounding box each time. Neighbouring tiles share their cut exactly, so meshes made of them
+ * meet point for point.
+ */
+export function tileConvex(p: Polygon, maxArea: number): Polygon[] {
+  if (p.length < 3) return [];
+  if (area(p) <= maxArea) return [p];
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const [x, z] of p) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+  }
+  const alongX = maxX - minX >= maxZ - minZ;
+  const mid = alongX ? (minX + maxX) / 2 : (minZ + maxZ) / 2;
+  const [nx, nz] = alongX ? [1, 0] : [0, 1];
+  const a = clipHalfPlane(p, nx, nz, mid);
+  const b = clipHalfPlane(p, -nx, -nz, -mid);
+  return [...tileConvex(a, maxArea), ...tileConvex(b, maxArea)];
+}

@@ -56,7 +56,11 @@ export interface ChunkBuildOptions {
   grid?: ChunkGrid;
   /** Longest edge the paving keeps when it is bent, m (DESIGN §15.3: 2.5). */
   maxEdge?: number;
-  /** The same for paint, which floats 12 mm proud of the road and so may be coarser. */
+  /**
+   * The same for paint, which floats 12 mm proud of the road and so may be coarser: 5 m by
+   * default, whose chord sags 4.5 mm, so paint never sinks into the paving (DESIGN §15.7 hides it
+   * beyond 250 m, where it would start to fight in depth).
+   */
   paintMaxEdge?: number;
   seed?: number;
 }
@@ -122,7 +126,7 @@ export function buildRoadChunks(
 ): { chunks: RoadChunkData[]; stats: ChunkStats } {
   const grid = options.grid ?? DEFAULT_CHUNK_GRID;
   const maxEdge = options.maxEdge ?? 2.5;
-  const paintMaxEdge = options.paintMaxEdge ?? maxEdge;
+  const paintMaxEdge = options.paintMaxEdge ?? 5;
   const seed = options.seed ?? 1;
   const bands = grid.splitsZ.length + 1;
   const width = CIRCUMFERENCE / grid.countX;

@@ -14,7 +14,7 @@
 import type { Point2 } from '../../contracts/city';
 import type { CityPlan } from '../layout/index';
 import { clearLot } from '../layout/clearance';
-import { area, centroid, clipHalfPlane, insetConvex, type Polygon } from '../layout/polygon';
+import { area, centroid, clipHalfPlane, insetConvex, tileConvex, type Polygon } from '../layout/polygon';
 import type { ExtraPiece } from './chunks';
 import type { FlatMesh } from './refine';
 import { segmentOf } from './flat';
@@ -59,8 +59,13 @@ export function buildParkPieces(city: CityPlan): { pieces: ExtraPiece[]; parks: 
     const lawn = cleared ? cleared.outline : park.polygon;
     const geometry = parkPaths(lawn, park.polygon);
     const [cx, cz] = centroid(lawn);
-    for (const poly of geometry.lawns) pieces.push({ cx, cz, material: 'grass', mesh: flatConvex(poly, LAWN_Y), remesh: true });
-    for (const poly of geometry.paths) pieces.push({ cx, cz, material: 'concrete', mesh: flatConvex(poly, LAWN_Y), remesh: true });
+    // In tiles of a few hundred square metres: re-meshing is quadratic in a piece's size.
+    for (const poly of geometry.lawns) {
+      for (const tile of tileConvex(poly, 900)) pieces.push({ cx, cz, material: 'grass', mesh: flatConvex(tile, LAWN_Y), remesh: true });
+    }
+    for (const poly of geometry.paths) {
+      for (const tile of tileConvex(poly, 900)) pieces.push({ cx, cz, material: 'concrete', mesh: flatConvex(tile, LAWN_Y), remesh: true });
+    }
     parks.push(geometry);
   }
   return { pieces, parks };
