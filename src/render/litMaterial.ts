@@ -1,12 +1,27 @@
 /**
- * The material factory every city, prop and hero mesh is made from (PLAN §3).
+ * The material factory every city, prop and hero mesh is made from (PLAN §3, DESIGN §15.7).
  *
- * This is the **stand-in**: plain Lambert shading lit by the stand-in lights below, so the
- * workstreams can build before the planet's lighting exists. Workstream A replaces the insides with
- * the planet's own lighting (sunlight through the atmosphere, sky light by the local up, the shadow
- * maps) and keeps these signatures, so nothing that calls them has to change.
+ * With the planet's lighting installed (`setPlanetLighting`, which PlanetWorld calls), a lit
+ * material is lit the way Tiny Planet lights its own terrain, so city and planet read as one world:
+ * - sunlight filtered through the atmosphere on its way to each fragment (transmittance), so it
+ *   turns golden at sunset and goes out at the terminator;
+ * - sky light by the LOCAL up, the direction away from the planet's centre (a hemisphere light
+ *   would use the world's +Y, which is wrong on a planet);
+ * - the planet's ambient and its cool night fill;
+ * - the sun shadow maps: the planet-wide map and the near cascade round the hero;
+ * - linear HDR output, as every planet material writes, for PostFX's atmosphere, bloom and tone
+ *   mapping (three skips tone mapping when drawing into a render target).
+ * It is diffuse only, like the planet's own materials, on every tier.
+ *
+ * Without the planet (plain sandboxes) it is the stand-in: Lambert shading lit by `StandInLights`.
+ *
+ * Either way the material is a MeshLambertMaterial, so code that sets `.color`, clones it, or adds
+ * its own `onBeforeCompile` keeps working: the planet lighting is applied after the caller's hook,
+ * and the program cache key covers both. Planet-lit materials ignore three.js lights.
  */
 import * as THREE from 'three';
+import { COMMON_GLSL } from '../vendor/tinyplanet/render/shaders/common';
+import { NOISE_GLSL } from '../vendor/tinyplanet/render/shaders/noise';
 
 export interface LitMaterialOptions {
   name?: string;
@@ -23,7 +38,7 @@ export interface LitMaterialOptions {
 }
 
 export function createLitMaterial(o: LitMaterialOptions = {}): THREE.Material {
-  const m = new THREE.MeshLambertMaterial({
+  const m = new PlanetLitMaterial({
     color: o.color ?? 0xffffff,
     vertexColors: o.vertexColors ?? false,
     map: o.map ?? null,
@@ -37,6 +52,148 @@ export function createLitMaterial(o: LitMaterialOptions = {}): THREE.Material {
   if (o.name) m.name = o.name;
   return m;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The planet's lighting
+
+/** What a lit material needs from the planet (PlanetWorld builds it from Tiny Planet's view). */
+export interface PlanetLighting {
+  /** The planet's shared uniforms (PlanetView.uniforms): sun, atmosphere, shadow maps, night fill. */
+  uniforms: Record<string, THREE.IUniform>;
+  /** Shader defines for the quality tier: SUN_STEPS, SUN_SHADOWS, SHADOW_TAPS, ... */
+  defines: Record<string, number>;
+}
+
+let lighting: PlanetLighting | null = null;
+let lightingKey = 'stand-in';
+let lightingSerial = 0;
+const live = new Set<WeakRef<PlanetLitMaterial>>();
+
+/**
+ * Light every lit material with the planet (or with the stand-in lights again, given null).
+ * Materials made before or after the call both follow it: they recompile on their next draw.
+ */
+export function setPlanetLighting(l: PlanetLighting | null): void {
+  lighting = l;
+  lightingKey = l ? `planet${++lightingSerial}:${JSON.stringify(l.defines)}` : 'stand-in';
+  for (const ref of live) {
+    const m = ref.deref();
+    if (m) m.needsUpdate = true;
+    else live.delete(ref);
+  }
+}
+
+/** The lighting lit materials currently use (null: the stand-in lights). */
+export function planetLighting(): PlanetLighting | null {
+  return lighting;
+}
+
+type CompileHook = (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => void;
+
+/**
+ * The material behind `createLitMaterial`. Assigning `onBeforeCompile` stores the caller's hook;
+ * the hook three runs is the caller's, then the planet lighting.
+ */
+export class PlanetLitMaterial extends THREE.MeshLambertMaterial {
+  readonly isPlanetLitMaterial = true;
+  /** The caller's own onBeforeCompile, if any. */
+  userCompile: CompileHook | null = null;
+  readonly compileHook: CompileHook = (shader, renderer) => {
+    this.userCompile?.(shader, renderer);
+    if (lighting) applyPlanetLighting(shader, lighting, this.name);
+  };
+
+  constructor(parameters?: THREE.MeshLambertMaterialParameters) {
+    super(parameters);
+    const ref = new WeakRef(this);
+    live.add(ref);
+    this.addEventListener('dispose', () => live.delete(ref));
+  }
+
+  override customProgramCacheKey(): string {
+    return `${this.userCompile ? this.userCompile.toString() : ''}|${lightingKey}`;
+  }
+}
+
+// TypeScript will not let a subclass turn a method into an accessor, so define it on the prototype.
+Object.defineProperty(PlanetLitMaterial.prototype, 'onBeforeCompile', {
+  configurable: true,
+  get(this: PlanetLitMaterial): CompileHook {
+    return this.compileHook;
+  },
+  set(this: PlanetLitMaterial, fn: CompileHook | null) {
+    this.userCompile = fn;
+  },
+});
+
+const VERTEX_DECL = /* glsl */ `#include <common>
+varying vec3 vLitWorldPos;`;
+
+const VERTEX_WORLD = /* glsl */ `#include <worldpos_vertex>
+{
+  // World position for the planet lighting (the stock chunk computes it only for env maps and shadows).
+  vec4 litWorld = vec4(transformed, 1.0);
+  #ifdef USE_BATCHING
+    litWorld = batchingMatrix * litWorld;
+  #endif
+  #ifdef USE_INSTANCING
+    litWorld = instanceMatrix * litWorld;
+  #endif
+  vLitWorldPos = (modelMatrix * litWorld).xyz;
+}`;
+
+// Tiny Planet's shared GLSL defines PI its own way; take its definition.
+const FRAGMENT_DECL = /* glsl */ `#include <common>
+#undef PI
+${NOISE_GLSL}
+${COMMON_GLSL}
+uniform float uBounce;
+varying vec3 vLitWorldPos;`;
+
+// The same terms as Tiny Planet's terrain and prop shaders (render/materials/terrain.ts).
+const FRAGMENT_LIGHT = /* glsl */ `{
+  vec3 litN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+  vec3 litUp = normalize(vLitWorldPos - uPlanetCenter);
+  float sunDot = dot(litUp, uSunDir);
+  float dayMask = smoothstep(-0.07, 0.12, sunDot);
+  float shadow = moonShadow(vLitWorldPos) * sunShadowMap(vLitWorldPos, litN);
+  vec3 sunAtP = uSunColor * sunTransmittance(vLitWorldPos) * dayMask;
+  vec3 sunLight = sunAtP * shadow;
+  float diff = max(dot(litN, uSunDir), 0.0);
+  vec3 ambient = uAmbient * (0.12 + 0.88 * smoothstep(-0.25, 0.5, sunDot)) + nightLight(sunDot);
+  vec3 sky = skyLight(litN, litUp, sunDot);
+  // Light bounced off the sunlit street and facades into the shade: from below and the sides.
+  vec3 bounce = sunAtP * max(sunDot, 0.0) * uBounce * (0.75 - 0.5 * dot(litN, litUp));
+  reflectedLight.directDiffuse += diffuseColor.rgb * sunLight * diff;
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * (ambient + sky + bounce);
+}`;
+
+const warned = new Set<string>();
+
+function applyPlanetLighting(shader: THREE.WebGLProgramParametersWithUniforms, l: PlanetLighting, name: string): void {
+  const vs = shader.vertexShader;
+  const fs = shader.fragmentShader;
+  const needs = ['#include <common>', '#include <lights_fragment_begin>', '#include <lights_fragment_maps>', '#include <lights_fragment_end>'];
+  if (!vs.includes('#include <worldpos_vertex>') || needs.some((n) => !fs.includes(n))) {
+    // A caller's hook replaced the chunks the lighting hangs off: keep the stand-in lighting.
+    if (!warned.has(name)) {
+      warned.add(name);
+      console.warn(`litMaterial: cannot apply the planet lighting to "${name}"; its shader lacks the Lambert chunks`);
+    }
+    return;
+  }
+  shader.vertexShader = vs.replace('#include <common>', VERTEX_DECL).replace('#include <worldpos_vertex>', VERTEX_WORLD);
+  shader.fragmentShader = fs
+    .replace('#include <common>', FRAGMENT_DECL)
+    .replace('#include <lights_fragment_begin>', FRAGMENT_LIGHT)
+    .replace('#include <lights_fragment_maps>', '')
+    .replace('#include <lights_fragment_end>', '');
+  for (const [k, u] of Object.entries(l.uniforms)) shader.uniforms[k] = u;
+  shader.defines = { ...(shader.defines ?? {}), ...l.defines };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stand-in lights
 
 /**
  * Stand-in lights for sandboxes and early integration: a sun and an even fill. A hemisphere light
