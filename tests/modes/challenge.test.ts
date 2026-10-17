@@ -4,12 +4,13 @@
  * Summit and the flow trials end on their goals, and the result carries the medal and the best.
  */
 import { describe, expect, it } from 'vitest';
-import type { GameEvent, PlayerSnapshot } from '../../src/contracts/game';
+import type { GameEvent, PlayerSnapshot, Progress } from '../../src/contracts/game';
 import { ChallengeMode } from '../../src/modes/challenge';
 import { CHALLENGES, medalFor, medalTimesFrom } from '../../src/modes/challenges';
+import { challengesFor, createChallenge, createFreeSwing } from '../../src/modes/index';
 import { medalFor as uiMedalFor } from '../../src/ui/progress';
 import { CIRCUMFERENCE, GROUND_RADIUS } from '../../src/world/chart';
-import type { FlowCourse, LapCourse, Ring, RingCourse, SummitCourse } from '../../src/world/content/types';
+import type { CityContent, FlowCourse, LapCourse, Ring, RingCourse, SummitCourse } from '../../src/world/content/types';
 import { at, descriptor, east, placement, snapAt } from './helpers';
 
 function ringCourse(): RingCourse {
@@ -286,5 +287,42 @@ describe('the Summit and the flow trials', () => {
     expect(mode.phase).toBe('running');
     mode.update(1 / 60, snapAt(1560, 15, 0, t), [release(10)], out);
     expect(mode.phase).toBe('finished');
+  });
+});
+
+describe('making modes for a planet', () => {
+  const content: CityContent = {
+    seed: 7,
+    sparks: [
+      { id: 0, position: at(1100, 15, 0), kind: 'street' },
+      { id: 1, position: at(1200, 15, 0), kind: 'street' },
+    ],
+    courses: {
+      'rings-avenue': { ...ringCourse(), id: 'rings-avenue' },
+    },
+    freeSpawn: placement(1000, 0),
+    tutorial: { start: placement(1000, 0), turnSpot: null },
+  };
+  const progress: Progress = { version: 1, bestTimes: { 'rings-avenue': 31 }, medals: {}, sparks: { '7': [1] }, unlocked: [], suit: '' };
+
+  it('lists only the challenges the planet has courses for, in unlock order', () => {
+    expect(challengesFor(content).map((c) => c.id)).toEqual(['rings-avenue']);
+    expect(CHALLENGES.map((c) => c.id)).toHaveLength(9);
+    expect(CHALLENGES.every((c, i) => (i === 0 ? c.unlockedBy === undefined : c.unlockedBy === CHALLENGES[i - 1].id))).toBe(true);
+  });
+
+  it('makes a challenge timed against the best time, or null without a course', () => {
+    const mode = createChallenge('rings-avenue', content, progress)!;
+    expect(mode.descriptor.id).toBe('rings-avenue');
+    expect(mode.status.rings).toEqual({ passed: 0, total: 3 });
+    expect(createChallenge('summit', content, progress)).toBeNull();
+    expect(createChallenge('nope', content, progress)).toBeNull();
+  });
+
+  it('makes Free Swing with the sparks already collected on this seed', () => {
+    const free = createFreeSwing(content, progress);
+    expect(free.status.sparks).toEqual({ count: 1, total: 2 });
+    expect(free.isCollected(1)).toBe(true);
+    expect(free.start()).toBe(content.freeSpawn);
   });
 });

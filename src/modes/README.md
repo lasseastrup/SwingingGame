@@ -13,11 +13,11 @@ run in Node (tests, tools).
 
 ```ts
 import { generateContent } from '../world/content';
-import { CHALLENGES, ModesView, createChallenge, createFreeSwing } from '../modes';
+import { ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 
 // Once the city's colliders and anchors are in the world query (about 0.1–0.2 s on a desktop core):
 const content = generateContent({ seed, layout, query: world.query, countryside: planet.anchors });
-ui.challenges.set(CHALLENGES);                  // the list, in unlock order, with medal times
+ui.challenges.set(challengesFor(content));      // the list, in unlock order, with medal times
 const view = new ModesView(content);
 gameGroup.add(view.root);                       // planet-local metres
 
@@ -75,6 +75,8 @@ view.update(dt);
   `isCollected(id)`, `collectedIds()`, `collectedCount`, `start()`, `update(...)`.
 - `ChallengeMode` — `status`, `phase` (`ready | running | finished`), `next` (rings passed / gates
   crossed), `time`, `misses`, `course`, `descriptor`, `start()`, `reset(best?)`, `update(...)`.
+- `challengesFor(content)`: the challenges this planet has courses for (all nine on the default
+  planet), in unlock order.
 - `CHALLENGES: ChallengeDescriptor[]` (unlock order, `unlockedBy`), `challengeById(id)`,
   `medalFor(time, times)`, `medalTimesFrom(seconds)`, `MEDAL_BASIS`.
 - `ModesView` — `root`, `setMode(mode | null)`, `onEvent(e)`, `update(dt)`, `dispose()`.

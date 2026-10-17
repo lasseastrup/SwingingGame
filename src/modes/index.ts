@@ -5,9 +5,10 @@
  * needs. See README.md in this directory.
  */
 import type { Progress } from '../contracts/game';
+import type { ChallengeDescriptor } from '../contracts/modes';
 import type { CityContent } from '../world/content/types';
 import { ChallengeMode } from './challenge';
-import { challengeById } from './challenges';
+import { CHALLENGES, challengeById } from './challenges';
 import { FreeSwingMode, type FreeSwingOptions } from './free';
 
 export { ChallengeMode, GATE_LATITUDE, type ChallengeOptions, type ChallengePhase } from './challenge';
@@ -19,6 +20,14 @@ export { crossGate, crossRing, crossingAt, reachSphere, segmentDistanceSq, type 
 export function createFreeSwing(content: CityContent, progress?: Progress, options: FreeSwingOptions = {}): FreeSwingMode {
   const collected = progress?.sparks[String(content.seed)] ?? [];
   return new FreeSwingMode(content.sparks, content.freeSpawn, { collected, ...options });
+}
+
+/**
+ * The challenges this planet has courses for, in unlock order (every one on the default planet; a seed
+ * whose layout has no Needle has no Summit, say). Give this list to the UI rather than CHALLENGES.
+ */
+export function challengesFor(content: CityContent): ChallengeDescriptor[] {
+  return CHALLENGES.filter((c) => content.courses[c.id] !== undefined);
 }
 
 /** The challenge `id` on this planet, timed against the player's best; null if the id or its course is unknown. */
