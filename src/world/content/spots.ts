@@ -8,6 +8,7 @@
 import type { CityLayout, Point2 } from '../../contracts/city';
 import { STAND_HEIGHT, newPlayerSnapshot, type Hand, type TargetSnapshot } from '../../contracts/game';
 import type { Vec3, WorldQuery } from '../../contracts/world';
+import { newRayHit } from '../../contracts/world';
 import { AimAssist, type AimState } from '../../sim/aim';
 import { tuningFor } from '../../sim/tuning';
 import { chartToLocal, localToChart } from '../chart';
@@ -93,6 +94,8 @@ export function findFreeSpawn(layout: CityLayout, query: WorldQuery): Placement 
   for (const c of roofsNear(layout, query, nx - 150, nz - 60, 420, 15, 135)) {
     for (const a of headings) {
       const spot = standingOn(c.point, Math.cos(a), Math.sin(a));
+      // Open air ahead (the first view of the game is not a wall), and an anchor for each hand.
+      if (!openAhead(query, spot, 45)) continue;
       if (probe.has(spot.position, spot.heading, 'left', STAND_HEIGHT) && probe.has(spot.position, spot.heading, 'right', STAND_HEIGHT)) return spot;
     }
     if (++tries >= 40) break;
@@ -129,6 +132,16 @@ export function findTutorialSpots(layout: CityLayout, query: WorldQuery): { star
     if (!any) return { start, turnSpot: spot };
   }
   return { start, turnSpot: null };
+}
+
+const hit = newRayHit();
+
+/** Nothing in the way for `distance` metres ahead of a standing hero, at head height. */
+function openAhead(query: WorldQuery, spot: Placement, distance: number): boolean {
+  const p = spot.position;
+  const r = Math.hypot(p.x, p.y, p.z);
+  const from = { x: p.x * (1 + 1 / r), y: p.y * (1 + 1 / r), z: p.z * (1 + 1 / r) };
+  return !query.raycast(from, spot.heading, distance, hit);
 }
 
 /** A chart point `h` metres up, planet-local (for callers that place things by the chart). */

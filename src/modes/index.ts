@@ -28,3 +28,4 @@ export function createChallenge(id: string, content: CityContent, progress?: Pro
   if (!descriptor || !course) return null;
   return new ChallengeMode(descriptor, course, { best: progress?.bestTimes[id] });
 }
+export { ModesView } from './view';
