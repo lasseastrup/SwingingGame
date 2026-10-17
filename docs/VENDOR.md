@@ -44,7 +44,9 @@ Rules:
   - **Sun control** (`render/PlanetView.ts`). `setSunDirection(dir)` holds the sun in a world
     direction instead of `sunAzimuth`/`sunElevation` (the game's planet does not spin; time of day
     is where you are). `moonSpeed` (0 holds the moons still) and `pointMoonAt(i, dir)` place the
-    moon in the night sky, out of the planet's shadow.
+    moon in the night sky, out of the planet's shadow, tilting its orbit through that direction.
+    The moon's shading no longer gates its light on the direction from the planet's centre
+    (`materials/terrain.ts`, MOON): that darkened a sunlit moon over the planet's night side.
   - **Static sun shadows and a near cascade** (`render/SunShadow.ts`, `render/PlanetView.ts`,
     `render/shaders/common.ts`). `setShadowOptions()` picks the planet-wide map's size, makes it
     static (drawn only when the sun, terrain, props or `invalidateShadows()` change it; upstream

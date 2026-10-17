@@ -46,6 +46,8 @@ export function gamePlanetParams(seed: number): PlanetParams {
     cloudSpeed: 0,
     // The real city has lights; the generator's procedural speckles would be metre-sized.
     cityLights: 0,
+    // Less haze than Pocket's 0.3: at street level a hazy forward glow makes walls glow towards the sun.
+    haze: 0.18,
     aurora: 0,
     rings: 0,
     moons: 1,

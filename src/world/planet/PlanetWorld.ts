@@ -36,7 +36,11 @@
  * - `setShadowFocus(p | null)` — centre of the near shadow cascade (the hero), every frame.
  * - `invalidateShadows()` — redraw the planet-wide shadow map (drawn once per sun position).
  * - `update(dt)`, `render(renderer, camera, dt)`, `resize(cssW, cssH, pixelRatio)`,
- *   `setQuality(q)`, `dispose()`; `stats` and `gpuMemory()` for measurements.
+ *   `setQuality(q)`, `onContextRestored()`, `dispose()`; `stats` and `gpuMemory()` for
+ *   measurements.
+ * - Quality: `gameQuality(tier)` (render/quality.ts). For Auto, feed frame times to a
+ *   `DynamicResolution` and apply its pixel ratio with `renderer.setPixelRatio()`; render() follows
+ *   the drawing buffer's size, and a 'tierDown' answer means `setQuality(gameQuality(lower))`.
  *
  * Meshes in `gameGroup` cast sun shadows (planet map and near cascade) unless they are transparent
  * or have `userData.castShadow === false`; they are picked up when added directly to `gameGroup`
@@ -89,8 +93,14 @@ const TIMES: Record<TimeOfDay, { hour: number; declination: number }> = {
 };
 
 const DEG = Math.PI / 180;
-/** The moon sits this far from the point opposite the sun: clear of the planet's shadow. */
-const MOON_FROM_ANTISUN = 48 * DEG;
+/**
+ * Where the moon sits relative to the point opposite the sun: this far north and west of it. Its
+ * orbit is only about 2.2 planet radii out, where the planet's shadow is some 27° across, so a
+ * moon straight overhead at midnight would be eclipsed; this one is clear of the shadow, mostly
+ * lit, and high in the north-western sky over the night side.
+ */
+const MOON_NORTH = 36 * DEG;
+const MOON_WEST = 10 * DEG;
 
 /**
  * How the planet looks from the street (the parts Tiny Planet tunes for views from space).
@@ -105,6 +115,8 @@ export interface PlanetLook {
   /** Atmosphere brightness seen from space (Tiny Planet's 3.4) and from the ground. */
   atmosphereSpace: number;
   atmosphereGround: number;
+  /** The haze's glow round the sun from the ground, relative to its brightness from space. */
+  mieGround: number;
   /** Light bounced off sunlit ground and walls into the city's shade (fraction of the sun). */
   bounce: number;
   /** The night side's cool fill (linear RGB), and the exposure boost at night on the ground. */
@@ -120,6 +132,7 @@ export const DEFAULT_LOOK: PlanetLook = {
   skyLight: 1.7,
   atmosphereSpace: 3.4,
   atmosphereGround: 14,
+  mieGround: 0.5,
   bounce: 0.1,
   nightLight: [0.025, 0.04, 0.075],
   nightExposure: 2.2,
@@ -325,11 +338,10 @@ export class PlanetWorld {
   }
 
   private placeMoon(): void {
-    // Opposite the sun, swung towards the north pole: in the night side's sky, out of the shadow.
-    const anti = this.tmp2.copy(this.sun).negate();
-    const north = new THREE.Vector3(0, 1, 0).addScaledVector(anti, -anti.y).normalize();
-    const dir = anti.multiplyScalar(Math.cos(MOON_FROM_ANTISUN)).addScaledVector(north, Math.sin(MOON_FROM_ANTISUN));
-    this.view.pointMoonAt(0, dir);
+    const s = this.sun;
+    const lat = Math.asin(-s.y) + MOON_NORTH;
+    const lon = Math.atan2(s.z, -s.x) - MOON_WEST; // the anti-sun longitude, then west
+    this.view.pointMoonAt(0, this.tmp2.set(Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -447,7 +459,8 @@ export class PlanetWorld {
     // How much air is above the camera, relative to the ground (1 at the ground, ~0 in space).
     const air = Math.exp(-Math.max(0, r - u.uAtmoInner.value) / u.uScaleR.value);
     const sunAtCamera = r > 0 ? cam.dot(this.sun) / r : 1;
-    const day = THREE.MathUtils.smoothstep(sunAtCamera, -0.12, 0.08);
+    // Twilight lights the sky well before sunrise: the stars go when the sun is about 15° down.
+    const day = THREE.MathUtils.smoothstep(sunAtCamera, -0.3, -0.05);
     // Stars go out under a daylit sky; from space (or high up at night) they shine.
     this.space.follow(camera, 1 - day * Math.min(1, air * 6));
     // Single scattering leaves the sky over a street too dark next to sunlit walls (the light
@@ -455,7 +468,8 @@ export class PlanetWorld {
     const look = this.look;
     // The boost is for the blue sky: the haze's glow round the sun keeps its brightness from space.
     const intensity = THREE.MathUtils.lerp(look.atmosphereSpace, look.atmosphereGround, Math.min(1, air * 1.5));
-    post.setLook(this.quality.bloom ? this.params.bloom * 0.9 : 0, intensity, look.atmosphereSpace / intensity);
+    const mie = THREE.MathUtils.lerp(1, look.mieGround, Math.min(1, air * 1.5));
+    post.setLook(this.quality.bloom ? this.params.bloom * 0.9 : 0, intensity, (mie * look.atmosphereSpace) / intensity);
     // A little eye adaptation at night, so the moonlit streets stay readable.
     const night = Math.min(1, air * 1.5) * (1 - THREE.MathUtils.smoothstep(sunAtCamera, -0.2, 0.05));
     renderer.toneMappingExposure = this.exposure * (1 + (look.nightExposure - 1) * night);
@@ -508,6 +522,16 @@ export class PlanetWorld {
       this.space.setPixelRatio(renderer.getPixelRatio());
     }
     return this.post;
+  }
+
+  /**
+   * After a lost WebGL context comes back (iOS drops it under memory pressure, DESIGN §15.8):
+   * render targets lost their contents, so the nebula is baked again and the static shadow map
+   * redrawn on the next frame.
+   */
+  onContextRestored(): void {
+    if (this.renderer) this.space.build(this.renderer, this.scene, this.params.seed, true);
+    this.view.invalidateShadows();
   }
 
   /** The canvas changed size (CSS pixels and pixel ratio); render() also follows it on its own. */

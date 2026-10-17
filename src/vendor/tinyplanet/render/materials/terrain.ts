@@ -237,7 +237,9 @@ void main() {
   float shadow = ringShadow(vWorldPos) * moonShadow(vWorldPos);
 #ifdef MOON
   shadow *= sphereShadow(vWorldPos, uPlanetCenter, uPlanetRadius, 0.01);
-  dayMask = smoothstep(-0.02, 0.06, sunDot);
+  // SWING: a moon is lit by its own normal (the diffuse term); "up" here is measured from the
+  // planet's centre, and gating on it darkened any moon over the planet's night side, sunlit or not.
+  dayMask = 1.0;
 #else
   shadow *= sunShadowMap(vWorldPos, normalize(vWorldNormal));
 #ifndef FLAT_SHADED

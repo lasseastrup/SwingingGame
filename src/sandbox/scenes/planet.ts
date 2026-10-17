@@ -1,7 +1,7 @@
 /**
  * `?scene=planet`: the game's planet (workstream A) with the stand-in city on its belt.
  *
- *   view=orbit|300|50|street|edge|edge50|shadows
+ *   view=orbit|300|50|street|edge|edge50|shadows|park|zenith|grazing|moon
  *                                  camera (default street: 1.8 m up, looking east along an avenue;
  *                                  edge: at the belt's northern edge looking into the countryside)
  *   tod=morning|day|golden|night   time of day at the start district (default golden)
@@ -65,6 +65,12 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
 
   const view = params.get('view') ?? 'street';
   const { pose, mode } = viewPose(view, startX);
+  if (view === 'moon') {
+    // Aim at the moon itself, from over the rooftops (update() moves it to its place first).
+    world.update(0);
+    const moon = world.view.moonMeshes[0]?.getWorldPosition(new THREE.Vector3()).multiplyScalar(world.metresPerUnit);
+    if (moon) pose.target = { x: moon.x, y: moon.y, z: moon.z };
+  }
   world.placeCamera(ctx.camera, pose, mode);
   let current = { pose, mode };
 
@@ -85,6 +91,12 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
   });
   ctx.hook('view', (name: string) => void (current = viewPose(name, startX)));
   ctx.hook('tod', (name: TimeOfDay) => world.setTimeOfDay(name, startX / GROUND_RADIUS));
+  ctx.hook('quality', (t: QualityTier) => {
+    const q = gameQuality(t);
+    ctx.renderer.setPixelRatio(pixelRatioFor(q));
+    ctx.renderer.setSize(ctx.container.clientWidth, ctx.container.clientHeight);
+    world.setQuality(q);
+  });
   const sample = newGroundSample();
   ctx.hook('ground', (p: number[]) => structuredClone(world.ground(v(p), sample)));
   ctx.hook('stats', () => ({ ...world.stats }));
@@ -99,6 +111,11 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
       texel: u.uShadowTexel.value.toArray(),
       nearMatrix: u.uShadowMatrixNear.value.toArray().map((x) => +x.toFixed(4)),
       camera: { near: ctx.camera.near, far: ctx.camera.far, pos: ctx.camera.position.toArray() },
+      moons: world.view.moonMeshes.map((m) => {
+        const w = m.getWorldPosition(new THREE.Vector3());
+        const ndc = w.clone().project(ctx.camera);
+        return { world: w.toArray().map((x) => +x.toFixed(3)), scale: +m.scale.x.toFixed(3), ndc: ndc.toArray().map((x) => +x.toFixed(2)) };
+      }),
     };
   });
   // CPU cost per frame, measured synchronously over `frames` frames (run at a tiny canvas size so
@@ -169,6 +186,17 @@ function viewPose(view: string, x: number): { pose: CameraPose; mode: CameraMode
         mode: 'orbit',
       };
     }
+    case 'moon':
+      // 150 m over the start district, looking at the moon (the scene aims the target at it).
+      return { pose: { position: at(x, 150, 0), target: at(x - 60, 300, -60), up: upAt(x, 0), fov: 50 }, mode: 'street' };
+    case 'park':
+      // In the park district (no stand-in buildings): the open horizon at street level.
+      return { pose: { position: at(2500, 1.8, -40), target: at(2560, 3, -40), up: upAt(2500, -40), fov: 62 }, mode: 'street' };
+    case 'zenith':
+      return { pose: { position: at(x, 1.8, 0), target: at(x + 1, 400, 0), up: frameAt(x, 0, newFrame()).east, fov: 62 }, mode: 'street' };
+    case 'grazing':
+      // 120 m up over the park, looking along the belt to the horizon: city ground against terrain far away.
+      return { pose: { position: at(2300, 120, -200), target: at(2900, 0, -330), up: upAt(2300, -200), fov: 62 }, mode: 'street' };
     case 'shadows':
       // Looking down at about 45° on the avenue round the would-be hero, to judge the near cascade.
       return { pose: { position: at(x - 30, 30, 18), target: at(x, 0, 0), up: upAt(x - 30, 18), fov: 62 }, mode: 'street' };

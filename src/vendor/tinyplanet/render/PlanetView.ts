@@ -627,15 +627,19 @@ export class PlanetView {
     if (this.params) this.applyParams(this.params);
   }
 
-  /** SWING: move moon `index` along its orbit to the point nearest direction `dir` (world space). */
+  /**
+   * SWING: put moon `index` in direction `dir` (the tilt group's frame: world space without axial
+   * tilt), tilting its orbit to pass through it. Orbit point = Q · (cos a, 0, sin a) · r, with Q the
+   * inclination about the node axis: a node at right angles to dir's longitude and an inclination
+   * equal to its latitude carry the point at a = that longitude onto dir.
+   */
   pointMoonAt(index: number, dir: THREE.Vector3): void {
     const m = this.moons[index];
     if (!m) return;
-    // Orbit point = Q · (cos a, 0, sin a) · r, with Q the inclination about the node axis.
-    this.tmpAxis.set(Math.cos(m.info.node), 0, Math.sin(m.info.node));
-    this.tmpQuat.setFromAxisAngle(this.tmpAxis, -m.info.inclination);
-    this.tmpVec.copy(dir).applyQuaternion(this.tmpQuat);
-    m.angle = Math.atan2(this.tmpVec.z, this.tmpVec.x);
+    const len = dir.length() || 1;
+    m.angle = Math.atan2(dir.z, dir.x);
+    m.info.node = m.angle + Math.PI / 2;
+    m.info.inclination = Math.asin(Math.max(-1, Math.min(1, dir.y / len)));
   }
 
   /** Oceans sit at this radius (also the reference "ground" for the atmosphere). */
