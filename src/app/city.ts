@@ -1,0 +1,70 @@
+/**
+ * The city's layout and roads for a seed (workstream B's generators), in the city worker when
+ * there is one, otherwise on this thread a stage at a time. Two promises, because the buildings can
+ * start as soon as the layout exists, long before the roads are bent.
+ */
+import type { CityLayout } from '../contracts/city';
+import { generateCityPlan } from '../world/layout/index';
+import { buildCityRoads } from '../world/roads/index';
+import type { CityRoadsData, CityWorkerReply } from './cityData';
+
+export interface CityGeneration {
+  /** The layout, and how long it took to make (ms, in the worker or here). */
+  layout: Promise<{ layout: CityLayout; ms: number }>;
+  roads: Promise<{ roads: CityRoadsData; ms: number }>;
+  inWorker: boolean;
+  /** Stop the worker (both promises are settled by then, or never will be). */
+  dispose(): void;
+}
+
+export function generateCity(seed: number, useWorker = typeof Worker !== 'undefined'): CityGeneration {
+  if (useWorker) {
+    try {
+      return inWorker(seed);
+    } catch (err) {
+      console.warn('City worker unavailable, building the city on the main thread', err);
+    }
+  }
+  return inline(seed);
+}
+
+function inWorker(seed: number): CityGeneration {
+  const worker = new Worker(new URL('./cityWorker.ts', import.meta.url), { type: 'module', name: 'city' });
+  let resolveLayout!: (v: { layout: CityLayout; ms: number }) => void;
+  let resolveRoads!: (v: { roads: CityRoadsData; ms: number }) => void;
+  let reject!: (e: Error) => void;
+  const failed = new Promise<never>((_, r) => (reject = r));
+  const layout = Promise.race([new Promise<{ layout: CityLayout; ms: number }>((r) => (resolveLayout = r)), failed]);
+  const roads = Promise.race([new Promise<{ roads: CityRoadsData; ms: number }>((r) => (resolveRoads = r)), failed]);
+  // Whoever awaits only one of the two must not leave the other's rejection unhandled.
+  failed.catch(() => undefined);
+  worker.onmessage = (e: MessageEvent<CityWorkerReply>) => {
+    const m = e.data;
+    if (m.type === 'layout') resolveLayout({ layout: m.layout, ms: m.ms });
+    else if (m.type === 'roads') {
+      resolveRoads({ roads: m.roads, ms: m.ms });
+      worker.terminate();
+    } else reject(new Error(`city worker: ${m.message}`));
+  };
+  worker.onerror = (e) => reject(new Error(`city worker: ${e.message}`));
+  worker.postMessage({ seed });
+  return { layout, roads, inWorker: true, dispose: () => worker.terminate() };
+}
+
+function inline(seed: number): CityGeneration {
+  // Each stage in its own task, so the loader can paint between them.
+  const later = () => new Promise<void>((r) => setTimeout(r, 0));
+  const planned = later().then(() => {
+    const t0 = performance.now();
+    const plan = generateCityPlan(seed);
+    return { plan, ms: performance.now() - t0 };
+  });
+  const layout = planned.then(({ plan, ms }) => ({ layout: plan.layout, ms }));
+  const roads = planned.then(async ({ plan }) => {
+    await later();
+    const t0 = performance.now();
+    const r = buildCityRoads(plan);
+    return { roads: { chunks: r.chunks, furniture: r.furniture, stats: r.stats }, ms: performance.now() - t0 };
+  });
+  return { layout, roads, inWorker: false, dispose: () => undefined };
+}
