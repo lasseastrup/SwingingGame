@@ -1,21 +1,59 @@
 /**
- * Starts the game. Until the workstreams' systems are plugged in (PLAN M3), it runs on the
- * stand-ins in `standins.ts`.
+ * Starts the game: the interface (workstream G), the renderer and quality (A), the world (A, B, C,
+ * `world.ts`), the simulation (D, `sim.ts`), the hero and effects (E) and the audio (F), wired into
+ * the shell (`GameApp.ts`).
+ *
+ * URL parameters for development and the harness (session only, never saved): `seed=<n>` the
+ * planet, `quality=auto|low|medium|high`, `tod=morning|day|golden|night`.
  */
+import type { QualityLevel, Settings, TimeOfDay } from '../contracts/game';
+import { createAudioSystem } from '../audio';
+import { createCharacterView, createEffectsView } from '../character';
+import { createGameRenderer } from '../render/renderer';
+import { createUI, registerServiceWorker } from '../ui';
+import { DEFAULT_PLANET_SEED } from '../world/planet/config';
+import { version } from '../../package.json';
 import { GameApp } from './GameApp';
-import { placeholderWorldRuntime, standInSim, standInUi } from './standins';
+import { SimAdapter } from './sim';
+import { loadGameWorld } from './world';
+
+const QUALITIES: QualityLevel[] = ['auto', 'low', 'medium', 'high'];
+const TIMES: TimeOfDay[] = ['morning', 'day', 'golden', 'night'];
 
 export async function startGame(container: HTMLElement): Promise<GameApp> {
+  const params = new URLSearchParams(location.search);
+  const seedParam = Number(params.get('seed'));
+  const seed = params.has('seed') && Number.isFinite(seedParam) ? seedParam >>> 0 : DEFAULT_PLANET_SEED;
+  const overrides: Partial<Settings> = {};
+  const q = params.get('quality') as QualityLevel | null;
+  if (q && QUALITIES.includes(q)) overrides.quality = q;
+  const tod = params.get('tod') as TimeOfDay | null;
+  if (tod && TIMES.includes(tod)) overrides.timeOfDay = tod;
+
   const app = new GameApp(container, {
-    createUi: (root, callbacks) => standInUi(root, callbacks),
-    createSystems: async (_renderer, _settings, progress) => {
-      progress(0.1, 'Shaping the planet');
-      await new Promise((r) => setTimeout(r, 0));
-      const world = placeholderWorldRuntime(1);
-      progress(1, 'Ready');
-      return { world, sim: standInSim() };
+    seed,
+    overrides,
+    createUi: (root, callbacks) => createUI(root, callbacks, { challenges: [], seed, defaultSeed: DEFAULT_PLANET_SEED, version }),
+    createRenderer: (root, quality) => {
+      const renderer = createGameRenderer(root, quality.quality);
+      renderer.setPixelRatio(quality.pixelRatio);
+      // Under the interface, which is already in the container.
+      root.prepend(renderer.domElement);
+      return renderer;
     },
+    createViews: (settings) => {
+      const character = createCharacterView();
+      const effects = createEffectsView({ hero: character });
+      effects.applySettings(settings);
+      // Synthesis starts now, offline; the context waits for the first gesture.
+      const audio = createAudioSystem();
+      audio.applySettings(settings);
+      return { character, effects, audio };
+    },
+    loadWorld: (worldSeed, renderer, settings, quality, progress) => loadGameWorld({ seed: worldSeed, quality, timeOfDay: settings.timeOfDay, renderer, progress }),
+    createSim: (world, settings) => new SimAdapter(world.query, world.spawn, settings),
   });
+  if (import.meta.env.PROD) void registerServiceWorker((apply) => app.ui.offerUpdate(apply));
   await app.start();
   return app;
 }

@@ -1,0 +1,545 @@
+/**
+ * The real world for the app shell (PLAN M3): the planet (workstream A), the city's roads and
+ * furniture (B) and its buildings (C), built from one seed, and the world query the hero plays in.
+ *
+ * **Loading** (DESIGN §15.4). Three workers start at once: the planet's (terrain and props), the
+ * city's (layout, then roads; `cityWorker.ts`) and, as soon as the layout arrives, the buildings'.
+ * `loadGameWorld` resolves when the planet can be drawn, so the menu shows it from orbit while the
+ * city fills in; `playable` resolves once the city is in place, the collision BVH is built and the
+ * spawn is found. Stage times are in `timings`.
+ *
+ * **Per frame**: the planet's update and the near shadow cascade at the hero; the buildings' LOD
+ * with the camera in metres; road paint hidden beyond 250 m; road and furniture chunks behind the
+ * horizon kept out of the main view (their shadows stay).
+ *
+ * **Shadows.** The planet-wide sun shadow map is drawn once per sun position, so whatever casts
+ * into it must be drawn the frame it is redrawn: the buildings' LOD hides cells it culls, so those
+ * frames show every cell (`staticShadowsPending`). Cells it culls by the camera's frustum may still
+ * shadow what the camera sees, so cells in the near cascade's column toward the sun are put back.
+ * Moving things live in `dynamicGroup`, out of the planet-wide map; meshes that cast shadows there
+ * (the hero's suit) go into the near cascade only.
+ */
+import * as THREE from 'three';
+import type { CityLayout } from '../contracts/city';
+import type { Settings, TimeOfDay } from '../contracts/game';
+import type { AudioListenerState } from '../contracts/systems';
+import type { Vec3 } from '../contracts/world';
+import { newGroundSample } from '../contracts/world';
+import type { GameQuality } from '../render/quality';
+import { BELT_HALF_LATITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
+import { generateCityBuildings, hiddenByHorizon, type CityBuildings } from '../world/buildings/index';
+import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
+import { FurnitureView, RoadsView, treeAnchors, treeColliders } from '../world/roads/index';
+import { generateCity, type CityGeneration } from './city';
+import type { CityRoadsData } from './cityData';
+import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, WorldRuntime } from './runtime';
+import { START_X, findSpawn, type Spawn } from './spawn';
+import { buildWorldQuery } from './worldQuery';
+
+export interface GameWorldOptions {
+  seed: number;
+  quality: GameQuality;
+  timeOfDay: TimeOfDay;
+  /** For uploading building shells as they stream in. */
+  renderer: THREE.WebGLRenderer;
+  progress: ProgressFn;
+  /** Build in workers (default: where Workers exist). */
+  workers?: boolean;
+}
+
+/** Milliseconds: when each stage finished since the load began (`at`), and what it cost. */
+export interface LoadTimings {
+  planetAt: number;
+  /** In the planet worker: the whole request, and its prop placement. */
+  planetWorker: number;
+  planetProps: number;
+  /** Main thread: installing the planet (ground lookup, collider, view). */
+  planetSetup: number;
+  layoutAt: number;
+  layout: number;
+  roadsAt: number;
+  roads: number;
+  /** Main thread: road and furniture meshes. */
+  roadViews: number;
+  buildingsAt: number;
+  /** The buildings worker's own time, and from the request to the result. */
+  buildingsWorker: number;
+  buildingsWall: number;
+  /** Main thread: merging the colliders and building the BVH. */
+  bvh: number;
+  spawn: number;
+  playableAt: number;
+  cityInWorker: boolean;
+}
+
+/** Build the world for a seed; resolves when the planet can be drawn (the city follows). */
+export async function loadGameWorld(o: GameWorldOptions): Promise<GameWorld> {
+  const world = new GameWorld(o);
+  await world.planetReady;
+  return world;
+}
+
+/** Stage weights on the loader's bar, in the order the labels name them. */
+const STAGES = [
+  ['planet', 0.36, 'Shaping the planet'],
+  ['layout', 0.12, 'Laying out the streets'],
+  ['roads', 0.1, 'Paving the roads'],
+  ['buildings', 0.26, 'Raising the city'],
+  ['query', 0.12, 'Mapping the rooftops'],
+  ['spawn', 0.04, 'Finding a rooftop'],
+] as const;
+type Stage = (typeof STAGES)[number][0];
+
+/** Metres from the planet's centre that the menu fits beside its column: the ground and the towers. */
+const ORBIT_FIT_RADIUS = 760;
+/**
+ * The menu's orbit: the camera's latitude; where it starts, west of the start district (toward the
+ * afternoon sun, so the planet shows its day side with the evening coming in from the east); and
+ * how fast it moves west (rad/s), which makes the planet turn the way it would.
+ */
+const ORBIT_LATITUDE = (20 * Math.PI) / 180;
+const ORBIT_LEAD = -0.75;
+const ORBIT_RATE = -0.025;
+const ORBIT_FOV = 35;
+/** The near cascade's reach toward the sun and half-width across it (PlanetWorld's), plus a margin (m). */
+const CASCADE_REACH = 700;
+const CASCADE_ACROSS = 128 * Math.SQRT2 + 20;
+/** Parks are open ground for this far round them (m), for the ambience. */
+const PARK_MARGIN = 25;
+/** A spawn this close (m) to the start district's x keeps the menu's sun (a grid step: 2 minutes). */
+const SPAWN_SUN_TOLERANCE = 6;
+
+interface Cullable {
+  object: THREE.Object3D;
+  /** Bounding sphere in planet-local metres. */
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  hidden: boolean;
+}
+
+export class GameWorld implements WorldRuntime {
+  readonly seed: number;
+  readonly planet: PlanetWorld;
+  readonly dynamicGroup = new THREE.Group();
+  readonly planetReady: Promise<void>;
+  readonly playable: Promise<PlayableWorld>;
+  readonly timings: LoadTimings = {
+    planetAt: 0,
+    planetWorker: 0,
+    planetProps: 0,
+    planetSetup: 0,
+    layoutAt: 0,
+    layout: 0,
+    roadsAt: 0,
+    roads: 0,
+    roadViews: 0,
+    buildingsAt: 0,
+    buildingsWorker: 0,
+    buildingsWall: 0,
+    bvh: 0,
+    spawn: 0,
+    playableAt: 0,
+    cityInWorker: false,
+  };
+  layout: CityLayout | null = null;
+  buildings: CityBuildings | null = null;
+  roads: RoadsView | null = null;
+  furniture: FurnitureView | null = null;
+  spawn: Spawn | null = null;
+
+  private readonly t0 = performance.now();
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly progress: ProgressFn;
+  private readonly done = new Set<Stage>();
+  private readonly city: CityGeneration;
+  private readonly cullables: Cullable[] = [];
+  private parkBoxes: [number, number, number, number][] = [];
+  private timeOfDay: TimeOfDay;
+  private quality: GameQuality;
+  private staticShadowsPending = true;
+  private disposed = false;
+  /** The longitude the time-of-day setting is about: the start district's, then the spawn's. */
+  private startLongitude = START_X / GROUND_RADIUS;
+  private readonly drawSize = new THREE.Vector2();
+  private readonly ground = newGroundSample();
+  private readonly chart = { x: 0, y: 0, z: 0 };
+  private readonly focus = new THREE.Vector3();
+  private readonly frameStats = { culledChunks: 0, cascadeCells: 0 };
+
+  constructor(o: GameWorldOptions) {
+    this.seed = o.seed;
+    this.quality = o.quality;
+    this.timeOfDay = o.timeOfDay;
+    this.renderer = o.renderer;
+    this.progress = o.progress;
+    this.planet = new PlanetWorld(o.quality);
+    this.dynamicGroup.name = 'dynamic';
+    // A sibling of the game group, so the planet's caster pass (which puts the game group's meshes
+    // into the planet-wide shadow map) never sees it.
+    this.planet.view.spin.add(this.dynamicGroup);
+    this.dynamicGroup.addEventListener('childadded', (e) => castIntoCascade(e.child));
+    this.report();
+    this.city = generateCity(o.seed, o.workers);
+    this.timings.cityInWorker = this.city.inWorker;
+    this.planetReady = this.buildPlanet();
+    this.playable = this.buildCity(o.workers);
+    // A failure surfaces through whoever awaits `playable`; never as an unhandled rejection.
+    this.playable.catch(() => undefined);
+  }
+
+  get gameGroup(): THREE.Group {
+    return this.planet.gameGroup;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Loading
+
+  private since(): number {
+    return performance.now() - this.t0;
+  }
+
+  private finish(stage: Stage): void {
+    this.done.add(stage);
+    this.report();
+  }
+
+  private report(): void {
+    let fraction = 0;
+    let label = 'Ready';
+    for (const [stage, weight, text] of STAGES) {
+      if (this.done.has(stage)) fraction += weight;
+      else if (label === 'Ready') label = text;
+    }
+    this.progress(Math.min(1, fraction), label);
+  }
+
+  private async buildPlanet(): Promise<void> {
+    const p = this.planet;
+    await p.build(this.seed);
+    if (this.disposed) return;
+    const t = this.timings;
+    t.planetAt = this.since();
+    t.planetWorker = p.stats.workerMs;
+    t.planetProps = p.stats.propsMs;
+    t.planetSetup = p.stats.setupMs;
+    const g = this.dynamicGroup;
+    g.scale.setScalar(1 / p.metresPerUnit);
+    g.updateMatrix();
+    g.matrixAutoUpdate = false;
+    // The sun, and the lamps by it if the roads arrived first.
+    this.placeSun();
+    this.finish('planet');
+  }
+
+  private async buildCity(workers?: boolean): Promise<PlayableWorld> {
+    const t = this.timings;
+    const { layout, ms: layoutMs } = await this.city.layout;
+    t.layoutAt = this.since();
+    t.layout = layoutMs;
+    this.layout = layout;
+    this.parkBoxes = layout.parks.map(boxOf);
+    this.finish('layout');
+    const buildings = generateCityBuildings(layout, {
+      worker: workers ?? typeof Worker !== 'undefined',
+      lod: { detailPx: this.quality.tier === 'high' ? 24 : Infinity, renderer: this.renderer },
+    });
+    // Whichever finishes first is put in place first.
+    const roadsDone = this.city.roads.then((r) => this.placeRoads(r.roads, r.ms));
+    const city = await buildings;
+    if (this.disposed) {
+      city.dispose();
+      throw new Error('world disposed');
+    }
+    t.buildingsAt = this.since();
+    t.buildingsWorker = city.stats.ms;
+    t.buildingsWall = city.stats.wallMs;
+    this.buildings = city;
+    this.gameGroup.add(city.group);
+    this.staticShadowsPending = true;
+    this.finish('buildings');
+    const roads = await roadsDone;
+    await this.planetReady;
+    if (this.disposed) throw new Error('world disposed');
+
+    const b0 = performance.now();
+    const trees = roads.furniture.trees;
+    const query = buildWorldQuery({
+      buildings: { colliders: city.colliders, anchors: city.anchors },
+      cityTrees: { colliders: treeColliders(trees), anchors: treeAnchors(trees) },
+      planet: { ground: this.planet.ground, colliders: this.planet.colliders, anchors: this.planet.anchors, seaRadiusMetres: this.planet.scale.seaRadiusMetres },
+    });
+    t.bvh = performance.now() - b0;
+    this.finish('query');
+    const s0 = performance.now();
+    const spawn = findSpawn(query, layout);
+    this.spawn = spawn;
+    t.spawn = performance.now() - s0;
+    // The setting is about where play starts (DESIGN §9.7). The menu already shows the sun for the
+    // start district: it moves once, now, if the spawn is elsewhere. (Not in steps: every move of
+    // the sun redraws the planet-wide shadow map.)
+    if (Math.abs(spawn.x - START_X) > SPAWN_SUN_TOLERANCE) {
+      this.startLongitude = spawn.x / GROUND_RADIUS;
+      this.placeSun();
+    }
+    t.playableAt = this.since();
+    this.finish('spawn');
+    return {
+      query,
+      spawn: { position: spawn.position, heading: spawn.heading },
+      spawnNear: (x) => findSpawn(query, layout, x, true),
+    };
+  }
+
+  private placeRoads(data: CityRoadsData, ms: number): CityRoadsData {
+    const t = this.timings;
+    t.roadsAt = this.since();
+    t.roads = ms;
+    if (this.disposed) return data;
+    const r0 = performance.now();
+    const roads = new RoadsView(data.chunks);
+    // Flat on the ground, roads shadow nothing: keep them out of both shadow passes.
+    roads.group.traverse((o) => void (o.userData.castShadow = false));
+    const furniture = new FurnitureView(data.furniture);
+    // A lamp head's shadow is a smudge under a pole that casts one already: one draw per chunk saved
+    // in the near cascade, every frame.
+    for (const o of furniture.group.children) {
+      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+      if (m?.name === 'lamp-head') o.userData.castShadow = false;
+    }
+    if (this.planet.ready) furniture.updateLighting(this.planet.sunDirection);
+    this.roads = roads;
+    this.furniture = furniture;
+    for (const group of [roads.group, furniture.group]) {
+      for (const child of group.children) {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.isMesh) continue;
+        let s: THREE.Sphere | null;
+        if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
+          (mesh as THREE.InstancedMesh).computeBoundingSphere();
+          s = (mesh as THREE.InstancedMesh).boundingSphere;
+        } else {
+          if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+          s = mesh.geometry.boundingSphere;
+        }
+        if (s) this.cullables.push({ object: mesh, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, hidden: false });
+      }
+    }
+    this.gameGroup.add(roads.group, furniture.group);
+    this.staticShadowsPending = true;
+    t.roadViews = performance.now() - r0;
+    this.finish('roads');
+    return data;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Camera
+
+  applyCamera(camera: THREE.PerspectiveCamera, pose: CameraPose, mode: 'orbit' | 'street'): void {
+    this.planet.placeCamera(camera, pose, mode);
+    // The offset in units of the viewport's height: its full size must keep the camera's aspect
+    // (setViewOffset sets the aspect from it), and then it needs no pixel sizes.
+    const a = camera.aspect;
+    if (pose.shift !== 0) camera.setViewOffset(a, 1, -pose.shift * a, 0, a, 1);
+    else if (camera.view?.enabled) camera.clearViewOffset();
+  }
+
+  orbitPose(time: number, frame: OrbitFrame, out: CameraPose): CameraPose {
+    // Fit the planet into the free part of the screen, then shift the image to centre it there.
+    const free = Math.max(160, frame.width - frame.left);
+    const radiusPx = Math.min(frame.height * 0.42, free * 0.44);
+    const halfFov = THREE.MathUtils.degToRad(ORBIT_FOV / 2);
+    const theta = Math.atan((radiusPx / (frame.height / 2)) * Math.tan(halfFov));
+    const distance = ORBIT_FIT_RADIUS / Math.sin(theta);
+    const lon = this.startLongitude + ORBIT_LEAD + time * ORBIT_RATE;
+    const c = Math.cos(ORBIT_LATITUDE);
+    out.position.set(c * Math.cos(lon), Math.sin(ORBIT_LATITUDE), -c * Math.sin(lon)).multiplyScalar(distance);
+    out.target.set(0, 0, 0);
+    out.up.set(0, 1, 0);
+    out.fov = ORBIT_FOV;
+    out.shift = (frame.left + free / 2 - frame.width / 2) / Math.max(1, frame.width);
+    return out;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Frame
+
+  update(dt: number, camera: THREE.PerspectiveCamera, pose: CameraPose, focus: Vec3 | null): void {
+    const p = this.planet;
+    if (focus) this.focus.set(focus.x, focus.y, focus.z);
+    p.setShadowFocus(focus);
+    p.update(dt);
+    const eye = pose.position;
+    const city = this.buildings;
+    if (city) {
+      city.lod.update(camera, this.renderer.getDrawingBufferSize(this.drawSize).y, eye);
+      this.frameStats.cascadeCells = focus ? this.restoreCascadeCasters(city) : 0;
+    }
+    this.roads?.update(eye);
+    // Chunks behind the horizon stay out of the main view only (layer 0); the shadow passes draw
+    // their own layers.
+    let culled = 0;
+    const R = GROUND_RADIUS - 2;
+    for (const c of this.cullables) {
+      const hidden = hiddenByHorizon(eye.x, eye.y, eye.z, c.x, c.y, c.z, c.r, R);
+      if (hidden !== c.hidden) {
+        c.hidden = hidden;
+        if (hidden) c.object.layers.disable(0);
+        else c.object.layers.enable(0);
+      }
+      if (hidden) culled++;
+    }
+    this.frameStats.culledChunks = culled;
+  }
+
+  /**
+   * Cells the LOD culled by the camera's frustum can still shadow what the camera sees: put back
+   * those in the near cascade's column toward the sun (the shadow camera culls them itself).
+   */
+  private restoreCascadeCasters(city: CityBuildings): number {
+    const s = this.planet.sunDirection;
+    const f = this.focus;
+    let n = 0;
+    for (const mesh of city.cells) {
+      if (mesh.visible) continue;
+      const sp = mesh.geometry.boundingSphere;
+      if (!sp) continue;
+      const dx = sp.center.x + mesh.position.x - f.x;
+      const dy = sp.center.y + mesh.position.y - f.y;
+      const dz = sp.center.z + mesh.position.z - f.z;
+      const along = dx * s.x + dy * s.y + dz * s.z;
+      if (along < -CASCADE_ACROSS - sp.radius || along > CASCADE_REACH + sp.radius) continue;
+      const ax = dx - s.x * along, ay = dy - s.y * along, az = dz - s.z * along;
+      if (Math.hypot(ax, ay, az) > CASCADE_ACROSS + sp.radius) continue;
+      mesh.visible = true;
+      n++;
+    }
+    return n;
+  }
+
+  render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
+    const city = this.buildings;
+    if (this.staticShadowsPending && city && this.planet.ready) {
+      // The planet-wide map is drawn this frame: every cell must be in it, culled or not.
+      this.planet.invalidateShadows();
+      const hidden: THREE.Mesh[] = [];
+      for (const m of city.cells) {
+        if (!m.visible) {
+          hidden.push(m);
+          m.visible = true;
+        }
+      }
+      this.planet.render(renderer, camera, dt);
+      for (const m of hidden) m.visible = false;
+      this.staticShadowsPending = false;
+      return;
+    }
+    this.planet.render(renderer, camera, dt);
+  }
+
+  resize(width: number, height: number, pixelRatio: number): void {
+    this.planet.resize(width, height, pixelRatio);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Queries for the shell
+
+  daylightAt(p: Vec3): number {
+    return this.planet.daylightAt(p);
+  }
+
+  surroundingsAt(p: Vec3): AudioListenerState['surroundings'] {
+    if (this.planet.ground(p, this.ground).water) return 'water';
+    const r = Math.hypot(p.x, p.y, p.z) || 1;
+    if (Math.abs(Math.asin(Math.max(-1, Math.min(1, p.y / r)))) > BELT_HALF_LATITUDE) return 'countryside';
+    const c = localToChart(p.x, p.y, p.z, this.chart);
+    for (const [x0, x1, z0, z1] of this.parkBoxes) {
+      if (c.x > x0 - PARK_MARGIN && c.x < x1 + PARK_MARGIN && c.z > z0 - PARK_MARGIN && c.z < z1 + PARK_MARGIN) return 'park';
+    }
+    return 'street';
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Settings
+
+  applySettings(s: Settings): void {
+    if (s.timeOfDay !== this.timeOfDay) {
+      this.timeOfDay = s.timeOfDay;
+      this.placeSun();
+    }
+  }
+
+  /** The sun for the time-of-day setting at the start longitude; lamps and shadows follow it. */
+  private placeSun(): void {
+    if (!this.planet.ready) return;
+    this.planet.setTimeOfDay(this.timeOfDay, this.startLongitude);
+    this.planet.invalidateShadows();
+    this.staticShadowsPending = true;
+    this.furniture?.updateLighting(this.planet.sunDirection);
+  }
+
+  setQuality(q: GameQuality): void {
+    if (q.tier === this.quality.tier && q === this.quality) return;
+    this.quality = q;
+    this.planet.setQuality(q);
+    this.staticShadowsPending = true;
+    if (this.buildings) this.buildings.lod.opts.detailPx = q.tier === 'high' ? 24 : Infinity;
+  }
+
+  onContextRestored(): void {
+    this.planet.onContextRestored();
+    this.staticShadowsPending = true;
+  }
+
+  stats(): Record<string, unknown> {
+    const lod = this.buildings?.lod;
+    return {
+      seed: this.seed,
+      load: roundAll(this.timings),
+      tier: this.quality.tier,
+      buildings: this.buildings ? { count: this.buildings.records.length, colliderTris: this.buildings.stats.colliderTris, anchors: this.buildings.anchors.length } : null,
+      lod: lod ? { ...lod.stats, shown: [...lod.stats.shown], resident: [...lod.stats.resident], residentMB: +(lod.residentBytes() / 1048576).toFixed(2) } : null,
+      roads: this.roads ? { chunks: this.cullables.length, culled: this.frameStats.culledChunks } : null,
+      cascadeCells: this.frameStats.cascadeCells,
+      planet: { shadowMs: +this.planet.stats.shadowMs.toFixed(2), shadowMapDraws: this.planet.stats.shadowMapDraws },
+      gpuMB: this.planet.ready ? +(this.planet.gpuMemory().total / 1048576).toFixed(1) : 0,
+      spawn: this.spawn ? { x: this.spawn.x, z: this.spawn.z, district: this.spawn.district, roofHeight: +this.spawn.roofHeight.toFixed(1), anchored: this.spawn.anchored } : null,
+    };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.city.dispose();
+    this.buildings?.dispose();
+    this.roads?.dispose();
+    this.furniture?.dispose();
+    this.dynamicGroup.removeFromParent();
+    this.planet.dispose();
+  }
+}
+
+/** Meshes that cast shadows (`castShadow`, e.g. the hero's suit) go into the near cascade only. */
+function castIntoCascade(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && o.castShadow) o.layers.enable(CASCADE_LAYER);
+  });
+}
+
+/** A park outline's chart bounding box: [x0, x1, z0, z1]. */
+function boxOf(outline: readonly [number, number][]): [number, number, number, number] {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const [x, z] of outline) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    z0 = Math.min(z0, z);
+    z1 = Math.max(z1, z);
+  }
+  return [x0, x1, z0, z1];
+}
+
+function roundAll(o: object): Record<string, number | boolean> {
+  const out: Record<string, number | boolean> = {};
+  for (const [k, v] of Object.entries(o)) out[k] = typeof v === 'number' ? Math.round(v) : v;
+  return out;
+}

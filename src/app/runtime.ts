@@ -1,14 +1,15 @@
 /**
- * The seams between the app shell and the systems it drives (PLAN M3). Each workstream's module is
- * plugged in through one of these, usually by a thin adapter in `src/app/adapters/`, so the shell
- * does not depend on any one module's internals.
+ * The seams between the app shell and the systems it drives (PLAN M3). The shell (`GameApp.ts`)
+ * knows the systems only through these; `index.ts` plugs the workstreams' modules in.
  *
  * Units: poses and positions are planet-local metres, like the simulation's (DESIGN §15.3). The
  * world runtime owns the mapping from those to whatever its renderer uses.
  */
 import type * as THREE from 'three';
 import type { GameEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
-import type { WorldQuery } from '../contracts/world';
+import type { AudioListenerState } from '../contracts/systems';
+import type { Vec3, WorldQuery } from '../contracts/world';
+import type { GameQuality } from '../render/quality';
 
 /** A camera pose in planet-local metres. */
 export interface CameraPose {
@@ -17,85 +18,95 @@ export interface CameraPose {
   up: THREE.Vector3;
   /** Vertical field of view in degrees. */
   fov: number;
+  /**
+   * How far the image is shifted sideways, as a fraction of the viewport's width (positive moves
+   * what is looked at to the right): the menu frames the planet beside its column. 0 in play.
+   */
+  shift: number;
 }
 
-/** Progress while the world is being made, for the loader. */
+/** Progress while the world is being made, for the loader: 0–1 overall, and the current stage. */
 export type ProgressFn = (fraction: number, label: string) => void;
 
-/** The planet and the city: everything static that is drawn and collided with. */
+/** The part of the screen the menu leaves for the planet, in CSS pixels. */
+export interface OrbitFrame {
+  width: number;
+  height: number;
+  /** Where the free space starts from the left (the menu column's right edge plus a margin). */
+  left: number;
+}
+
+/** What the hero needs from a finished world: the queries, and where to start. */
+export interface PlayableWorld {
+  query: WorldQuery;
+  spawn: { position: Vec3; heading: Vec3 };
+  /** A start like the spawn's on a roof near chart x (m): for the harness and tools. */
+  spawnNear(chartX: number): { position: Vec3; heading: Vec3 };
+}
+
+/**
+ * The planet and the city: everything static that is drawn and collided with. It is usable as soon
+ * as the planet exists (the menu shows it from orbit); the city fills in behind it, and `playable`
+ * resolves once the hero can play in it (DESIGN §15.4).
+ */
 export interface WorldRuntime {
-  readonly query: WorldQuery;
-  /** Where the hero starts, and which way they face. */
-  readonly spawn: { position: THREE.Vector3; heading: THREE.Vector3 };
-  /** The group the hero, lines and effects go in: planet-local metres. */
+  readonly seed: number;
+  /** Static things (the city) in planet-local metres; they cast into both shadow maps. */
   readonly gameGroup: THREE.Object3D;
+  /**
+   * Things that move (the hero, lines, effects), in the same frame as `gameGroup`. They are never
+   * drawn into the planet-wide shadow map, which is drawn once; meshes with `castShadow` set cast
+   * into the near cascade round the hero.
+   */
+  readonly dynamicGroup: THREE.Object3D;
+  readonly playable: Promise<PlayableWorld>;
   /** Put the camera at a pose given in planet-local metres. */
   applyCamera(camera: THREE.PerspectiveCamera, pose: CameraPose, mode: 'orbit' | 'street'): void;
-  /** A camera pose for the menu: the planet from orbit, turning slowly. */
-  orbitPose(time: number, out: CameraPose): CameraPose;
-  /** Per frame: LOD, culling, streaming, lighting. */
-  update(dt: number, camera: CameraPose): void;
+  /** The menu's camera: the planet from orbit, turning slowly, framed in `frame`. */
+  orbitPose(time: number, frame: OrbitFrame, out: CameraPose): CameraPose;
+  /**
+   * Per frame, after the camera is placed: LOD, culling, streaming, shadows. `focus` is the hero's
+   * position (planet-local metres) for the near shadow cascade, or null from orbit.
+   */
+  update(dt: number, camera: THREE.PerspectiveCamera, pose: CameraPose, focus: Vec3 | null): void;
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void;
   resize(width: number, height: number, pixelRatio: number): void;
   /** −1 at night … 1 at midday, where `p` is. */
-  daylightAt(p: THREE.Vector3): number;
+  daylightAt(p: Vec3): number;
+  /** What is around `p`, for the ambience. */
+  surroundingsAt(p: Vec3): AudioListenerState['surroundings'];
   applySettings(s: Settings): void;
+  setQuality(q: GameQuality): void;
+  /** The WebGL context came back after being lost (iOS under memory pressure). */
+  onContextRestored(): void;
+  /** Load timings and the latest frame's numbers, for the harness. */
+  stats(): Record<string, unknown>;
   dispose(): void;
 }
 
 /** The movement simulation and its camera rig (workstream D). */
 export interface SimRuntime {
-  /** Run the fixed steps that fit into `dt` seconds of real time, applying the frame's input. */
-  advance(input: InputFrame, dt: number): void;
+  /**
+   * Play: run the fixed steps for `dt` seconds of game time, applying the frame's input (whose
+   * events are stamped on the `performance.now()` clock; `nowMs` is that clock now), then move the
+   * camera rig.
+   */
+  advance(input: InputFrame, dt: number, nowMs: number): void;
+  /** No steps (the dive, pause): only the camera rig eases, by `dt`. */
+  idle(dt: number): void;
   /** The two most recent steps and how far the frame lies between them. */
   readonly prev: PlayerSnapshot;
   readonly current: PlayerSnapshot;
   readonly alpha: number;
   /** Events from the steps run by the last `advance`. */
   readonly events: readonly GameEvent[];
+  /** Seconds of game time played. */
+  readonly time: number;
   /** The camera rig's pose for this frame. */
   cameraPose(out: CameraPose): CameraPose;
-  reset(position: THREE.Vector3, heading: THREE.Vector3): void;
+  /** Back to the spawn, at rest, with the camera snapped behind the hero. */
+  reset(): void;
+  /** Put the hero somewhere else at rest (planet-local metres), camera snapped: harness and tools. */
+  teleport(position: Vec3, heading: Vec3): void;
   applySettings(s: Settings): void;
-}
-
-/** What the HUD shows besides the snapshot. */
-export interface HudInfo {
-  /** Free swing: sparks; challenges: time and rings. */
-  mode: 'free' | 'challenge';
-  sparks?: { count: number; total: number };
-  timer?: number;
-  rings?: { passed: number; total: number };
-  /** Screen position of an off-screen objective, or null. */
-  objective?: { x: number; y: number; visible: boolean } | null;
-}
-
-export type Screen = 'loader' | 'menu' | 'hud' | 'pause' | 'results' | 'settings' | 'challenges' | 'newplanet' | 'credits' | 'none';
-
-export interface UiCallbacks {
-  onPlay(): void;
-  /** The HUD's pause button. */
-  onPause(): void;
-  onResume(): void;
-  onQuit(): void;
-  onRestart(): void;
-  onSettingsChange(s: Settings): void;
-  onNewPlanet(seed: number): void;
-  onChallenge(id: string): void;
-  /** The first touch or click anywhere: the moment audio may start on iOS. */
-  onFirstGesture(): void;
-  /** The phone turned to portrait (true) or back (false). */
-  onPortrait(portrait: boolean): void;
-}
-
-/** The interface layer (workstream G), as the shell sees it. */
-export interface UiRuntime {
-  show(screen: Screen): void;
-  loader(fraction: number, label: string): void;
-  hudUpdate(s: PlayerSnapshot, info: HudInfo): void;
-  onEvent(e: GameEvent): void;
-  /** True for presses that belong to the interface, not the hands. */
-  isUiTarget(target: EventTarget | null): boolean;
-  readonly settings: Settings;
-  dispose(): void;
 }
