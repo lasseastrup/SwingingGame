@@ -14,7 +14,27 @@
  */
 /* eslint-disable */
 import * as THREE from 'three';
-import polygonClipping from 'polygon-clipping';   // SWING: a module import; the page loaded it as a UMD global
+import pc from 'polygon-clipping';   // SWING: a module import; the page loaded it as a UMD global
+
+// SWING: polygon-clipping 0.15.7 throws on some exact contacts ("Unable to complete output ring", "Unable to find
+// segment"), mostly where a gable's ridge end lies on the roof outline it is clipped to; the page then kept the face
+// unclipped and left the gable end open. A failed operation is retried with the other polygons nudged by 0.1 µm to
+// 10 µm, which changes nothing that matters; operations that succeed are untouched.
+const polygonClipping = { intersection: retried(pc.intersection), difference: retried(pc.difference), union: retried(pc.union), xor: pc.xor };
+function retried(op) {
+  return (...geoms) => {
+    try { return op(...geoms); } catch (err) {
+      for (const eps of [1e-7, 1e-6, 1e-5]) {
+        try { return op(geoms[0], ...geoms.slice(1).map(g => nudged(g, eps))); } catch (e) { /* try a larger nudge */ }
+      }
+      throw err;
+    }
+  };
+}
+function nudged(g, eps) {
+  const move = r => r.map(([x, z]) => [x + eps, z + eps * 0.7071]);
+  return typeof g[0][0] === 'number' ? move(g) : typeof g[0][0][0] === 'number' ? g.map(move) : g.map(p => p.map(move));
+}
 
 // SWING: the page's globals the generator reads, passed in by whoever runs it (docs/VENDOR.md, storey.d.ts).
 export const host = {

@@ -12,6 +12,7 @@ import { chartToTangent } from '../chart';
 import {
   T_EXT,
   blankFloor,
+  cm,
   insetPoly,
   outlineIssue,
   pushEdge,
@@ -175,7 +176,10 @@ function makeBuilding(lot: Lot, frame: LotFrame, r: Recipe, margin: number, rng:
   if (inner.length !== frame.outline.length) front = matchEdge(frame.outline, lot.frontEdge, inner);
   inner = rotate(inner, front);
 
-  const footprint = shapeOn(inner, r, rng) ?? inner;
+  // Coordinates to the centimetre, as Storey's editor keeps them: its roofs clip their faces with
+  // polygon-clipping, which fails on some arbitrary-float outlines (a gable's ridge end lands exactly on the
+  // clip edge), and Storey then keeps the faces unclipped and leaves the gable ends open.
+  const footprint = (shapeOn(inner, r, rng) ?? inner).map((p) => ({ x: cm(p.x), z: cm(p.z) }));
   if (!simplePoly(footprint)) return null;
   const b: StoreyBuilding = {
     id: `L${lot.id}`,

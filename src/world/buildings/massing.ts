@@ -307,7 +307,8 @@ function buildingAnchors(b: StoreyBuilding, out: LocalAnchor[]): void {
     const y = floorBase(b, t.k0) + (roofed ? 0 : 1.1);
     cornerAnchors(lower, y, 'ledge', out, null, (x, z) => !inside(upper, x, z));
   }
-  // Fire escapes: the outer corners of each escape's top platform rail. An escape climbs to the top of its
+  // Fire escapes: the outer corners of each escape's top platform (the massing and the collider keep the
+  // platforms, not their rails). An escape climbs to the top of its
   // tier (or on through flush setbacks), so look for top platforms from the roof down, and only on buildings
   // that have one: resolving a storey's details lays out its whole facade.
   const escapes = (b.details ?? []).filter((d) => d.kind === 'escape').length;
@@ -323,7 +324,7 @@ function buildingAnchors(b: StoreyBuilding, out: LocalAnchor[]): void {
       const u = [(c.x - a.x) / L, (c.z - a.z) / L];
       const sg = area2(fp) > 0 ? 1 : -1;
       const w = [sg * u[1], -sg * u[0]];
-      const y = floorBase(b, k) + 0.24 + 0.95;
+      const y = floorBase(b, k) + 0.24;
       for (const s of [-1.3, 1.3]) {
         const uu = d.u + s;
         const x = a.x + u[0] * uu + w[0] * (T_EXT + 1.1);

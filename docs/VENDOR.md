@@ -53,6 +53,11 @@ Rules:
     and pass none), `state.seq` and `state.buildings` (the stress-test city);
   - polygon-clipping is imported as a module; the page loaded it as a UMD global
     (`globalThis.polygonClipping`, five places);
+  - polygon-clipping 0.15.7 throws on some exact contacts ("Unable to complete output ring", "Unable to find
+    segment"), mostly where a gable's ridge end lies on the roof outline its face is clipped to (8 of 728 roof
+    clips on the stand-in city); the page then kept the face unclipped and left the gable end open. The module
+    the generator calls retries a failed operation with the other polygons nudged by 0.1–10 µm. Operations that
+    succeed are untouched, so the golden tests still pass. Upstream has the same bug;
   - LOD0 uses the lean geometry builder (`new GB(tag, true)`): no per-vertex cutaway data;
   - LOD2's parameter rows go into a `ParamTable` object its owner uploads, instead of the page's global
     `paramArr`/`paramTex` (`slotWrite`, `freeSlots`);
