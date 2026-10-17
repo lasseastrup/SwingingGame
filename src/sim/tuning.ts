@@ -247,7 +247,7 @@ const STANDARD: Tuning = {
   liftOffJump: 6,
   liftOffReel: 0.8,
   attachCarry: 1,
-  carryWhenRising: 1,
+  carryWhenRising: 0.3,
   carryRiseSpeed: 8,
   pivotShift: 0.65,
 
@@ -327,9 +327,9 @@ const STANDARD: Tuning = {
   flowNearMiss: 10,
   flowSling: 12,
   flowZip: 5,
-  flowDecayAir: 2,
+  flowDecayAir: 3,
   flowDecayGround: 12,
-  flowDecayPerPoint: 0,
+  flowDecayPerPoint: 0.1,
   flowStillReset: 1,
   flowLevelBonus: 0.1,
   nearMissDistance: 1.5,
@@ -340,6 +340,8 @@ const STANDARD: Tuning = {
 const RELAXED: Tuning = {
   ...STANDARD,
   pivotShift: 0.75,
+  carryWhenRising: 0.6,
+  flowDecayPerPoint: 0.06,
   gravity: 18,
   terminalSpeed: 50,
   pump: 9,
@@ -364,6 +366,7 @@ const RELAXED: Tuning = {
 const PRO: Tuning = {
   ...STANDARD,
   pivotShift: 0.5,
+  carryWhenRising: 0,
   gravity: 22,
   terminalSpeed: 60,
   pump: 3,

@@ -59,6 +59,46 @@ describe('lines (DESIGN §3.2)', () => {
   });
 });
 
+describe('swing carry', () => {
+  /** Speed toward the anchor right after a line lands on a hero moving at it, rising or falling. */
+  function towardAfterAttach(verticalSpeed: number): { before: number; after: number; speed: [number, number] } {
+    const { player, targets } = makePlayer(openWorld(), { pivotShift: 0 });
+    const { east, up } = axes(0, 0);
+    player.spawn(at(0, 40, 0), east);
+    player.standing = false;
+    setVelocity(player, east.clone().multiplyScalar(20).addScaledVector(up, verticalSpeed));
+    const anchor = at(25, 70, 0); // with pivotShift 0 the pivot is the anchor
+    targets.set('right', anchor);
+    const toward = () => {
+      const a = anchor;
+      const dx = a.x - player.p.x, dy = a.y - player.p.y, dz = a.z - player.p.z;
+      const l = Math.hypot(dx, dy, dz);
+      return (player.v.x * dx + player.v.y * dy + player.v.z * dz) / l;
+    };
+    player.press('right', 0);
+    let before = 0;
+    let speedBefore = 0;
+    while (!player.right.attached) {
+      before = toward();
+      speedBefore = Math.hypot(player.v.x, player.v.y, player.v.z);
+      player.step(DT);
+    }
+    return { before, after: toward(), speed: [speedBefore, Math.hypot(player.v.x, player.v.y, player.v.z)] };
+  }
+
+  it('turns the approach into swing speed when the line catches a fall, less when fired rising', () => {
+    const falling = towardAfterAttach(-6);
+    const rising = towardAfterAttach(10);
+    expect(falling.before).toBeGreaterThan(5);
+    expect(rising.before).toBeGreaterThan(5);
+    // Falling: all of it carried into the arc, at the same speed (give or take one step of gravity).
+    expect(Math.abs(falling.after)).toBeLessThan(0.5);
+    expect(falling.speed[1]).toBeCloseTo(falling.speed[0], 0);
+    // Rising: most of the approach is kept, so the line is slack and catches later.
+    expect(rising.after).toBeGreaterThan(rising.before * 0.5);
+  });
+});
+
 describe('energy (DESIGN §15.9)', () => {
   /** A swing from an anchor in open air with every assist off and drag on. */
   function swing(speed: number): { rises: number; worstRise: number; steps: number; lost: number } {

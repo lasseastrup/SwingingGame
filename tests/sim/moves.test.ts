@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../src/contracts/game';
+import { TUNING_PROFILES } from '../../src/sim/tuning';
 import { DT, at, axes, makePlayer, openWorld, setVelocity } from './helpers';
 
 function count(events: GameEvent[], type: GameEvent['type']): number {
@@ -160,12 +161,28 @@ describe('flow (DESIGN §3.8)', () => {
 
   it('empties after standing still for a second on Standard, only decays on Relaxed', () => {
     for (const relaxed of [false, true]) {
-      const { player } = makePlayer(openWorld(), relaxed ? { flowStillReset: 0, flowDecayGround: 5 } : {});
+      const { player } = makePlayer(openWorld(), relaxed ? { ...TUNING_PROFILES.relaxed } : {});
       player.spawn(at(0, 1, 0), axes(0, 0).east);
       player.addFlow(80);
       for (let i = 0; i < 150; i++) player.step(DT); // 1.25 s standing
-      if (relaxed) expect(player.flow).toBeGreaterThan(70);
-      else expect(player.flow).toBe(0);
+      if (relaxed) {
+        expect(player.flow).toBeGreaterThan(50);
+        expect(player.flow).toBeLessThan(80);
+      } else expect(player.flow).toBe(0);
     }
+  });
+
+  it('decays faster the fuller it is: a high level takes a steady supply of good swings', () => {
+    const { player, tuning } = makePlayer(openWorld());
+    player.spawn(at(0, 300, 0), axes(0, 0).east); // high in the air, falling
+    player.addFlow(90);
+    const before = player.flow;
+    player.step(DT);
+    const fastDrop = before - player.flow;
+    player.flow = 20;
+    player.step(DT);
+    const slowDrop = 20 - player.flow;
+    expect(fastDrop).toBeCloseTo((tuning.flowDecayAir + tuning.flowDecayPerPoint * 90) * DT, 6);
+    expect(fastDrop).toBeGreaterThan(slowDrop * 2);
   });
 });
