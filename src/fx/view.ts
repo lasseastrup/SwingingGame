@@ -202,9 +202,9 @@ export class FxView implements EffectsView {
 
   /**
    * `n` dust puffs spreading over the plane with normal `normal` from `at`: small, low and brief
-   * (a puff at the feet grows to under a metre across and is gone within three quarters of a
-   * second), carried a little along with the hero, so they read as dust kicked up rather than a
-   * cloud left hanging in the camera's way.
+   * (a puff at the feet grows from a hand's width to at most 0.7 m across and is gone within three
+   * quarters of a second), carried a little along with the hero, so they read as dust kicked up
+   * rather than a cloud left hanging in the camera's way.
    */
   private dust(at: THREE.Vector3, normal: THREE.Vector3, n: number, strength: number): void {
     const r = this.rand;
@@ -223,7 +223,7 @@ export class FxView implements EffectsView {
       spawn.vy = (tmp.y * ca + tmp2.y * sa) * sp + normal.y * lift + v.y * 0.3;
       spawn.vz = (tmp.z * ca + tmp2.z * sa) * sp + normal.z * lift + v.z * 0.3;
       spawn.size0 = 0.07 + 0.05 * r();
-      spawn.size1 = (0.22 + 0.14 * r()) * Math.min(1.4, 0.7 + strength * 0.4);
+      spawn.size1 = (0.2 + 0.14 * r()) * Math.min(1, 0.7 + strength * 0.4);
       spawn.life = 0.45 + 0.3 * r();
       spawn.r = DUST[0];
       spawn.g = DUST[1];
