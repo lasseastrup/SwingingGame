@@ -1,0 +1,682 @@
+/**
+ * The game's UI (DESIGN §12): menus, HUD, tutorial prompts, loader, rotate card and the update
+ * prompt, as plain DOM and CSS over the canvas. It receives data and emits callbacks; it knows
+ * nothing about the simulation or the renderer. See README.md in this directory for the API.
+ */
+import type { GameEvent, Hand, PlayerSnapshot, Progress, Settings } from '../contracts/game';
+import css from './ui.css?inline';
+import { h } from './dom';
+import { Hud } from './hud';
+import { Dialog, Loader, RotateCard, Toast } from './overlays';
+import { isChallengeUnlocked, medalCounts, nextChallenge, recordChallengeResult } from './progress';
+import { applyInsets, insetsFromSearch, measureInsets, type Insets } from './safeArea';
+import { ChallengesScreen } from './screens/challenges';
+import { CreditsScreen } from './screens/credits';
+import { MenuScreen } from './screens/menu';
+import { NewPlanetScreen } from './screens/newPlanet';
+import { PauseScreen, type PauseOptions } from './screens/pause';
+import { ResultsScreen } from './screens/results';
+import { SettingsScreen, type SettingChange } from './screens/settings';
+import { Preferences } from './storage';
+import { isUiTarget } from './target';
+import type { TutorialStep } from './tutorial';
+import { TutorialView } from './tutorialView';
+import { newHudInfo, type ChallengeDescriptor, type HudInfo, type ResultsData, type ScreenName, type UICallbacks, type UIOptions } from './types';
+
+export * from './types';
+export { isUiTarget, UI_ATTR, UI_SELECTOR } from './target';
+export { Preferences, MemoryStore, browserStore, loadSettings, saveSettings, loadProgress, saveProgress, newProgress, STORAGE_KEYS } from './storage';
+export type { KeyValueStore } from './storage';
+export { formatTime, formatTimeShort, formatKmh, kmh, formatDistance, parseSeed, randomSeed } from './format';
+export { medalFor, recordChallengeResult, isChallengeUnlocked, nextChallenge, medalCounts, collectSpark, sparksCollected } from './progress';
+export { TutorialMachine } from './tutorial';
+export type { TutorialStep, TutorialSide, TutorialIcon } from './tutorial';
+export { standardTutorial, type TutorialSource } from './tutorialScript';
+export { parseInsets, type Insets } from './safeArea';
+export { registerServiceWorker } from './pwa';
+export { logoSvg } from './logo';
+export type { PauseOptions } from './screens/pause';
+
+/** Screens that sit on the menu, and Back returns to whatever opened them. */
+const SUBSCREENS = new Set<ScreenName>(['challenges', 'settings', 'newplanet', 'credits']);
+
+export interface UI {
+  readonly root: HTMLElement;
+  /** Settings and progress, as saved on the device. */
+  readonly prefs: Preferences;
+  /** The screen on top. */
+  readonly screen: ScreenName;
+  /** Switch screens. Menu pages open over the menu, `pause` and `results` over the HUD. */
+  show(screen: ScreenName): void;
+  /** Go back one screen (the menu's Back buttons and Escape). */
+  back(): void;
+  /** Per frame: HUD and tutorial. */
+  update(dt: number, snapshot: PlayerSnapshot, info?: HudInfo): void;
+  /** Per game event: HUD flashes and tutorial conditions. */
+  onEvent(e: GameEvent): void;
+  readonly menu: { setContinue(on: boolean): void; setSeed(seed: number): void };
+  readonly hud: {
+    update(snapshot: PlayerSnapshot, info?: HudInfo): void;
+    onEvent(e: GameEvent): void;
+    /** Flash a hand straight from raw input (optional; events flash it too). */
+    press(hand: Hand): void;
+    readonly visible: boolean;
+  };
+  readonly pause: { open(o?: PauseOptions): void };
+  readonly results: {
+    /** Show results computed elsewhere. */
+    open(data: ResultsData): void;
+    /** Record a finished run in progress (saved), then show its results. Null for an unknown id. */
+    finish(challengeId: string, time: number): ResultsData | null;
+  };
+  readonly challenges: { set(list: readonly ChallengeDescriptor[]): void; list(): readonly ChallengeDescriptor[] };
+  readonly tutorial: {
+    /** Start prompting; when done or skipped, `settings.tutorialDone` is saved and `onTutorialDone` called. */
+    start(steps: TutorialStep[]): void;
+    update(dt: number): void;
+    onEvent(e: GameEvent): void;
+    skip(): void;
+    /** Stop without finishing (nothing saved). */
+    stop(): void;
+    readonly active: boolean;
+    /** The current step's id, or null; and whether it is prompting or praising. */
+    readonly step: string | null;
+    readonly phase: 'idle' | 'prompt' | 'praise' | 'done';
+  };
+  readonly loader: {
+    show(label?: string, tip?: string): void;
+    /** 0–1, with an optional stage label ("Raising the city"). */
+    progress(fraction: number, label?: string): void;
+    hide(): void;
+    readonly visible: boolean;
+  };
+  readonly rotate: {
+    /** True while the rotate-your-phone card is up: keep the game paused. */
+    readonly blocked: boolean;
+    /** Re-check the orientation now (it is also checked on every resize). */
+    check(): void;
+  };
+  readonly settings: {
+    get(): Readonly<Settings>;
+    /** Change a setting from the app (saved, shown, and reported through onSettingsChange). */
+    set<K extends keyof Settings>(key: K, value: Settings[K]): void;
+  };
+  readonly progress: {
+    get(): Progress;
+    /** Save after changing progress in place (e.g. a spark collected). */
+    save(): void;
+  };
+  /** "A new version is ready — Update": `apply` activates it (see registerServiceWorker). */
+  offerUpdate(apply: () => void): void;
+  /** A short message at the bottom of the screen. */
+  toast(message: string, ms?: number): void;
+  /** Ask for `onFirstGesture` again on the next user gesture (e.g. iOS interrupted the audio). */
+  rearmGesture(): void;
+  /** For InputController's `ignore` option: presses on UI never reach the hands. */
+  isUiTarget(target: EventTarget | null): boolean;
+  dispose(): void;
+}
+
+export function createUI(container: HTMLElement, callbacks: UICallbacks = {}, options: UIOptions = {}): UI {
+  return new UIShell(container, callbacks, options);
+}
+
+class UIShell implements UI {
+  readonly root: HTMLElement;
+  readonly prefs: Preferences;
+  private readonly style: HTMLStyleElement;
+  private readonly probe: HTMLElement;
+  private stack: ScreenName[] = ['none'];
+  private readonly views: Partial<Record<ScreenName, { el: HTMLElement }>>;
+  private readonly menuScreen = new MenuScreen();
+  private readonly challengesScreen = new ChallengesScreen();
+  private readonly settingsScreen: SettingsScreen;
+  private readonly newPlanetScreen: NewPlanetScreen;
+  private readonly creditsScreen: CreditsScreen;
+  private readonly pauseScreen = new PauseScreen();
+  private readonly resultsScreen = new ResultsScreen();
+  private readonly hudView = new Hud();
+  private readonly tutorialView: TutorialView;
+  private readonly loaderView = new Loader();
+  private readonly rotateCard = new RotateCard();
+  private readonly dialog = new Dialog();
+  private readonly toastView = new Toast();
+  private readonly unlockAll: boolean;
+  private readonly defaultSeed: number;
+  private seed: number;
+  private blocked = false;
+  private pressed: Element | null = null;
+  private keyboardUser = false;
+  private reduceQuery: MediaQueryList | null = null;
+  private readonly cleanups: Array<() => void> = [];
+  private disarmGesture: (() => void) | null = null;
+  private readonly lastInfo = newHudInfo();
+
+  readonly menu: UI['menu'];
+  readonly hud: UI['hud'];
+  readonly pause: UI['pause'];
+  readonly results: UI['results'];
+  readonly challenges: UI['challenges'];
+  readonly tutorial: UI['tutorial'];
+  readonly loader: UI['loader'];
+  readonly rotate: UI['rotate'];
+  readonly settings: UI['settings'];
+  readonly progress: UI['progress'];
+
+  constructor(
+    container: HTMLElement,
+    private readonly cb: UICallbacks,
+    private readonly options: UIOptions,
+  ) {
+    const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+    this.prefs = new Preferences(options.storage === undefined ? undefined : options.storage);
+    this.unlockAll = options.unlockAll ?? params.get('unlock') === 'all';
+    this.defaultSeed = options.defaultSeed ?? 1;
+    this.seed = options.seed ?? this.defaultSeed;
+
+    this.style = h('style', { 'data-ui-style': 'pocket-swing' });
+    this.style.textContent = css;
+    document.head.append(this.style);
+
+    this.settingsScreen = new SettingsScreen(this.changeSetting);
+    this.newPlanetScreen = new NewPlanetScreen(this.defaultSeed);
+    this.creditsScreen = new CreditsScreen(options.version ?? '');
+    this.probe = h('div', {
+      'aria-hidden': 'true',
+      style: 'position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;padding:var(--sa-t) var(--sa-r) var(--sa-b) var(--sa-l)',
+    });
+    this.root = h('div', { class: 'ps-ui' });
+    this.tutorialView = new TutorialView(this.root);
+    this.root.append(
+      this.probe,
+      this.hudView.el,
+      this.tutorialView.el,
+      this.menuScreen.el,
+      this.challengesScreen.el,
+      this.settingsScreen.el,
+      this.newPlanetScreen.el,
+      this.creditsScreen.el,
+      this.pauseScreen.el,
+      this.resultsScreen.el,
+      this.dialog.el,
+      this.toastView.el,
+      this.loaderView.el,
+      this.rotateCard.el,
+    );
+    container.append(this.root);
+    this.views = {
+      menu: this.menuScreen,
+      challenges: this.challengesScreen,
+      settings: this.settingsScreen,
+      newplanet: this.newPlanetScreen,
+      credits: this.creditsScreen,
+      pause: this.pauseScreen,
+      results: this.resultsScreen,
+    };
+
+    applyInsets(this.root, options.insets === undefined ? insetsFromSearch(params.toString()) : options.insets);
+    this.challengesScreen.set(options.challenges ?? []);
+    this.menuScreen.setSeed(this.seed);
+    this.newPlanetScreen.setSeed(this.seed);
+    this.refreshMenu();
+    this.applyMotion();
+
+    this.listen(this.root, 'click', (e) => this.onClick(e as MouseEvent));
+    this.listen(this.root, 'pointerdown', (e) => this.onPointerDown(e as PointerEvent));
+    this.listen(window, 'pointerup', () => this.release());
+    this.listen(window, 'pointercancel', () => this.release());
+    this.listen(this.root, 'keydown', (e) => this.onInputKey(e as KeyboardEvent));
+    this.listen(window, 'keydown', (e) => this.onKey(e as KeyboardEvent));
+    this.listen(window, 'pointerdown', () => (this.keyboardUser = false), true);
+    this.listen(window, 'resize', () => this.onResize());
+    this.listen(window, 'orientationchange', () => this.onResize());
+    this.listen(document, 'visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.prefs.flush();
+    });
+    this.listen(window, 'pagehide', () => this.prefs.flush());
+    // iOS only applies :active-style feedback when a touch listener exists; ours is the class toggle.
+    this.listen(this.root, 'touchstart', () => undefined);
+    if (typeof matchMedia === 'function') {
+      this.reduceQuery = matchMedia('(prefers-reduced-motion: reduce)');
+      const onReduce = () => this.applyMotion();
+      this.reduceQuery.addEventListener?.('change', onReduce);
+      this.cleanups.push(() => this.reduceQuery?.removeEventListener?.('change', onReduce));
+    }
+    this.rearmGesture();
+    this.onResize();
+
+    // The public faces of the parts.
+    this.menu = {
+      setContinue: (on) => this.menuScreen.setContinue(on),
+      setSeed: (seed) => this.setSeed(seed),
+    };
+    const hud = this.hudView;
+    this.hud = {
+      update: (s, info) => {
+        // The pause screen offers Restart by default when the HUD last showed a challenge.
+        if (info) this.lastInfo.mode = info.mode;
+        hud.update(s, info ?? this.lastInfo);
+      },
+      onEvent: (e) => hud.onEvent(e),
+      press: (hand) => hud.press(hand),
+      get visible() {
+        return hud.isVisible;
+      },
+    };
+    this.pause = { open: (o) => this.openPause(o) };
+    this.results = { open: (d) => this.openResults(d), finish: (id, t) => this.finish(id, t) };
+    this.challenges = {
+      set: (list) => {
+        this.challengesScreen.set(list);
+        this.refreshMenu();
+        if (this.screen === 'challenges') this.challengesScreen.render(this.prefs.progress, this.unlockAll);
+      },
+      list: () => this.challengesScreen.items,
+    };
+    const tut = this.tutorialView;
+    this.tutorial = {
+      start: (steps) => tut.start(steps, (skipped) => this.tutorialDone(skipped)),
+      update: (dt) => tut.update(dt),
+      onEvent: (e) => tut.onEvent(e),
+      skip: () => tut.skip(),
+      stop: () => tut.stop(),
+      get active() {
+        return tut.active;
+      },
+      get step() {
+        return tut.machine?.step?.id ?? null;
+      },
+      get phase() {
+        return tut.machine?.phase ?? 'idle';
+      },
+    };
+    const loader = this.loaderView;
+    this.loader = {
+      show: (label, tip) => loader.show(label, tip),
+      progress: (f, label) => loader.progress(f, label),
+      hide: () => loader.hide(),
+      get visible() {
+        return loader.visible;
+      },
+    };
+    const self = this;
+    this.rotate = {
+      get blocked() {
+        return self.blocked;
+      },
+      check: () => this.checkRotate(),
+    };
+    this.settings = {
+      get: () => this.prefs.settings,
+      set: (key, value) => this.changeSetting(key, value, false),
+    };
+    this.progress = {
+      get: () => this.prefs.progress,
+      save: () => {
+        this.prefs.saveProgress();
+        this.refreshMenu();
+      },
+    };
+  }
+
+  get screen(): ScreenName {
+    return this.stack[this.stack.length - 1];
+  }
+
+  show(screen: ScreenName): void {
+    if (screen === 'pause' || screen === 'results') this.stack = ['play', screen];
+    else if (SUBSCREENS.has(screen)) this.stack = ['menu', screen];
+    else this.stack = [screen];
+    if (screen === 'pause') this.pauseScreen.configure({ restart: this.lastMode() === 'challenge' });
+    this.sync();
+  }
+
+  back(): void {
+    if (this.stack.length < 2 || !SUBSCREENS.has(this.screen)) return;
+    this.stack.pop();
+    this.ui('back');
+    this.sync();
+  }
+
+  update(dt: number, snapshot: PlayerSnapshot, info?: HudInfo): void {
+    this.hudView.update(snapshot, info ?? this.lastInfo);
+    if (info) this.lastInfo.mode = info.mode;
+    this.tutorialView.update(dt);
+  }
+
+  onEvent(e: GameEvent): void {
+    this.hudView.onEvent(e);
+    this.tutorialView.onEvent(e);
+  }
+
+  offerUpdate(apply: () => void): void {
+    this.toastView.show('A new version is ready', { label: 'Update', run: apply }, 0);
+  }
+
+  toast(message: string, ms = 3200): void {
+    this.toastView.show(message, undefined, ms);
+  }
+
+  rearmGesture(): void {
+    this.disarmGesture?.();
+    const types = ['pointerdown', 'pointerup', 'touchend', 'mousedown', 'keydown'] as const;
+    const handler = (e: Event) => {
+      // Only events that grant user activation (HTML spec), so audio may start inside the callback.
+      if (e.type === 'pointerdown' && (e as PointerEvent).pointerType !== 'mouse') return;
+      if (e.type === 'pointerup' && (e as PointerEvent).pointerType === 'mouse') return;
+      if (e.type === 'keydown' && (e as KeyboardEvent).key === 'Escape') return;
+      this.disarmGesture?.();
+      this.cb.onFirstGesture?.();
+    };
+    for (const t of types) window.addEventListener(t, handler, { capture: true, passive: true });
+    this.disarmGesture = () => {
+      for (const t of types) window.removeEventListener(t, handler, { capture: true });
+      this.disarmGesture = null;
+    };
+  }
+
+  isUiTarget(target: EventTarget | null): boolean {
+    return isUiTarget(target);
+  }
+
+  dispose(): void {
+    this.disarmGesture?.();
+    for (const c of this.cleanups) c();
+    this.cleanups.length = 0;
+    this.prefs.flush();
+    this.loaderView.hide();
+    this.toastView.hide();
+    this.tutorialView.stop();
+    this.root.remove();
+    this.style.remove();
+  }
+
+  // -------------------------------------------------------------------------------------------
+
+  private sync(): void {
+    const top = this.screen;
+    for (const [name, view] of Object.entries(this.views) as [ScreenName, { el: HTMLElement }][]) {
+      const open = name === top;
+      if (view.el.classList.contains('is-open') !== open) view.el.classList.toggle('is-open', open);
+    }
+    const base = this.stack[0];
+    this.hudView.setVisible(base === 'play' && (top === 'play' || top === 'pause' || top === 'results'));
+    if (top === 'menu') this.refreshMenu();
+    if (top === 'challenges') this.challengesScreen.render(this.prefs.progress, this.unlockAll);
+    if (top === 'settings') this.settingsScreen.render(this.prefs.settings, this.prefs.persistent);
+    if (top === 'newplanet') this.newPlanetScreen.reset();
+    if (top !== 'newplanet' && document.activeElement === this.newPlanetScreen.input) this.newPlanetScreen.input.blur();
+    if (this.keyboardUser) this.views[top]?.el.querySelector<HTMLElement>('[data-action]')?.focus({ preventScroll: true });
+  }
+
+  private push(screen: ScreenName): void {
+    if (this.screen === screen) return;
+    this.stack.push(screen);
+    this.ui('open');
+    this.sync();
+  }
+
+  private onClick(e: MouseEvent): void {
+    const el = (e.target as Element | null)?.closest?.('[data-action]') as HTMLElement | null;
+    if (!el || !this.root.contains(el) || (el as HTMLButtonElement).disabled) return;
+    this.act(el.dataset.action ?? '', el);
+  }
+
+  private act(action: string, el: HTMLElement): void {
+    switch (action) {
+      case 'play':
+        this.ui('tap');
+        this.show('play');
+        this.cb.onPlay?.();
+        return;
+      case 'challenges':
+      case 'settings':
+      case 'newplanet':
+      case 'credits':
+        this.push(action);
+        return;
+      case 'back':
+        this.back();
+        return;
+      case 'challenge':
+        this.startChallenge(el.dataset.id ?? '');
+        return;
+      case 'locked':
+        this.ui('tap');
+        el.animate?.([{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(0)' }], { duration: 260 });
+        return;
+      case 'pause':
+        this.openPause();
+        this.cb.onPause?.();
+        return;
+      case 'resume':
+        this.ui('close');
+        this.show('play');
+        this.cb.onResume?.();
+        return;
+      case 'restart':
+        this.ui('tap');
+        this.show('play');
+        this.cb.onRestart?.();
+        return;
+      case 'quit':
+        this.ui('back');
+        this.tutorialView.stop();
+        this.show('menu');
+        this.cb.onQuit?.();
+        return;
+      case 'retry':
+        if (this.resultsScreen.data) this.startChallenge(this.resultsScreen.data.challenge.id);
+        return;
+      case 'next':
+        if (this.resultsScreen.data?.next) this.startChallenge(this.resultsScreen.data.next.id);
+        return;
+      case 'roll':
+        this.ui('toggle');
+        this.newPlanetScreen.roll();
+        return;
+      case 'generate': {
+        const seed = this.newPlanetScreen.value();
+        if (seed !== null) this.newPlanet(seed);
+        return;
+      }
+      case 'default-planet':
+        this.newPlanet(this.defaultSeed);
+        return;
+      case 'replay-tutorial':
+        this.ui('tap');
+        this.changeSetting('tutorialDone', false, false);
+        this.cb.onReplayTutorial?.();
+        this.toast('The tutorial will play next time you press Play.');
+        return;
+      case 'reset-progress':
+        this.ui('open');
+        void this.confirmReset();
+        return;
+      case 'skip-tutorial':
+        this.ui('tap');
+        this.tutorialView.skip();
+        return;
+      case 'toast-action':
+        this.ui('tap');
+        this.toastView.runAction();
+        return;
+      case 'toast-close':
+        this.ui('close');
+        this.toastView.hide();
+        return;
+      case 'dialog-ok':
+        this.dialog.close(true);
+        return;
+      case 'dialog-cancel':
+        this.ui('close');
+        this.dialog.close(false);
+        return;
+      case 'toggle':
+      case 'seg':
+        this.settingsScreen.handle(action, el);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private changeSetting: SettingChange = (key, value, live) => {
+    let changed: boolean;
+    if (live) {
+      changed = this.prefs.setDeferred(key, value);
+    } else {
+      changed = this.prefs.set(key, value);
+      this.prefs.flush();
+    }
+    if (!changed) return;
+    this.settingsScreen.render(this.prefs.settings, this.prefs.persistent);
+    if (key === 'reduceMotion') this.applyMotion();
+    if (!live) this.ui('toggle');
+    this.cb.onSettingsChange?.(this.prefs.settings, key);
+  };
+
+  private async confirmReset(): Promise<void> {
+    const ok = await this.dialog.confirm({
+      title: 'Reset progress?',
+      body: 'This clears every medal, best time and collected spark on this device. Your settings stay as they are.',
+      confirm: 'Reset',
+      danger: true,
+    });
+    if (!ok) return;
+    this.ui('tap');
+    this.prefs.resetProgress();
+    this.refreshMenu();
+    if (this.screen === 'challenges') this.challengesScreen.render(this.prefs.progress, this.unlockAll);
+    this.cb.onResetProgress?.();
+    this.toast('Progress reset.');
+  }
+
+  private startChallenge(id: string): void {
+    if (!id) return;
+    this.ui('tap');
+    this.show('play');
+    this.cb.onChallenge?.(id);
+  }
+
+  private newPlanet(seed: number): void {
+    this.ui('tap');
+    this.setSeed(seed);
+    this.show('menu');
+    this.cb.onNewPlanet?.(seed);
+  }
+
+  private setSeed(seed: number): void {
+    this.seed = seed;
+    this.menuScreen.setSeed(seed);
+    this.newPlanetScreen.setSeed(seed);
+  }
+
+  private openPause(o?: PauseOptions): void {
+    this.pauseScreen.configure({ restart: o?.restart ?? this.lastMode() === 'challenge', subtitle: o?.subtitle });
+    this.ui('open');
+    this.stack = ['play', 'pause'];
+    this.sync();
+  }
+
+  private openResults(d: ResultsData): void {
+    this.resultsScreen.set(d);
+    this.ui('open');
+    this.stack = ['play', 'results'];
+    this.sync();
+  }
+
+  private finish(challengeId: string, time: number): ResultsData | null {
+    const list = this.challengesScreen.items;
+    const challenge = list.find((c) => c.id === challengeId);
+    if (!challenge) return null;
+    const rec = recordChallengeResult(this.prefs.progress, challenge, time);
+    this.prefs.saveProgress();
+    this.refreshMenu();
+    const next = nextChallenge(list, challengeId);
+    const nextOpen = next !== null && (this.unlockAll || isChallengeUnlocked(list, list.indexOf(next), this.prefs.progress));
+    const data: ResultsData = { challenge, time, medal: rec.medal, best: rec.best, newBest: rec.newBest, next: nextOpen ? next : null };
+    this.openResults(data);
+    return data;
+  }
+
+  private tutorialDone(skipped: boolean): void {
+    this.changeSetting('tutorialDone', true, false);
+    this.cb.onTutorialDone?.(skipped);
+  }
+
+  private lastMode(): HudInfo['mode'] {
+    return this.lastInfo.mode;
+  }
+
+  private refreshMenu(): void {
+    const c = medalCounts(this.prefs.progress, this.challengesScreen.items);
+    this.menuScreen.setMedals(c.gold + c.silver + c.bronze);
+  }
+
+  private applyMotion(): void {
+    const on = this.prefs.settings.reduceMotion || (this.reduceQuery?.matches ?? false);
+    this.root.classList.toggle('is-reduced', on);
+    this.hudView.setReducedMotion(on);
+  }
+
+  private onResize(): void {
+    const insets: Insets = measureInsets(this.probe);
+    this.hudView.layout(window.innerWidth, window.innerHeight, insets);
+    this.checkRotate();
+  }
+
+  private checkRotate(): void {
+    const mode = this.options.rotateCard ?? 'touch';
+    const touch = (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+    const applies = mode === 'always' || (mode === 'touch' && touch);
+    const blocked = applies && window.innerHeight > window.innerWidth;
+    if (blocked === this.blocked) return;
+    this.blocked = blocked;
+    this.rotateCard.set(blocked);
+    if (blocked && this.screen === 'play') {
+      // Rotating mid-swing pauses; turning back shows the pause screen, so play resumes on purpose.
+      this.openPause();
+      this.cb.onPause?.();
+    }
+    this.cb.onRotate?.(blocked);
+  }
+
+  private onPointerDown(e: PointerEvent): void {
+    const el = (e.target as Element | null)?.closest?.('.ps-press');
+    if (!el) return;
+    this.release();
+    el.classList.add('is-pressed');
+    this.pressed = el;
+  }
+
+  private release(): void {
+    this.pressed?.classList.remove('is-pressed');
+    this.pressed = null;
+  }
+
+  private onInputKey(e: KeyboardEvent): void {
+    // Enter in the seed field generates.
+    if (e.key === 'Enter' && e.target === this.newPlanetScreen.input) {
+      e.preventDefault();
+      const seed = this.newPlanetScreen.value();
+      if (seed !== null) this.newPlanet(seed);
+    }
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    if (e.key === 'Tab') this.keyboardUser = true;
+    if (e.key !== 'Escape') return;
+    if (this.dialog.open) this.dialog.close(false);
+    else if (SUBSCREENS.has(this.screen)) this.back();
+  }
+
+  private ui(action: 'tap' | 'open' | 'close' | 'back' | 'toggle'): void {
+    this.cb.onEvent?.({ type: 'ui', action });
+  }
+
+  private listen(t: EventTarget, type: string, fn: EventListener, capture = false): void {
+    t.addEventListener(type, fn, capture);
+    this.cleanups.push(() => t.removeEventListener(type, fn, capture));
+  }
+}
