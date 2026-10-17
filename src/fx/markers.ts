@@ -62,6 +62,8 @@ void main() {
 }
 `;
 
+const DYNAMIC: readonly string[] = ['position', 'alpha', 'scale'];
+
 interface MarkerState {
   alpha: number;
   pop: number;
@@ -163,7 +165,7 @@ export class AnchorMarkers {
       if (s.alpha > 0.01) any = true;
     }
     this.mesh.visible = any;
-    for (const name of ['position', 'alpha', 'scale'] as const) (this.geometry.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
+    for (const name of DYNAMIC) (this.geometry.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
   }
 
   dispose(): void {

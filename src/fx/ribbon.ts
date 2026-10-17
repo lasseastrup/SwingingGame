@@ -75,6 +75,8 @@ export function linearRgb(hex: number): [number, number, number] {
   return [c.r, c.g, c.b];
 }
 
+const RIBBON_ATTRIBUTES: readonly string[] = ['position', 'tangent', 'side', 'width', 'color'];
+
 const camWorld = new THREE.Vector3();
 const inv = new THREE.Matrix4();
 const bufSize = new THREE.Vector2();
@@ -223,7 +225,7 @@ export class RibbonBatch {
     g.setDrawRange(0, this.ni);
     this.mesh.visible = this.ni > 0;
     if (this.ni === 0) return;
-    for (const name of ['position', 'tangent', 'side', 'width', 'color'] as const) {
+    for (const name of RIBBON_ATTRIBUTES) {
       const attr = g.getAttribute(name) as THREE.BufferAttribute;
       attr.clearUpdateRanges();
       attr.addUpdateRange(0, this.nv * attr.itemSize);

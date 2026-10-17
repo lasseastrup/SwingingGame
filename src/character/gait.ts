@@ -37,13 +37,18 @@ export interface FootSample {
   swing: number;
 }
 
-/** Fraction of the stride a foot is planted, and the stance length (m), at a ground speed. */
-export function stance(speed: number): { duty: number; length: number } {
+/** Fraction of the stride a foot is planted at a ground speed. */
+export function stanceDuty(speed: number): number {
   const v = Math.max(0.05, Math.abs(speed));
   const stride = (2 / cadence(v)) * v; // distance travelled per stride
   const maxStance = 0.84;
-  const duty = Math.min(0.62, Math.max(0.16, maxStance / stride));
-  return { duty, length: duty * stride };
+  return Math.min(0.62, Math.max(0.16, maxStance / stride));
+}
+
+/** Stance length (m): how far the body travels over a planted foot. */
+export function stanceLength(speed: number): number {
+  const v = Math.max(0.05, Math.abs(speed));
+  return stanceDuty(v) * (2 / cadence(v)) * v;
 }
 
 /**
@@ -53,7 +58,8 @@ export function stance(speed: number): { duty: number; length: number } {
 export function sampleFoot(phase: number, p: GaitParams, out: FootSample): FootSample {
   const s = phase - Math.floor(phase);
   const v = Math.abs(p.speed);
-  const { duty, length } = stance(v);
+  const duty = stanceDuty(v);
+  const length = stanceLength(v);
   const half = length / 2;
   // How much of a run this is (0 walking … 1 sprinting): shapes the swing loop.
   const run = Math.min(1, Math.max(0, (v - 2) / 7));
@@ -96,7 +102,7 @@ export function runPelvisHeight(speed: number): number {
 
 /** Pelvis bob (m, subtract from the height) at stride phase `phase`: lowest at each mid-stance. */
 export function pelvisBob(phase: number, speed: number): number {
-  const { duty } = stance(speed);
+  const duty = stanceDuty(speed);
   const amp = Math.min(0.06, 0.008 + 0.0035 * Math.abs(speed));
   // Two bobs per stride, lowest when either foot is halfway through its stance.
   return amp * 0.5 * (1 + Math.cos(4 * Math.PI * (phase - duty / 2)));

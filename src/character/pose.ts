@@ -120,6 +120,9 @@ const hinge = new Vector3();
 const lookDir = new Vector3();
 const toAnchor = new Vector3();
 const IDENTITY = new Quaternion();
+/** Soft IK: legs ease into full extension a little earlier than arms (a hand reaching a line). */
+const SOFT_LEG = { soft: 0.975 };
+const SOFT_ARM = { soft: 0.992 };
 const ZERO = new Vector3();
 const mq = new Quaternion();
 
@@ -666,7 +669,7 @@ export class PoseSolver {
       // pole says, round the reach line, at a bounded rate, so it can never flip from one side of
       // the limb to the other in a frame however the pole moves.
       swivel(this.lastBend[i], rootP, goalW, poleW, snap ? Math.PI : SWIVEL_RATE * dt, poleW);
-      solveTwoBone(rootP, goalW, poleW, L.l1, L.l2, midP, endP, { soft: i >= 2 ? 0.975 : 0.992 });
+      solveTwoBone(rootP, goalW, poleW, L.l1, L.l2, midP, endP, i >= 2 ? SOFT_LEG : SOFT_ARM);
       // The hinge axis comes from the solved chain itself (upper × lower bone), so both bones share
       // it and it turns smoothly with the bend plane; the pole only decides it for a straight limb.
       // Knees bend about the bone's +X, elbows about −X (rig.ts rest frames).
@@ -873,6 +876,24 @@ function smootherstep(x: number): number {
   return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
+function copyRope(x: FrameState['left'], y: FrameState['left']): void {
+  y.active = x.active;
+  y.phase = x.phase;
+  y.anchor.copy(x.anchor);
+  y.tip.copy(x.tip);
+  y.length = x.length;
+  y.tension = x.tension;
+  y.elastic = x.elastic;
+}
+
+function copyTarget(x: FrameState['targetLeft'], y: FrameState['targetLeft']): void {
+  y.valid = x.valid;
+  y.point.copy(x.point);
+  y.normal.copy(x.normal);
+  y.kind = x.kind;
+  y.objectId = x.objectId;
+}
+
 function copyFrame(a: FrameState, b: FrameState): void {
   if (a === b) return;
   b.time = a.time;
@@ -884,26 +905,10 @@ function copyFrame(a: FrameState, b: FrameState): void {
   b.heading.copy(a.heading);
   b.contactNormal.copy(a.contactNormal);
   b.surface = a.surface;
-  for (const k of ['left', 'right'] as const) {
-    const x = a[k];
-    const y = b[k];
-    y.active = x.active;
-    y.phase = x.phase;
-    y.anchor.copy(x.anchor);
-    y.tip.copy(x.tip);
-    y.length = x.length;
-    y.tension = x.tension;
-    y.elastic = x.elastic;
-  }
-  for (const k of ['targetLeft', 'targetRight'] as const) {
-    const x = a[k];
-    const y = b[k];
-    y.valid = x.valid;
-    y.point.copy(x.point);
-    y.normal.copy(x.normal);
-    y.kind = x.kind;
-    y.objectId = x.objectId;
-  }
+  copyRope(a.left, b.left);
+  copyRope(a.right, b.right);
+  copyTarget(a.targetLeft, b.targetLeft);
+  copyTarget(a.targetRight, b.targetRight);
   b.swingAngle = a.swingAngle;
   b.speed = a.speed;
   b.flow = a.flow;

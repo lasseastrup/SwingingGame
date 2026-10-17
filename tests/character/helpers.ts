@@ -23,6 +23,8 @@ export interface PlayFrame {
   events: GameEvent[];
   /** The snapshot position jumped further than the velocity explains (a scenario restarting). */
   teleport: boolean;
+  /** CPU time of this frame's view updates (character, and effects when on), ms. */
+  updateMs: number;
 }
 
 /**
@@ -56,18 +58,22 @@ export function play(scenario: ScenarioName, seconds: number, fps: number, each:
       }
       acc -= SIM_DT;
     }
+    const t0 = performance.now();
     hero.update(prev, next, acc / SIM_DT, dt);
+    let updateMs = performance.now() - t0;
     if (fx) {
       camera.position.copy(hero.frame.position).addScaledVector(hero.frame.forward, -6).addScaledVector(hero.frame.up, 2);
       camera.up.copy(hero.frame.up);
       camera.lookAt(hero.frame.position);
       camera.updateMatrixWorld();
+      const t1 = performance.now();
       fx.update(prev, next, acc / SIM_DT, dt, camera);
+      updateMs += performance.now() - t1;
     }
     const p = hero.frame.position;
     const teleport = frame > 0 && p.distanceTo(last) > 3 * hero.frame.speed * dt + 2;
     last.copy(p);
-    each({ frame, time: sim.time, hero, fx, sim, events, teleport });
+    each({ frame, time: sim.time, hero, fx, sim, events, teleport, updateMs });
   }
 }
 

@@ -11,7 +11,7 @@
 import { Quaternion, Vector3 } from 'three';
 import type { FrameState } from './frame';
 import { orthonormalTo, smoothstep } from './frame';
-import { type FootSample, footWorld, pelvisBob, runPelvisHeight, sampleFoot } from './gait';
+import { type FootSample, type GaitParams, footWorld, pelvisBob, runPelvisHeight, sampleFoot } from './gait';
 import { ARM_L, ARM_R, DIM, LEG_L, LEG_R } from './rig';
 import { type LimbTarget, type PoseTarget, clearPoseTarget, frameQ, mixLimb, rotXYZ, setLimb } from './target';
 
@@ -47,6 +47,10 @@ export interface LayerContext {
 
 export type LayerFn = (c: LayerContext, o: PoseTarget) => void;
 
+/** Limb index lists, made once: loops over them allocate nothing per frame. */
+const LEGS: readonly number[] = [LEG_L, LEG_R];
+const ARMS: readonly number[] = [ARM_L, ARM_R];
+
 const v1 = new Vector3();
 const v2 = new Vector3();
 const v3 = new Vector3();
@@ -54,6 +58,7 @@ const yAxis = new Vector3();
 const zAxis = new Vector3();
 const q1 = new Quaternion();
 const foot: FootSample = { along: 0, height: 0, pitch: 0, planted: 0, swing: 0 };
+const gaitParams: GaitParams = { speed: 0, lift: 0 };
 
 // ---------------------------------------------------------------------------------------------
 // Shared pieces
@@ -168,9 +173,11 @@ function gaitLayer(c: LayerContext, o: PoseTarget, g: GaitFrame): void {
 
   // Legs: feet on the plane, planted while in stance.
   let swingL = 0;
-  for (const i of [LEG_L, LEG_R]) {
+  for (const i of LEGS) {
     const s = sideOf(i);
-    sampleFoot(c.gaitPhase + (i === LEG_R ? 0.5 : 0), { speed: v, lift: g.lift }, foot);
+    gaitParams.speed = v;
+    gaitParams.lift = g.lift;
+    sampleFoot(c.gaitPhase + (i === LEG_R ? 0.5 : 0), gaitParams, foot);
     // At a standstill the feet settle side by side.
     foot.along *= moving;
     foot.height *= moving;
@@ -198,7 +205,7 @@ function gaitLayer(c: LayerContext, o: PoseTarget, g: GaitFrame): void {
 
   // Arms counter-swing the legs; elbows bent at a run, hanging when standing.
   const amp = g.arms * (0.35 + 0.65 * run);
-  for (const i of [ARM_L, ARM_R]) {
+  for (const i of ARMS) {
     const s = sideOf(i);
     const fwd = (i === ARM_L ? -swingL : swingL) * amp; // −1 back … 1 forward
     const t = smoothstep(-1, 1, fwd);
@@ -250,7 +257,7 @@ export const layerWater: LayerFn = (c, o) => {
   gf.leanBack = 0.08;
   gaitLayer(c, o, gf);
   // Arms held wider for balance on the slippery run.
-  for (const i of [ARM_L, ARM_R]) o.limbs[i].goal.x += 0.12 * sideOf(i);
+  for (const i of ARMS) o.limbs[i].goal.x += 0.12 * sideOf(i);
 };
 
 export const layerWall: LayerFn = (c, o) => {
@@ -289,7 +296,7 @@ export const layerStumble: LayerFn = (c, o) => {
   gf.leanBack = 0.45 * recoil;
   gaitLayer(c, o, gf);
   // Arms thrown up and out, windmilling as the hero catches their balance.
-  for (const i of [ARM_L, ARM_R]) {
+  for (const i of ARMS) {
     const s = sideOf(i);
     const ph = c.time * 9 + (s > 0 ? 0 : 2);
     mixLimb(o.limbs[i], s, Math.min(1, 1.6 * recoil + 0.2), 0.42, 0.12 + 0.12 * Math.sin(ph), 0.08 + 0.12 * Math.cos(ph), 0.1, -1, -0.4);
@@ -318,7 +325,7 @@ export const layerAir: LayerFn = (c, o) => {
   frameQ(yAxis, zAxis, o.body);
 
   const t = c.time;
-  for (const i of [ARM_L, ARM_R]) {
+  for (const i of ARMS) {
     const s = sideOf(i);
     const ph = t * 2 * Math.PI * 1.6 + (s > 0 ? 0 : 2.2);
     const l = limb(o, i);
@@ -332,7 +339,7 @@ export const layerAir: LayerFn = (c, o) => {
     l.goal.addScaledVector(v1.set(0.46 * s, 0.14, 0.1), fall);
     l.pole.addScaledVector(v1.set(0.1 * s, -1, -0.5), fall);
   }
-  for (const i of [LEG_L, LEG_R]) {
+  for (const i of LEGS) {
     const s = sideOf(i);
     const ps = t * 2 * Math.PI * 1.3 + (s > 0 ? 0 : Math.PI);
     const l = limb(o, i);
@@ -366,11 +373,11 @@ export const layerDive: LayerFn = (c, o) => {
   const shiver = 0.025 * smoothstep(20, 50, f.speed);
   rotXYZ(0, shiver * Math.sin(c.time * 31), shiver * Math.sin(c.time * 23), q1);
   o.body.multiply(q1);
-  for (const i of [ARM_L, ARM_R]) {
+  for (const i of ARMS) {
     const s = sideOf(i);
     setLimb(limb(o, i), s, 0.11, -0.5, -0.07, 0.3, 0.3, -1);
   }
-  for (const i of [LEG_L, LEG_R]) {
+  for (const i of LEGS) {
     const s = sideOf(i);
     const l = limb(o, i);
     setLimb(l, s, -0.025, -0.83, -0.035, 0.05, 0, 1);
@@ -418,17 +425,17 @@ export const layerSwing: LayerFn = (c, o) => {
   const trail = Math.max(0, 1 - tuck - ext);
 
   if (both) {
-    for (const i of [LEG_L, LEG_R]) {
+    for (const i of LEGS) {
       const s = sideOf(i);
       setLimb(limb(o, i), s, -0.01, -0.52, -0.15, 0.06, 0, 1);
       rotXYZ(0.6, 0, 0, limb(o, i).end);
     }
     // Both hands are on lines; their free pose (seen only as a line lets go) is up and out.
-    for (const i of [ARM_L, ARM_R]) setLimb(limb(o, i), sideOf(i), 0.3, 0.3, 0.05, 0.4, -0.3, -1);
+    for (const i of ARMS) setLimb(limb(o, i), sideOf(i), 0.3, 0.3, 0.05, 0.4, -0.3, -1);
     rotXYZ(0.08, 0, 0, o.spine1);
     rotXYZ(0.04, 0, 0, o.spine2);
   } else {
-    for (const i of [LEG_L, LEG_R]) {
+    for (const i of LEGS) {
       const s = sideOf(i);
       const l = limb(o, i);
       const a = i === LEG_L ? 1 : 0;
@@ -463,7 +470,7 @@ export const layerSling: LayerFn = (c, o) => {
   yAxis.copy(v1).multiplyScalar(1 - launch).addScaledVector(f.velDir, launch + 0.1);
   zAxis.copy(f.velDir).multiplyScalar(1 - launch).addScaledVector(f.up, -launch).addScaledVector(f.forward, 0.05);
   frameQ(yAxis, zAxis, o.body);
-  for (const i of [LEG_L, LEG_R]) {
+  for (const i of LEGS) {
     const s = sideOf(i);
     const l = limb(o, i);
     l.goal.set(-0.01 * s, -0.48, -0.16).multiplyScalar(1 - launch).addScaledVector(v2.set(-0.03 * s, -0.83, -0.03), launch);
@@ -471,7 +478,7 @@ export const layerSling: LayerFn = (c, o) => {
     rotXYZ(0.4 + 0.6 * launch, 0, 0, l.end);
   }
   // Arms with no line sweep back in the launch.
-  for (const i of [ARM_L, ARM_R]) setLimb(limb(o, i), sideOf(i), 0.2, -0.42, -0.2, 0.4, 0.3, -1);
+  for (const i of ARMS) setLimb(limb(o, i), sideOf(i), 0.2, -0.42, -0.2, 0.4, 0.3, -1);
   rotXYZ(0.15 * (1 - launch) - 0.08 * launch, 0, 0, o.spine1);
   rotXYZ(0.1 * (1 - launch) - 0.05 * launch, 0, 0, o.spine2);
   o.lookW = 1;
@@ -488,10 +495,10 @@ export const layerZip: LayerFn = (c, o) => {
   yAxis.copy(v1).addScaledVector(f.velDir, 0.35);
   zAxis.copy(f.up).multiplyScalar(-1).addScaledVector(f.forward, 0.4);
   frameQ(yAxis, zAxis, o.body);
-  for (const i of [ARM_L, ARM_R]) setLimb(limb(o, i), sideOf(i), 0.12, -0.5, -0.12, 0.3, 0.2, -1);
+  for (const i of ARMS) setLimb(limb(o, i), sideOf(i), 0.12, -0.5, -0.12, 0.3, 0.2, -1);
   setLimb(limb(o, LEG_L), 1, 0.02, -0.82, -0.06, 0.1, 0, 1);
   setLimb(limb(o, LEG_R), -1, 0.0, -0.66, -0.25, 0.1, 0, 1);
-  for (const i of [LEG_L, LEG_R]) rotXYZ(0.9, 0, 0, limb(o, i).end);
+  for (const i of LEGS) rotXYZ(0.9, 0, 0, limb(o, i).end);
   rotXYZ(-0.06, 0, 0, o.spine1);
   rotXYZ(-0.08, 0, 0, o.spine2);
   o.lookW = 1;
@@ -509,7 +516,7 @@ export const layerPerch: LayerFn = (c, o) => {
   frameQ(yAxis, f.forward, o.body);
   groundPivot(c, o, f.normal, f.up, 0.5 + 0.006 * breathe);
   side.copy(f.leftDir);
-  for (const i of [LEG_L, LEG_R]) {
+  for (const i of LEGS) {
     const s = sideOf(i);
     const l = limb(o, i);
     footW.copy(c.ground).addScaledVector(side, 0.16 * s).addScaledVector(f.forward, s > 0 ? 0.08 : -0.06).addScaledVector(f.normal, DIM.ankleHeight);
@@ -539,14 +546,14 @@ export const layerPerch: LayerFn = (c, o) => {
 /** The tucked ball: knees to chest, arms round the shins, chin down. */
 export function tuckLimbs(o: PoseTarget, w: number): void {
   if (w <= 0) return;
-  for (const i of [LEG_L, LEG_R]) {
+  for (const i of LEGS) {
     const s = sideOf(i);
     mixLimb(o.limbs[i], s, w, 0.07, -0.18, 0.12, 0.1, 0.9, 0.5);
     o.limbs[i].end.slerp(rotXYZ(0.7, 0, 0, q1), w);
     o.limbs[i].contactW *= 1 - w;
     o.limbs[i].contactRotW *= 1 - w;
   }
-  for (const i of [ARM_L, ARM_R]) {
+  for (const i of ARMS) {
     const s = sideOf(i);
     mixLimb(o.limbs[i], s, w, -0.04, -0.36, 0.33, 0.7, -0.2, -0.6);
     o.limbs[i].contactW *= 1 - w;

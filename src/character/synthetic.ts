@@ -18,7 +18,7 @@
 import { Vector3 } from 'three';
 import type { FlowLevel, GameEvent, Hand, PlayerMode, PlayerSnapshot, RopeSnapshot, TargetSnapshot } from '../contracts/game';
 import { newPlayerSnapshot } from '../contracts/game';
-import type { AnchorFeature, RayHit, SphereContact, SurfaceKind, WorldQuery } from '../contracts/world';
+import type { AnchorFeature, RayHit, SphereContact, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
 import { newAnchorFeature, newRayHit, newSphereContact } from '../contracts/world';
 import { chartToLocal, localToChart } from '../world/chart';
 import { cadence } from './gait';
@@ -109,6 +109,14 @@ const tmp3 = new Vector3();
 const hit = newRayHit();
 const contacts: SphereContact[] = [newSphereContact(), newSphereContact(), newSphereContact(), newSphereContact()];
 const features: AnchorFeature[] = Array.from({ length: 64 }, () => newAnchorFeature());
+const aimUp = new Vector3();
+const aimFwd = new Vector3();
+const aimSide = new Vector3();
+const aimIdeal = new Vector3();
+const aimDir = new Vector3();
+const aimTmp = new Vector3();
+const aimBestP = new Vector3();
+const aimBestN = new Vector3();
 
 export interface SyntheticOptions {
   standHeight?: number;
@@ -749,75 +757,77 @@ export class SyntheticSim {
 
   private chooseTarget(hand: Hand): void {
     const t = this.targets[hand];
-    const up = tmp3.copy(this.p).normalize();
-    const fwd = new Vector3().copy(this.v).addScaledVector(up, -this.v.dot(up));
+    const up = aimUp.copy(this.p).normalize();
+    const fwd = aimFwd.copy(this.v).addScaledVector(up, -this.v.dot(up));
     if (fwd.length() < 3) fwd.copy(this.heading);
     fwd.normalize();
     // On a lane, aim down the lane (the way a player steers down an avenue), not along a velocity
     // that one swing may have bent toward a facade.
     if (this.laneZ !== null) {
-      const east = new Vector3(0, 1, 0).cross(up).normalize();
+      const east = aimTmp.set(0, 1, 0).cross(up).normalize();
       fwd.copy(east).multiplyScalar(Math.sign(fwd.dot(east)) || 1);
     }
-    const left = new Vector3().crossVectors(up, fwd).normalize();
-    const side = hand === 'left' ? left : left.clone().negate();
+    const side = aimSide.crossVectors(up, fwd).normalize();
+    if (hand === 'right') side.negate();
     const speed = this.v.length();
     const slow = speed < 8 ? 1 : 0;
     const alpha = ((28 + 15 * slow) * Math.PI) / 180;
     const beta = ((52 + 10 * slow) * Math.PI) / 180;
     const dStar = Math.min(40, Math.max(18, 15 + speed * 0.5));
-    const ideal = new Vector3()
+    aimIdeal
       .copy(fwd)
       .multiplyScalar(Math.cos(alpha) * Math.cos(beta))
       .addScaledVector(side, Math.sin(alpha) * Math.cos(beta))
       .addScaledVector(up, Math.sin(beta))
       .normalize();
-    let best = -Infinity;
-    const bestP = new Vector3();
-    const bestN = new Vector3();
-    let bestId = -1;
-    const consider = (pt: Vector3, nrm: Vector3, id: number, bonus: number) => {
-      const d = tmp.subVectors(pt, this.p);
-      const dist = d.length();
-      if (dist < 6 || dist > 70) return;
-      d.divideScalar(dist);
-      if (d.dot(side) < 0.1) return;
-      if (tmp2.subVectors(pt, this.p).dot(up) < 2) return;
-      const angle = Math.acos(Math.min(1, d.dot(ideal)));
-      if (angle > 0.85) return;
-      let score = -angle * 2.2 - Math.abs(dist - dStar) / dStar + bonus;
-      if (t.valid && pt.distanceTo(t.point) < 2) score += 0.25; // hysteresis
-      if (score > best) {
-        best = score;
-        bestP.copy(pt);
-        bestN.copy(nrm);
-        bestId = id;
-      }
-    };
+    this.aimBest = -Infinity;
+    this.aimBestId = -1;
+    this.aimHand = t;
     // A fan of rays round the ideal line.
-    const dir = new Vector3();
-    for (const da of [-0.25, 0, 0.25]) {
-      for (const db of [-0.2, 0, 0.15]) {
-        const a = alpha + da;
-        const b = beta + db;
-        dir.copy(fwd).multiplyScalar(Math.cos(a) * Math.cos(b)).addScaledVector(side, Math.sin(a) * Math.cos(b)).addScaledVector(up, Math.sin(b)).normalize();
-        if (this.world.raycast(this.p, dir, 70, hit) && hit.surface !== 'ground') {
-          consider(new Vector3(hit.point.x, hit.point.y, hit.point.z), new Vector3(hit.normal.x, hit.normal.y, hit.normal.z), hit.objectId, 0);
+    for (let ia = -1; ia <= 1; ia++) {
+      for (let ib = -1; ib <= 1; ib++) {
+        const a = alpha + 0.25 * ia;
+        const b = beta + (ib < 0 ? -0.2 : 0.15 * ib);
+        aimDir.copy(fwd).multiplyScalar(Math.cos(a) * Math.cos(b)).addScaledVector(side, Math.sin(a) * Math.cos(b)).addScaledVector(up, Math.sin(b)).normalize();
+        if (this.world.raycast(this.p, aimDir, 70, hit) && hit.surface !== 'ground') {
+          this.considerAnchor(hit.point, hit.normal, hit.objectId, 0, side, up, dStar);
         }
       }
     }
     // Anchor features (roof corners).
     const n = this.world.anchorFeaturesNear(this.p, 60, features);
-    for (let i = 0; i < n; i++) {
-      const f = features[i];
-      consider(new Vector3(f.position.x, f.position.y, f.position.z), new Vector3(f.normal.x, f.normal.y, f.normal.z), f.objectId, 0.15);
-    }
-    t.valid = best > -Infinity;
+    for (let i = 0; i < n; i++) this.considerAnchor(features[i].position, features[i].normal, features[i].objectId, 0.15, side, up, dStar);
+    t.valid = this.aimBest > -Infinity;
     if (t.valid) {
-      t.point.copy(bestP);
-      t.normal.copy(bestN);
-      t.objectId = bestId;
-      t.score = best;
+      t.point.copy(aimBestP);
+      t.normal.copy(aimBestN);
+      t.objectId = this.aimBestId;
+      t.score = this.aimBest;
+    }
+  }
+
+  private aimBest = -Infinity;
+  private aimBestId = -1;
+  private aimHand: Target | null = null;
+
+  /** Score one anchor candidate for the hand being aimed (DESIGN §5's terms, roughly). */
+  private considerAnchor(pt: Vec3, nrm: Vec3, id: number, bonus: number, side: Vector3, up: Vector3, dStar: number): void {
+    const d = aimTmp.set(pt.x - this.p.x, pt.y - this.p.y, pt.z - this.p.z);
+    const dist = d.length();
+    if (dist < 6 || dist > 70) return;
+    d.divideScalar(dist);
+    if (d.dot(side) < 0.1) return;
+    if (d.dot(up) * dist < 2) return;
+    const angle = Math.acos(Math.min(1, d.dot(aimIdeal)));
+    if (angle > 0.85) return;
+    let score = -angle * 2.2 - Math.abs(dist - dStar) / dStar + bonus;
+    const t = this.aimHand;
+    if (t && t.valid && t.point.distanceToSquared(aimTmp.set(pt.x, pt.y, pt.z)) < 4) score += 0.25; // hysteresis
+    if (score > this.aimBest) {
+      this.aimBest = score;
+      aimBestP.set(pt.x, pt.y, pt.z);
+      aimBestN.set(nrm.x, nrm.y, nrm.z);
+      this.aimBestId = id;
     }
   }
 
