@@ -114,4 +114,21 @@ describe('lit material', () => {
     expect(m.clone()).toBeInstanceOf(PlanetLitMaterial);
     setPlanetLighting(null);
   });
+
+  it('keeps a hook chained the usual three.js way (the buildings massing) from recursing', () => {
+    setPlanetLighting({ uniforms: {}, defines: { SUN_STEPS: 4, SUN_SHADOWS: 1 } });
+    const m = createLitMaterial({ name: 'chained' });
+    const prev = m.onBeforeCompile;
+    let calls = 0;
+    m.onBeforeCompile = (shader, renderer) => {
+      calls++;
+      prev.call(m, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n// chained');
+    };
+    const s = compile(m);
+    expect(calls).toBe(1);
+    expect(s.fragmentShader).toContain('// chained');
+    expect(s.fragmentShader).toContain('sunShadowMap(vLitWorldPos');
+    setPlanetLighting(null);
+  });
 });

@@ -98,8 +98,18 @@ export class PlanetLitMaterial extends THREE.MeshLambertMaterial {
   readonly isPlanetLitMaterial = true;
   /** The caller's own onBeforeCompile, if any. */
   userCompile: CompileHook | null = null;
+  private inUserCompile = false;
   readonly compileHook: CompileHook = (shader, renderer) => {
-    this.userCompile?.(shader, renderer);
+    // A caller that chains the usual way (`const prev = m.onBeforeCompile; m.onBeforeCompile =
+    // (s, r) => { prev.call(m, s, r); … }`) read this very hook as `prev`: its call back in must not
+    // run the caller's hook again (endless recursion); the lighting follows once, below.
+    if (this.inUserCompile) return;
+    this.inUserCompile = true;
+    try {
+      this.userCompile?.(shader, renderer);
+    } finally {
+      this.inUserCompile = false;
+    }
     if (lighting) applyPlanetLighting(shader, lighting, this.name);
   };
 
