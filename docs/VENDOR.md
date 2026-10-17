@@ -19,7 +19,23 @@ Rules:
 
 ## `src/vendor/roads`
 
-- **Upstream:** Spline-road-mesh `src/` at `49f60e7`.
+- **Upstream:** Spline-road-mesh `src/` at `49f60e7` (49f60e731693cf0d48f982f2b2f9a83d584c055b,
+  2026-10-16, "Draw a dragged road's junctions as a T or a cross, not a ring").
+- **Copied:** `core/` (`xz`, `uid`, `events`, `dirty`), `model/`, `graph/`, `mesh/`, `lanenet/`,
+  `walknet/`, `conflict/`, `traffic/`, `pedestrians/`, `props/TrafficControl.ts`,
+  `render/textures.ts`, and `demo/scene.ts` (only because the upstream tests below build their
+  fixtures from it; nothing in the game imports it). Same layout as upstream, under
+  `src/vendor/roads/`.
+- **Not copied:** `editor/`, `main.ts`, `core/seek.ts`, `demo/city.ts` and `gym-city.json`,
+  `render/environment.ts`, `render/materials.ts`, `render/DebugViews.ts`,
+  `props/CrossingSignals.ts`, `props/Obstacles.ts`: the app, its DOM-bound renderer and props the
+  game does not use.
+- **Upstream tests:** `tests/roads/vendor/` holds `packaging`, `geometry`, `mesh`, `seams`,
+  `loops`, `grade` and `determinism` with their helpers (`helpers.ts`, `audit.ts`, `source.ts`),
+  copied unchanged except for import paths (`../src/` → `../../../src/vendor/roads/`) and
+  `source.ts`'s `SRC`, which points at the vendored copy (marked `// SWING:`). All pass on
+  three 0.186 with no patch to the vendored code: `RoadSpline`'s reliance on `CurvePath`'s
+  arc-length behaviour holds.
 - **Patches:** *(none yet)*
 - **Visibility:** the upstream repository is private. See PLAN §7 before pushing this directory.
 
