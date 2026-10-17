@@ -101,6 +101,8 @@ export class GameApp {
   private cutThen: (() => void) | null = null;
   private readonly input: InputController;
   private settings: Settings;
+  /** The URL's settings for this session (`?quality=`, `?tod=`), kept over the saved ones. */
+  private readonly overrides: Partial<Settings>;
   private seed: number;
   private loadToken = 0;
   /** Play was pressed before the city was ready. */
@@ -139,6 +141,7 @@ export class GameApp {
     private readonly options: GameAppOptions,
   ) {
     this.seed = options.seed;
+    this.overrides = { ...options.overrides };
     // No mode until the city is playable: nothing at the top centre of the HUD.
     this.hudInfo.mode = 'none';
     this.ui = options.createUi(container, {
@@ -149,7 +152,11 @@ export class GameApp {
       onResume: () => this.resume(true),
       onRestart: () => this.restart(),
       onQuit: () => this.quit(true),
-      onSettingsChange: (s) => this.applySettings({ ...s }),
+      onSettingsChange: (s, key) => {
+        // The player's own change of a setting wins over the URL's override of it; the others stay.
+        delete this.overrides[key];
+        this.applySettings({ ...s, ...this.overrides });
+      },
       onNewPlanet: (seed) => void this.newPlanet(seed),
       onRotate: (blocked) => {
         // In play the interface has paused already; during the dive it shows nothing to pause.
@@ -158,7 +165,7 @@ export class GameApp {
       onResetProgress: () => this.resetProgress(),
       onEvent: (e) => this.views.audio?.onEvent(e),
     });
-    this.settings = { ...this.ui.settings.get(), ...options.overrides };
+    this.settings = { ...this.ui.settings.get(), ...this.overrides };
     this.quality = new QualityControl(this.settings.quality);
     this.renderer = options.createRenderer(container, this.quality);
     // Frames count their draw calls and triangles over every pass (shadows, scene, post).
