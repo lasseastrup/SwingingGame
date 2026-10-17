@@ -79,6 +79,9 @@ export interface UI {
     /** Stop without finishing (nothing saved). */
     stop(): void;
     readonly active: boolean;
+    /** The current step's id, or null; and whether it is prompting or praising. */
+    readonly step: string | null;
+    readonly phase: 'idle' | 'prompt' | 'praise' | 'done';
   };
   readonly loader: {
     show(label?: string, tip?: string): void;
@@ -275,6 +278,12 @@ class UIShell implements UI {
       stop: () => tut.stop(),
       get active() {
         return tut.active;
+      },
+      get step() {
+        return tut.machine?.step?.id ?? null;
+      },
+      get phase() {
+        return tut.machine?.phase ?? 'idle';
       },
     };
     const loader = this.loaderView;

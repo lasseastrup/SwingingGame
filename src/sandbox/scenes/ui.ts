@@ -231,7 +231,7 @@ export default function uiScene(ctx: SandboxContext): void {
     paused,
     blocked: ui.rotate.blocked,
     gameTime: game.time,
-    tutorial: { active: ui.tutorial.active },
+    tutorial: { active: ui.tutorial.active, step: ui.tutorial.step, phase: ui.tutorial.phase },
     settings: { ...ui.settings.get() },
     progress: structuredClone(ui.progress.get()),
     ...log,
