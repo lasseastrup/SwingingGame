@@ -2,14 +2,16 @@
  * The app shell (PLAN M3): one loop, one state machine, and the order every system is driven in.
  *
  *   loading → menu → dive → play ⇄ pause
- *               ↑               │
- *               └──── quit ─────┘
+ *               ↑               │  ↘
+ *               └──── quit ─────┘   results (a challenge's end: Retry, Next or Menu)
  *
  * The menu shows as soon as the planet exists; the city fills in behind it (DESIGN §15.4). Play
- * before the city is ready waits under the loader. Per frame in play: input → simulation (fixed
- * steps, then the camera rig) → events to audio, hero, effects and HUD → hero posed between the
- * last two steps → camera placed → effects (which face the camera) → world (shadow focus, LOD,
- * culling) → audio → HUD → render.
+ * before the city is ready waits under the loader. Play is Free Swing; a challenge from the list
+ * dives to its start instead (workstream H's modes). Per frame in play: input → simulation (fixed
+ * steps, then the camera rig) → the mode (sparks, rings, the clock) → the simulation's and the
+ * mode's events to audio, hero, effects, the modes' view and the HUD → hero posed between the last
+ * two steps → camera placed → effects (which face the camera) → world (shadow focus, LOD, culling)
+ * → audio → HUD (with the mode's status and the objective's arrow) → render.
  *
  * The harness drives the game through `window.__sandbox` (the hooks object the sandbox scenes use,
  * so `node tools/shoot.mjs game` works): `ready` once the menu is up, `playable` once Play can dive.
@@ -19,12 +21,16 @@ import type { GameEvent, Hand, Settings } from '../contracts/game';
 import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
 import { InputController } from '../input';
 import type { GameQuality } from '../render/quality';
-import { newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
+import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
+import { collectSpark, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
+import type { CityContent } from '../world/content/types';
 import { QualityControl } from './quality';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
 
-export type AppState = 'loading' | 'menu' | 'dive' | 'play' | 'pause';
+export type AppState = 'loading' | 'menu' | 'dive' | 'play' | 'pause' | 'results';
+
+type Mode = FreeSwingMode | ChallengeMode;
 
 /** What lives as long as the app, whichever world is loaded. */
 export interface Views {
@@ -49,6 +55,9 @@ export interface GameAppOptions {
 }
 
 const DIVE_SECONDS = 2.8;
+/** The tutorial's cut to its turning spot: fade out, move, fade in (s). */
+const CUT_OUT = 0.2;
+const CUT_IN = 0.3;
 /** A frame longer than this (s) is played as this long: the game slows down rather than skips. */
 const MAX_DT = 0.1;
 
@@ -79,6 +88,17 @@ export class GameApp {
   world: WorldRuntime | null = null;
   sim: SimRuntime | null = null;
   private playable: PlayableWorld | null = null;
+  /** The game modes on this planet: Free Swing (kept for the planet, with its sparks) and the running one. */
+  private content: CityContent | null = null;
+  private freeSwing: FreeSwingMode | null = null;
+  mode: Mode | null = null;
+  private modesView: ModesView | null = null;
+  private readonly modeEvents: GameEvent[] = [];
+  /** The tutorial's last step wants a spot with nothing to swing from: move there when it comes. */
+  private tutorialTurn = false;
+  /** A cut in progress: when the screen is dark, and what to do then. */
+  private cutAt = 0;
+  private cutThen: (() => void) | null = null;
   private readonly input: InputController;
   private settings: Settings;
   private seed: number;
@@ -109,6 +129,7 @@ export class GameApp {
     surroundings: 'street',
   };
   private readonly hudInfo = newHudInfo();
+  private readonly objective = new THREE.Vector3();
   private readonly eventLog: GameEvent[] = [];
   private readonly frameMs: number[] = [];
   private readonly profile: FrameProfile = { total: 0, sim: 0, views: 0, world: 0, other: 0, render: 0, calls: 0, triangles: 0 };
@@ -118,12 +139,12 @@ export class GameApp {
     private readonly options: GameAppOptions,
   ) {
     this.seed = options.seed;
-    // Free Swing without sparks yet (they come with the game modes): nothing at the top centre.
+    // No mode until the city is playable: nothing at the top centre of the HUD.
     this.hudInfo.mode = 'none';
     this.ui = options.createUi(container, {
       onFirstGesture: () => void this.views.audio?.unlock(),
       onPlay: () => this.play(),
-      onChallenge: () => this.play(),
+      onChallenge: (id) => this.startChallenge(id),
       onPause: () => this.pause(true),
       onResume: () => this.resume(true),
       onRestart: () => this.restart(),
@@ -134,6 +155,7 @@ export class GameApp {
         // In play the interface has paused already; during the dive it shows nothing to pause.
         if (blocked) this.pause();
       },
+      onResetProgress: () => this.resetProgress(),
       onEvent: (e) => this.views.audio?.onEvent(e),
     });
     this.settings = { ...this.ui.settings.get(), ...options.overrides };
@@ -216,6 +238,17 @@ export class GameApp {
     const { character, effects } = this.views;
     if (character) world.dynamicGroup.add(character.root);
     if (effects) world.dynamicGroup.add(effects.root);
+    // The modes: Free Swing on this planet (its sparks collected so far), the challenges it has
+    // courses for, and their view (in the dynamic group: it changes with the mode).
+    const content = playable.content;
+    this.content = content;
+    this.ui.challenges.set(challengesFor(content));
+    this.modesView = new ModesView(content);
+    this.modesView.root.visible = false;
+    world.dynamicGroup.add(this.modesView.root);
+    // Its start is the shell's spawn (the same roof as content.freeSpawn, but facing east along the avenues).
+    this.freeSwing = createFreeSwing(content, this.ui.progress.get(), { spawn: playable.spawn });
+    this.setMode(this.freeSwing);
     this.warmUp();
     this.hooks.playable = true;
     this.hooks.info.playableAt ??= performance.now();
@@ -230,6 +263,7 @@ export class GameApp {
     if (seed === this.seed && this.world) return;
     this.seed = seed;
     this.wantPlay = false;
+    this.ui.menu.setContinue(false);
     const old = this.world;
     this.world = null;
     this.sim = null;
@@ -237,6 +271,12 @@ export class GameApp {
     this.hooks.playable = false;
     this.views.character?.root.removeFromParent();
     this.views.effects?.root.removeFromParent();
+    this.modesView?.root.removeFromParent();
+    this.modesView?.dispose();
+    this.modesView = null;
+    this.mode = this.freeSwing = null;
+    this.content = null;
+    this.ui.challenges.set([]);
     old?.dispose();
     this.ui.loader.show('Shaping a new planet');
     await this.load(seed);
@@ -281,28 +321,33 @@ export class GameApp {
         if (this.ui.screen !== 'menu') this.ui.show('menu');
         audio?.setScene('menu');
         this.orbitMeasureIn = 0;
-        // The markers would be drawn their full size from orbit.
-        if (this.views.effects) this.views.effects.root.visible = false;
+        // The markers and the sparks would be drawn their full size from orbit.
+        this.showPlayViews(false);
         break;
       case 'dive':
         this.ui.show('none');
         audio?.setScene('play');
         break;
       case 'play':
-        if (this.views.effects) this.views.effects.root.visible = true;
+        this.showPlayViews(true);
         if (this.ui.screen !== 'play') this.ui.show('play');
-        audio?.setScene('play');
-        if (from === 'dive' && !this.settings.tutorialDone && this.sim) {
+        audio?.setScene(this.mode instanceof ChallengeMode ? 'challenge' : 'play');
+        if (from === 'dive' && !this.settings.tutorialDone && this.sim && this.mode instanceof FreeSwingMode) {
           const sim = this.sim;
           this.ui.tutorial.start(standardTutorial({ snapshot: () => sim.current, held: (h) => this.input.isDown(h) }));
+          this.tutorialTurn = this.content?.tutorial.turnSpot != null;
         }
         break;
       case 'pause':
         audio?.setScene('pause');
         break;
+      case 'results':
+        audio?.setScene('results');
+        break;
     }
   }
 
+  /** Play (or Continue) on the menu: Free Swing. */
   play(): void {
     if (this.state !== 'menu') return;
     // Inside the Play button's click: a gesture iOS accepts for starting audio.
@@ -313,12 +358,45 @@ export class GameApp {
       this.ui.loader.show('Raising the city');
       return;
     }
+    if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
     this.startDive();
+  }
+
+  /**
+   * A challenge from the list (dive to its start), or Retry and Next on the results screen (straight
+   * to its start). The interface has already switched to the HUD.
+   */
+  startChallenge(id: string): void {
+    const content = this.content;
+    const challenge = content ? createChallenge(id, content, this.ui.progress.get()) : null;
+    if (!challenge || !this.sim) {
+      this.ui.toast('That challenge is not ready yet.');
+      if (this.state === 'menu' || !this.sim) this.ui.show('menu');
+      return;
+    }
+    void this.views.audio?.unlock();
+    this.ui.tutorial.stop();
+    this.setMode(challenge);
+    if (this.state === 'menu') this.startDive();
+    else {
+      this.input.poll();
+      this.enter('play');
+    }
+  }
+
+  /** Run `mode`: its view, its start (the hero is put there) and the sun for it. */
+  private setMode(mode: Mode): void {
+    this.mode = mode;
+    this.modesView?.setMode(mode);
+    this.hudInfo.mode = mode.status.mode;
+    this.tutorialTurn = false;
+    const start = mode.start();
+    this.sim?.teleport(start.position, start.heading);
+    this.world?.setStart(start.position);
   }
 
   private startDive(): void {
     if (!this.sim) return;
-    this.sim.reset();
     this.diveFrom.position.copy(this.pose.position);
     this.diveFrom.target.copy(this.pose.target);
     this.diveFrom.up.copy(this.pose.up);
@@ -342,19 +420,51 @@ export class GameApp {
   }
 
   quit(uiDone = false): void {
-    if (!this.sim || (this.state !== 'pause' && this.state !== 'play' && this.state !== 'dive')) return;
+    if (!this.sim || (this.state !== 'pause' && this.state !== 'play' && this.state !== 'dive' && this.state !== 'results')) return;
     this.ui.tutorial.stop();
-    this.sim.reset();
+    this.cutThen = null;
+    this.renderer.domElement.style.opacity = '';
+    // Free Swing carries on from where the hero is: the menu offers Continue. After a challenge (or
+    // a quit during the dive) the next Play starts Free Swing at its start.
+    const carryOn = this.mode !== null && this.mode === this.freeSwing && this.state !== 'dive';
+    if (!carryOn) {
+      if (this.freeSwing) this.setMode(this.freeSwing);
+      else this.sim.reset();
+    }
+    this.ui.menu.setContinue(carryOn);
     if (!uiDone) this.ui.show('menu');
     this.enter('menu');
   }
 
+  /** Pause → Restart: the mode's start again (a challenge's clock and rings reset). */
   restart(): void {
-    if (!this.sim) return;
-    this.sim.reset();
+    if (!this.sim || !this.mode) return;
+    this.setMode(this.mode);
     this.input.poll();
     if (this.ui.screen !== 'play') this.ui.show('play');
     this.enter('play');
+  }
+
+  /**
+   * Settings → Reset progress (the interface has cleared the medals, times and sparks): this
+   * planet's sparks come back. A Free Swing in progress carries on from where the hero is.
+   */
+  private resetProgress(): void {
+    const content = this.content;
+    const playable = this.playable;
+    if (!content || !playable) return;
+    const running = this.mode === this.freeSwing;
+    this.freeSwing = createFreeSwing(content, this.ui.progress.get(), { spawn: playable.spawn });
+    if (running) {
+      this.mode = this.freeSwing;
+      this.modesView?.setMode(this.freeSwing);
+    }
+  }
+
+  /** The effects' markers and the modes' sparks and rings: shown in play, hidden from orbit. */
+  private showPlayViews(on: boolean): void {
+    if (this.views.effects) this.views.effects.root.visible = on;
+    if (this.modesView) this.modesView.root.visible = on;
   }
 
   private applySettings(s: Settings): void {
@@ -391,6 +501,8 @@ export class GameApp {
     this.stateTime += dt;
     const { world, sim } = this;
     if (!world || this.contextLost) return;
+    // A cut's move happens once the picture is dark, whatever the state is by then.
+    if (this.cutThen && this.time >= this.cutAt) this.finishCut();
     const prof = this.profile;
     this.renderer.info.reset();
     let t1 = t0;
@@ -412,8 +524,8 @@ export class GameApp {
       world.applyCamera(this.camera, this.pose, e < 0.75 ? 'orbit' : 'street');
       t1 = performance.now();
       this.poseHero(sim, dt, 1);
-      // The markers would be drawn their full size from orbit: show the effects for the landing only.
-      if (this.views.effects) this.views.effects.root.visible = e > 0.85;
+      // The markers and sparks would be drawn their full size from orbit: shown for the landing only.
+      this.showPlayViews(e > 0.85);
       this.poseEffects(sim, dt, 1);
       t2 = performance.now();
       world.update(dt, this.camera, this.pose, e > 0.5 ? sim.current.position : null);
@@ -426,6 +538,7 @@ export class GameApp {
         for (const e of input.events) if (e.kind === 'press') this.ui.hud.press(e.hand);
         sim.advance(input, dt, now);
         this.dispatch(sim.events);
+        this.runMode(sim, dt);
       }
       t1 = performance.now();
       const vdt = this.state === 'play' ? dt : 0;
@@ -436,22 +549,26 @@ export class GameApp {
       t2 = performance.now();
       world.update(dt, this.camera, this.pose, sim.current.position);
     } else {
-      // Paused: the world holds still under the pause screen.
+      // Paused, or a challenge's results: the world holds still under the screen.
       const input = this.input.poll();
-      if (input.pause && !this.ui.rotate.blocked && this.ui.screen === 'pause') this.resume();
+      if (this.state === 'pause' && input.pause && !this.ui.rotate.blocked && this.ui.screen === 'pause') this.resume();
       t1 = performance.now();
       this.poseHero(sim, 0, sim.alpha);
       this.poseEffects(sim, 0, sim.alpha);
       t2 = performance.now();
       world.update(0, this.camera, this.pose, sim.current.position);
     }
+    this.modesView?.update(this.state === 'play' || this.state === 'dive' ? dt : 0);
     const t3 = performance.now();
 
     if (this.views.audio) {
       this.updateListener(world, sim, dt);
       this.views.audio.update(dt, this.listener);
     }
-    if (sim && (this.state === 'play' || this.state === 'pause')) this.ui.update(this.state === 'play' ? dt : 0, sim.current, this.hudInfo);
+    if (sim && (this.state === 'play' || this.state === 'pause' || this.state === 'results')) {
+      this.syncHud(sim);
+      this.ui.update(this.state === 'play' ? dt : 0, sim.current, this.hudInfo);
+    }
     const t4 = performance.now();
     world.render(this.renderer, this.camera, dt);
     const t5 = performance.now();
@@ -494,6 +611,86 @@ export class GameApp {
       if (e.type === 'nearMiss') this.wallProximity = Math.max(this.wallProximity, 1 - e.distance / 2);
       if (this.eventLog.length < 4000) this.eventLog.push(e);
     }
+  }
+
+  /**
+   * The running mode after the simulation's steps: sparks, rings, the clock. Its events go where the
+   * simulation's go, and to the modes' view; a spark is saved as it is collected, and a challenge's
+   * end opens its results (the interface records the time, medal and unlocks).
+   */
+  private runMode(sim: SimRuntime, dt: number): void {
+    const mode = this.mode;
+    if (!mode) return;
+    const out = this.modeEvents;
+    out.length = 0;
+    mode.update(dt, sim.current, sim.events, out);
+    this.dispatch(out);
+    for (const e of out) {
+      this.modesView?.onEvent(e);
+      if (e.type === 'collect' && this.content) {
+        if (collectSpark(this.ui.progress.get(), this.content.seed, e.id)) this.ui.progress.save();
+      } else if (e.type === 'challengeEnd') {
+        this.ui.results.finish(e.id, e.time);
+        this.enter('results');
+      }
+    }
+    // The tutorial's last step (hold a side to turn) works only where nothing is in reach: cut there.
+    if (this.tutorialTurn && this.ui.tutorial.step === 'turn' && this.ui.tutorial.phase === 'prompt') {
+      this.tutorialTurn = false;
+      const spot = this.content?.tutorial.turnSpot;
+      if (spot) this.cut(() => this.sim?.teleport(spot.position, spot.heading));
+    }
+  }
+
+  /** Fade the picture out, do `then` (a move), fade back in. */
+  private cut(then: () => void): void {
+    const style = this.renderer.domElement.style;
+    style.transition = `opacity ${CUT_OUT}s ease-in`;
+    style.opacity = '0';
+    this.cutAt = this.time + CUT_OUT;
+    this.cutThen = then;
+  }
+
+  private finishCut(): void {
+    const then = this.cutThen;
+    this.cutThen = null;
+    then?.();
+    const style = this.renderer.domElement.style;
+    style.transition = `opacity ${CUT_IN}s ease-out`;
+    style.opacity = '1';
+  }
+
+  /** The HUD's mode read-outs from the running mode, and the objective's place on the screen. */
+  private syncHud(sim: SimRuntime): void {
+    const info = this.hudInfo;
+    const st = this.mode?.status;
+    if (!st) return;
+    info.mode = st.mode;
+    if (st.sparks) {
+      info.sparks = st.sparks.count;
+      info.sparksTotal = st.sparks.total;
+    }
+    info.time = st.timer ?? 0;
+    // Rings passed, or any other count toward the goal (the Lap's gates).
+    const count = st.rings ?? (st.progress ? { passed: st.progress.value, total: st.progress.total } : null);
+    info.rings = count?.passed ?? 0;
+    info.ringsTotal = count?.total ?? 0;
+    // The arrow points at a challenge's next ring or goal; Free Swing's nearest spark is left out.
+    const t = info.target;
+    const o = st.mode === 'challenge' ? st.objective : null;
+    if (!o || !this.world || this.state !== 'play') {
+      t.show = false;
+      return;
+    }
+    const p = sim.current.position;
+    t.distance = Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z);
+    const v = this.objective.set(o.x, o.y, o.z).applyMatrix4(this.world.gameGroup.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
+    // In front of the camera it looks down −z; a point behind projects mirrored (the HUD flips it back).
+    t.behind = v.z > 0;
+    v.applyMatrix4(this.camera.projectionMatrix);
+    t.x = ((v.x + 1) / 2) * this.container.clientWidth;
+    t.y = ((1 - v.y) / 2) * this.container.clientHeight;
+    t.show = true;
   }
 
   private updateListener(world: WorldRuntime, sim: SimRuntime | null, dt: number): void {
@@ -578,6 +775,23 @@ export class GameApp {
     h.release = (hand: Hand) => this.input.release(hand);
     h.snapshot = () => (this.sim ? structuredClone(this.sim.current) : null);
     h.gameTime = () => this.sim?.time ?? 0;
+    h.challenge = (id: string) => this.startChallenge(id);
+    h.mode = () => {
+      const m = this.mode;
+      if (!m) return null;
+      return { id: m instanceof ChallengeMode ? m.id : 'free', phase: m instanceof ChallengeMode ? m.phase : null, status: structuredClone(m.status) };
+    };
+    h.content = () => {
+      const c = this.content;
+      if (!c) return null;
+      return {
+        seed: c.seed,
+        sparks: c.sparks.length,
+        challenges: challengesFor(c).map((d) => d.id),
+        turnSpot: c.tutorial.turnSpot !== null,
+        saved: (this.ui.progress.get().sparks[String(c.seed)] ?? []).length,
+      };
+    };
     /** Seconds the app has run, whatever the state (game time: slows with long frames). */
     h.clock = () => this.time;
     // For probing from the harness (draw-call breakdowns and the like): not part of any API.
