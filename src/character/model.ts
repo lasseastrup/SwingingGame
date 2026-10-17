@@ -541,7 +541,9 @@ export function buildHeroMeshes(parent: THREE.Object3D): HeroMeshes {
   for (const m of [suit, trim]) {
     m.name = m === suit ? 'hero-suit' : 'hero-trim';
     m.frustumCulled = false;
-    m.castShadow = true;
+    // The trim (lenses, chevron, buckle) lies on the suit's surface: its shadow would add a draw
+    // call to every shadow pass and nothing to the shadow.
+    m.castShadow = m === suit;
     m.bind(skeleton, new THREE.Matrix4());
     parent.add(m);
   }

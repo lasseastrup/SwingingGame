@@ -49,10 +49,10 @@
  *   chunks. Lines, markers and effects are unlit `ShaderMaterial`s; they output linear colour
  *   through `colorspace_fragment` and are not tone mapped.
  * - **Cost.** At most 7 draw calls in all (suit, trim, lines; markers, speed lines, trail and
- *   ring, particles), each skipped when empty; about 12k triangles; character + effects updates
- *   take about 0.15 ms of CPU per frame in Chromium (tests/character/perf.test.ts, and the
- *   `perf` hook of `?scene=character`). The hero meshes cast shadows and are never frustum
- *   culled (they are always in view).
+ *   ring, particles), each skipped when empty, plus one per shadow pass (only the suit casts);
+ *   about 12k triangles; character + effects updates take about 0.1–0.2 ms of CPU per frame in
+ *   Chromium and in Node (tests/character/perf.test.ts, and the `perf` hook of
+ *   `?scene=character`). The hero meshes are never frustum culled (they are always in view).
  *
  * ## Sandboxes and tests
  *
