@@ -29,6 +29,16 @@ Rules:
     `heightAt(x, y, z)`, the generator's height stack for one direction (same noise instances in
     the same order, craters, terraces, the mask). It equals the mesh's `data.x` at the vertices up
     to float32 rounding (tests/planet/terrain.test.ts); keep it in step with `generateTerrain`.
+  - **Props** (`planet/props.ts`). `placeProps(mesh, params, max, options)` takes `PropOptions`:
+    `scale` overrides `propScale(size)` (human-sized trees at the game's scale) and
+    `exclusionLatitude` keeps every prop out of the band `|latitude| < it`: the candidate pool is
+    filtered (a copy, the cached pool is shared), village sites whose fields would reach the band
+    are rejected, and so are house candidates in it. Without options the placement is unchanged.
+    `TriangleLocator`, `locatorFor`, `sampleAt` and `Sample` are exported for surface queries by
+    direction (the game's ground function).
+  - **Worker** (`planet/protocol.ts`, `planet/worker.ts`). A `GenRequest` may carry `props`
+    (params, budget, options): the worker places them on the mesh it just generated and returns
+    them with their time (`propsMs`), as transferables. `GeneratorClient` is unchanged.
 
 ## `src/vendor/roads`
 

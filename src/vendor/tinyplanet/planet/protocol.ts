@@ -1,5 +1,13 @@
 import type { MoonResult, TerrainResult } from './generator';
-import type { ShapeParams } from './params';
+import type { PlanetParams, ShapeParams } from './params';
+import type { PropOptions, PropPlacement } from './props';
+
+/** SWING: ask the worker to place props on the terrain it just generated. */
+export interface PropRequest {
+  params: PlanetParams;
+  maxInstances: number;
+  options?: PropOptions;
+}
 
 export interface GenRequest {
   id: number;
@@ -7,6 +15,8 @@ export interface GenRequest {
   terrain: boolean;
   moons: boolean;
   preview: boolean;
+  /** SWING: optional prop placement (needs `terrain`). */
+  props?: PropRequest;
 }
 
 export interface GenResponse {
@@ -17,4 +27,7 @@ export interface GenResponse {
   error?: string;
   terrain?: TerrainResult;
   moons?: MoonResult[];
+  /** SWING: prop placement and its share of `ms`. */
+  props?: PropPlacement;
+  propsMs?: number;
 }

@@ -67,7 +67,19 @@ type RGB = [number, number, number];
 
 const LAPSE = 0.45;
 
-interface Sample {
+/** SWING: game options for placeProps (plain data, so placement can run in the generator worker). */
+export interface PropOptions {
+  /** Height of a typical tree in planet radii, instead of propScale(p.size). */
+  scale?: number;
+  /**
+   * Keep everything out of a band round the planet's equator (+Y is north): no tree, rock, bush,
+   * house or village field where |latitude| < this (radians).
+   */
+  exclusionLatitude?: number;
+}
+
+// SWING: exported for surface queries by direction (the game's ground function).
+export interface Sample {
   /** surface point */
   x: number;
   y: number;
@@ -112,7 +124,7 @@ const FACES: ReadonlyArray<readonly [axis: number, sign: number, u: number, v: n
  * cube-map grid; a triangle goes into every face whose hemisphere holds all its vertices,
  * so a lookup only has to test one cell.
  */
-class TriangleLocator {
+export class TriangleLocator { // SWING: exported
   private readonly m: SurfaceMesh;
   private readonly n: number;
   private readonly start: Uint32Array;
@@ -229,7 +241,7 @@ function triangleCount(m: SurfaceMesh): number {
 
 const locators = new WeakMap<Float32Array, TriangleLocator>();
 
-function locatorFor(m: SurfaceMesh): TriangleLocator {
+export function locatorFor(m: SurfaceMesh): TriangleLocator { // SWING: exported
   let loc = locators.get(m.positions);
   if (!loc) {
     loc = new TriangleLocator(m);
@@ -239,7 +251,7 @@ function locatorFor(m: SurfaceMesh): TriangleLocator {
 }
 
 /** Surface sample under a direction (unit vector), or null if the ray missed (never on a closed mesh). */
-function sampleAt(m: SurfaceMesh, loc: TriangleLocator, dx: number, dy: number, dz: number): Sample | null {
+export function sampleAt(m: SurfaceMesh, loc: TriangleLocator, dx: number, dy: number, dz: number): Sample | null { // SWING: exported
   if (!loc.locate(dx, dy, dz)) return null;
   const { ia, ib, ic, wa, wb, wc } = loc;
   const P = m.positions;
@@ -522,7 +534,7 @@ const CHAPEL_WALL = hexToLinear('#ece8df');
  * Place props on a terrain mesh.
  * @param maxInstances total budget across all prop kinds (quality dependent)
  */
-export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: number): PropPlacement {
+export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: number, opts: PropOptions = {}): PropPlacement {
   const builders = new Map<PropKind, SetBuilder>(PROP_KINDS.map((k) => [k, new SetBuilder(k)]));
   const villages: Sample[] = [];
   const result = (radius = 0): PropPlacement => ({
@@ -532,10 +544,14 @@ export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: num
   if (p.trees + p.rocks + p.houses <= 0.001 || mesh.positions.length === 0) return result();
 
   const hasOcean = p.liquid !== 'none';
-  const scale = propScale(p.size);
+  const scale = opts.scale ?? propScale(p.size); // SWING: prop scale override
   // Enough candidates to fill dense forests at this prop size.
   const poolSize = Math.min(42000, Math.max(3000, Math.round((4 * Math.PI * 1.3) / (scale * scale))));
-  const pool = samplePool(mesh, p, poolSize);
+  // SWING: nothing in the excluded band. Filter a copy: the cached pool is shared between calls.
+  const minAbsY = Math.sin(opts.exclusionLatitude ?? 0);
+  const excluded = (s: Sample) => Math.abs(s.ry) < minAbsY;
+  const allSamples = samplePool(mesh, p, poolSize);
+  const pool = minAbsY > 0 ? allSamples.filter((s) => !excluded(s)) : allSamples;
   for (const s of pool) derive(s, p, hasOcean);
 
   const colors = {
@@ -560,6 +576,8 @@ export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: num
     for (const s of pool) {
       if (villages.length >= wanted) break;
       if (!isLand(s, 0.03) || s.slope > 0.1 || s.rock > 0.35 || s.elev > 0.45) continue;
+      // SWING: the village's fields (out to about 1.75 × its radius) stay clear of the excluded band.
+      if (minAbsY > 0 && Math.asin(Math.min(1, Math.abs(s.ry))) - villageR * 1.75 < (opts.exclusionLatitude ?? 0)) continue;
       if (villages.some((v) => dist2(v, s) < (villageR * 3.2) ** 2)) continue;
       villages.push(s);
     }
@@ -598,6 +616,7 @@ export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: num
       for (const { s, d } of cands) {
         if (placed >= target || budget <= 0) break;
         if (!isLand(s, 0.025) || s.slope > 0.16 || s.rock > 0.5) continue;
+        if (excluded(s)) continue; // SWING: belt exclusion
         const r = new Rng(s.seed);
         // Town houses near the square, long houses and cottages further out.
         const pick = r.next();
