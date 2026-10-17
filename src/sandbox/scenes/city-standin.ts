@@ -3,7 +3,9 @@
  * placed on the 700 m ground, with the LOD system running as in the game.
  *
  *   &view=orbit|100|street|needle   the opening camera (default 100)
- *   &worker=0                       build on the main thread instead of the buildings worker
+ *   &worker=0                       build on the main thread instead of the buildings workers
+ *   &workers=n                      how many workers share the city (default 1)
+ *   &lots=1300                      split the widest lots until there are this many (the game's city size)
  *   &detail=1                       full detail (LOD0) for the nearest buildings, as on High quality
  *
  * Hooks: view(name), stats(), settled(), fly(seconds, speed m/s, height m): moves the camera down the central
@@ -15,15 +17,17 @@ import { StandInLights } from '../../render/litMaterial';
 import { CIRCUMFERENCE } from '../../world/chart';
 import { STANDIN_STREET_COUNT, buildPlaceholderWorld } from '../../world/placeholder';
 import { generateCityBuildings } from '../../world/buildings/city';
-import { chartPoint, standInWithLandmarks, sunAt, upAt } from '../../world/buildings/sandbox';
+import { chartPoint, densify, standInWithLandmarks, sunAt, upAt } from '../../world/buildings/sandbox';
 
 const SPACING = CIRCUMFERENCE / STANDIN_STREET_COUNT;
 
 export default async function cityStandin(ctx: SandboxContext): Promise<void> {
-  const layout = standInWithLandmarks(Number(ctx.params.get('seed') ?? 1));
+  const base = standInWithLandmarks(Number(ctx.params.get('seed') ?? 1));
+  const layout = ctx.params.has('lots') ? densify(base, Number(ctx.params.get('lots'))) : base;
   const t0 = performance.now();
   const city = await generateCityBuildings(layout, {
     worker: ctx.params.get('worker') !== '0',
+    workers: ctx.params.has('workers') ? Number(ctx.params.get('workers')) : undefined,
     lod: { detailPx: ctx.params.get('detail') === '1' ? 24 : Infinity, renderer: ctx.renderer },
   });
   const genMs = performance.now() - t0;
@@ -48,7 +52,7 @@ export default async function cityStandin(ctx: SandboxContext): Promise<void> {
   };
   const views: Record<string, () => void> = {
     orbit: () => {
-      ctx.lookAt([2300, 1300, 1700], [0, 0, 0], [0, 1, 0]);
+      ctx.lookAt([1500, 700, 1250], [0, 0, 0], [0, 1, 0]);
       lights.setSun(new THREE.Vector3(0.75, 0.5, 0.45));
     },
     100: () => look([xs - 120, 100, 2], [xs + 300, 40, 0]),
@@ -135,6 +139,8 @@ export default async function cityStandin(ctx: SandboxContext): Promise<void> {
   ctx.ready({
     genMs: Math.round(genMs),
     workerMs: Math.round(city.stats.ms),
+    workers: city.stats.workers,
+    perWorkerMs: city.stats.workerMs.map(Math.round),
     streamMs: Math.round(performance.now() - t1),
     buildings: city.records.length,
     massingTris: tris,

@@ -53,11 +53,19 @@ Rules:
     and pass none), `state.seq` and `state.buildings` (the stress-test city);
   - polygon-clipping is imported as a module; the page loaded it as a UMD global
     (`globalThis.polygonClipping`, five places);
-  - polygon-clipping 0.15.7 throws on some exact contacts ("Unable to complete output ring", "Unable to find
-    segment"), mostly where a gable's ridge end lies on the roof outline its face is clipped to (8 of 728 roof
-    clips on the stand-in city); the page then kept the face unclipped and left the gable end open. The module
-    the generator calls retries a failed operation with the other polygons nudged by 0.1–10 µm. Operations that
-    succeed are untouched, so the golden tests still pass. Upstream has the same bug;
+  - polygon-clipping is wrapped (module header, `clipStats` counts what happened):
+    - 0.15.7 throws on some exact contacts ("Unable to complete output ring", "Unable to find segment"),
+      mostly where a gable's ridge end lies on the roof outline its face is clipped to (8 of 728 roof clips
+      on the stand-in city). The page then kept the face unclipped and left the gable end open. A failed
+      operation is retried with the other polygons nudged by 0.1–10 µm.
+    - The common cases are answered directly, as polygon-clipping would answer them: two convex rings
+      (Sutherland–Hodgman), one ring strictly inside another (a setback over the storey below), a ring inside
+      a convex one. Closed rings, outer counter-clockwise, holes clockwise, collinear points dropped. Two
+      thirds of the generator's polygon operations on the stand-in city take this path; the golden tests
+      pass unchanged, triangle counts included. Upstream has the same throwing bug;
+  - `escapesAt(b, k)`: the fire escapes `detailsAt(b, k)` returns, in its order and form, without resolving
+    the style's rule details (AC units and vents lay out every edge's openings and hash each one). LOD2 uses it
+    for its escape platforms (one place in `buildLOD2`);
   - LOD0 uses the lean geometry builder (`new GB(tag, true)`): no per-vertex cutaway data;
   - `host.flatShell` (off by default, so the golden tests see Storey's own LOD1): the Unity port's lean LOD1
     (`Runtime/Generate/Lod1.cs`): a storey's wall is cut for its doors only, and each plain window is a pane

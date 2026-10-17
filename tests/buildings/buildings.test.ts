@@ -333,3 +333,49 @@ function mulberry(seed: number): () => number {
   };
 }
 
+
+describe('several workers', () => {
+  it('builds the same city in shares as whole', async () => {
+    const { shares, mergeCityData } = await import('../../src/world/buildings/city');
+    const lots = layout.lots.filter((_, i) => i % 3 === 0);
+    const whole = buildCityData({ lots }).data;
+    const groups = shares(lots, 3);
+    expect(groups.flat().sort((a, b) => a - b)).toEqual(lots.map((_, i) => i));
+    const limit = Math.floor(16384 / groups.length);
+    const parts = groups.map((g, w) => buildCityData({ lots: g.map((i) => lots[i]) }, { indices: g, slotBase: w * limit, slotLimit: limit }).data);
+    const merged = mergeCityData(parts, lots.length);
+    expect(merged.records.length).toBe(whole.records.length);
+    // Per building: the same massing vertices, each drawing from a parameter row with the same contents.
+    const perBuilding = (d: CityData) => {
+      const m = new Map<number, string[]>();
+      for (const c of d.cells) {
+        for (let v = 0; v < c.tag.length; v++) {
+          const b = c.tag[v] % 65536;
+          const p = [0, 1, 2].map((k) => (c.pos[v * 3 + k] + c.origin[k]).toFixed(2)).join(',');
+          const row = Array.from(d.params.subarray(c.slot[v] * 32, c.slot[v] * 32 + 24), (x) => x.toFixed(4)).join(',');
+          (m.get(b) ?? m.set(b, []).get(b)!).push(`${p}|${row}`);
+        }
+      }
+      for (const l of m.values()) l.sort();
+      return m;
+    };
+    const A = perBuilding(whole);
+    const B = perBuilding(merged);
+    expect(B.size).toBe(A.size);
+    for (const [b, list] of A) expect(B.get(b), `building ${b}`).toEqual(list);
+    for (const r of whole.records) {
+      const q = merged.records[r.index];
+      expect(q.matrix).toEqual(r.matrix);
+      expect(q.bounds).toEqual(r.bounds);
+      expect(merged.cells[q.cell].members).toContain(r.index);
+    }
+    expect(merged.colliders.index.length).toBe(whole.colliders.index.length);
+    expect(merged.anchors.length).toBe(whole.anchors.length);
+    const key = (a: Float32Array) => {
+      const out: string[] = [];
+      for (let i = 0; i < a.length; i += 8) out.push(Array.from(a.subarray(i, i + 8), (x) => x.toFixed(3)).join(','));
+      return out.sort();
+    };
+    expect(key(merged.anchors)).toEqual(key(whole.anchors));
+  }, 60_000);
+});

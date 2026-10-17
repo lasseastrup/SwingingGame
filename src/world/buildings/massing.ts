@@ -426,14 +426,14 @@ export function buildCityData(layout: Pick<CityLayout, 'lots'>, opts: CityBuildO
   const geos = plans.map((p, i) => buildingGeometry(p, opts.indices ? opts.indices[i] : i));
   if (params.next > params.slots) throw new Error(`buildings: parameter table overflow (${params.next - slotBase} slots of ${params.slots - slotBase})`);
 
-  // Cells.
+  // Cells (members kept as positions in `geos`: a share's records carry their index in the whole city).
   const byKey = new Map<string, number[]>();
-  for (const g of geos) {
+  geos.forEach((g, i) => {
     const k = cellKeyOf(g.record.cx, g.record.cz);
     let list = byKey.get(k);
     if (!list) byKey.set(k, (list = []));
-    list.push(g.record.index);
-  }
+    list.push(i);
+  });
   const cells: CellData[] = [];
   for (const [key, members] of byKey) {
     const [kx, kz] = key.split(',').map(Number);

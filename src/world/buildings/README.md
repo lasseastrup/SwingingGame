@@ -25,7 +25,8 @@ city.lod.update(camera, renderer.getDrawingBufferSize(v).y);
 ```
 
 `generateCityBuildings(layout, opts?) → Promise<CityBuildings>` builds every lot's massing, collider and anchors in
-the **buildings worker** (`worker.ts`) and returns:
+the **buildings worker** (`worker.ts`; `workers: n` shares whole cells among n workers, each then building its
+own buildings' shells) and returns:
 
 | Field | What |
 | --- | --- |
@@ -97,14 +98,31 @@ standing along the local up. `sink` lowers it so its front door meets the curved
 storey's outer wall line down to `sagitta(half-diagonal) + 0.3 m` below the origin, below the ground under
 every corner, drawn with the massing in the plinth's colour at every LOD.
 
+## Measured (stand-in layout, Chromium, production build)
+
+On the shared 4-core build machine (Xeon 2.1 GHz, load average 15–24 from the other workstreams, so every
+time below is inflated by contention; nothing here has run on a phone):
+
+| | |
+| --- | --- |
+| 1,300 buildings (`?scene=city-standin&lots=1300`): massings, colliders, anchors | 1.0–1.15 s in one worker, 1.3 s wall with start-up and transfer; 1.9 s CPU cold in Node |
+| 592 buildings (the stand-in as it is) | 0.8–1.5 s in one worker |
+| Massing | 69 triangles a building on average (p50 46, p95 96; a lattice crane 1,852); 177k vertices, 8.4 MB for 1,300 |
+| Colliders, anchors | 77k triangles, 3.8 MB; 7,063 anchors |
+| Shells (flat), per building | downtown 2.8k triangles (max 4.0k), midtown 2.0k, residential 1.5k, Old Town 1.0k, harbour 0.4k; 1–22 ms in the worker (downtown towers most) |
+| Shells (cut, Storey's LOD1) / full detail | downtown 15k / 41k, midtown 9k / 23k, residential 6k / 15k, Old Town 3k / 9k |
+| Street level, downtown | 17 shells + 17 cells: 63k triangles, about 35 draws |
+| Streaming at 30 m/s along an avenue | frames that make and upload a shell: 1.3 ms median, 2.3 ms max; other frames 0.1 ms median |
+
 ## Sandboxes
 
 - `?scene=buildings&district=downtown|midtown|oldtown|harbour|residential|landmarks&lod=0|1|2&view=corner|street|top|close|far|needle|crane|tower`
-- `?scene=city-standin&view=orbit|100|street|needle` with a `fly(seconds, speed, height)` hook that measures streaming.
+- `?scene=city-standin&view=orbit|100|street|needle&lots=1300&workers=n` with a `fly(seconds, speed, height)` hook
+  that measures streaming.
 
 ## Files
 
 `lot.ts` lots to buildings · `districts.ts` recipes and palettes · `landmarks.ts` spire, water tower, crane ·
 `massing.ts` placement, skirts, cells, colliders, anchors · `material.ts` · `shell.ts` LOD1/LOD0 packing ·
 `lod.ts` LOD manager · `worker.ts` · `city.ts` the entry point · `mesh.ts`, `polygon.ts` helpers ·
-`sandbox.ts` helpers for the scenes.
+`sandbox.ts` helpers for the scenes (`standInWithLandmarks`, `densify`) · `index.ts` the public exports.

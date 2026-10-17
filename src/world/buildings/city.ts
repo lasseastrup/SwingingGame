@@ -2,18 +2,25 @@
  * The city's buildings, ready for the app shell (DESIGN §15.4 step 3, §15.7). See README.md for the API.
  */
 import * as THREE from 'three';
-import type { CityLayout } from '../../contracts/city';
+import type { CityLayout, Lot } from '../../contracts/city';
 import type { AnchorFeature } from '../../contracts/world';
 import { BuildingLod, type BuildingLodOptions, type ShellSource } from './lod';
 import { BuildingTextures, createMassingMaterial } from './material';
-import { buildCityData, unpackAnchors, type BuildingRecord, type CityData } from './massing';
+import { buildCityData, cellKeyOf, unpackAnchors, type BuildingRecord, type CityData } from './massing';
+import { areaCentroid } from './polygon';
 import type { LotPlan } from './lot';
 import { shellJob, type ShellArrays } from './shell';
 import type { ToWorker } from './worker';
 
 export interface CityBuildingsOptions {
-  /** Build in the buildings worker. Default: whenever Workers exist. */
+  /** Build in workers. Default: whenever Workers exist. */
   worker?: boolean;
+  /**
+   * How many workers share the city (each takes whole 128 m cells, and later builds its buildings' shells).
+   * Default 1: on the shared 4-core build machine a second worker was slower (each pays its own JIT warm-up);
+   * worth measuring on a phone, where cores are idle while the menu shows.
+   */
+  workers?: number;
   lod?: BuildingLodOptions;
 }
 
@@ -28,46 +35,150 @@ export interface CityBuildings {
   records: BuildingRecord[];
   lod: BuildingLod;
   textures: BuildingTextures;
-  stats: CityData['stats'] & { wallMs: number; inWorker: boolean };
+  /** `ms`: the slowest worker's own time; `wallMs`: from the call to the result, workers' start-up included. */
+  stats: CityData['stats'] & { wallMs: number; inWorker: boolean; workers: number; workerMs: number[] };
   dispose(): void;
 }
 
 /**
  * Generate every lot's building: massings merged per cell, colliders and anchors, with a LOD manager that
- * streams shells in from the same worker. Call `lod.update(camera, drawingBufferHeight)` every frame.
+ * streams shells in from the same workers. Call `lod.update(camera, drawingBufferHeight)` every frame.
  */
 export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, opts: CityBuildingsOptions = {}): Promise<CityBuildings> {
   const t0 = performance.now();
   const useWorker = opts.worker ?? typeof Worker !== 'undefined';
-  let data: CityData;
-  let source: ShellSource;
-  if (useWorker) {
-    const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'buildings' });
-    data = await new Promise<CityData>((resolve, reject) => {
-      worker.onmessage = (e) => {
-        if (e.data.type === 'city') resolve(e.data.data);
-        else if (e.data.type === 'error') reject(new Error(e.data.message));
-      };
-      worker.onerror = (e) => reject(new Error(e.message));
-      worker.postMessage({ type: 'city', lots: layout.lots } satisfies ToWorker);
-    });
-    source = new WorkerShellSource(worker);
-  } else {
+  if (!useWorker) {
     const r = buildCityData(layout);
-    data = r.data;
-    source = new InlineShellSource(r.plans);
+    return assemble(r.data, new InlineShellSource(r.plans), opts, performance.now() - t0, false, [r.data.stats.ms]);
   }
-  return assemble(data, source, opts, performance.now() - t0, useWorker);
+  const n = Math.max(1, Math.min(opts.workers ?? 1, layout.lots.length || 1));
+  const groups = shares(layout.lots, n);
+  const slotLimit = Math.floor(16384 / groups.length);
+  const workers = groups.map(() => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'buildings' }));
+  const owner = new Uint8Array(layout.lots.length);
+  groups.forEach((g, w) => g.forEach((i) => (owner[i] = w)));
+  let parts: CityData[];
+  try {
+    parts = await Promise.all(
+      workers.map(
+        (worker, w) =>
+          new Promise<CityData>((resolve, reject) => {
+            worker.onmessage = (e) => {
+              if (e.data.type === 'city') resolve(e.data.data);
+              else if (e.data.type === 'error') reject(new Error(e.data.message));
+            };
+            worker.onerror = (e) => reject(new Error(e.message));
+            const indices = groups[w];
+            worker.postMessage({
+              type: 'city',
+              lots: indices.map((i) => layout.lots[i]),
+              indices,
+              slotBase: w * slotLimit,
+              slotLimit,
+            } satisfies ToWorker);
+          }),
+      ),
+    );
+  } catch (err) {
+    for (const w of workers) w.terminate();
+    throw err;
+  }
+  const data = mergeCityData(parts, layout.lots.length);
+  return assemble(data, new WorkerShellSource(workers, owner), opts, performance.now() - t0, true, parts.map((p) => p.stats.ms));
+}
+
+/**
+ * The lots shared out among `n` workers: whole cells (so each worker's cells are complete), the costliest
+ * first to whichever worker has least so far. A lot's cost is roughly its storeys and its landmark.
+ */
+export function shares(lots: readonly Lot[], n: number): number[][] {
+  const byCell = new Map<string, number[]>();
+  lots.forEach((lot, i) => {
+    const [cx, cz] = areaCentroid(lot.outline);
+    const k = cellKeyOf(cx, cz);
+    let list = byCell.get(k);
+    if (!list) byCell.set(k, (list = []));
+    list.push(i);
+  });
+  const cost = (i: number) => 4 + (lots[i].storeys[0] + lots[i].storeys[1]) / 2 + (lots[i].landmark ? 20 : 0);
+  const cells = [...byCell.values()].map((m) => ({ m, c: m.reduce((s, i) => s + cost(i), 0) })).sort((a, b) => b.c - a.c);
+  const out: number[][] = Array.from({ length: n }, () => []);
+  const load = new Array(n).fill(0);
+  for (const { m, c } of cells) {
+    let w = 0;
+    for (let j = 1; j < n; j++) if (load[j] < load[w]) w = j;
+    out[w].push(...m);
+    load[w] += c;
+  }
+  for (const g of out) g.sort((a, b) => a - b);
+  return out.filter((g) => g.length);
+}
+
+/** The shares' results as one city: records by index, cells and colliders end to end, one parameter table. */
+export function mergeCityData(parts: CityData[], total: number): CityData {
+  if (parts.length === 1) return parts[0];
+  const records: BuildingRecord[] = new Array(total);
+  const cells: CityData['cells'] = [];
+  for (const p of parts) {
+    for (const r of p.records) records[r.index] = { ...r, cell: r.cell + cells.length };
+    cells.push(...p.cells);
+  }
+  const { paramWidth, paramRows } = parts[0];
+  const params = new Float32Array(paramWidth * paramRows * 4);
+  for (const p of parts) params.set(p.params.subarray(p.slotBase * 32, p.slotEnd * 32), p.slotBase * 32);
+  let nv = 0, ni = 0, na = 0;
+  for (const p of parts) {
+    nv += p.colliders.objectId.length;
+    ni += p.colliders.index.length;
+    na += p.anchors.length;
+  }
+  const position = new Float32Array(nv * 3);
+  const objectId = new Float32Array(nv);
+  const surface = new Float32Array(nv);
+  const index = new Uint32Array(ni);
+  const anchors = new Float32Array(na);
+  let v = 0, i = 0, a = 0;
+  for (const p of parts) {
+    const c = p.colliders;
+    position.set(c.position, v * 3);
+    objectId.set(c.objectId, v);
+    surface.set(c.surface, v);
+    for (let j = 0; j < c.index.length; j++) index[i + j] = c.index[j] + v;
+    anchors.set(p.anchors, a);
+    v += c.objectId.length;
+    i += c.index.length;
+    a += p.anchors.length;
+  }
+  const sum = (k: 'buildings' | 'massingTris' | 'colliderTris' | 'anchors' | 'cells') => parts.reduce((s, p) => s + p.stats[k], 0);
+  return {
+    records,
+    cells,
+    params,
+    paramWidth,
+    paramRows,
+    slotBase: 0,
+    slotEnd: Math.max(...parts.map((p) => p.slotEnd)),
+    colliders: { position, index, objectId, surface },
+    anchors,
+    stats: {
+      buildings: sum('buildings'),
+      massingTris: sum('massingTris'),
+      colliderTris: sum('colliderTris'),
+      anchors: sum('anchors'),
+      cells: sum('cells'),
+      ms: Math.max(...parts.map((p) => p.stats.ms)),
+    },
+  };
 }
 
 /** The same, synchronously on this thread (tests, tools): shells are built here too, a storey at a time. */
 export function generateCityBuildingsSync(layout: Pick<CityLayout, 'lots'>, opts: Omit<CityBuildingsOptions, 'worker'> = {}): CityBuildings {
   const t0 = performance.now();
   const r = buildCityData(layout);
-  return assemble(r.data, new InlineShellSource(r.plans), opts, performance.now() - t0, false);
+  return assemble(r.data, new InlineShellSource(r.plans), opts, performance.now() - t0, false, [r.data.stats.ms]);
 }
 
-function assemble(data: CityData, source: ShellSource, opts: CityBuildingsOptions, wallMs: number, inWorker: boolean): CityBuildings {
+function assemble(data: CityData, source: ShellSource, opts: CityBuildingsOptions, wallMs: number, inWorker: boolean, workerMs: number[]): CityBuildings {
   const group = new THREE.Group();
   group.name = 'city-buildings';
   const textures = new BuildingTextures(data.params, data.paramWidth, data.paramRows, data.records.length);
@@ -123,7 +234,7 @@ function assemble(data: CityData, source: ShellSource, opts: CityBuildingsOption
     records: data.records,
     lod,
     textures,
-    stats: { ...data.stats, wallMs, inWorker },
+    stats: { ...data.stats, wallMs, inWorker, workers: workerMs.length, workerMs },
     dispose() {
       lod.dispose();
       for (const c of cells) c.geometry.dispose();
@@ -134,24 +245,29 @@ function assemble(data: CityData, source: ShellSource, opts: CityBuildingsOption
   };
 }
 
-/** Shells from the buildings worker. */
+/** Shells from the buildings workers: each request goes to the worker that built (and keeps) that building. */
 class WorkerShellSource implements ShellSource {
   onShell: ShellSource['onShell'] = null;
-  constructor(private readonly worker: Worker) {
-    worker.onmessage = (e) => {
-      const m = e.data;
-      if (m.type === 'shell') this.onShell?.(m.shell as ShellArrays | null, m.index, m.lod);
-      else if (m.type === 'error') {
-        console.error(`buildings worker: ${m.message}`);
-        if (m.request) this.onShell?.(null, m.request.index, m.request.lod);
-      }
-    };
+  constructor(
+    private readonly workers: Worker[],
+    private readonly owner: Uint8Array,
+  ) {
+    for (const worker of workers) {
+      worker.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === 'shell') this.onShell?.(m.shell as ShellArrays | null, m.index, m.lod);
+        else if (m.type === 'error') {
+          console.error(`buildings worker: ${m.message}`);
+          if (m.request) this.onShell?.(null, m.request.index, m.request.lod);
+        }
+      };
+    }
   }
   request(index: number, lod: 0 | 1, flat: boolean): void {
-    this.worker.postMessage({ type: 'shell', index, lod, flat } satisfies ToWorker);
+    this.workers[this.owner[index]].postMessage({ type: 'shell', index, lod, flat } satisfies ToWorker);
   }
   dispose(): void {
-    this.worker.terminate();
+    for (const w of this.workers) w.terminate();
   }
 }
 

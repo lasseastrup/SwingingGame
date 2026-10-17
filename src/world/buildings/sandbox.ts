@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { CityLayout, Lot } from '../../contracts/city';
+import { mixSeed } from '../../core/rng';
 import { buildStandInLayout } from '../placeholder';
 import { chartToLocal, frameAt, newFrame } from '../chart';
 import type { StandInLights } from '../../render/litMaterial';
@@ -50,4 +51,35 @@ export function sunAt(lights: StandInLights, x: number, z: number, east = -0.45,
     f.east.z * east + f.up.z * up + f.south.z * south,
   );
   lights.setSun(d);
+}
+
+/**
+ * A denser stand-in: lots split across their street front (2 m apart, both halves keeping the front) until there
+ * are `target` of them, widest first: the city of about 1,300 buildings the game will have (DESIGN §9.9), on
+ * lots nearer real sizes. Only rectangular lots are split (the stand-in's all are).
+ */
+export function densify(layout: CityLayout, target: number): CityLayout {
+  const lots = layout.lots.map((l) => ({ ...l, outline: l.outline.map((p) => [p[0], p[1]] as [number, number]) }));
+  const front = (l: Lot) => {
+    const a = l.outline[l.frontEdge];
+    const b = l.outline[(l.frontEdge + 1) % 4];
+    return Math.hypot(b[0] - a[0], b[1] - a[1]);
+  };
+  let next = lots.length;
+  while (lots.length < target) {
+    let best = -1;
+    for (let i = 0; i < lots.length; i++) if (!lots[i].landmark && lots[i].outline.length === 4 && (best < 0 || front(lots[i]) > front(lots[best]))) best = i;
+    if (best < 0 || front(lots[best]) < 18) break;
+    const l = lots[best];
+    const [[x0, z0], , [x1, z1]] = l.outline;
+    const alongX = l.frontEdge === 0 || l.frontEdge === 2;
+    const m = alongX ? (x0 + x1) / 2 : (z0 + z1) / 2;
+    const rect = (a: number, b: number, c: number, d: number): [number, number][] => [[a, b], [c, b], [c, d], [a, d]];
+    const A = alongX ? rect(x0, z0, m - 1, z1) : rect(x0, z0, x1, m - 1);
+    const B = alongX ? rect(m + 1, z0, x1, z1) : rect(x0, m + 1, x1, z1);
+    lots[best] = { ...l, outline: A, seed: mixSeed(l.seed, 1) };
+    lots.push({ ...l, id: next++, outline: B, seed: mixSeed(l.seed, 2) });
+  }
+  lots.forEach((l, i) => (l.id = i));
+  return { ...layout, lots };
 }
