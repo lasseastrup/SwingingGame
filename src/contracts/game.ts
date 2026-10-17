@@ -60,6 +60,8 @@ export type PlayerMode =
   | 'waterRun';
 
 export interface RopeSnapshot {
+  /** Whether the hand has a line out. `tip` and `anchor` stay meaningful up to and including the
+   * snapshot in which this turns false, so a view can let go of the line where it last was. */
   active: boolean;
   /** 'flying' while the line travels out (about 0.1 s), then 'attached'. */
   phase: 'flying' | 'attached';
@@ -91,14 +93,17 @@ export interface PlayerSnapshot {
   mode: PlayerMode;
   /** Seconds since `mode` last changed. */
   modeTime: number;
-  /** Centre of mass. */
+  /** Centre of mass. Standing, it is STAND_HEIGHT above the contact plane along `contactNormal`. */
   position: Vec3;
   velocity: Vec3;
   /** Unit vector away from the planet's centre at `position`. */
   up: Vec3;
-  /** Unit vector tangent to the planet: where the hero faces and runs. */
+  /** Unit vector tangent to the planet: where the hero faces and runs. Not the velocity's direction. */
   heading: Vec3;
-  /** Normal of the surface stood on or run along; zero when not in contact. */
+  /**
+   * Normal of the surface in contact: the ground or roof while running or perched, the wall during a
+   * wall-run. Zero when not in contact.
+   */
   contactNormal: Vec3;
   /** The last surface touched. */
   surface: SurfaceKind;
@@ -106,7 +111,10 @@ export interface PlayerSnapshot {
   right: RopeSnapshot;
   targetLeft: TargetSnapshot;
   targetRight: TargetSnapshot;
-  /** Signed angle (rad) of the main line from straight down, positive once past the bottom; 0 when not swinging. */
+  /**
+   * Signed angle (rad) of the main line from straight down, measured in the swing plane (the line and
+   * the velocity), positive once past the bottom and rising; 0 when not swinging.
+   */
   swingAngle: number;
   /** |velocity| (m/s). */
   speed: number;
@@ -115,7 +123,18 @@ export interface PlayerSnapshot {
   flowLevel: FlowLevel;
   /** Seconds until a slingshot can fire again. */
   slingshotCooldown: number;
+  /** Metres above the ground or sea straight below. */
+  altitude: number;
+  /** Gait cycle in [0, 1) while running or wall-running (0: left foot down); 0 otherwise. */
+  gaitPhase: number;
+  /** Perfect releases in a row. */
+  perfectStreak: number;
+  /** Standing on something: ground, a roof, a ledge, a perch. */
+  supported: boolean;
 }
+
+/** Height of the centre of mass above the ground when standing (m), shared by simulation and views. */
+export const STAND_HEIGHT = 1.0;
 
 function newRope(): RopeSnapshot {
   return { active: false, phase: 'flying', anchor: vec3(), tip: vec3(), length: 0, tension: 0, elastic: false };
@@ -145,6 +164,10 @@ export function newPlayerSnapshot(): PlayerSnapshot {
     flow: 0,
     flowLevel: 0,
     slingshotCooldown: 0,
+    altitude: 0,
+    gaitPhase: 0,
+    perfectStreak: 0,
+    supported: false,
   };
 }
 
@@ -168,6 +191,10 @@ export function copyPlayerSnapshot(src: PlayerSnapshot, dst: PlayerSnapshot): Pl
   dst.flow = src.flow;
   dst.flowLevel = src.flowLevel;
   dst.slingshotCooldown = src.slingshotCooldown;
+  dst.altitude = src.altitude;
+  dst.gaitPhase = src.gaitPhase;
+  dst.perfectStreak = src.perfectStreak;
+  dst.supported = src.supported;
   return dst;
 }
 
@@ -200,10 +227,20 @@ function copyTarget(a: TargetSnapshot, b: TargetSnapshot): void {
 
 export type Medal = 'bronze' | 'silver' | 'gold';
 
+/**
+ * Units and meanings:
+ * - `lineAttached.normal`: the surface's normal where the line landed (for the splat).
+ * - `lineReleased.quality`: 0–1, how close to the sweet spot; `streak`: perfect releases in a row
+ *   including this one (1 for the first), 0 when this release was not perfect.
+ * - `landed.impact`: speed into the surface along its normal (m/s).
+ * - `side` on `wallrunStart` and `nearMiss`: which side of the hero the wall is on.
+ * - `leap`: a jump off a roof edge or a perch; `respawned`: the hero was put somewhere new (views
+ *   should snap rather than blend).
+ */
 export type GameEvent =
   // movement (simulation)
   | { type: 'lineFired'; hand: Hand; target: Vec3 }
-  | { type: 'lineAttached'; hand: Hand; point: Vec3; surface: SurfaceKind }
+  | { type: 'lineAttached'; hand: Hand; point: Vec3; surface: SurfaceKind; normal?: Vec3 }
   | { type: 'lineFizzled'; hand: Hand }
   | { type: 'lineReleased'; hand: Hand; quality: number; perfect: boolean; boost: number; streak: number }
   | { type: 'zip'; hand: Hand }
@@ -212,13 +249,15 @@ export type GameEvent =
   | { type: 'slingshotLaunched'; speed: number }
   | { type: 'landed'; impact: number; surface: SurfaceKind; roll: boolean }
   | { type: 'footstep'; foot: Hand; surface: SurfaceKind; speed: number }
-  | { type: 'wallrunStart'; surface: SurfaceKind }
+  | { type: 'wallrunStart'; surface: SurfaceKind; side?: Hand }
   | { type: 'wallrunEnd' }
   | { type: 'wallJump'; hand: Hand }
   | { type: 'stumble' }
   | { type: 'diveStart' }
   | { type: 'diveEnd' }
-  | { type: 'nearMiss'; distance: number; speed: number }
+  | { type: 'nearMiss'; distance: number; speed: number; side?: Hand }
+  | { type: 'leap' }
+  | { type: 'respawned' }
   | { type: 'waterEnter' }
   | { type: 'waterExit' }
   | { type: 'flowLevel'; level: FlowLevel; previous: FlowLevel }

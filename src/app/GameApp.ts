@@ -63,6 +63,7 @@ export class GameApp {
     diving: false,
     wallProximity: 0,
     daylight: 1,
+    surroundings: 'street',
   };
   private readonly hudInfo: HudInfo = { mode: 'free' };
   private readonly eventLog: GameEvent[] = [];

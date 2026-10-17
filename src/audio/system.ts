@@ -135,6 +135,7 @@ class AudioSystemImpl implements GameAudio {
     diving: false,
     wallProximity: 0,
     daylight: 0.5,
+    surroundings: 'street',
   };
   private clock = 0;
   private fallTime = 0;

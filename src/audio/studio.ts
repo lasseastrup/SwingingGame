@@ -31,6 +31,7 @@ export function listenerState(over: Partial<AudioListenerState> = {}): AudioList
     diving: false,
     wallProximity: 0,
     daylight: 0.6,
+    surroundings: 'street',
     ...over,
   };
 }

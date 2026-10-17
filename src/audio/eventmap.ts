@@ -49,6 +49,7 @@ export const MAX_CUES = 4;
 /** Event types that make no sound of their own, and why. */
 export const SILENT_EVENTS: Readonly<Partial<Record<GameEventType, string>>> = {
   diveEnd: 'the wind falls with the speed and the music reopens its filter',
+  respawned: 'the views snap to the new place; nothing happened that makes a sound',
 };
 
 /** Hand → pan for the lines (DESIGN §13.1: a line is panned to its hand's side). */
@@ -195,6 +196,11 @@ export function cuesForEvent(e: GameEvent, out: Cue[]): number {
       sfx('diveStart');
       break;
     case 'diveEnd':
+      break;
+    case 'leap':
+      sfx('wallJump', -5);
+      break;
+    case 'respawned':
       break;
     case 'nearMiss':
       sfx('whoosh', mapClamp(e.speed, 20, 45, -6, 0) + mapClamp(e.distance, 1.5, 0.3, 0, 2));

@@ -13,6 +13,7 @@ const state = (over: Partial<AudioListenerState> = {}): AudioListenerState => ({
   diving: false,
   wallProximity: 0,
   daylight: 0.5,
+  surroundings: 'street',
   ...over,
 });
 

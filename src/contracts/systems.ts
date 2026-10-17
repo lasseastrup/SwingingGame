@@ -46,12 +46,16 @@ export interface AudioListenerState {
   wallProximity: number;
   /** −1 (night) … 1 (midday) where the hero is, for ambience. */
   daylight: number;
+  /** What is around the hero, for ambience: street canyons, the park, the sea, the countryside. */
+  surroundings: 'street' | 'park' | 'water' | 'countryside';
 }
 
 export type AudioScene = 'menu' | 'play' | 'challenge' | 'pause' | 'results';
 
 /** Effects, ambience and the adaptive soundtrack (DESIGN §13). */
 export interface AudioSystem {
+  /** Resolves when the effects are synthesised (optional: sound may start before). */
+  readonly ready?: Promise<void>;
   /** Call from inside a user gesture: iOS starts audio only then. */
   unlock(): Promise<void>;
   applySettings(s: Settings): void;
@@ -61,4 +65,5 @@ export interface AudioSystem {
   /** App hidden / shown. */
   suspend(): void;
   resume(): void;
+  dispose?(): void;
 }
