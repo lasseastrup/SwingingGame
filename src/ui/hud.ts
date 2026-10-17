@@ -1,7 +1,7 @@
 /**
  * The HUD (DESIGN §12.2, §12.3): pause top-left, mode info top-centre, speed and flow top-right,
- * the two hand indicators where the thumbs rest, the off-screen ring arrow, and the screen-edge
- * flash for a perfect release.
+ * the two hand indicators where the thumbs rest, the off-screen objective arrow, and the
+ * screen-edge flash for a perfect release.
  *
  * `update()` runs every frame. It never creates elements and never reads layout; it writes only
  * transforms, opacity (through classes that change on state changes) and text, and each only when
@@ -9,17 +9,12 @@
  * Everything but the pause button lets presses through to the hands.
  */
 import type { GameEvent, Hand, PlayerSnapshot, RopeSnapshot, TargetSnapshot } from '../contracts/game';
+import { arrowZones, newArrowPlacement, placeArrow, type ArrowZones } from './arrow';
 import { blocking, h, text } from './dom';
-import { centiseconds, formatDistance, formatTime, kmh } from './format';
-import { icon } from './icons';
+import { centiseconds, formatCount, formatDistance, formatTime, kmh } from './format';
+import { icon, type IconName } from './icons';
 import type { Insets } from './safeArea';
 import { newHudInfo, type HudInfo } from './types';
-
-/** Arrow placement: margins (CSS px) of its ellipse from the safe area's edges. */
-const ARROW_MARGIN_X = 90;
-const ARROW_MARGIN_Y = 80;
-/** A target inside the safe area by more than this is on screen: no arrow. */
-const ON_SCREEN_MARGIN = 28;
 
 type Flags = { [k: string]: boolean };
 
@@ -126,6 +121,16 @@ function animate(el: Element, frames: Keyframe[], opts: KeyframeAnimationOptions
   return typeof el.animate === 'function' ? el.animate(frames, opts) : null;
 }
 
+/** The progress chip's picture, from what it counts (ModeStatus.progress.label). */
+function progressIcon(label: string): IconName {
+  const l = label.toLowerCase();
+  if (l.includes('gate') || l.includes('lap')) return 'lap';
+  if (l.includes('perfect') || l.includes('streak')) return 'sparkle';
+  if (l.includes('flow')) return 'flow';
+  if (l.includes('ring')) return 'ring';
+  return 'flag';
+}
+
 export class Hud {
   readonly el: HTMLElement;
   readonly pauseButton: HTMLButtonElement;
@@ -135,38 +140,73 @@ export class Hud {
   private readonly speed = text('0');
   private readonly sparks = text('0');
   private readonly sparksTotal = text('');
+  private readonly style = text('0');
   private readonly time = text('00:00.00');
   private readonly rings = text('0');
   private readonly ringsTotal = text('');
+  private readonly progress = text('0');
+  private readonly progressTotal = text('');
+  private readonly progressLabel = text('');
+  private readonly progressIcon: HTMLElement;
   private readonly flowEl: HTMLElement;
   private readonly flowFill: HTMLElement;
   private readonly flowLevel = text('0');
   private readonly flowLevelEl: HTMLElement;
-  private readonly chips: Record<'sparks' | 'time' | 'rings', HTMLElement>;
+  private readonly chips: Record<'sparks' | 'style' | 'time' | 'rings' | 'progress', HTMLElement>;
+  /** "Missed" under the ring count: a ring flown past (ringMissed). */
+  private readonly missed: HTMLElement;
   private readonly hands: Record<Hand, HandView>;
   private readonly arrow: HTMLElement;
   private readonly arrowDir: HTMLElement;
+  private readonly arrowHead: HTMLElement;
+  private readonly arrowLabelEl: HTMLElement;
   private readonly arrowLabel = text('');
   private readonly edge: HTMLElement;
   private readonly info = newHudInfo();
 
   // Last values written, so unchanged ones cost nothing.
-  private last = { speed: -1, flow: -1, level: -1, sparks: -1, sparksTotal: -1, cs: -1, rings: -1, ringsTotal: -1, mode: '', ringsOn: '' };
+  private last = {
+    speed: -1,
+    flow: -1,
+    level: -1,
+    sparks: -1,
+    sparksTotal: -1,
+    style: -1,
+    cs: -1,
+    rings: -1,
+    ringsTotal: -1,
+    progress: -1,
+    progressTotal: -1,
+    progressLabel: '\u0000',
+    mode: '',
+    ringsOn: '',
+    progressOn: '',
+    styleOn: '',
+  };
   private arrowState = { shown: false, x: NaN, y: NaN, a: NaN, dist: -1 };
+  private readonly placement = newArrowPlacement();
 
   // Viewport and safe area, refreshed by layout() on resize (never read per frame).
-  private vw = 844;
-  private vh = 390;
-  private insets: Insets = { left: 0, top: 0, right: 0, bottom: 0 };
+  private zones: ArrowZones = arrowZones(844, 390, { left: 0, top: 0, right: 0, bottom: 0 });
 
   constructor() {
     this.pauseButton = blocking(
       h('button', { type: 'button', class: 'ps-iconbtn ps-hud__pause ps-press', 'data-action': 'pause', 'aria-label': 'Pause' }, icon('pause')),
     );
+    this.progressIcon = h('span', { class: 'ps-chip__icon' }, icon('flag'));
+    this.missed = h('div', { class: 'ps-chip__missed', 'aria-hidden': 'true' }, 'Missed');
     this.chips = {
       sparks: h('div', { class: 'ps-chip ps-chip--sparks' }, icon('spark'), h('span', null, h('b', null, this.sparks), h('small', null, this.sparksTotal))),
+      style: h('div', { class: 'ps-chip ps-chip--style' }, h('b', null, this.style), h('small', null, 'style')),
       time: h('div', { class: 'ps-chip ps-chip--time' }, icon('stopwatch'), h('b', null, this.time)),
       rings: h('div', { class: 'ps-chip ps-chip--rings' }, icon('ring'), h('span', null, h('b', null, this.rings), h('small', null, this.ringsTotal))),
+      progress: h(
+        'div',
+        { class: 'ps-chip ps-chip--progress' },
+        this.progressIcon,
+        h('span', null, h('b', null, this.progress), h('small', null, this.progressTotal)),
+        h('small', { class: 'ps-chip__label' }, this.progressLabel),
+      ),
     };
     this.flowFill = h('div', { class: 'ps-flow__fill' });
     this.flowLevelEl = h('span', { class: 'ps-flow__lvl' }, this.flowLevel);
@@ -187,25 +227,30 @@ export class Hud {
     );
     this.hands = { left: new HandView('left'), right: new HandView('right') };
     this.arrowDir = h('div', { class: 'ps-arrow__dir' }, h('div', { class: 'ps-arrow__tip' }));
-    this.arrow = h(
-      'div',
-      { class: 'ps-arrow', 'aria-hidden': 'true' },
-      this.arrowDir,
-      h('div', { class: 'ps-arrow__head' }, icon('ring')),
-      h('div', { class: 'ps-arrow__label ps-num' }, this.arrowLabel),
-    );
+    this.arrowHead = h('div', { class: 'ps-arrow__head' }, icon('ring'));
+    this.arrowLabelEl = h('div', { class: 'ps-arrow__label ps-num' }, this.arrowLabel);
+    this.arrow = h('div', { class: 'ps-arrow', 'aria-hidden': 'true' }, this.arrowDir, this.arrowHead, this.arrowLabelEl);
     this.edge = h('div', { class: 'ps-edge', 'aria-hidden': 'true' });
 
     this.el = h(
       'div',
-      { class: 'ps-hud', 'data-mode': 'free', 'data-rings': '0' },
+      { class: 'ps-hud', 'data-mode': 'free', 'data-rings': '0', 'data-progress': '0', 'data-style': '0' },
       this.edge,
       // Pause | mode | meter: the middle stays centred on screen unless the sides need its room.
       h(
         'div',
         { class: 'ps-hud__top' },
         this.pauseButton,
-        h('div', { class: 'ps-hud__mode ps-num' }, this.chips.sparks, this.chips.time, this.chips.rings),
+        h(
+          'div',
+          { class: 'ps-hud__mode ps-num' },
+          this.chips.sparks,
+          this.chips.style,
+          this.chips.time,
+          // The ring count carries the "Missed" note below it (outside the chip: chips clip their paint).
+          h('div', { class: 'ps-chipwrap' }, this.chips.rings, this.missed),
+          this.chips.progress,
+        ),
         h(
           'div',
           { class: 'ps-hud__meter' },
@@ -236,14 +281,18 @@ export class Hud {
 
   /** The viewport and safe-area insets in CSS px (on resize). */
   layout(width: number, height: number, insets: Insets): void {
-    this.vw = width;
-    this.vh = height;
-    this.insets = insets;
+    this.zones = arrowZones(width, height, insets);
     this.arrowState.x = NaN;
+  }
+
+  /** The latest HUD data given (the pause screen shows its tallies). */
+  get lastInfo(): Readonly<HudInfo> {
+    return this.info;
   }
 
   /** Call every frame with the latest snapshot. `info` defaults to the last one given. */
   update(s: PlayerSnapshot, info: HudInfo = this.info): void {
+    if (info !== this.info) copyInfo(info, this.info);
     if (!this.visible) return;
     const L = this.last;
 
@@ -281,6 +330,17 @@ export class Hud {
         L.sparksTotal = info.sparksTotal;
         this.sparksTotal.data = info.sparksTotal > 0 ? `/${info.sparksTotal}` : '';
       }
+      // Style points beside the sparks, once there are some to show.
+      const style = info.stats.show ? Math.floor(info.stats.style) : 0;
+      const styleOn = style > 0 ? '1' : '0';
+      if (styleOn !== L.styleOn) {
+        L.styleOn = styleOn;
+        this.el.dataset.style = styleOn;
+      }
+      if (style !== L.style) {
+        L.style = style;
+        this.style.data = formatCount(style);
+      }
     } else if (info.mode === 'challenge') {
       const cs = centiseconds(info.time);
       if (cs !== L.cs) {
@@ -300,12 +360,31 @@ export class Hud {
         L.ringsTotal = info.ringsTotal;
         this.ringsTotal.data = `/${info.ringsTotal}`;
       }
+      const progressOn = info.progressTotal > 0 ? '1' : '0';
+      if (progressOn !== L.progressOn) {
+        L.progressOn = progressOn;
+        this.el.dataset.progress = progressOn;
+      }
+      if (info.progress !== L.progress) {
+        L.progress = info.progress;
+        this.progress.data = String(Math.max(0, Math.floor(info.progress)));
+      }
+      if (info.progressTotal !== L.progressTotal) {
+        L.progressTotal = info.progressTotal;
+        this.progressTotal.data = `/${info.progressTotal}`;
+      }
+      if (info.progressLabel !== L.progressLabel) {
+        // A new label is a new kind of count: its picture changes with it (rare, so a new icon is fine).
+        L.progressLabel = info.progressLabel;
+        this.progressLabel.data = info.progressLabel;
+        this.progressIcon.replaceChildren(icon(progressIcon(info.progressLabel)));
+      }
     }
 
     this.updateArrow(info.target);
   }
 
-  /** Game events: press flashes, fizzles, perfect releases, level-ups and pickups. */
+  /** Game events: press flashes, fizzles, perfect releases, level-ups, pickups and rings. */
   onEvent(e: GameEvent): void {
     if (!this.visible) return;
     switch (e.type) {
@@ -335,6 +414,9 @@ export class Hud {
       case 'ringPassed':
         this.pop(this.chips.rings, 1.12);
         break;
+      case 'ringMissed':
+        this.ringMissed();
+        break;
       default:
         break;
     }
@@ -348,9 +430,11 @@ export class Hud {
   /** Forget every cached value, so the next update rewrites everything. */
   invalidate(): void {
     const L = this.last;
-    L.speed = L.flow = L.level = L.sparks = L.sparksTotal = L.cs = L.rings = L.ringsTotal = -1;
-    L.mode = L.ringsOn = '';
+    L.speed = L.flow = L.level = L.sparks = L.sparksTotal = L.style = L.cs = L.rings = L.ringsTotal = L.progress = L.progressTotal = -1;
+    L.mode = L.ringsOn = L.progressOn = L.styleOn = '';
+    L.progressLabel = '\u0000';
     this.arrowState.x = NaN;
+    this.arrowState.a = NaN;
     this.arrowState.dist = -1;
     this.hands.left.invalidate();
     this.hands.right.invalidate();
@@ -361,42 +445,43 @@ export class Hud {
     animate(el, [{ transform: `scale(${scale})` }, { transform: 'scale(1)' }], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }
 
+  /**
+   * A ring flown past (it stays the next one, and the arrow points back to it): a calm note, not a
+   * failure. The ring count gives a small sideways nod and "Missed" fades in under it and out again;
+   * the arrow's badge swells once, so the eye finds where to go. No colour flash, no sound (the audio
+   * keeps a miss silent on purpose).
+   */
+  private ringMissed(): void {
+    animate(
+      this.missed,
+      [
+        { opacity: 0, transform: 'translate(-50%, -4px)' },
+        { opacity: 1, transform: 'translate(-50%, 0)', offset: 0.12 },
+        { opacity: 1, transform: 'translate(-50%, 0)', offset: 0.7 },
+        { opacity: 0, transform: 'translate(-50%, 0)' },
+      ],
+      { duration: 1500, easing: 'ease-out' },
+    );
+    if (this.reduced) return;
+    animate(
+      this.chips.rings,
+      [{ transform: 'translateX(0)' }, { transform: 'translateX(-3px)' }, { transform: 'translateX(3px)' }, { transform: 'translateX(-1.5px)' }, { transform: 'translateX(0)' }],
+      { duration: 420, easing: 'ease-out' },
+    );
+    animate(this.arrowHead, [{ transform: 'scale(1)' }, { transform: 'scale(1.22)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 520, easing: 'ease-out' });
+  }
+
   private updateArrow(t: HudInfo['target']): void {
     const st = this.arrowState;
-    const ins = this.insets;
-    const left = ins.left;
-    const right = this.vw - ins.right;
-    const top = ins.top;
-    const bottom = this.vh - ins.bottom;
-    let show = t.show && Number.isFinite(t.x) && Number.isFinite(t.y);
-    if (show && !t.behind) {
-      const m = ON_SCREEN_MARGIN;
-      if (t.x > left + m && t.x < right - m && t.y > top + m && t.y < bottom - m) show = false;
+    const p = placeArrow(t, this.zones, this.placement);
+    if (p.show !== st.shown) {
+      st.shown = p.show;
+      this.arrow.classList.toggle('is-visible', p.show);
     }
-    if (show !== st.shown) {
-      st.shown = show;
-      this.arrow.classList.toggle('is-visible', show);
-    }
-    if (!show) return;
-
-    // Point from the safe area's centre toward the target, and sit on an ellipse inside the
-    // edges, which keeps clear of the corners where the pause button, meters and hands are.
-    const cx = (left + right) / 2;
-    const cy = (top + bottom) / 2;
-    let dx = t.x - cx;
-    let dy = t.y - cy;
-    if (t.behind) {
-      // A point behind the camera projects mirrored through the centre.
-      dx = -dx;
-      dy = -dy;
-      if (dx * dx + dy * dy < 1) dy = 1;
-    }
-    const a = Math.max(40, (right - left) / 2 - ARROW_MARGIN_X);
-    const b = Math.max(40, (bottom - top) / 2 - ARROW_MARGIN_Y);
-    const k = 1 / Math.sqrt((dx * dx) / (a * a) + (dy * dy) / (b * b) || 1);
-    const x = Math.round((cx + dx * k) * 2) / 2;
-    const y = Math.round((cy + dy * k) * 2) / 2;
-    const ang = Math.round(Math.atan2(dy, dx) * 100) / 100;
+    if (!p.show) return;
+    const x = Math.round(p.x * 2) / 2;
+    const y = Math.round(p.y * 2) / 2;
+    const ang = Math.round(p.angle * 100) / 100;
     if (x !== st.x || y !== st.y) {
       st.x = x;
       st.y = y;
@@ -405,6 +490,12 @@ export class Hud {
     if (ang !== st.a) {
       st.a = ang;
       this.arrowDir.style.transform = `rotate(${ang}rad)`;
+      // The distance sits on the badge's inner side, opposite the pointer, so the two never meet:
+      // beside it when the pointer points sideways (aligned to the badge, however long the text),
+      // above or below it when the pointer points up or down.
+      const c = Math.cos(ang);
+      this.arrowLabelEl.style.transform =
+        c > 0.5 ? 'translate(-29px,0) translate(-100%,-50%)' : c < -0.5 ? 'translate(29px,0) translate(0,-50%)' : `translate(0,${Math.sin(ang) > 0 ? -34 : 34}px) translate(-50%,-50%)`;
     }
     // Rounded to 5 m so the label does not churn every frame.
     const dist = t.distance > 0 ? Math.max(5, Math.round(t.distance / 5) * 5) : 0;
@@ -413,4 +504,28 @@ export class Hud {
       this.arrowLabel.data = dist > 0 ? formatDistance(dist) : '';
     }
   }
+}
+
+/** Copy the HUD data the app gave, so the HUD and the pause screen can read it later. */
+function copyInfo(src: HudInfo, dst: HudInfo): void {
+  dst.mode = src.mode;
+  dst.sparks = src.sparks;
+  dst.sparksTotal = src.sparksTotal;
+  dst.time = src.time;
+  dst.rings = src.rings;
+  dst.ringsTotal = src.ringsTotal;
+  dst.progress = src.progress;
+  dst.progressTotal = src.progressTotal;
+  dst.progressLabel = src.progressLabel;
+  dst.stats.show = src.stats.show;
+  dst.stats.style = src.stats.style;
+  dst.stats.topSpeed = src.stats.topSpeed;
+  dst.stats.longestChain = src.stats.longestChain;
+  dst.stats.laps = src.stats.laps;
+  dst.target.show = src.target.show;
+  dst.target.x = src.target.x;
+  dst.target.y = src.target.y;
+  dst.target.behind = src.target.behind;
+  dst.target.distance = src.target.distance;
+  dst.slingshotCooldown = src.slingshotCooldown;
 }

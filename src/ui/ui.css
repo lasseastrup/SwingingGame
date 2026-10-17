@@ -1311,16 +1311,83 @@
   color: var(--coral-hi);
 }
 
+.ps-chip--progress .ps-icon {
+  color: var(--gold);
+}
+
+.ps-chip__icon {
+  display: contents;
+}
+
+/* What the progress chip counts ("gates", "perfect"), where the top row has room for it. */
+.ps-chip__label {
+  margin-left: 1px;
+  font: 850 10.5px/1 var(--font-display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* Free Swing's style points beside the sparks: quieter than the count it sits by. */
+.ps-chip--style {
+  gap: 5px;
+  height: 32px;
+  margin-top: 4px;
+  padding: 0 12px;
+  font-size: 15px;
+  background: rgba(8, 12, 30, 0.42);
+}
+
+.ps-chip--style small {
+  margin-left: 0;
+  font: 850 10px/1 var(--font-display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 .ps-chip--time b {
   min-width: 5.4ch;
 }
 
+/* The ring count and the note under it; the note sits outside the chip, which clips its paint. */
+.ps-chipwrap {
+  position: relative;
+}
+
+.ps-chip__missed {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  padding: 4px 9px 5px;
+  border-radius: 9px;
+  font: 850 12px/1 var(--font-display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--coral-hi);
+  background: rgba(8, 12, 30, 0.62);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 143, 118, 0.35);
+  opacity: 0;
+  transform: translate(-50%, 0);
+  pointer-events: none;
+}
+
 .ps-hud[data-mode='free'] .ps-chip--time,
-.ps-hud[data-mode='free'] .ps-chip--rings,
+.ps-hud[data-mode='free'] .ps-chipwrap,
+.ps-hud[data-mode='free'] .ps-chip--progress,
 .ps-hud[data-mode='challenge'] .ps-chip--sparks,
+.ps-hud[data-mode='challenge'] .ps-chip--style,
 .ps-hud[data-mode='none'] .ps-hud__mode,
-.ps-hud[data-rings='0'] .ps-chip--rings {
+.ps-hud[data-rings='0'] .ps-chipwrap,
+.ps-hud[data-progress='0'] .ps-chip--progress,
+.ps-hud[data-style='0'] .ps-chip--style {
   display: none;
+}
+
+@media (max-width: 760px) {
+  .ps-chip__label {
+    display: none;
+  }
 }
 
 .ps-hud__meter {
@@ -1720,14 +1787,15 @@
   filter: drop-shadow(0 0 4px rgba(255, 207, 63, 0.6));
 }
 
+/* The distance, on the badge's inner side (placed by the HUD opposite the pointer). */
 .ps-arrow__label {
   position: absolute;
-  top: 27px;
+  top: 0;
   left: 0;
   font: 850 12px/1 var(--font-display);
   white-space: nowrap;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
-  transform: translateX(-50%);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  transform: translate(0, 34px) translate(-50%, -50%);
 }
 
 /* A perfect release flashes the screen edge. */
