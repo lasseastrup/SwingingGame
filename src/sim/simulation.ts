@@ -1,0 +1,266 @@
+/**
+ * The simulation the app drives (DESIGN §15.5): a fixed 120 Hz step with an accumulator, input
+ * events applied in the step their timestamps fall in (DESIGN §2.2), the aim assist at about
+ * 30 Hz per hand, and the previous and current `PlayerSnapshot` for render interpolation.
+ *
+ * Determinism: nothing here reads a clock or `Math.random`. A run is a function of the world, the
+ * spawn, the tuning and the input stream (each event's simulation time). A recording of
+ * `(hand, kind, time)` replays exactly, whatever the frame timing was (a ghost is just its input).
+ */
+import type { AssistLevel, GameEvent, Hand, InputEvent, InputFrame, PlayerSnapshot, Settings, TargetSnapshot } from '../contracts/game';
+import { copyPlayerSnapshot, newPlayerSnapshot } from '../contracts/game';
+import type { Vec3, WorldQuery } from '../contracts/world';
+import { AimAssist, type AimState } from './aim';
+import { Player, type TargetSource } from './player';
+import { TUNING_PROFILES, type Tuning, tuningFor } from './tuning';
+import { copy } from './vec';
+
+export const SIM_HZ = 120;
+export const SIM_DT = 1 / SIM_HZ;
+/** Steps between aim updates for one hand: 120 Hz / 4 = 30 Hz, the two hands interleaved. */
+export const AIM_EVERY = 4;
+/**
+ * The most simulated time one `update` may run (s). After a hitch or a hidden tab, the clock jumps
+ * ahead instead of replaying seconds of input in one frame.
+ */
+const MAX_CATCH_UP = 0.25;
+/** A line this fresh (s) makes the other hand's aim look for a matching anchor (double swing). */
+const PAIR_WINDOW = 0.3;
+
+interface QueuedInput {
+  hand: Hand;
+  kind: 'press' | 'release';
+  /** Simulation time (s). */
+  t: number;
+}
+
+export interface SimulationOptions {
+  assist?: AssistLevel;
+  /** Where to start (centre of mass) and which way to face. Without it: call `spawn`. */
+  spawn?: { position: Vec3; heading: Vec3 };
+}
+
+/** Simulation state that is not (yet) in the `PlayerSnapshot` contract. */
+export interface SimExtras {
+  /** Height of the centre of mass above the city ground or sea (m). */
+  altitude: number;
+  /** Gait phase: one unit per footstep, for the character's legs. */
+  gaitPhase: number;
+  /** Perfect releases in a row. */
+  perfectStreak: number;
+  /** Seconds into the current dive. */
+  diveTime: number;
+  /** Feet on a street, roof or the sea. */
+  supported: boolean;
+}
+
+export class Simulation {
+  readonly player: Player;
+  readonly aim: AimAssist;
+  /** The state after the latest step. */
+  readonly snapshot: PlayerSnapshot = newPlayerSnapshot();
+  /** The state one step earlier: render between the two with `alpha`. */
+  readonly previous: PlayerSnapshot = newPlayerSnapshot();
+  /** Events from the steps run by the latest `update` (cleared by `update`, appended by `step`). */
+  readonly events: GameEvent[] = [];
+  /** Where the render frame lies between `previous` and `snapshot`, in [0, 1). */
+  alpha = 0;
+  tuning: Tuning;
+  assist: AssistLevel;
+  readonly extras: SimExtras = { altitude: 0, gaitPhase: 0, perfectStreak: 0, diveTime: 0, supported: false };
+
+  private readonly targetLeft: TargetSnapshot = newPlayerSnapshot().targetLeft;
+  private readonly targetRight: TargetSnapshot = newPlayerSnapshot().targetRight;
+  private readonly aimState: AimState;
+  private queue: QueuedInput[] = [];
+  private spare: QueuedInput[] = [];
+  private stepIndex = 0;
+  /** Input-clock milliseconds at simulation time 0. Bots use 0; the first `update` resyncs it. */
+  private originMs = 0;
+  private synced = false;
+  private readonly sink = (e: GameEvent): void => {
+    this.events.push(e);
+  };
+
+  constructor(
+    readonly world: WorldQuery,
+    options: SimulationOptions = {},
+  ) {
+    this.assist = options.assist ?? 'standard';
+    this.tuning = tuningFor(this.assist);
+    const source: TargetSource = {
+      target: (hand) => (hand === 'left' ? this.targetLeft : this.targetRight),
+      refresh: (hand) => this.updateAim(hand),
+    };
+    this.player = new Player(world, this.tuning, source, this.sink);
+    this.aim = new AimAssist(world, this.tuning);
+    const p = this.player;
+    this.aimState = { position: p.p, velocity: p.v, up: p.up, heading: p.heading, altitude: 0, pairWith: null };
+    if (options.spawn) this.spawn(options.spawn.position, options.spawn.heading);
+  }
+
+  /** Simulation time (s). */
+  get time(): number {
+    return this.player.time;
+  }
+
+  /** Place the hero and start from rest (targets and queued input are cleared). */
+  spawn(position: Vec3, heading: Vec3): void {
+    this.player.spawn(position, heading);
+    this.targetLeft.valid = false;
+    this.targetRight.valid = false;
+    this.recycleQueue();
+    this.updateAim('left');
+    this.updateAim('right');
+    this.writeSnapshot(this.snapshot);
+    copyPlayerSnapshot(this.snapshot, this.previous);
+  }
+
+  /**
+   * Switch the assist profile (DESIGN §7). The current tuning object is overwritten in place with
+   * that profile's values, so anything bound to it (the debug panel) stays bound.
+   */
+  setAssist(level: AssistLevel): void {
+    this.assist = level;
+    Object.assign(this.tuning, TUNING_PROFILES[level]);
+  }
+
+  /** Use a tuning table (e.g. one edited live in the debug panel). */
+  setTuning(t: Tuning): void {
+    this.tuning = t;
+    this.player.tuning = t;
+    this.aim.tuning = t;
+  }
+
+  /** Settings the simulation cares about: the assist level. (Camera settings go to `CameraRig`.) */
+  applySettings(s: Settings): void {
+    if (s.assist !== this.assist) this.setAssist(s.assist);
+  }
+
+  /**
+   * Advance to `nowMs` (the input clock, `performance.now()`), applying this frame's presses and
+   * releases in the steps they happened in. Returns the number of steps run.
+   */
+  update(input: InputFrame, nowMs: number): number {
+    this.events.length = 0;
+    if (!this.synced) this.syncClock(nowMs);
+    for (const e of input.events) this.pushInput(e);
+    let target = (nowMs - this.originMs) / 1000;
+    if (target - this.time > MAX_CATCH_UP) {
+      this.originMs += (target - this.time - MAX_CATCH_UP) * 1000;
+      target = this.time + MAX_CATCH_UP;
+    }
+    let steps = 0;
+    while (this.time + SIM_DT <= target + 1e-9) {
+      this.step();
+      steps++;
+    }
+    this.alpha = Math.min(1, Math.max(0, (target - this.time) / SIM_DT));
+    return steps;
+  }
+
+  /** Make input-clock time `nowMs` correspond to the current simulation time. */
+  syncClock(nowMs: number): void {
+    this.originMs = nowMs - this.time * 1000;
+    this.synced = true;
+  }
+
+  /** The input-clock time (ms) of the current simulation time: stamp synthetic input with it. */
+  inputClockNow(): number {
+    return this.originMs + this.time * 1000;
+  }
+
+  /** Queue one press or release (time on the input clock, ms). Bots and tests may call this directly. */
+  pushInput(e: InputEvent): void {
+    const q = this.spare.pop() ?? { hand: 'left', kind: 'press', t: 0 };
+    q.hand = e.hand;
+    q.kind = e.kind;
+    q.t = (e.time - this.originMs) / 1000;
+    this.queue.push(q);
+  }
+
+  /** Run one fixed step. Events are appended to `events`. */
+  step(): void {
+    const p = this.player;
+    // 1. Input due in this step, in the order it happened (DESIGN §2.2).
+    const end = p.time + SIM_DT;
+    if (this.queue.length > 0) {
+      let kept = 0;
+      for (let i = 0; i < this.queue.length; i++) {
+        const q = this.queue[i];
+        if (q.t < end) {
+          if (q.kind === 'press') p.press(q.hand, q.t);
+          else p.release(q.hand, q.t);
+          this.spare.push(q);
+        } else this.queue[kept++] = q;
+      }
+      this.queue.length = kept;
+    }
+    // 2. Player state, lines, assists, collision, flow (DESIGN §15.5 order).
+    copyPlayerSnapshot(this.snapshot, this.previous);
+    p.step(SIM_DT);
+    // 3. Aim assist, about 30 Hz per hand, interleaved.
+    const phase = this.stepIndex % AIM_EVERY;
+    if (phase === 0) this.updateAim('left');
+    else if (phase === AIM_EVERY / 2) this.updateAim('right');
+    this.stepIndex++;
+    this.writeSnapshot(this.snapshot);
+  }
+
+  clearEvents(): void {
+    this.events.length = 0;
+  }
+
+  /** Recompute one hand's anchor now. */
+  updateAim(hand: Hand): TargetSnapshot {
+    const target = hand === 'left' ? this.targetLeft : this.targetRight;
+    this.aimState.altitude = this.player.altitude;
+    // Pair with the other hand's line if it has only just gone out (a double swing in the making).
+    const other = this.player.rope(hand === 'left' ? 'right' : 'left');
+    const fresh = other.active && !other.elastic && (other.phase === 'flying' || this.player.time - other.attachedAt < PAIR_WINDOW);
+    this.aimState.pairWith = fresh ? other.anchor : null;
+    this.aim.update(hand, this.aimState, target);
+    return target;
+  }
+
+  private writeSnapshot(s: PlayerSnapshot): void {
+    const p = this.player;
+    s.time = p.time;
+    s.mode = p.mode;
+    s.modeTime = p.modeTime;
+    copy(s.position, p.p);
+    copy(s.velocity, p.v);
+    copy(s.up, p.up);
+    copy(s.heading, p.heading);
+    copy(s.contactNormal, p.contactNormal);
+    s.surface = p.surface;
+    p.left.writeSnapshot(s.left);
+    p.right.writeSnapshot(s.right);
+    copyTarget(this.targetLeft, s.targetLeft);
+    copyTarget(this.targetRight, s.targetRight);
+    s.swingAngle = p.swingAngle();
+    s.speed = Math.sqrt(p.v.x * p.v.x + p.v.y * p.v.y + p.v.z * p.v.z);
+    s.flow = p.flow;
+    s.flowLevel = p.flowLevel;
+    s.slingshotCooldown = p.slingCooldown;
+    const x = this.extras;
+    x.altitude = p.altitude;
+    x.gaitPhase = p.gaitPhase;
+    x.perfectStreak = p.perfectStreak;
+    x.diveTime = p.diveTime;
+    x.supported = p.supported;
+  }
+
+  private recycleQueue(): void {
+    for (const q of this.queue) this.spare.push(q);
+    this.queue.length = 0;
+  }
+}
+
+function copyTarget(a: TargetSnapshot, b: TargetSnapshot): void {
+  b.valid = a.valid;
+  copy(b.point, a.point);
+  copy(b.normal, a.normal);
+  b.kind = a.kind;
+  b.objectId = a.objectId;
+}

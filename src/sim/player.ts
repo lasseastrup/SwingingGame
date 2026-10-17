@@ -1,0 +1,1653 @@
+/**
+ * The hero: a point mass with a collision sphere, two lines and a state machine over
+ * `PlayerMode` (DESIGN §2–§4, §15.5).
+ *
+ * One fixed step (`step`) runs, in order:
+ *   timers and buffered presses → lines in flight (attach, zip) → forces (gravity, drag, soft catch,
+ *   slingshot elastic, pump, steering, running, wall-run) → integrate → line constraints → collision
+ *   and support → contacts become modes (landing, roll, wall-run, bounce, water, roof edge) →
+ *   heading and mode → flow, near misses, footsteps → swing angles.
+ *
+ * Presses and releases arrive between steps through `press` and `release`, stamped with the
+ * simulation time they happened at (DESIGN §2.2). Positions are planet-local metres; "up" is away
+ * from the planet's centre wherever the hero is.
+ *
+ * Engine-free and allocation-free in the step (events are the only objects made, a few a second).
+ */
+import type { FlowLevel, GameEvent, Hand, PlayerMode, TargetSnapshot } from '../contracts/game';
+import type { GroundSample, RayHit, SphereContact, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
+import { newGroundSample, newRayHit, newSphereContact } from '../contracts/world';
+import { Rope } from './rope';
+import type { Tuning } from './tuning';
+import { dragCoefficient } from './tuning';
+import {
+  DEG,
+  addScaled,
+  clamp,
+  copy,
+  cross,
+  dot,
+  len,
+  normalize,
+  projectOnPlane,
+  rotateAround,
+  set,
+  smoothstep,
+  sub,
+  v3,
+} from './vec';
+
+/** Where the hero gets its anchors from: the aim assist, through the simulation. */
+export interface TargetSource {
+  /** The anchor the hand's marker shows now. */
+  target(hand: Hand): TargetSnapshot;
+  /** Recompute a hand's anchor right now (a press found none; maybe one just came into view). */
+  refresh(hand: Hand): TargetSnapshot;
+}
+
+export type EventSink = (e: GameEvent) => void;
+
+interface HandControl {
+  down: boolean;
+  /** Simulation time of the current press (s). */
+  pressTime: number;
+  /** This press fired a line (or a slingshot, a leap, a wall-jump). */
+  fired: boolean;
+  /** A press with no anchor waits this long for one (DESIGN §2.2). */
+  buffered: boolean;
+  bufferUntil: number;
+  /** A press during a stumble: it fires when the stumble ends, if the finger is still down. */
+  waiting: boolean;
+}
+
+function newHand(): HandControl {
+  return { down: false, pressTime: -1e9, fired: false, buffered: false, bufferUntil: 0, waiting: false };
+}
+
+// Constants that are mechanics, not feel: they keep the physics robust and are not tuned per profile.
+
+/** Press buffering window (DESIGN §2.2). */
+const PRESS_BUFFER = 0.15;
+/** The legs follow the ground down this far when running (curvature, slopes) before it is an edge (m). */
+const SNAP_DOWN = 0.35;
+/** Fastest step up onto a ledge while running (m/s), so a vault is not a one-step pop. */
+const STEP_UP_SPEED = 7;
+/** Moving up faster than this (m/s) is a jump: the feet do not stick to the ground. */
+const JUMP_SPEED = 1.0;
+/** Contact normals steeper than this (n·up) are floors, flatter than −this ceilings (cos 53°). */
+const FLOOR_UP = 0.6;
+const CEILING_UP = -0.5;
+/** Wall-run: pull into the wall so the contact holds (m/s²), and steps without contact before it ends. */
+const WALL_ADHESION = 4;
+const WALL_LOST_STEPS = 4;
+/** Over the top of a wall during a wall-run: a push onto the roof (m/s). */
+const MANTLE_PUSH = 3.5;
+/** Peel off the wall at the end of a wall-run (m/s). */
+const WALL_PEEL = 2;
+/** A normal zip counts as 'zipping' for this long (s). */
+const ZIP_TIME = 0.3;
+/** The guided zip to a perch gives up after this long (s). */
+const PERCH_ZIP_MAX = 1.6;
+/** Rolling keeps speed but slows gently (m/s²). */
+const ROLL_DECEL = 3;
+/** Sideways grip when running: lateral velocity decays at this rate (1/s). */
+const RUN_GRIP = 12;
+/** A stumble on the ground skids out at this rate (1/s). */
+const STUMBLE_FRICTION = 6;
+/** Exit a dive below this angle (deg) or speed (m/s): hysteresis against flicker. */
+const DIVE_EXIT_ANGLE = 20;
+const DIVE_EXIT_SPEED = 12;
+/** Flow level hysteresis: a level is lost this far below its threshold. */
+const FLOW_LEVEL_HYSTERESIS = 3;
+const FLOW_LEVELS = [30, 60, 90] as const;
+/** Gait: metres per footstep at speed v is GAIT_BASE + GAIT_PER_MS·v. */
+const GAIT_BASE = 1.2;
+const GAIT_PER_MS = 0.1;
+/** Near misses are looked for at 30 Hz, at most once a second. */
+const NEAR_MISS_EVERY = 4;
+const NEAR_MISS_COOLDOWN = 1;
+/** Hands sit this far to the side of and above the centre of mass (m). */
+const HAND_SIDE = 0.3;
+const HAND_UP = 0.45;
+/** A second line landing this soon (s) after the first makes a double swing: pivots are balanced. */
+const DOUBLE_PAIR_WINDOW = 0.35;
+/** Slingshot: lines this close to straight across the hero count as passed through the gap. */
+const SLING_MIN_STRETCH = 0.5;
+
+export class Player {
+  // --- Physical state -------------------------------------------------------------------------
+  readonly p = v3();
+  readonly v = v3();
+  /** Unit vector away from the planet's centre at `p`. */
+  readonly up = v3(0, 1, 0);
+  /** Unit tangent: where the hero faces and runs. */
+  readonly heading = v3(1, 0, 0);
+  mode: PlayerMode = 'airborne';
+  modeTime = 0;
+  /** Simulation time (s) at the start of the next step. */
+  time = 0;
+
+  readonly left = new Rope('left');
+  readonly right = new Rope('right');
+  private readonly handLeft = newHand();
+  private readonly handRight = newHand();
+
+  // --- Contact state --------------------------------------------------------------------------
+  supported = false;
+  supportSurface: SurfaceKind = 'ground';
+  readonly supportNormal = v3();
+  supportWater = false;
+  /** Height of the centre of mass above the city ground or sea along the radius (m). */
+  altitude = 0;
+  wallContact = false;
+  readonly wallNormal = v3();
+  wallSurface: SurfaceKind = 'wall';
+  /** Normal of the surface stood on or run along; zero when not in contact (snapshot). */
+  readonly contactNormal = v3();
+  surface: SurfaceKind = 'ground';
+
+  // --- Timers and counters --------------------------------------------------------------------
+  slingCooldown = 0;
+  private slingTime = 0;
+  private slingArmed = false;
+  private readonly slingGap = v3();
+  private readonly slingGapDir = v3();
+  private stumbleLeft = 0;
+  private rollLeft = 0;
+  private zipLeft = 0;
+  private lastZipTime = -1e9;
+  private runTime = 0;
+  private wallRunTime = 0;
+  private wallLost = 0;
+  private wallClimb = false;
+  diveTime = 0;
+  perfectStreak = 0;
+  private stillTime = 0;
+  /** Freshly spawned: stand still until the first press instead of running off the roof. */
+  standing = false;
+  private nearMissCooldown = 0;
+  private stepCount = 0;
+  gaitPhase = 0;
+  private footIndex = 0;
+
+  // Perch (DESIGN §3.5).
+  private perchZip = false;
+  private perchStage = 0;
+  private perchZipTime = 0;
+  private readonly perchPoint = v3();
+  private readonly perchWaypoint = v3();
+  private readonly perchHeading = v3();
+
+  // --- Flow (DESIGN §3.8) -----------------------------------------------------------------------
+  flow = 0;
+  flowLevel: FlowLevel = 0;
+
+  // --- Scratch --------------------------------------------------------------------------------
+  private readonly prevP = v3();
+  private readonly preV = v3();
+  private readonly a = v3();
+  private readonly t0 = v3();
+  private readonly t1 = v3();
+  private readonly t2 = v3();
+  private readonly t3 = v3();
+  private readonly hit: RayHit = newRayHit();
+  private readonly ground: GroundSample = newGroundSample();
+  private readonly contacts: SphereContact[] = [newSphereContact(), newSphereContact(), newSphereContact(), newSphereContact()];
+  private readonly nearContacts: SphereContact[] = [newSphereContact(), newSphereContact()];
+  private shrinkLeft = 0;
+  private shrinkRight = 0;
+
+  constructor(
+    private readonly world: WorldQuery,
+    public tuning: Tuning,
+    private readonly targets: TargetSource,
+    private readonly emit: EventSink,
+  ) {}
+
+  // =============================================================================================
+  // Setup
+
+  /** Put the hero at `position` (centre of mass), facing `heading`, at rest. */
+  spawn(position: Vec3, heading: Vec3): void {
+    copy(this.p, position);
+    set(this.v, 0, 0, 0);
+    this.updateUp();
+    copy(this.heading, heading);
+    this.normalizeHeading();
+    this.left.reset();
+    this.right.reset();
+    Object.assign(this.handLeft, newHand());
+    Object.assign(this.handRight, newHand());
+    this.mode = 'airborne';
+    this.modeTime = 0;
+    this.supported = false;
+    this.wallContact = false;
+    this.stumbleLeft = this.rollLeft = this.zipLeft = 0;
+    this.perchZip = false;
+    this.slingTime = 0;
+    this.slingArmed = false;
+    this.diveTime = 0;
+    this.wallRunTime = 0;
+    this.runTime = 0;
+    this.stillTime = 0;
+    this.standing = true;
+    this.flow = 0;
+    this.flowLevel = 0;
+    this.perfectStreak = 0;
+    this.slingCooldown = 0;
+    this.lastZipTime = -1e9;
+    // Settle onto whatever is underneath so a spawn on a roof starts running, not falling.
+    this.supportCheck(1 / 120, false);
+    this.setMode(this.supported ? (this.supportWater ? 'waterRun' : 'running') : 'airborne', false);
+  }
+
+  rope(hand: Hand): Rope {
+    return hand === 'left' ? this.left : this.right;
+  }
+
+  handDown(hand: Hand): boolean {
+    return this.hand(hand).down;
+  }
+
+  // =============================================================================================
+  // Input (DESIGN §2.1, §2.2). `t` is the simulation time the finger touched or left the glass.
+
+  press(hand: Hand, t: number): void {
+    const h = this.hand(hand);
+    if (h.down) return;
+    h.down = true;
+    h.pressTime = t;
+    h.fired = false;
+    this.standing = false;
+    h.buffered = false;
+    h.waiting = false;
+    if (this.mode === 'stumbling') {
+      h.waiting = true;
+      return;
+    }
+    // A press during a guided zip to a perch, or a slingshot, ends it: the player takes over again.
+    if (this.perchZip) {
+      this.perchZip = false;
+      this.setMode('airborne');
+    }
+    if (this.mode === 'slingshot') this.endSlingshot(true);
+
+    // Press both together (within the window): slingshot (DESIGN §3.6).
+    const other = hand === 'left' ? 'right' : 'left';
+    const oh = this.hand(other);
+    const or = this.rope(other);
+    const tgt = this.targets.target(hand);
+    if (
+      this.slingCooldown <= 0 &&
+      oh.down &&
+      oh.fired &&
+      t - oh.pressTime <= this.tuning.slingWindow &&
+      or.active &&
+      !or.elastic &&
+      !or.zipOnAttach &&
+      (or.phase === 'flying' || t - or.attachedAt <= this.tuning.slingWindow) &&
+      (tgt.valid || this.targets.refresh(hand).valid)
+    ) {
+      this.fireLine(hand, this.targets.target(hand), t);
+      h.fired = true;
+      this.startSlingshot();
+      return;
+    }
+    this.pressAction(hand, t);
+  }
+
+  release(hand: Hand, t: number): void {
+    const h = this.hand(hand);
+    if (!h.down) return;
+    h.down = false;
+    h.buffered = false;
+    h.waiting = false;
+    const held = t - h.pressTime;
+    const rope = this.rope(hand);
+    const T = this.tuning;
+    if (rope.active) {
+      if (rope.elastic) return; // a slingshot runs on its own (DESIGN §3.6)
+      if (h.fired && held <= T.tapTime) {
+        // Tap: zip instead of swinging (DESIGN §3.5).
+        if (rope.phase === 'flying') rope.zipOnAttach = true;
+        else this.zip(rope, t);
+        return;
+      }
+      if (rope.phase === 'flying') {
+        // Held past a tap but the line has not landed (a far anchor): let it go without a swing.
+        this.dropLine(rope);
+        return;
+      }
+      this.releaseLine(rope, t);
+      return;
+    }
+    // A tap with no line on the ground side-steps (DESIGN §2.1).
+    if (!h.fired && held <= T.tapTime && this.supported && (this.mode === 'running' || this.mode === 'waterRun')) {
+      const angle = (hand === 'left' ? 1 : -1) * T.sideStep * DEG;
+      rotateAround(this.heading, this.heading, this.up, angle);
+      rotateAround(this.v, this.v, this.up, angle);
+    }
+  }
+
+  /** What a press does besides firing: leap from a perch, wall-jump, lift-off; then fire or buffer. */
+  private pressAction(hand: Hand, t: number): void {
+    const h = this.hand(hand);
+    let target = this.targets.target(hand);
+    if (!target.valid) target = this.targets.refresh(hand);
+
+    if (this.mode === 'perched') {
+      // From a perch a press is a leap, line or not (DESIGN §3.5).
+      this.leap();
+      h.fired = true;
+    } else if (this.mode === 'wallrun' && this.isAwayFromWall(hand)) {
+      this.wallJump(hand);
+      h.fired = true;
+    } else if (target.valid && this.supported && this.mode !== 'stumbling') {
+      // Lift-off (DESIGN §3.3): jump, then the line reels in so the swing starts in the air.
+      addScaled(this.v, this.v, this.up, this.tuning.liftOffJump);
+      this.supported = false;
+    }
+
+    if (target.valid) {
+      this.fireLine(hand, target, t);
+      h.fired = true;
+    } else {
+      this.emit({ type: 'lineFizzled', hand });
+      h.buffered = true;
+      h.bufferUntil = t + PRESS_BUFFER;
+    }
+  }
+
+  // =============================================================================================
+  // The step
+
+  step(dt: number): void {
+    this.updateUp();
+    this.tickTimers(dt);
+    this.flyLines(dt);
+
+    if (this.mode === 'perched') {
+      this.perchedStep(dt);
+      this.finishStep(dt);
+      return;
+    }
+    if (this.perchZip) {
+      this.perchZipStep(dt);
+      this.finishStep(dt);
+      return;
+    }
+
+    copy(this.prevP, this.p);
+    this.forces(dt);
+    addScaled(this.v, this.v, this.a, dt);
+    if (this.mode === 'slingshot') this.limitSpeed(this.tuning.slingMaxSpeed);
+    addScaled(this.p, this.p, this.v, dt);
+    this.solveLines(dt);
+    copy(this.preV, this.v);
+    const wasSupported = this.supported;
+    this.collide(dt);
+    this.updateUp();
+    this.afterContacts(dt, wasSupported);
+    this.finishStep(dt);
+  }
+
+  // --- Timers, buffered presses -------------------------------------------------------------
+
+  private tickTimers(dt: number): void {
+    this.slingCooldown = Math.max(0, this.slingCooldown - dt);
+    this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
+    this.zipLeft = Math.max(0, this.zipLeft - dt);
+    if (this.rollLeft > 0) this.rollLeft = Math.max(0, this.rollLeft - dt);
+    if (this.stumbleLeft > 0) {
+      this.stumbleLeft -= dt;
+      if (this.stumbleLeft <= 0) {
+        this.stumbleLeft = 0;
+        this.setMode(this.supported ? 'running' : 'airborne');
+        // Presses made during the stumble fire now if the finger is still down.
+        for (const hand of HANDS) {
+          const h = this.hand(hand);
+          if (h.down && h.waiting) {
+            h.waiting = false;
+            this.pressAction(hand, this.time);
+          }
+        }
+      }
+    }
+    for (const hand of HANDS) {
+      const h = this.hand(hand);
+      if (!h.buffered) continue;
+      if (!h.down || this.time > h.bufferUntil) {
+        h.buffered = false;
+        continue;
+      }
+      const target = this.targets.target(hand);
+      if (target.valid && !this.rope(hand).active) {
+        h.buffered = false;
+        if (this.supported && this.mode !== 'stumbling') {
+          addScaled(this.v, this.v, this.up, this.tuning.liftOffJump);
+          this.supported = false;
+        }
+        this.fireLine(hand, target, this.time);
+        h.fired = true;
+      }
+    }
+    if (this.mode === 'slingshot') {
+      this.slingTime += dt;
+      if (this.slingTime > this.tuning.slingMaxTime) this.endSlingshot(true);
+    }
+  }
+
+  // --- Lines ----------------------------------------------------------------------------------
+
+  private fireLine(hand: Hand, target: TargetSnapshot, t: number): void {
+    const rope = this.rope(hand);
+    rope.reset();
+    rope.active = true;
+    rope.phase = 'flying';
+    copy(rope.anchor, target.point);
+    copy(rope.normal, target.normal);
+    rope.kind = target.kind;
+    rope.objectId = target.objectId;
+    this.handPosition(hand, rope.tip);
+    const d = Math.sqrt((rope.tip.x - rope.anchor.x) ** 2 + (rope.tip.y - rope.anchor.y) ** 2 + (rope.tip.z - rope.anchor.z) ** 2);
+    rope.flightTime = Math.max(1 / 120, d / this.tuning.lineSpeed);
+    rope.flightLeft = rope.flightTime;
+    rope.firedAt = t;
+    rope.liftOff = this.supported || this.mode === 'running' || this.mode === 'rolling' || this.mode === 'waterRun';
+    rope.diveTime = this.mode === 'diving' ? this.diveTime : 0;
+    // Surface kind for the attach event: what the ray hit, or a feature's building.
+    rope.surface = target.kind === 'tree' ? 'tree' : target.kind === 'surface' ? 'wall' : 'roof';
+    this.emit({ type: 'lineFired', hand, target: { x: target.point.x, y: target.point.y, z: target.point.z } });
+  }
+
+  /** Tips travel out; a line that arrives attaches (DESIGN §2.1: about 0.1 s). */
+  private flyLines(dt: number): void {
+    for (const rope of this.ropes()) {
+      if (!rope.active || rope.phase !== 'flying') continue;
+      rope.flightLeft -= dt;
+      this.handPosition(rope.hand, this.t0);
+      const f = Math.max(0, rope.flightLeft / rope.flightTime);
+      // The tip leaves the hand and closes on the anchor.
+      rope.tip.x = rope.anchor.x + (this.t0.x - rope.anchor.x) * f;
+      rope.tip.y = rope.anchor.y + (this.t0.y - rope.anchor.y) * f;
+      rope.tip.z = rope.anchor.z + (this.t0.z - rope.anchor.z) * f;
+      if (rope.flightLeft <= 0) this.attach(rope);
+    }
+  }
+
+  private attach(rope: Rope): void {
+    const T = this.tuning;
+    rope.phase = 'attached';
+    copy(rope.tip, rope.anchor);
+    rope.attachedAt = this.time;
+    if (rope.zipOnAttach) {
+      this.zip(rope, this.time);
+      return;
+    }
+    this.placePivot(rope);
+    // Both hands pressed one after the other: a double swing. Balance the two pivots so the swing
+    // runs straight through the gap between them (DESIGN §3.6).
+    const other = rope === this.left ? this.right : this.left;
+    if (!rope.elastic && other.attached && !other.elastic && this.time - other.attachedAt < DOUBLE_PAIR_WINDOW) {
+      this.balancePivots(rope, other);
+      this.chooseLength(other, this.distanceTo(other.pivot));
+    }
+    const d = Math.max(0.01, this.distanceTo(rope.pivot));
+    rope.length = d;
+    rope.touchedGround = this.supported;
+    this.emit({ type: 'lineAttached', hand: rope.hand, point: { x: rope.anchor.x, y: rope.anchor.y, z: rope.anchor.z }, surface: rope.surface });
+    if (rope.elastic) {
+      rope.restLength = Math.max(T.minLength * 0.5, d * T.slingRestFraction);
+      rope.targetLength = d;
+      if (this.left.attached && this.right.attached && this.left.elastic && this.right.elastic) this.armSlingshot();
+      return;
+    }
+    const L = this.chooseLength(rope, d);
+    // Moving toward the anchor would leave the line slack until well past the bottom of the arc:
+    // carry that speed into the swing instead, so the arc starts now (tuning: attachCarry).
+    if (L >= d - 1e-3) this.carryIntoSwing(rope);
+
+    // A line caught out of a dive starts the swing with a bonus (DESIGN §3.7).
+    if (rope.diveTime > 0) {
+      const bonus = T.diveBonus * clamp(rope.diveTime / T.diveBonusTime, 0, 1);
+      sub(this.t0, this.p, rope.pivot);
+      normalize(this.t0, this.t0);
+      projectOnPlane(this.t1, this.v, this.t0);
+      if (normalize(this.t1, this.t1) > 1) addScaled(this.v, this.v, this.t1, bonus);
+    }
+  }
+
+  /**
+   * The line's length when it lands (DESIGN §3.3), with the hero `d` from its pivot. Ground
+   * clearance: the bottom of the arc stays `clearance` above the ground under the pivot. A line
+   * fired from the ground also reels in so the swing starts in the air. Returns the length.
+   */
+  private chooseLength(rope: Rope, d: number): number {
+    const T = this.tuning;
+    this.world.groundAt(rope.pivot, this.ground);
+    const anchorHeight = len(rope.pivot) - this.ground.radius;
+    let L = Math.min(d, anchorHeight - T.clearance);
+    if (rope.liftOff) L = Math.min(L, d * T.liftOffReel);
+    L = Math.max(L, Math.min(d, T.minLength));
+    rope.length = d;
+    rope.targetLength = L;
+    rope.takeUp = 0;
+    rope.taut = false;
+    rope.catchTimer = -1;
+    return L;
+  }
+
+  /**
+   * A double swing hangs from the bar through both pivots, like a playground swing seat. Anchors at
+   * different distances ahead, or at different heights, would skew or tilt that bar and swing the
+   * hero off at an angle, so both pivots move to their mean distance ahead (along the travel
+   * direction) and their mean height: the swing runs straight through the gap.
+   */
+  private balancePivots(a: Rope, b: Rope): void {
+    const f = this.t1;
+    const up = this.up;
+    projectOnPlane(f, this.v, up);
+    if (normalize(f, f) < 2) copy(f, this.heading);
+    sub(this.t2, a.pivot, this.p);
+    const aheadA = dot(this.t2, f);
+    const upA = dot(this.t2, up);
+    sub(this.t2, b.pivot, this.p);
+    const aheadB = dot(this.t2, f);
+    const upB = dot(this.t2, up);
+    const ahead = (aheadA + aheadB) / 2;
+    const height = (upA + upB) / 2;
+    addScaled(a.pivot, a.pivot, f, ahead - aheadA);
+    addScaled(a.pivot, a.pivot, up, height - upA);
+    addScaled(b.pivot, b.pivot, f, ahead - aheadB);
+    addScaled(b.pivot, b.pivot, up, height - upB);
+  }
+
+  /** A swing ends: judge the release (DESIGN §3.4) and let go. */
+  private releaseLine(rope: Rope, t: number): void {
+    const T = this.tuning;
+    const theta = rope.thetaAt(t) / DEG;
+    const swingTime = t - rope.attachedAt;
+    // Letting go of one line of a double swing is not the end of the swing: no boost, no flow.
+    // (A line fired just before letting go of the old one is not a double swing yet: that release
+    // is judged, so overlapping left and right still pays.)
+    const other = rope === this.left ? this.right : this.left;
+    const midSwing = other.attached && !other.elastic && t - other.attachedAt >= T.minSwingTime;
+    if (midSwing) {
+      rope.active = false;
+      this.emit({ type: 'lineReleased', hand: rope.hand, quality: 0, perfect: false, boost: 0, streak: this.perfectStreak });
+      return;
+    }
+    const earned = swingTime >= T.minSwingTime;
+    let quality = 0;
+    if (earned) {
+      if (theta >= T.windowMin && theta <= T.windowMax) {
+        // Peaks at the window's centre (40° on every profile) and never drops to nothing inside it.
+        const centre = (T.windowMin + T.windowMax) / 2;
+        const half = (T.windowMax - T.windowMin) / 2;
+        quality = 0.25 + 0.75 * (1 - Math.abs(theta - centre) / half);
+      } else if (T.boostFloor > 0 && theta > 0) {
+        quality = T.boostFloor; // Relaxed: any rising release earns part of the boost (DESIGN §7)
+      }
+    }
+    const perfect = earned && theta >= T.perfectMin && theta <= T.perfectMax;
+    const boost = T.releaseBoost * (1 + this.flowLevel * T.flowLevelBonus) * quality;
+    if (boost > 0) {
+      const s = len(this.v);
+      if (s > 0.5) addScaled(this.v, this.v, this.v, boost / s);
+    }
+    this.perfectStreak = perfect ? this.perfectStreak + 1 : 0;
+    if (earned && !rope.touchedGround) this.addFlow(T.flowSwing);
+    if (perfect) this.addFlow(T.flowPerfect);
+    rope.active = false;
+    this.emit({ type: 'lineReleased', hand: rope.hand, quality, perfect, boost, streak: this.perfectStreak });
+  }
+
+  /** Let go of a line with no judgement (a stumble, a cancelled line). */
+  private dropLine(rope: Rope): void {
+    if (!rope.active) return;
+    rope.active = false;
+    this.emit({ type: 'lineReleased', hand: rope.hand, quality: 0, perfect: false, boost: 0, streak: this.perfectStreak });
+  }
+
+  /** Tap: a sharp pull toward the anchor, then the line detaches (DESIGN §3.5). */
+  private zip(rope: Rope, t: number): void {
+    const T = this.tuning;
+    const strength = t - this.lastZipTime < T.zipRepeatWindow ? T.zipRepeatFactor : 1;
+    this.lastZipTime = t;
+    rope.active = false;
+    this.emit({ type: 'zip', hand: rope.hand });
+    this.addFlow(T.flowZip);
+
+    if (this.findPerch(rope)) {
+      // Pre-zip travel direction is the way to leap on from the perch.
+      projectOnPlane(this.perchHeading, this.v, this.up);
+      normalize(this.perchHeading, this.perchHeading, this.heading);
+      this.perchZip = true;
+      this.perchStage = 0;
+      this.perchZipTime = 0;
+      this.setMode('zipping');
+      return;
+    }
+    const d = this.t0;
+    sub(d, rope.anchor, this.p);
+    normalize(d, d);
+    // A yank to at least `zipSpeed` toward the anchor (motion away from it is cancelled, motion
+    // toward it faster than that is kept, never added to), plus a lift.
+    const toward = dot(this.v, d);
+    const pull = T.zipSpeed * strength;
+    if (toward < pull) addScaled(this.v, this.v, d, pull - toward);
+    addScaled(this.v, this.v, this.up, T.zipUp * strength);
+    this.zipLeft = ZIP_TIME;
+    this.supported = false;
+  }
+
+  /**
+   * A zip to an anchor near a roof edge lands perched on it. Looks for the roof above the anchor:
+   * a roof corner is on the edge already; a wall point is probed from just above the edge.
+   */
+  private findPerch(rope: Rope): boolean {
+    const T = this.tuning;
+    const up = this.t1;
+    normalize(up, rope.anchor);
+    // Horizontal part of the anchor's normal: out of the building.
+    const out = this.t2;
+    projectOnPlane(out, rope.normal, up);
+    if (normalize(out, out) < 0.1) return false;
+    const probeHeight = rope.kind === 'surface' ? T.perchRange + 0.5 : 2;
+    // Start above the edge and a little inside it, then look down for a roof.
+    const s = this.t0;
+    set(
+      s,
+      rope.anchor.x + up.x * probeHeight - out.x * 0.7,
+      rope.anchor.y + up.y * probeHeight - out.y * 0.7,
+      rope.anchor.z + up.z * probeHeight - out.z * 0.7,
+    );
+    set(this.t3, -up.x, -up.y, -up.z);
+    if (!this.world.raycast(s, this.t3, probeHeight + 1.5, this.hit)) return false;
+    if (dot(this.hit.normal, up) < 0.8 || this.hit.surface === 'ground' || this.hit.surface === 'water') return false;
+    // The roof must be above the anchor (or at it, for a corner): not a lower roof behind it.
+    if (this.hit.distance > probeHeight + 0.5) return false;
+    copy(this.perchPoint, this.hit.point);
+    // Approach from outside and above the edge, so the path does not clip it.
+    set(
+      this.perchWaypoint,
+      this.hit.point.x + out.x * 1.6 + up.x * (T.standHeight + 1.2),
+      this.hit.point.y + out.y * 1.6 + up.y * (T.standHeight + 1.2),
+      this.hit.point.z + out.z * 1.6 + up.z * (T.standHeight + 1.2),
+    );
+    return true;
+  }
+
+  private perchZipStep(dt: number): void {
+    const T = this.tuning;
+    this.perchZipTime += dt;
+    const goal = this.t0;
+    if (this.perchStage === 0) copy(goal, this.perchWaypoint);
+    else addScaled(goal, this.perchPoint, this.up, T.standHeight);
+    sub(this.t1, goal, this.p);
+    const d = normalize(this.t1, this.t1);
+    const stepLen = T.perchZipSpeed * dt;
+    copy(this.prevP, this.p);
+    if (d <= stepLen) {
+      copy(this.p, goal);
+      if (this.perchStage === 0) this.perchStage = 1;
+      else {
+        this.perch();
+        return;
+      }
+    } else addScaled(this.p, this.p, this.t1, stepLen);
+    this.v.x = this.t1.x * T.perchZipSpeed;
+    this.v.y = this.t1.y * T.perchZipSpeed;
+    this.v.z = this.t1.z * T.perchZipSpeed;
+    // The path is meant to be clear; if something is in the way, push out and keep going, and give
+    // up if the zip takes far too long.
+    this.pushOut();
+    if (this.perchZipTime > PERCH_ZIP_MAX) {
+      this.perchZip = false;
+      this.setMode('airborne');
+    }
+  }
+
+  private perch(): void {
+    this.perchZip = false;
+    set(this.v, 0, 0, 0);
+    addScaled(this.p, this.perchPoint, this.up, this.tuning.standHeight);
+    this.updateUp();
+    copy(this.heading, this.perchHeading);
+    this.normalizeHeading();
+    this.supported = true;
+    this.supportSurface = 'roof';
+    copy(this.supportNormal, this.up);
+    this.setMode('perched');
+  }
+
+  private perchedStep(dt: number): void {
+    set(this.v, 0, 0, 0);
+    this.steerHeading(dt);
+  }
+
+  /** From a perch: a strong jump forward (DESIGN §3.5); the press also fires a line. */
+  private leap(): void {
+    const T = this.tuning;
+    set(this.v, 0, 0, 0);
+    addScaled(this.v, this.v, this.heading, T.leapForward);
+    addScaled(this.v, this.v, this.up, T.leapUp);
+    this.supported = false;
+    this.setMode('airborne');
+  }
+
+  // --- Slingshot (DESIGN §3.6) ---------------------------------------------------------------
+
+  private startSlingshot(): void {
+    this.left.elastic = true;
+    this.right.elastic = true;
+    this.slingCooldown = this.tuning.slingCooldown;
+    this.slingTime = 0;
+    this.slingArmed = false;
+    // A line that already landed becomes elastic from where it is now.
+    for (const r of this.ropes()) {
+      if (r.attached) {
+        copy(r.pivot, r.anchor);
+        r.restLength = Math.max(this.tuning.minLength * 0.5, this.distanceTo(r.anchor) * this.tuning.slingRestFraction);
+      }
+    }
+    this.setMode('slingshot');
+    this.emit({ type: 'slingshotFired' });
+    if (this.left.attached && this.right.attached) this.armSlingshot();
+  }
+
+  /** Both elastic lines are on: remember the gap the hero is flung through. */
+  private armSlingshot(): void {
+    const A = this.left.anchor;
+    const B = this.right.anchor;
+    set(this.slingGap, (A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
+    // The gap's normal: from the hero toward the gap, square to the line between the anchors.
+    const axis = this.t0;
+    sub(axis, B, A);
+    normalize(axis, axis);
+    sub(this.slingGapDir, this.slingGap, this.p);
+    projectOnPlane(this.slingGapDir, this.slingGapDir, axis);
+    this.slingArmed = normalize(this.slingGapDir, this.slingGapDir) > SLING_MIN_STRETCH;
+  }
+
+  private endSlingshot(launched: boolean): void {
+    const wasActive = this.left.elastic || this.right.elastic;
+    for (const r of this.ropes()) {
+      if (r.elastic) {
+        r.active = false;
+        r.elastic = false;
+      }
+    }
+    this.slingArmed = false;
+    if (this.mode === 'slingshot') this.setMode(this.supported ? 'running' : 'airborne');
+    if (wasActive && launched) {
+      this.addFlow(this.tuning.flowSling);
+      this.emit({ type: 'slingshotLaunched', speed: len(this.v) });
+    }
+  }
+
+  // --- Forces -------------------------------------------------------------------------------
+
+  private forces(dt: number): void {
+    const T = this.tuning;
+    const a = this.a;
+    const up = this.up;
+    const wallrun = this.mode === 'wallrun';
+    const g = T.gravity * (wallrun ? T.wallRunGravity : 1);
+    set(a, -up.x * g, -up.y * g, -up.z * g);
+
+    // Quadratic drag (DESIGN §3.1); diving halves it, roughly.
+    const k = dragCoefficient(T) * (this.mode === 'diving' ? T.diveDragFactor : 1);
+    const speed = len(this.v);
+    addScaled(a, a, this.v, -k * speed);
+
+    // Lines: the soft catch and the slingshot's elastic pull.
+    for (const rope of this.ropes()) {
+      if (!rope.attached) continue;
+      sub(this.t0, this.p, rope.pivot);
+      const d = normalize(this.t0, this.t0);
+      if (d < 1e-6) continue;
+      const vr = dot(this.v, this.t0);
+      if (rope.elastic) {
+        const x = d - rope.restLength;
+        if (x > 0) addScaled(a, a, this.t0, -(T.slingStiffness * x + T.slingDamping * vr));
+        rope.tension = clamp(x / Math.max(1, rope.restLength * 3), 0, 1);
+      } else if (rope.catchTimer >= 0) {
+        // The first moments after going taut: a stiff spring, so a fast catch has some give (§3.2).
+        const x = d - rope.length;
+        if (x > 0) {
+          const pull = T.catchStiffness * x + T.catchDamping * vr;
+          if (pull > 0) addScaled(a, a, this.t0, -pull);
+        }
+      }
+    }
+
+    this.pump(a);
+    this.steer(a, dt);
+
+    // Ground movement: run along the heading (DESIGN §3.7).
+    if (this.supported && !this.left.attached && !this.right.attached) this.groundDrive(dt);
+    if (wallrun) this.wallDrive(a);
+  }
+
+  /**
+   * Pump (DESIGN §3.3): below the anchor and moving, a push along the direction of travel, full at
+   * the bottom of the arc and nothing at horizontal, fading out as the speed nears the soft cap.
+   */
+  private pump(a: Vec3): void {
+    const T = this.tuning;
+    if (T.pump <= 0) return;
+    const pivot = this.swingPivot(this.t1);
+    if (!pivot) return;
+    sub(this.t0, this.p, this.t1);
+    const d = normalize(this.t0, this.t0);
+    if (d < 1) return;
+    const cosT = -dot(this.t0, this.up);
+    if (cosT <= 0) return;
+    projectOnPlane(this.t2, this.v, this.t0);
+    const vt = normalize(this.t2, this.t2);
+    if (vt < 1) return;
+    const cap = T.swingSoftCap * (1 + this.flowLevel * T.flowLevelBonus);
+    const capFactor = clamp((cap - len(this.v)) / T.capBand, 0, 1);
+    addScaled(a, a, this.t2, T.pump * cosT * capFactor);
+  }
+
+  /** Holding a side with no line: turn on the ground, lean in the air (DESIGN §2.1). */
+  private steer(a: Vec3, dt: number): void {
+    if (this.mode === 'stumbling' || this.mode === 'slingshot' || this.mode === 'wallrun') return;
+    const sign = this.steerSign();
+    if (sign === 0) return;
+    if (this.supported) {
+      this.steerHeading(dt);
+      return;
+    }
+    // Air: sideways, horizontal, square to the travel direction.
+    const f = this.t2;
+    projectOnPlane(f, this.v, this.up);
+    normalize(f, f, this.heading);
+    cross(this.t0, this.up, f); // left
+    addScaled(a, a, this.t0, sign * this.tuning.airSteer);
+  }
+
+  /** +1 holding only left with no line on it, −1 only right, 0 otherwise. */
+  private steerSign(): number {
+    const l = this.handLeft.down && !this.left.active;
+    const r = this.handRight.down && !this.right.active;
+    return l === r ? 0 : l ? 1 : -1;
+  }
+
+  private steerHeading(dt: number): void {
+    const sign = this.steerSign();
+    if (sign === 0) return;
+    const angle = sign * this.tuning.turnRate * DEG * dt;
+    rotateAround(this.heading, this.heading, this.up, angle);
+    if (this.supported) rotateAround(this.v, this.v, this.up, angle);
+  }
+
+  /** Running and water running: the horizontal velocity follows the heading. */
+  private groundDrive(dt: number): void {
+    const T = this.tuning;
+    const up = this.up;
+    if (this.mode === 'stumbling') {
+      // A stumble on the ground skids to a stop.
+      const k = Math.exp(-STUMBLE_FRICTION * dt);
+      const vu0 = dot(this.v, up);
+      this.v.x = (this.v.x - up.x * vu0) * k + up.x * vu0;
+      this.v.y = (this.v.y - up.y * vu0) * k + up.y * vu0;
+      this.v.z = (this.v.z - up.z * vu0) * k + up.z * vu0;
+      return;
+    }
+    const vu = dot(this.v, up);
+    const h = this.heading;
+    let along = dot(this.v, h);
+    // Lateral slip dies away quickly: feet grip.
+    const lx = this.v.x - up.x * vu - h.x * along;
+    const ly = this.v.y - up.y * vu - h.y * along;
+    const lz = this.v.z - up.z * vu - h.z * along;
+    const grip = Math.exp(-RUN_GRIP * dt);
+    if (this.mode === 'rolling') {
+      along = Math.max(0, along - ROLL_DECEL * dt);
+    } else {
+      const water = this.supportWater;
+      const target = this.standing ? 0 : water ? T.waterJogSpeed : this.runTime > T.sprintAfter ? T.sprintSpeed : T.runSpeed + (T.sprintSpeed - T.runSpeed) * smoothstep(T.sprintAfter - 0.5, T.sprintAfter, this.runTime);
+      if (along < target) along = Math.min(target, along + T.runAccel * dt);
+      else along = Math.max(target, along - (water ? T.waterDecel : T.runDecel) * dt);
+    }
+    this.v.x = h.x * along + lx * grip + up.x * vu;
+    this.v.y = h.y * along + ly * grip + up.y * vu;
+    this.v.z = h.z * along + lz * grip + up.z * vu;
+  }
+
+  /** Wall-run: stick to the wall and keep running along it, or up it on Relaxed (DESIGN §3.7). */
+  private wallDrive(a: Vec3): void {
+    const T = this.tuning;
+    const n = this.wallNormal;
+    addScaled(a, a, n, -WALL_ADHESION);
+    if (this.wallClimb) {
+      if (dot(this.v, this.up) < T.runSpeed) addScaled(a, a, this.up, T.runAccel);
+      return;
+    }
+    const f = this.t2;
+    projectOnPlane(f, this.v, this.up);
+    projectOnPlane(f, f, n);
+    const s = normalize(f, f);
+    if (s > 0.5 && s < T.runSpeed) addScaled(a, a, f, T.runAccel * 0.5);
+  }
+
+  // --- Line constraints (DESIGN §3.2) -------------------------------------------------------
+
+  /**
+   * Inextensible lines as position-based constraints: after integrating, the hero is put back on
+   * the sphere of each taut line's length and the outward part of the velocity is removed. While a
+   * line reels in, its length shrinks and the hero is drawn inward at the reel speed. During the
+   * soft catch a line may stretch up to `maxStretch` (the spring in `forces` pulls it back).
+   *
+   * The projection can raise the hero a hair (it moves them back onto the sphere along the line);
+   * any potential energy that adds is taken out of the kinetic energy, so the constraint itself
+   * never adds energy. Reeling is a motor and is exempt.
+   */
+  private solveLines(dt: number): void {
+    const T = this.tuning;
+    const rl = this.left;
+    const rr = this.right;
+    const hardL = rl.attached && !rl.elastic;
+    const hardR = rr.attached && !rr.elastic;
+    if (!hardL && !hardR) return;
+    // Reel-in and stretch take-up shrink the line; remember how fast for the velocity rule.
+    this.shrinkLeft = hardL ? this.shrink(rl, dt) : 0;
+    this.shrinkRight = hardR ? this.shrink(rr, dt) : 0;
+    const motor = this.shrinkLeft > 0 || this.shrinkRight > 0;
+
+    for (const rope of this.ropes()) {
+      if (!rope.attached || rope.elastic) continue;
+      // Slack → taut with real outward speed: start the soft catch instead of a hard stop.
+      if (!rope.taut && rope.catchTimer < 0) {
+        sub(this.t0, this.p, rope.pivot);
+        const d = normalize(this.t0, this.t0);
+        if (d > rope.length + rope.takeUp && dot(this.v, this.t0) > T.catchMinSpeed && rope.length >= rope.targetLength) {
+          rope.catchTimer = 0;
+        }
+      }
+    }
+
+    const r0 = len(this.p);
+    const iterations = hardL && hardR ? 4 : 1;
+    for (let it = 0; it < iterations; it++) {
+      if (hardL) this.project(rl);
+      if (hardR) this.project(rr);
+    }
+    const r1 = len(this.p);
+    for (let it = 0; it < iterations; it++) {
+      if (hardL) this.radialVelocity(rl, this.shrinkLeft, dt);
+      if (hardR) this.radialVelocity(rr, this.shrinkRight, dt);
+    }
+    // A reel-in that just finished leaves the hero flying at the anchor: swing instead (attachCarry).
+    for (const rope of this.ropes()) {
+      if (rope.reelDone) {
+        rope.reelDone = false;
+        if (rope.attached && !rope.elastic) this.carryIntoSwing(rope);
+      }
+    }
+    if (!motor) {
+      // Energy guard: projecting outward-moving positions back can lift the hero by O(dt²).
+      const dPE = T.gravity * (r1 - r0);
+      const ke = 0.5 * dot(this.v, this.v);
+      if (dPE > 0 && ke > 1e-9) {
+        const s = Math.sqrt(Math.max(0, 1 - dPE / ke));
+        this.v.x *= s;
+        this.v.y *= s;
+        this.v.z *= s;
+      }
+    }
+  }
+
+  /** Shrink a line by reel-in or stretch take-up this step; returns the shrink rate (m/s). */
+  private shrink(rope: Rope, dt: number): number {
+    const T = this.tuning;
+    let rate = 0;
+    if (rope.length > rope.targetLength) {
+      const next = Math.max(rope.targetLength, rope.length - T.reelSpeed * dt);
+      rate += (rope.length - next) / dt;
+      rope.length = next;
+      if (next <= rope.targetLength) rope.reelDone = true;
+    }
+    if (rope.catchTimer < 0 && rope.takeUp > 0) {
+      const take = Math.min(rope.takeUp, T.stretchTakeUp * dt);
+      rope.takeUp -= take;
+      rate += take / dt;
+    }
+    if (rope.catchTimer >= 0) {
+      rope.catchTimer += dt;
+      if (rope.catchTimer > T.softCatchTime) {
+        rope.catchTimer = -1;
+        // Whatever stretch is left is taken back up gently rather than snapped (never more than
+        // the soft catch allows: this runs before this step's projection).
+        rope.takeUp = clamp(this.distanceTo(rope.pivot) - rope.length, 0, rope.length * T.maxStretch);
+      }
+    }
+    return rate;
+  }
+
+  /**
+   * Where a landing line swings about (tuning: pivotShift). The pivot moves part of the way from the
+   * anchor toward the hero's line of travel: horizontally, square to the travel direction, so the
+   * swing still runs along the street and the hero is not swung straight into the facade. Held
+   * long, the hero still swings round it (a tetherball or a corner whip), on a tighter circle.
+   */
+  private placePivot(rope: Rope): void {
+    copy(rope.pivot, rope.anchor);
+    const k = this.tuning.pivotShift;
+    if (rope.elastic || k <= 0) return;
+    const up = this.up;
+    const f = this.t1;
+    projectOnPlane(f, this.v, up);
+    if (normalize(f, f) < 2) {
+      copy(f, this.heading);
+    }
+    const d = this.t2;
+    sub(d, rope.anchor, this.p);
+    projectOnPlane(d, d, up);
+    // The sideways part of the offset to the anchor, square to the travel direction.
+    const along = dot(d, f);
+    d.x -= f.x * along;
+    d.y -= f.y * along;
+    d.z -= f.z * along;
+    addScaled(rope.pivot, rope.anchor, d, -k);
+  }
+
+  /**
+   * Turn velocity toward the anchor into velocity along the arc, keeping the speed (attachCarry).
+   * The arc direction is the velocity's own sideways part, or the heading's when that is tiny.
+   */
+  private carryIntoSwing(rope: Rope): void {
+    const T = this.tuning;
+    // Full carry for a line that catches a fall; less for one fired while still climbing.
+    const rising = clamp(dot(this.v, this.up) / T.carryRiseSpeed, 0, 1);
+    const carry = T.attachCarry * (1 - rising * (1 - T.carryWhenRising));
+    if (carry <= 0) return;
+    const n = this.t0;
+    sub(n, this.p, rope.pivot);
+    if (normalize(n, n) < 1e-6) return;
+    const vr = dot(this.v, n);
+    if (vr >= 0) return; // moving away: the soft catch takes it
+    // The arc direction: the velocity's own sideways part, plus the heading (on the arc's tangent
+    // plane) weighted by the speed being converted. A lift-off or a long reel is almost all pull
+    // toward the anchor, and its small sideways part is noise; the heading is where the hero meant
+    // to go, so the swing starts forward rather than up and back.
+    const t = this.t1;
+    projectOnPlane(t, this.v, n);
+    projectOnPlane(this.t2, this.heading, n);
+    addScaled(t, t, this.t2, -vr);
+    if (normalize(t, t) < 0.1) return;
+    // Keep |v|: the inward part shrinks by `carry`, the arc part grows to make up the speed.
+    const keep = vr * (1 - carry);
+    const speed2 = dot(this.v, this.v);
+    const along = Math.sqrt(Math.max(0, speed2 - keep * keep));
+    this.v.x = t.x * along + n.x * keep;
+    this.v.y = t.y * along + n.y * keep;
+    this.v.z = t.z * along + n.z * keep;
+  }
+
+  private limitOf(rope: Rope): number {
+    const base = rope.length + rope.takeUp;
+    return rope.catchTimer >= 0 ? rope.length * (1 + this.tuning.maxStretch) : base;
+  }
+
+  private project(rope: Rope): void {
+    const limit = this.limitOf(rope);
+    const c = rope.pivot;
+    sub(this.t0, this.p, c);
+    const d = len(this.t0);
+    if (d > limit && d > 1e-9) {
+      const s = limit / d;
+      this.p.x = c.x + this.t0.x * s;
+      this.p.y = c.y + this.t0.y * s;
+      this.p.z = c.z + this.t0.z * s;
+    }
+  }
+
+  private radialVelocity(rope: Rope, shrinkRate: number, dt: number): void {
+    const T = this.tuning;
+    const limit = this.limitOf(rope);
+    sub(this.t0, this.p, rope.pivot);
+    const d = normalize(this.t0, this.t0);
+    const base = rope.length + rope.takeUp;
+    rope.taut = d >= base - 0.02;
+    if (d < limit - 1e-6) {
+      // Slack, or stretching inside the soft catch: the spring in `forces` does the work.
+      rope.tension = rope.catchTimer >= 0 && d > rope.length ? clamp(0.5 + (d - rope.length) / (rope.length * T.maxStretch), 0, 1) : 0;
+      return;
+    }
+    const vr = dot(this.v, this.t0);
+    const maxVr = -shrinkRate;
+    if (vr > maxVr) {
+      addScaled(this.v, this.v, this.t0, maxVr - vr);
+      // The pull this step, as an acceleration: hanging still reads about 0.5.
+      rope.tension = clamp((vr - maxVr) / dt / (2 * T.gravity), 0.2, 1);
+    } else rope.tension = 0.2;
+  }
+
+  // --- Collision (DESIGN §15.6) -------------------------------------------------------------
+
+  private collide(dt: number): void {
+    const T = this.tuning;
+    const R = T.bodyRadius;
+    this.wallContact = false;
+
+    // 1. Sweep: a step longer than the radius could carry the sphere through a thin wall or a
+    //    corner, so look along the path first and stop short of the first thing on it.
+    sub(this.t0, this.p, this.prevP);
+    const travel = normalize(this.t0, this.t0);
+    if (travel > R * 0.5) {
+      if (this.world.raycast(this.prevP, this.t0, travel + R, this.hit) && this.hit.surface !== 'ground' && this.hit.surface !== 'water') {
+        const cosI = -dot(this.t0, this.hit.normal);
+        if (cosI > 0.05) {
+          const stop = this.hit.distance - R / Math.max(0.25, cosI);
+          if (stop < travel) {
+            addScaled(this.p, this.prevP, this.t0, Math.max(0, stop));
+            this.contact(this.hit.normal, this.hit.surface);
+          }
+        }
+      }
+    }
+
+    // 2. Push the sphere out of whatever it overlaps, deepest first.
+    this.pushOut();
+
+    // 3. Feet: the ground and roofs underneath.
+    this.supportCheck(dt, true);
+  }
+
+  /** Resolve sphere overlaps; each contact also removes the velocity into it. */
+  private pushOut(): void {
+    const R = this.tuning.bodyRadius;
+    for (let pass = 0; pass < 3; pass++) {
+      const n = this.world.collideSphere(this.p, R, this.contacts);
+      if (n === 0) break;
+      for (let i = 0; i < n; i++) {
+        const c = this.contacts[i];
+        // Earlier pushes this pass may already have cleared this contact.
+        sub(this.t1, this.p, c.point);
+        const remaining = R - dot(this.t1, c.normal);
+        if (remaining <= 0) continue;
+        if (this.vault(c)) continue;
+        addScaled(this.p, this.p, c.normal, Math.min(remaining, c.depth) + 1e-4);
+        this.contact(c.normal, c.surface);
+      }
+    }
+  }
+
+  /**
+   * Low clutter is vaulted, not collided with (DESIGN §3.7): a contact low on the body whose top is
+   * within a step of the feet lifts the hero onto it instead of stopping them.
+   */
+  private vault(c: SphereContact): boolean {
+    const T = this.tuning;
+    const up = this.up;
+    const footUp = dot(this.p, up) - T.standHeight;
+    const contactHeight = dot(c.point, up) - footUp;
+    if (contactHeight > T.stepUpHeight || dot(c.normal, up) > FLOOR_UP) return false;
+    // Look down onto the obstacle from just above a step's height, a little inside it.
+    const s = this.t2;
+    set(s, c.point.x - c.normal.x * 0.25 + up.x * (T.stepUpHeight - contactHeight + 0.3), c.point.y - c.normal.y * 0.25 + up.y * (T.stepUpHeight - contactHeight + 0.3), c.point.z - c.normal.z * 0.25 + up.z * (T.stepUpHeight - contactHeight + 0.3));
+    set(this.t1, -up.x, -up.y, -up.z);
+    if (!this.world.raycast(s, this.t1, T.stepUpHeight + 0.6, this.hit)) return false;
+    if (dot(this.hit.normal, up) < FLOOR_UP) return false;
+    const top = dot(this.hit.point, up) - footUp;
+    if (top > T.stepUpHeight || top < 0) return false;
+    addScaled(this.p, this.p, up, top + 0.02);
+    return true;
+  }
+
+  /** Classify one contact normal and take the velocity into it out. */
+  private contact(n: Vec3, surface: SurfaceKind): void {
+    const upDot = dot(n, this.up);
+    const vn = dot(this.v, n);
+    if (vn < 0) addScaled(this.v, this.v, n, -vn);
+    this.surface = surface;
+    if (upDot > FLOOR_UP) return; // a floor: the feet (supportCheck) handle standing on it
+    if (upDot < CEILING_UP) return;
+    // A wall: keep the most head-on one this step (by the velocity before any contact).
+    if (!this.wallContact || dot(this.preV, n) < dot(this.preV, this.wallNormal)) {
+      this.wallContact = true;
+      copy(this.wallNormal, n);
+      // Walls are vertical for running along: drop any slope from the normal.
+      projectOnPlane(this.wallNormal, this.wallNormal, this.up);
+      normalize(this.wallNormal, this.wallNormal, n);
+      this.wallSurface = surface === 'roof' ? 'wall' : surface;
+    }
+  }
+
+  /**
+   * The legs: is there ground or a roof within reach of the feet? Standing keeps the centre of mass
+   * `standHeight` above it; landing on it is the transition into running (handled by the caller).
+   */
+  private supportCheck(dt: number, limitStepUp: boolean): void {
+    const T = this.tuning;
+    const up = this.up;
+    const wasSupported = this.supported;
+    this.world.groundAt(this.p, this.ground);
+    const r = len(this.p);
+    const hGround = r - this.ground.radius;
+    this.altitude = hGround;
+    let h = hGround;
+    let surface: SurfaceKind = this.ground.surface;
+    let water = this.ground.water;
+    copy(this.t2, this.ground.normal);
+    const reach = T.standHeight + (wasSupported ? SNAP_DOWN : 0.05);
+    set(this.t1, -up.x, -up.y, -up.z);
+    if (this.world.raycast(this.p, this.t1, reach, this.hit) && this.hit.distance < h && this.hit.surface !== 'ground' && dot(this.hit.normal, up) > FLOOR_UP) {
+      h = this.hit.distance;
+      surface = this.hit.surface;
+      water = false;
+      copy(this.t2, this.hit.normal);
+    }
+    const vu = dot(this.v, up);
+    const jumping = vu > JUMP_SPEED;
+    if (!jumping && h <= T.standHeight + (wasSupported ? SNAP_DOWN : 0)) {
+      let lift = T.standHeight - h;
+      // Running onto a step: rise over a few steps rather than in one pop.
+      if (limitStepUp && wasSupported && lift > 0) lift = Math.min(lift, STEP_UP_SPEED * dt);
+      addScaled(this.p, this.p, up, lift);
+      if (vu < 0) addScaled(this.v, this.v, up, -vu);
+      this.supported = true;
+      this.supportSurface = surface;
+      this.supportWater = water;
+      copy(this.supportNormal, this.t2);
+      this.surface = surface;
+    } else {
+      this.supported = false;
+    }
+    // The city ground is solid even far below the reach of the legs (a fast fall, a sweep miss).
+    if (len(this.p) < this.ground.radius + T.bodyRadius) {
+      const rr = len(this.p);
+      const s = (this.ground.radius + T.bodyRadius) / rr;
+      this.p.x *= s;
+      this.p.y *= s;
+      this.p.z *= s;
+    }
+  }
+
+  // --- Contacts become modes ----------------------------------------------------------------
+
+  private afterContacts(dt: number, wasSupported: boolean): void {
+    const T = this.tuning;
+    const anyLine = this.left.attached || this.right.attached;
+
+    // Landing (DESIGN §3.7): from the air onto a street, roof or the sea.
+    if (this.supported && !wasSupported) {
+      const impact = Math.max(0, -dot(this.preV, this.up));
+      for (const rope of this.ropes()) if (rope.attached) rope.touchedGround = true;
+      if (!anyLine && this.mode !== 'stumbling') {
+        const roll = impact > T.rollImpact;
+        if (roll) {
+          this.rollLeft = T.rollTime;
+          const vu = dot(this.v, this.up);
+          this.v.x = (this.v.x - this.up.x * vu) * T.rollKeep;
+          this.v.y = (this.v.y - this.up.y * vu) * T.rollKeep;
+          this.v.z = (this.v.z - this.up.z * vu) * T.rollKeep;
+        }
+        this.perfectStreak = 0;
+        this.runTime = 0;
+        // Face where the landing was carrying the hero.
+        projectOnPlane(this.t0, this.v, this.up);
+        if (normalize(this.t0, this.t0) > 1) copy(this.heading, this.t0);
+        this.emit({ type: 'landed', impact, surface: this.supportSurface, roll });
+        if (this.mode === 'wallrun') this.endWallRun(false);
+      }
+    } else if (!this.supported && wasSupported && !anyLine && (this.mode === 'running' || this.mode === 'rolling') && dot(this.v, this.up) < JUMP_SPEED) {
+      // Running off a roof is a leap that keeps the speed (DESIGN §3.7).
+      addScaled(this.v, this.v, this.up, T.edgeLeapUp);
+    } else if (this.supported && anyLine) {
+      for (const rope of this.ropes()) if (rope.attached) rope.touchedGround = true;
+    }
+
+    // Walls.
+    if (this.wallContact) {
+      const n = this.wallNormal;
+      const speed = len(this.preV);
+      const into = -dot(this.preV, n);
+      const incidence = speed > 1e-6 ? Math.asin(clamp(into / speed, -1, 1)) / DEG : 0;
+      if (this.mode === 'wallrun') {
+        this.wallLost = 0;
+      } else if (this.mode !== 'stumbling' && !this.supported && speed >= T.wallRunMinSpeed && into > 0.5) {
+        if (incidence < T.wallRunAngle) this.startWallRun(false);
+        else this.headOn(speed, into);
+      } else if (this.supported && this.mode === 'running' && into > 0.5 && speed >= T.wallRunMinSpeed && incidence >= T.wallRunAngle) {
+        this.headOn(speed, into);
+      } else if (this.supported) {
+        // Running into a wall at an angle: turn along it and keep going.
+        projectOnPlane(this.t0, this.heading, n);
+        if (normalize(this.t0, this.t0) > 0.2) copy(this.heading, this.t0);
+      }
+    } else if (this.mode === 'wallrun') {
+      this.wallLost++;
+      if (this.wallLost >= WALL_LOST_STEPS) this.endWallRun(false);
+    }
+    if (this.mode === 'wallrun') {
+      this.wallRunTime += dt;
+      if (this.supported) this.endWallRun(false);
+      else if (this.wallRunTime >= T.wallRunTime) this.endWallRun(true);
+    }
+
+    // Slingshot: let go on passing through the gap (DESIGN §3.6).
+    if (this.mode === 'slingshot' && this.slingArmed) {
+      sub(this.t0, this.p, this.slingGap);
+      if (dot(this.t0, this.slingGapDir) >= 0) this.endSlingshot(true);
+    }
+
+    // Lines that reach their anchor's side of a wall after a stumble or a slingshot reset.
+    this.runTime = this.supported && this.mode === 'running' ? this.runTime + dt : 0;
+  }
+
+  private startWallRun(climb: boolean): void {
+    this.wallClimb = climb;
+    this.wallRunTime = 0;
+    this.wallLost = 0;
+    this.setMode('wallrun');
+  }
+
+  private endWallRun(timedOut: boolean): void {
+    const n = this.wallNormal;
+    if (timedOut) addScaled(this.v, this.v, n, WALL_PEEL);
+    else if (!this.supported && dot(this.v, this.up) > 0 && !this.left.attached && !this.right.attached) {
+      // Ran off the top of the wall: over the edge and onto the roof.
+      addScaled(this.v, this.v, n, -MANTLE_PUSH);
+      addScaled(this.v, this.v, this.up, 2);
+    }
+    this.wallClimb = false;
+    this.setMode(this.supported ? 'running' : 'airborne');
+  }
+
+  /** A head-on wall hit: a bounce and a stumble, or on Relaxed a run straight up (DESIGN §3.7). */
+  private headOn(speed: number, into: number): void {
+    const T = this.tuning;
+    const n = this.wallNormal;
+    if (T.headOnWall === 'runUp') {
+      const climb = Math.max(T.runSpeed, 0.7 * speed);
+      set(this.v, this.up.x * climb, this.up.y * climb, this.up.z * climb);
+      this.startWallRun(true);
+      return;
+    }
+    // Keep a little of the speed along the wall and bounce off it.
+    projectOnPlane(this.t0, this.preV, n);
+    set(this.v, this.t0.x * 0.4 + n.x * into * T.bounceRestitution, this.t0.y * 0.4 + n.y * into * T.bounceRestitution, this.t0.z * 0.4 + n.z * into * T.bounceRestitution);
+    for (const rope of this.ropes()) {
+      if (rope.elastic) continue;
+      this.dropLine(rope);
+    }
+    if (this.mode === 'slingshot') this.endSlingshot(false);
+    this.stumbleLeft = T.stumbleTime;
+    this.setMode('stumbling');
+    this.emit({ type: 'stumble' });
+  }
+
+  /** Wall-jump (DESIGN §3.7): kick off the wall; the press also fires a line. */
+  private wallJump(hand: Hand): void {
+    const T = this.tuning;
+    const n = this.wallNormal;
+    projectOnPlane(this.t0, this.v, n);
+    const vu = dot(this.t0, this.up);
+    if (vu < 0) addScaled(this.t0, this.t0, this.up, -vu);
+    set(this.v, this.t0.x + n.x * T.wallJumpOut + this.up.x * T.wallJumpUp, this.t0.y + n.y * T.wallJumpOut + this.up.y * T.wallJumpUp, this.t0.z + n.z * T.wallJumpOut + this.up.z * T.wallJumpUp);
+    this.wallClimb = false;
+    this.setMode('airborne');
+    this.emit({ type: 'wallJump', hand });
+  }
+
+  private isAwayFromWall(hand: Hand): boolean {
+    projectOnPlane(this.t0, this.v, this.up);
+    normalize(this.t0, this.t0, this.heading);
+    cross(this.t1, this.up, this.t0); // left
+    const leftAway = dot(this.wallNormal, this.t1) > 0;
+    return hand === 'left' ? leftAway : !leftAway;
+  }
+
+  // --- End of step: heading, mode, flow, near misses, footsteps, swing angles ---------------
+
+  private finishStep(dt: number): void {
+    this.updateUp();
+    this.updateHeading();
+    this.resolveMode(dt);
+    this.flowStep(dt);
+    this.stepCount++;
+    if (this.stepCount % NEAR_MISS_EVERY === 0) this.nearMiss();
+    this.footsteps(dt);
+    // Swing-angle history for judging releases: in a double swing both lines carry the angle about
+    // the line between their anchors (the swing the player sees), otherwise each line its own.
+    const tNext = this.time + dt;
+    const both = this.left.attached && this.right.attached && !this.left.elastic && !this.right.elastic && this.left.taut && this.right.taut;
+    const doubleTheta = both ? this.swingAngle() : 0;
+    for (const rope of this.ropes()) {
+      if (rope.attached) rope.recordTheta(tNext, both ? doubleTheta : this.swingAngleOf(rope));
+    }
+    // Contact normal for the snapshot: the surface stood on or run along.
+    if (this.mode === 'wallrun') copy(this.contactNormal, this.wallNormal);
+    else if (this.supported) copy(this.contactNormal, this.supportNormal);
+    else set(this.contactNormal, 0, 0, 0);
+    this.time = tNext;
+    this.modeTime += dt;
+  }
+
+  private updateHeading(): void {
+    const up = this.up;
+    if (!(this.supported && (this.mode === 'running' || this.mode === 'waterRun')) && this.mode !== 'perched') {
+      // In the air the hero faces where they are going.
+      projectOnPlane(this.t0, this.v, up);
+      if (normalize(this.t0, this.t0) > 2) copy(this.heading, this.t0);
+    }
+    this.normalizeHeading();
+  }
+
+  /** Keep the heading a unit tangent; fall back to any tangent if it degenerates. */
+  private normalizeHeading(): void {
+    projectOnPlane(this.heading, this.heading, this.up);
+    if (normalize(this.heading, this.heading) < 1e-6) copy(this.heading, this.fallbackTangent());
+  }
+
+  private resolveMode(dt: number): void {
+    const T = this.tuning;
+    let next: PlayerMode;
+    if (this.mode === 'perched') next = 'perched';
+    else if (this.stumbleLeft > 0) next = 'stumbling';
+    else if (this.left.elastic || this.right.elastic) next = 'slingshot';
+    else if (this.mode === 'wallrun') next = 'wallrun';
+    else if (this.left.attached || this.right.attached) next = 'swinging';
+    else if (this.perchZip || this.zipLeft > 0) next = 'zipping';
+    else if (this.supported) next = this.rollLeft > 0 ? 'rolling' : this.supportWater ? 'waterRun' : 'running';
+    else {
+      // Diving (DESIGN §3.7): no line, nose down and fast.
+      const speed = len(this.v);
+      const down = speed > 1e-6 ? -dot(this.v, this.up) / speed : 0;
+      const diving = this.mode === 'diving' ? speed > DIVE_EXIT_SPEED && down > Math.sin(DIVE_EXIT_ANGLE * DEG) : speed > T.diveMinSpeed && down > Math.sin(T.diveAngle * DEG);
+      next = diving ? 'diving' : 'airborne';
+    }
+    // A line that is still flying keeps the pre-attach mode (e.g. running into a lift-off).
+    if (next !== this.mode) this.setMode(next);
+    this.diveTime = this.mode === 'diving' ? this.diveTime + dt : 0;
+  }
+
+  /** Change mode, with the events that mark the change (DESIGN §15.5 "what it outputs"). */
+  private setMode(next: PlayerMode, events = true): void {
+    const prev = this.mode;
+    if (prev === next) return;
+    this.mode = next;
+    this.modeTime = 0;
+    if (!events) return;
+    if (prev === 'diving') this.emit({ type: 'diveEnd' });
+    if (prev === 'wallrun') this.emit({ type: 'wallrunEnd' });
+    if (prev === 'waterRun') this.emit({ type: 'waterExit' });
+    if (next === 'diving') this.emit({ type: 'diveStart' });
+    if (next === 'wallrun') this.emit({ type: 'wallrunStart', surface: this.wallSurface });
+    if (next === 'waterRun') this.emit({ type: 'waterEnter' });
+    if (next === 'perched') this.emit({ type: 'perched' });
+  }
+
+  // --- Flow (DESIGN §3.8) -------------------------------------------------------------------
+
+  addFlow(amount: number): void {
+    this.flow = Math.min(100, this.flow + amount);
+    this.updateFlowLevel();
+  }
+
+  private flowStep(dt: number): void {
+    const T = this.tuning;
+    const onGround = this.supported && this.mode !== 'perched';
+    const decay = (onGround ? T.flowDecayGround : T.flowDecayAir) + T.flowDecayPerPoint * this.flow;
+    this.flow = Math.max(0, this.flow - decay * dt);
+    if (onGround && len(this.v) < 1) this.stillTime += dt;
+    else this.stillTime = 0;
+    if (T.flowStillReset > 0 && this.stillTime > T.flowStillReset) this.flow = 0;
+    this.updateFlowLevel();
+  }
+
+  private updateFlowLevel(): void {
+    const prev = this.flowLevel;
+    let level = prev as number;
+    while (level < 3 && this.flow >= FLOW_LEVELS[level]) level++;
+    while (level > 0 && this.flow < FLOW_LEVELS[level - 1] - FLOW_LEVEL_HYSTERESIS) level--;
+    if (level !== prev) {
+      this.flowLevel = level as FlowLevel;
+      this.emit({ type: 'flowLevel', level: this.flowLevel, previous: prev });
+    }
+  }
+
+  /** Within `nearMissDistance` of a wall above `nearMissSpeed`, without touching it (DESIGN §3.8). */
+  private nearMiss(): void {
+    const T = this.tuning;
+    if (this.nearMissCooldown > 0 || this.wallContact || this.supported) return;
+    const speed = len(this.v);
+    if (speed < T.nearMissSpeed) return;
+    const n = this.world.collideSphere(this.p, T.nearMissDistance, this.nearContacts);
+    let best = -1;
+    for (let i = 0; i < n; i++) {
+      const c = this.nearContacts[i];
+      const upDot = dot(c.normal, this.up);
+      if (upDot > FLOOR_UP || upDot < CEILING_UP) continue;
+      if (best < 0 || c.depth > this.nearContacts[best].depth) best = i;
+    }
+    if (best < 0) return;
+    const distance = T.nearMissDistance - this.nearContacts[best].depth;
+    if (distance <= T.bodyRadius + 0.02) return;
+    this.nearMissCooldown = NEAR_MISS_COOLDOWN;
+    this.addFlow(T.flowNearMiss);
+    this.emit({ type: 'nearMiss', distance, speed });
+  }
+
+  /** One event per stride from a gait phase driven by speed (DESIGN §13.1 footsteps). */
+  private footsteps(dt: number): void {
+    const gaitMode = this.mode === 'running' || this.mode === 'waterRun' || this.mode === 'wallrun';
+    if (!gaitMode) {
+      this.gaitPhase = 0;
+      return;
+    }
+    const speed = len(this.v);
+    if (speed < 0.5) return;
+    const before = Math.floor(this.gaitPhase);
+    this.gaitPhase += (speed * dt) / (GAIT_BASE + GAIT_PER_MS * speed);
+    if (Math.floor(this.gaitPhase) !== before) {
+      this.footIndex ^= 1;
+      const surface: SurfaceKind = this.mode === 'wallrun' ? this.wallSurface : this.supportWater ? 'water' : this.supportSurface;
+      this.emit({ type: 'footstep', foot: this.footIndex === 0 ? 'left' : 'right', surface, speed });
+    }
+  }
+
+  // --- Geometry helpers ---------------------------------------------------------------------
+
+  /**
+   * The point the hero swings about: the anchor of a single line, or for two lines the closest
+   * point on the line through both anchors (a playground swing seat). Null when not swinging.
+   */
+  swingPivot(out: Vec3): Vec3 | null {
+    const l = this.left.attached && !this.left.elastic && this.left.taut;
+    const r = this.right.attached && !this.right.elastic && this.right.taut;
+    if (l && r) {
+      const A = this.left.pivot;
+      const B = this.right.pivot;
+      sub(this.t0, B, A);
+      const ab = normalize(this.t0, this.t0);
+      if (ab < 1e-6) return copy(out, A);
+      sub(out, this.p, A);
+      const s = clamp(dot(out, this.t0), 0, ab);
+      return addScaled(out, A, this.t0, s);
+    }
+    if (l) return copy(out, this.left.pivot);
+    if (r) return copy(out, this.right.pivot);
+    return null;
+  }
+
+  /**
+   * Signed swing angle of a line (DESIGN §3.4): the angle of the line from straight down, in the
+   * plane the hero is swinging in (the plane of the line and the velocity), positive once past the
+   * bottom and rising. Lines are anchored to the side as well as ahead, so the swing is a spherical
+   * pendulum: its plane turns as the path curves, and the line's angle from the vertical is the one
+   * measure that stays meaningful (its minimum is the bottom of the arc).
+   */
+  swingAngleOf(rope: Rope): number {
+    sub(this.t0, this.p, rope.pivot);
+    return this.angleFromDown(this.t0);
+  }
+
+  /** The snapshot's swing angle: the pivot of the current swing, 0 when not swinging. */
+  swingAngle(): number {
+    const pivot = this.swingPivot(this.t1);
+    if (!pivot) return 0;
+    sub(this.t0, this.p, pivot);
+    return this.angleFromDown(this.t0);
+  }
+
+  private angleFromDown(r: Vec3): number {
+    const d = len(r);
+    if (d < 1e-6) return 0;
+    const a = Math.acos(clamp(-dot(r, this.up) / d, -1, 1));
+    return dot(this.v, this.up) >= 0 ? a : -a;
+  }
+
+  handPosition(hand: Hand, out: Vec3): Vec3 {
+    cross(out, this.up, this.heading); // left
+    const s = hand === 'left' ? HAND_SIDE : -HAND_SIDE;
+    out.x = this.p.x + out.x * s + this.up.x * HAND_UP;
+    out.y = this.p.y + out.y * s + this.up.y * HAND_UP;
+    out.z = this.p.z + out.z * s + this.up.z * HAND_UP;
+    return out;
+  }
+
+  private distanceTo(q: Vec3): number {
+    const dx = this.p.x - q.x, dy = this.p.y - q.y, dz = this.p.z - q.z;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  private limitSpeed(max: number): void {
+    const s = len(this.v);
+    if (s > max) {
+      const k = max / s;
+      this.v.x *= k;
+      this.v.y *= k;
+      this.v.z *= k;
+    }
+  }
+
+  private updateUp(): void {
+    normalize(this.up, this.p, this.up);
+  }
+
+  /** Any tangent, for degenerate headings. */
+  private fallbackTangent(): Vec3 {
+    set(this.t1, 0, 1, 0);
+    if (Math.abs(dot(this.t1, this.up)) > 0.9) set(this.t1, 1, 0, 0);
+    projectOnPlane(this.t1, this.t1, this.up);
+    normalize(this.t1, this.t1);
+    return this.t1;
+  }
+
+  private hand(hand: Hand): HandControl {
+    return hand === 'left' ? this.handLeft : this.handRight;
+  }
+
+  private ropes(): readonly [Rope, Rope] {
+    return this.ropePair;
+  }
+  private readonly ropePair: readonly [Rope, Rope] = [this.left, this.right];
+}
+
+const HANDS: readonly Hand[] = ['left', 'right'];
