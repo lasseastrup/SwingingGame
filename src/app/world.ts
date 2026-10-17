@@ -25,11 +25,12 @@ import type { Settings, TimeOfDay } from '../contracts/game';
 import type { AudioListenerState } from '../contracts/systems';
 import type { Vec3 } from '../contracts/world';
 import { newGroundSample } from '../contracts/world';
+import { mergeBySector } from '../render/farMerge';
 import type { GameQuality } from '../render/quality';
 import { BELT_HALF_LATITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
 import { generateCityBuildings, hiddenByHorizon, type CityBuildings } from '../world/buildings/index';
 import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
-import { FurnitureView, RoadsView, treeAnchors, treeColliders } from '../world/roads/index';
+import { FurnitureView, RoadsView, chunkGeometry, treeAnchors, treeColliders, type RoadChunkData } from '../world/roads/index';
 import { generateContent } from '../world/content/index';
 import { generateCity, type CityGeneration } from './city';
 import type { CityRoadsData } from './cityData';
@@ -73,6 +74,8 @@ export interface LoadTimings {
   content: number;
   playableAt: number;
   cityInWorker: boolean;
+  /** The roads' far build, in the city worker after everything else (ms). */
+  farRoads: number;
 }
 
 /** Build the world for a seed; resolves when the planet can be drawn (the city follows). */
@@ -120,8 +123,31 @@ interface Cullable {
   y: number;
   z: number;
   r: number;
+  /** What it is: a road chunk, or street furniture left out of the main view beyond `FURNITURE_FAR`. */
+  kind: 'road' | 'paint' | 'poles' | 'heads' | 'trees';
+  /** A road chunk's index, for its far twin (world/roads/far.ts); −1 otherwise. */
+  chunk: number;
   hidden: boolean;
 }
+
+/** Road chunks farther than this (m, to their sphere) are drawn as their far build. */
+const ROAD_FAR = 300;
+
+/**
+ * How far (m) street furniture is drawn in the main view: lamp poles are hair-thin lines beyond a few
+ * hundred metres; the heads glow at night and trees read from farther. Every chunk costs up to three
+ * draws, so from high up (the menu, the dive) the furniture alone was nearly ninety.
+ */
+const FURNITURE_FAR = { poles: 320, heads: 650, trees: 700 } as const;
+/**
+ * From this high (m above the ground) the buildings are drawn as merged sectors of their massings
+ * (`render/farMerge.ts`) instead of cell by cell; below `FAR_EXIT` cell by cell again. Shells show
+ * within about 80 m, so neither ever shows one there.
+ */
+const FAR_ENTER = 320;
+const FAR_EXIT = 280;
+/** Sectors of longitude the far buildings are merged into. */
+const FAR_SECTORS = 16;
 
 export class GameWorld implements WorldRuntime {
   readonly seed: number;
@@ -147,6 +173,7 @@ export class GameWorld implements WorldRuntime {
     content: 0,
     playableAt: 0,
     cityInWorker: false,
+    farRoads: 0,
   };
   layout: CityLayout | null = null;
   buildings: CityBuildings | null = null;
@@ -171,7 +198,12 @@ export class GameWorld implements WorldRuntime {
   private readonly ground = newGroundSample();
   private readonly chart = { x: 0, y: 0, z: 0 };
   private readonly focus = new THREE.Vector3();
-  private readonly frameStats = { culledChunks: 0, cascadeCells: 0 };
+  private readonly frameStats = { culledChunks: 0, cascadeCells: 0, farSectors: 0 };
+  /** The buildings' massings merged by sector for views from altitude (made once the city is playable). */
+  private farCells: { mesh: THREE.Mesh; x: number; y: number; z: number; r: number }[] | null = null;
+  /** The roads' far build by chunk index, once the city worker has sent it. */
+  private farRoads: Map<number, THREE.Mesh> | null = null;
+  private farMode = false;
 
   constructor(o: GameWorldOptions) {
     this.seed = o.seed;
@@ -330,14 +362,39 @@ export class GameWorld implements WorldRuntime {
           if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
           s = mesh.geometry.boundingSphere;
         }
-        if (s) this.cullables.push({ object: mesh, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, hidden: false });
+        const n = mesh.name;
+        const kind = n.startsWith('lamp-poles') ? 'poles' : n.startsWith('lamp-heads') ? 'heads' : n.startsWith('trees') ? 'trees' : n.startsWith('paint') ? 'paint' : 'road';
+        const chunk = kind === 'road' ? Number(n.split(':')[1]) : -1;
+        if (s) this.cullables.push({ object: mesh, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, kind, chunk, hidden: false });
       }
     }
     this.gameGroup.add(roads.group, furniture.group);
     this.staticShadowsPending = true;
     t.roadViews = performance.now() - r0;
     this.finish('roads');
+    this.city.far.then((f) => this.placeFarRoads(f.chunks, f.ms)).catch(() => undefined);
     return data;
+  }
+
+  /** The roads' far build (world/roads/far.ts), drawn instead of the chunks from altitude. */
+  private placeFarRoads(chunks: RoadChunkData[], ms: number): void {
+    if (this.disposed || !this.roads) return;
+    this.timings.farRoads = ms;
+    const material = this.roads.materials.surface;
+    const far = new Map<number, THREE.Mesh>();
+    for (const c of chunks) {
+      if (!c.surface) continue;
+      const mesh = new THREE.Mesh(chunkGeometry(c.surface), material);
+      mesh.name = `far-roads:${c.index}`;
+      mesh.matrixAutoUpdate = false;
+      mesh.receiveShadow = true;
+      // Flat on the ground, like the chunks: no shadows to cast.
+      mesh.userData.castShadow = false;
+      mesh.visible = false;
+      this.gameGroup.add(mesh);
+      far.set(c.index, mesh);
+    }
+    this.farRoads = far;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -379,17 +436,27 @@ export class GameWorld implements WorldRuntime {
     p.update(dt);
     const eye = pose.position;
     const city = this.buildings;
+    const R = GROUND_RADIUS - 2;
     if (city) {
       city.lod.update(camera, this.renderer.getDrawingBufferSize(this.drawSize).y, eye);
       this.frameStats.cascadeCells = focus ? this.restoreCascadeCasters(city) : 0;
+      this.updateFarCity(city, eye, R);
     }
     this.roads?.update(eye);
-    // Chunks behind the horizon stay out of the main view only (layer 0); the shadow passes draw
-    // their own layers.
+    // Chunks behind the horizon, and furniture too far to see, stay out of the main view only
+    // (layer 0); the shadow passes draw their own layers.
     let culled = 0;
-    const R = GROUND_RADIUS - 2;
+    const farRoads = this.farRoads;
     for (const c of this.cullables) {
-      const hidden = hiddenByHorizon(eye.x, eye.y, eye.z, c.x, c.y, c.z, c.r, R);
+      let hidden = hiddenByHorizon(eye.x, eye.y, eye.z, c.x, c.y, c.z, c.r, R);
+      const d = hidden ? 0 : Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z) - c.r;
+      if (c.kind === 'road') {
+        // A far road chunk is drawn as its far twin, where there is one.
+        const twin = farRoads?.get(c.chunk);
+        const useFar = !hidden && !!twin && d > ROAD_FAR;
+        if (twin) twin.visible = useFar;
+        if (useFar) hidden = true;
+      } else if (!hidden && c.kind !== 'paint') hidden = d > FURNITURE_FAR[c.kind];
       if (hidden !== c.hidden) {
         c.hidden = hidden;
         if (hidden) c.object.layers.disable(0);
@@ -398,6 +465,40 @@ export class GameWorld implements WorldRuntime {
       if (hidden) culled++;
     }
     this.frameStats.culledChunks = culled;
+  }
+
+  /**
+   * From altitude, the buildings as a few merged sectors in the main view instead of a draw per cell
+   * (the cells keep their visibility for the shadow passes, out of layer 0 only). The sectors are
+   * made the first time they are wanted, after the city is playable.
+   */
+  private updateFarCity(city: CityBuildings, eye: THREE.Vector3, R: number): void {
+    const alt = eye.length() - GROUND_RADIUS;
+    const want = this.farMode ? alt > FAR_EXIT : alt > FAR_ENTER;
+    if (want && !this.farCells) {
+      if (!this.spawn) return; // not before the city is playable: merging costs a few milliseconds
+      this.farCells = mergeBySector(city.cells, FAR_SECTORS, 'far-cells').map((mesh) => {
+        mesh.userData.castShadow = false;
+        mesh.visible = false;
+        mesh.updateMatrix();
+        this.gameGroup.add(mesh);
+        const s = mesh.geometry.boundingSphere!;
+        return { mesh, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius };
+      });
+    }
+    if (want !== this.farMode) {
+      this.farMode = want;
+      for (const m of city.cells) {
+        if (want) m.layers.disable(0);
+        else m.layers.enable(0);
+      }
+    }
+    let shown = 0;
+    for (const f of this.farCells ?? []) {
+      f.mesh.visible = want && !hiddenByHorizon(eye.x, eye.y, eye.z, f.x, f.y, f.z, f.r, R);
+      if (f.mesh.visible) shown++;
+    }
+    this.frameStats.farSectors = shown;
   }
 
   /**
@@ -527,6 +628,7 @@ export class GameWorld implements WorldRuntime {
       lod: lod ? { ...lod.stats, shown: [...lod.stats.shown], resident: [...lod.stats.resident], residentMB: +(lod.residentBytes() / 1048576).toFixed(2) } : null,
       roads: this.roads ? { chunks: this.cullables.length, culled: this.frameStats.culledChunks } : null,
       cascadeCells: this.frameStats.cascadeCells,
+      farSectors: this.frameStats.farSectors,
       planet: { shadowMs: +this.planet.stats.shadowMs.toFixed(2), shadowMapDraws: this.planet.stats.shadowMapDraws },
       gpuMB: this.planet.ready ? +(this.planet.gpuMemory().total / 1048576).toFixed(1) : 0,
       spawn: this.spawn ? { x: this.spawn.x, z: this.spawn.z, district: this.spawn.district, roofHeight: +this.spawn.roofHeight.toFixed(1), anchored: this.spawn.anchored } : null,
@@ -535,6 +637,8 @@ export class GameWorld implements WorldRuntime {
 
   dispose(): void {
     this.disposed = true;
+    for (const f of this.farCells ?? []) f.mesh.geometry.dispose();
+    for (const m of this.farRoads?.values() ?? []) m.geometry.dispose();
     this.city.dispose();
     this.buildings?.dispose();
     this.roads?.dispose();

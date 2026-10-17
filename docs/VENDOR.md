@@ -118,6 +118,8 @@ Rules:
   - `model/Profile.ts`: `WALK_SLOPE` 0.015 → 0 (level footways). The kerb top and the footway
     then lie in one plane and the sweep paves them as one strip, which removes one thin strip per
     side of every road from what has to be subdivided (about 55k triangles over the city).
+  - `mesh/sweep.ts`: `MAX_STATION_RUN` is a `let`, with `setMaxStationRun(m)` (returns the old
+    value): the game's far build of its roads (world/roads/far.ts) runs longer stations.
   - `graph/corners.ts`: new `KERB_SEGMENTS` = 6, used by `cornerSegments` as the ceiling for kerb
     arcs instead of `CORNER_SEGMENTS` (12). Low-poly kerb corners, about 1.3 m a segment at the
     city's 5 m radius; it halves every junction's corner triangles. Lane turn paths still use

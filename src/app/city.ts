@@ -5,13 +5,16 @@
  */
 import type { CityLayout } from '../contracts/city';
 import { generateCityPlan } from '../world/layout/index';
-import { buildCityRoads } from '../world/roads/index';
+import { buildCityRoads, type RoadChunkData } from '../world/roads/index';
+import { buildFarRoads } from '../world/roads/far';
 import type { CityRoadsData, CityWorkerReply } from './cityData';
 
 export interface CityGeneration {
   /** The layout, and how long it took to make (ms, in the worker or here). */
   layout: Promise<{ layout: CityLayout; ms: number }>;
   roads: Promise<{ roads: CityRoadsData; ms: number }>;
+  /** The roads for views from altitude (world/roads/far.ts), after the city's own. */
+  far: Promise<{ chunks: RoadChunkData[]; ms: number }>;
   inWorker: boolean;
   /** Stop the worker (both promises are settled by then, or never will be). */
   dispose(): void;
@@ -32,23 +35,27 @@ function inWorker(seed: number): CityGeneration {
   const worker = new Worker(new URL('./cityWorker.ts', import.meta.url), { type: 'module', name: 'city' });
   let resolveLayout!: (v: { layout: CityLayout; ms: number }) => void;
   let resolveRoads!: (v: { roads: CityRoadsData; ms: number }) => void;
+  let resolveFar!: (v: { chunks: RoadChunkData[]; ms: number }) => void;
   let reject!: (e: Error) => void;
   const failed = new Promise<never>((_, r) => (reject = r));
   const layout = Promise.race([new Promise<{ layout: CityLayout; ms: number }>((r) => (resolveLayout = r)), failed]);
   const roads = Promise.race([new Promise<{ roads: CityRoadsData; ms: number }>((r) => (resolveRoads = r)), failed]);
+  const far = Promise.race([new Promise<{ chunks: RoadChunkData[]; ms: number }>((r) => (resolveFar = r)), failed]);
+  far.catch(() => undefined);
   // Whoever awaits only one of the two must not leave the other's rejection unhandled.
   failed.catch(() => undefined);
   worker.onmessage = (e: MessageEvent<CityWorkerReply>) => {
     const m = e.data;
     if (m.type === 'layout') resolveLayout({ layout: m.layout, ms: m.ms });
-    else if (m.type === 'roads') {
-      resolveRoads({ roads: m.roads, ms: m.ms });
+    else if (m.type === 'roads') resolveRoads({ roads: m.roads, ms: m.ms });
+    else if (m.type === 'far') {
+      resolveFar({ chunks: m.chunks, ms: m.ms });
       worker.terminate();
     } else reject(new Error(`city worker: ${m.message}`));
   };
   worker.onerror = (e) => reject(new Error(`city worker: ${e.message}`));
   worker.postMessage({ seed });
-  return { layout, roads, inWorker: true, dispose: () => worker.terminate() };
+  return { layout, roads, far, inWorker: true, dispose: () => worker.terminate() };
 }
 
 function inline(seed: number): CityGeneration {
@@ -66,5 +73,10 @@ function inline(seed: number): CityGeneration {
     const r = buildCityRoads(plan);
     return { roads: { chunks: r.chunks, furniture: r.furniture, stats: r.stats }, ms: performance.now() - t0 };
   });
-  return { layout, roads, inWorker: false, dispose: () => undefined };
+  const far = Promise.all([planned, roads]).then(async ([{ plan }]) => {
+    await later();
+    const f = buildFarRoads(plan);
+    return { chunks: f.chunks, ms: f.stats.buildMs };
+  });
+  return { layout, roads, far, inWorker: false, dispose: () => undefined };
 }
