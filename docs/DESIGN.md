@@ -99,6 +99,9 @@ A line is an anchor point `A` on solid geometry and a length `L`.
 - **Reel-in on attach.** The length is chosen when the line lands (§3.3). If that is shorter than
   the current distance, the line reels in at 25 m/s: the yank you feel when you web from far away
   or from the ground.
+- **A line holds through corners.** Swinging round a building can carry the line through its
+  corner. It neither breaks nor wraps: the anchor was valid when the line fired, and dropping it
+  would punish the very turn that caused it. (Measured on the real city: 1–4% of attached time.)
 
 ### 3.3 Swing assists (the "easy" half)
 
