@@ -344,11 +344,12 @@ export class Player {
       return;
     }
     // A press during a guided zip to a perch, or a slingshot, ends it: the player takes over again.
+    // A slingshot let go before the gap is no launch (no flow): only passing through it counts.
     if (this.perchZip) {
       this.perchZip = false;
       this.setMode('airborne');
     }
-    if (this.mode === 'slingshot') this.endSlingshot(true);
+    if (this.mode === 'slingshot') this.endSlingshot(false);
 
     // Press both together (within the window): slingshot (DESIGN §3.6).
     const other = hand === 'left' ? 'right' : 'left';
@@ -561,7 +562,8 @@ export class Player {
     }
     if (this.mode === 'slingshot') {
       this.slingTime += dt;
-      if (this.slingTime > this.tuning.slingMaxTime) this.endSlingshot(true);
+      // Out of time without passing through the gap: it lets go, and that is no launch.
+      if (this.slingTime > this.tuning.slingMaxTime) this.endSlingshot(false);
     }
   }
 
@@ -1477,8 +1479,12 @@ export class Player {
       if (this.mode === 'wallrun') {
         this.wallLost = 0;
       } else if (this.mode !== 'stumbling' && !this.supported && speed >= T.wallRunMinSpeed && into > 0.5) {
-        if (incidence < T.wallRunAngle) this.startWallRun(false);
-        else this.headOn(speed, into);
+        if (incidence < T.wallRunAngle) {
+          // A slingshot that meets a wall becomes a wall-run: its lines let go (no launch), or they
+          // would put the mode straight back, a wall-run that starts and ends in the same step.
+          if (this.mode === 'slingshot') this.endSlingshot(false);
+          this.startWallRun(false);
+        } else this.headOn(speed, into);
       } else if (this.supported && this.mode === 'running' && into > 0.5 && speed >= T.wallRunMinSpeed && incidence >= T.wallRunAngle) {
         this.headOn(speed, into);
       } else if (this.supported) {
