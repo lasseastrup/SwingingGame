@@ -1088,7 +1088,8 @@ export class Player {
    * Inextensible lines as position-based constraints: after integrating, the hero is put back on
    * the sphere of each taut line's length and the outward part of the velocity is removed. While a
    * line reels in, its length shrinks and the hero is drawn inward at the reel speed. During the
-   * soft catch a line may stretch up to `maxStretch` (the spring in `forces` pulls it back).
+   * soft catch a line may stretch up to `maxStretch` (the spring in `forces` pulls it back); what is
+   * left of the stretch after it is taken back up by position alone.
    *
    * The projection can raise the hero a hair (it moves them back onto the sphere along the line);
    * any potential energy that adds is taken out of the kinetic energy, so the constraint itself
@@ -1101,7 +1102,8 @@ export class Player {
     const hardL = rl.attached && !rl.elastic;
     const hardR = rr.attached && !rr.elastic;
     if (!hardL && !hardR) return;
-    // Reel-in and stretch take-up shrink the line; remember how fast for the velocity rule.
+    // A reel-in shrinks the line: remember how fast, for the velocity rule. (The stretch take-up
+    // shrinks it too, but by position alone: see `shrink`.)
     this.shrinkLeft = hardL ? this.shrink(rl, dt) : 0;
     this.shrinkRight = hardR ? this.shrink(rr, dt) : 0;
     const motor = this.shrinkLeft > 0 || this.shrinkRight > 0;
@@ -1149,7 +1151,7 @@ export class Player {
     }
   }
 
-  /** Shrink a line by reel-in or stretch take-up this step; returns the shrink rate (m/s). */
+  /** Shrink a line by reel-in or stretch take-up this step; returns the reel-in's rate (m/s). */
   private shrink(rope: Rope, dt: number): number {
     const T = this.tuning;
     let rate = 0;
@@ -1160,9 +1162,11 @@ export class Player {
       if (next <= rope.targetLength) rope.reelDone = true;
     }
     if (rope.catchTimer < 0 && rope.takeUp > 0) {
-      const take = Math.min(rope.takeUp, T.stretchTakeUp * dt);
-      rope.takeUp -= take;
-      rate += take / dt;
+      // Position only: the limit comes in, the projection draws the hero in with it and the energy
+      // guard pays for any height that gains. Taken up as a motor (a set speed toward the anchor),
+      // it kicked the hero inward, left the line slack, and the line caught again: a yo-yo that
+      // added energy on every catch.
+      rope.takeUp = Math.max(0, rope.takeUp - T.stretchTakeUp * dt);
     }
     if (rope.catchTimer >= 0) {
       rope.catchTimer += dt;
