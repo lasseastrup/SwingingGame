@@ -484,13 +484,17 @@ function summitCourse(layout: CityLayout, query: WorldQuery, warnings: string[])
     warnings.push('summit: no spire found on the Needle');
     return null;
   }
-  // The path: from the start to the foot of the Needle, then straight up to the tip, for the camera.
-  const foot: Point2 = [sx + ((cx - sx) * (dl - 12)) / dl, sz + ((cz - sz) * (dl - 12)) / dl];
+  // The path, for bots and the camera: from the start to the foot of the Needle's front, up the
+  // outside of that facade to near the spire's foot, then to the tip.
+  const ol = Math.hypot(sx - mx, sz - mz) || 1;
+  const foot: Point2 = [mx + ((sx - mx) * 6) / ol, mz + ((sz - mz) * 6) / ol];
   const ground = toLocal(densify([[sx, sz], foot], PATH_STEP));
   const tipChart = localToChart(goal.x, goal.y, goal.z, { x: 0, y: 0, z: 0 });
   const climb: Vec3[] = [];
-  for (let h = 5; h < tipChart.y; h += PATH_STEP) climb.push(chartToLocal(foot[0], h, foot[1], { x: 0, y: 0, z: 0 }));
-  climb.push(goal);
+  const top = tipChart.y - 30;
+  for (let h = 5; h < top; h += PATH_STEP) climb.push(chartToLocal(foot[0], h, foot[1], { x: 0, y: 0, z: 0 }));
+  const across = densify([foot, [tipChart.x, tipChart.z]], PATH_STEP);
+  across.forEach(([x, z], i) => climb.push(chartToLocal(x, top + ((tipChart.y - top) * i) / Math.max(1, across.length - 1), z, { x: 0, y: 0, z: 0 })));
   const path = [...ground, ...climb];
   const along = cumulative(path);
   return { id: SUMMIT_ID, kind: 'summit', start, path, length: along[along.length - 1], goal, goalRadius: SUMMIT_RADIUS };

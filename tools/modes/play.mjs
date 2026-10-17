@@ -3,6 +3,9 @@
  * Plays challenge courses headless with the planner bot on the real city and prints what happened.
  *
  *   node tools/modes/play.mjs [--seed 1] [--course rings-avenue,lap|all] [--seconds 240] [--log]
+ *
+ * Each run also counts the Free Swing sparks the hero passes on the way (a Free Swing mode watching
+ * the same steps), as a check that sparks hang where swinging takes you.
  */
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -28,11 +31,19 @@ for (const id of ids) {
     continue;
   }
   const planner = new bot.PlannerBot({ goal: bot.goalFor(course), log: args.log ? (l) => console.log('  ' + l) : undefined });
-  const r = bot.runCourse(city.query, d, course, planner, { seconds: Number(args.seconds ?? 240) });
+  const free = new modes.FreeSwingMode(c.sparks, c.freeSpawn);
+  const collected = [];
+  const r = bot.runCourse(city.query, d, course, planner, {
+    seconds: Number(args.seconds ?? 240),
+    onStep: (sim) => {
+      collected.length = 0;
+      free.update(1 / 120, sim.snapshot, sim.events, collected);
+    },
+  });
   console.log(
     `${id.padEnd(16)} ${r.finished ? `finished ${r.time.toFixed(2)} s ${r.medal ?? 'no medal'}` : `NOT finished (progress ${r.progress})`}  ` +
       `length ${course.length.toFixed(0)} m  sim ${r.simSeconds.toFixed(1)} s  wall ${(r.wallMs / 1000).toFixed(1)} s  ` +
-      `decisions ${planner.decisions}  rel ${r.counts.releases} perfect ${r.counts.perfects} zip ${r.counts.zips} sling ${r.counts.slingshots} stumble ${r.counts.stumbles} miss ${r.counts.misses}`,
+      `decisions ${planner.decisions}  rel ${r.counts.releases} perfect ${r.counts.perfects} zip ${r.counts.zips} sling ${r.counts.slingshots} stumble ${r.counts.stumbles} miss ${r.counts.misses}  sparks ${free.collectedCount}`,
   );
 }
 

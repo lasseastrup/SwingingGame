@@ -25,8 +25,8 @@ import { ChallengeMode } from './challenge';
 import { FreeSwingMode } from './free';
 
 /** Linear colours (values above 1 bloom). */
-const SPARK_CORE = new THREE.Vector3(2.4, 1.7, 0.45);
-const SPARK_RIM = new THREE.Vector3(2.2, 0.95, 0.15);
+const SPARK_CORE = new THREE.Vector3(2.6, 2.1, 0.95);
+const SPARK_RIM = new THREE.Vector3(2.0, 0.55, 0.05);
 const RING_NEXT = new THREE.Vector3(0.75, 2.4, 2.8);
 const RING_LATER = new THREE.Vector3(0.25, 0.75, 0.95);
 const LINE = new THREE.Vector3(2.4, 2.1, 1.2);
@@ -35,7 +35,7 @@ const LINE = new THREE.Vector3(2.4, 2.1, 1.2);
 const POP = 0.35;
 /** A spark is never drawn smaller than this angle across (rad), so it reads from far off. */
 const SPARK_MIN_ANGLE = 0.008;
-const SPARK_SIZE = 0.55;
+const SPARK_SIZE = 0.7;
 
 type Mode = FreeSwingMode | ChallengeMode | null;
 
@@ -67,6 +67,7 @@ export class ModesView {
         uDir: { value: new THREE.Vector3(1, 0, 0) },
         uCore: { value: RING_NEXT },
         uRim: { value: RING_NEXT },
+        uRimPower: { value: 1.5 },
       },
       side: THREE.DoubleSide,
       toneMapped: false,
@@ -195,12 +196,13 @@ const GLOW_FRAG = /* glsl */ `
 uniform vec3 uCore;
 uniform vec3 uRim;
 uniform float uTime;
+uniform float uRimPower;
 varying vec3 vNormalV;
 varying vec3 vViewDir;
 varying float vPop;
 void main() {
   float facing = abs(dot(normalize(vNormalV), normalize(vViewDir)));
-  float rim = pow(1.0 - facing, 1.5);
+  float rim = pow(1.0 - facing, uRimPower);
   vec3 c = mix(uCore, uRim, rim) * (1.0 + 1.5 * vPop);
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -216,7 +218,7 @@ class SparkMesh {
   private popping = 0;
 
   constructor(private readonly sparks: readonly Spark[]) {
-    const geometry = new THREE.IcosahedronGeometry(1, 0);
+    const geometry = new THREE.IcosahedronGeometry(1, 1);
     this.popAt = new Float32Array(Math.max(1, sparks.length));
     this.popStart = new Float32Array(Math.max(1, sparks.length));
     this.popAttr = new THREE.InstancedBufferAttribute(this.popAt, 1);
@@ -232,6 +234,8 @@ class SparkMesh {
         uMinAngle: { value: SPARK_MIN_ANGLE },
         uCore: { value: SPARK_CORE },
         uRim: { value: SPARK_RIM },
+        // A wide warm rim round a white-hot core.
+        uRimPower: { value: 0.8 },
       },
       toneMapped: false,
     });
@@ -459,7 +463,7 @@ function glowMaterial(name: string, core: THREE.Vector3, rim: THREE.Vector3): TH
     name,
     vertexShader: PLAIN_VERT,
     fragmentShader: GLOW_FRAG,
-    uniforms: { uTime: { value: 0 }, uCore: { value: core }, uRim: { value: rim } },
+    uniforms: { uTime: { value: 0 }, uCore: { value: core }, uRim: { value: rim }, uRimPower: { value: 1.5 } },
     toneMapped: false,
   });
 }

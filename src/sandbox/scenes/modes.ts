@@ -6,7 +6,8 @@
  *   course=<id>|sparks   which course to show (default rings-avenue): rings-avenue, rings-corners,
  *                        rings-boulevard, rings-oldtown, rings-slalom, lap, summit, flow-level3,
  *                        flow-perfect10; `sparks` shows Free Swing's sparks
- *   view=<name>          the opening camera: overview (default), start, ring<N>, goal, line, street, spawn
+ *   view=<name>          the opening camera: overview (default), start, ring<N>, spark<N>, goal, line,
+ *                        street, spawn
  *   seed=<n>             the planet (default 1)
  *   play=1               run the planner bot on the course at load and show the hero flying it
  *
@@ -108,9 +109,14 @@ export default async function modes(ctx: SandboxContext): Promise<void> {
         lookAt(local(c.x - 260, 260, c.z + 160), local(c.x + 120, 0, c.z - 20));
         return;
       }
+      if (course.kind === 'summit') {
+        views.goal();
+        return;
+      }
       if (course.kind === 'lap') {
+        // Above the avenue behind the start line, looking along it through the gate.
         const a = chartOf(course.line.a);
-        lookAt(local(a.x - 160, 140, a.z - 60), local(a.x + 60, 0, a.z + 7));
+        lookAt(local(a.x - 45, 32, a.z - 18), local(a.x + 30, 2, a.z + 7));
         return;
       }
       // High over the course's first third, looking steeply down toward its middle: the rings hang
@@ -156,6 +162,14 @@ export default async function modes(ctx: SandboxContext): Promise<void> {
     },
   };
   const goView = (name: string) => {
+    // spark<N>: 20 m from spark N, looking at it from the street side, a little below.
+    const spark = /^spark(\d+)$/.exec(name);
+    if (spark) {
+      const sp = content.sparks[Math.min(content.sparks.length - 1, Number(spark[1]))].position;
+      const c = chartOf(sp);
+      lookAt(local(c.x - 16, Math.max(2, c.y - 4), c.z + 9), sp);
+      return;
+    }
     const ring = /^ring(\d+)$/.exec(name);
     if (ring && course?.kind === 'rings') {
       const r = course.rings[Math.min(course.rings.length - 1, Number(ring[1]))];
@@ -327,7 +341,10 @@ function flyLine(course: Course | null, spawn: Vec3): { points: THREE.Vector3[];
     return new THREE.Vector3(p.x + u.x * h, p.y + u.y * h, p.z + u.z * h);
   };
   let pts: THREE.Vector3[];
-  if (!course) pts = [v(spawn, 20), v(spawn, 60)];
+  if (!course) {
+    const c = localToChart(spawn.x, spawn.y, spawn.z, { x: 0, y: 0, z: 0 });
+    pts = [0, 150, 300, 450, 600].map((d) => new THREE.Vector3().copy(chartToLocal(c.x + d, 18, 0, new THREE.Vector3())));
+  }
   else if (course.kind === 'rings') {
     pts = [v(course.start.position, 6)];
     for (const r of course.rings) pts.push(v(r.center));

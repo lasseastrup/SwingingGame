@@ -18,6 +18,15 @@ export async function run(h) {
   await h.sandbox('view', 'start');
   await settle();
   await h.shot(`${course}-start`);
+  if (course === 'sparks') {
+    // A street spark, a roof spark, the one over the Needle's tip, a park spark, and the spawn.
+    for (const v of ['spark5', 'spark70', 'spark108', 'spark118', 'spawn']) {
+      await h.sandbox('view', v);
+      await settle();
+      await h.shot(`sparks-${v}`);
+    }
+    return;
+  }
   for (const f of [0.2, 0.5, 0.8]) {
     await h.sandbox('flyAt', f);
     await settle();
