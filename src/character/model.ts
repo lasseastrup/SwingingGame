@@ -273,29 +273,17 @@ export function buildHeroGeometry(): HeroGeometry {
   const teal = c(K.teal);
   const charcoal = c(K.charcoal);
 
-  // --- Pelvis: teal shorts with a charcoal belt.
+  // --- Pelvis: charcoal trunks with a teal belt, so the legs read as starting at the hips.
   suit.add(
     loft(
       [
         { y: -0.13, rx: 0.02, rz: 0.02, cz: -0.005 },
         { y: -0.115, rx: 0.1, rz: 0.075, cz: -0.005 },
-        { y: -0.075, rx: 0.152, rz: 0.105, cz: -0.012 },
-        { y: -0.02, rx: 0.164, rz: 0.112, cz: -0.016 },
-        { y: 0.04, rx: 0.156, rz: 0.106, cz: -0.014 },
-        { y: 0.1, rx: 0.142, rz: 0.1, cz: -0.012 },
+        { y: -0.075, rx: 0.154, rz: 0.107, cz: -0.012 },
+        { y: -0.02, rx: 0.166, rz: 0.114, cz: -0.016 },
+        { y: 0.04, rx: 0.158, rz: 0.108, cz: -0.014 },
+        { y: 0.1, rx: 0.144, rz: 0.102, cz: -0.012 },
         { y: 0.12, rx: 0.08, rz: 0.06, cz: -0.012 },
-      ],
-      24,
-      2.4,
-    ),
-    J.pelvis,
-    teal,
-  );
-  suit.add(
-    loft(
-      [
-        { y: 0.035, rx: 0.163, rz: 0.113, cz: -0.014 },
-        { y: 0.075, rx: 0.155, rz: 0.108, cz: -0.013 },
       ],
       24,
       2.4,
@@ -303,16 +291,29 @@ export function buildHeroGeometry(): HeroGeometry {
     J.pelvis,
     charcoal,
   );
-  trim.add(new THREE.BoxGeometry(0.06, 0.042, 0.02), J.pelvis, K.cream, m4(0, 0.055, 0.094));
+  suit.add(
+    loft(
+      [
+        { y: 0.035, rx: 0.165, rz: 0.115, cz: -0.014 },
+        { y: 0.078, rx: 0.157, rz: 0.11, cz: -0.013 },
+      ],
+      24,
+      2.4,
+    ),
+    J.pelvis,
+    teal,
+  );
+  trim.add(new THREE.BoxGeometry(0.066, 0.046, 0.022), J.pelvis, K.cream, m4(0, 0.057, 0.097));
 
   // --- Abdomen.
   suit.add(
     loft(
       [
-        { y: -0.07, rx: 0.138, rz: 0.098, cz: -0.004 },
-        { y: 0.0, rx: 0.141, rz: 0.1, cz: 0 },
-        { y: 0.08, rx: 0.147, rz: 0.104, cz: 0.004 },
-        { y: 0.16, rx: 0.152, rz: 0.106, cz: 0.006 },
+        { y: -0.08, rx: 0.136, rz: 0.097, cz: -0.004 },
+        { y: 0.0, rx: 0.14, rz: 0.1, cz: 0 },
+        { y: 0.07, rx: 0.143, rz: 0.102, cz: 0.004 },
+        { y: 0.12, rx: 0.14, rz: 0.1, cz: 0.005 },
+        { y: 0.15, rx: 0.12, rz: 0.085, cz: 0.005 },
       ],
       24,
       2.4,
@@ -321,21 +322,17 @@ export function buildHeroGeometry(): HeroGeometry {
     coral,
   );
 
-  // --- Chest: a V-shaped sculpted torso, coral with teal side panels and shoulder yoke.
-  const chestColor: ColorFn = (p, out) => {
-    const side = Math.abs(p.x) / (0.15 + 0.2 * Math.max(0, Math.min(1, (p.y + 0.08) / 0.24)));
-    if (p.y > 0.165 || side > 0.8) out.setHex(K.teal);
-    else out.setHex(K.coral);
-  };
+  // --- Chest: a V-shaped sculpted torso.
   suit.add(
     loft(
       [
-        { y: -0.09, rx: 0.147, rz: 0.104, cz: 0.002 },
-        { y: 0.0, rx: 0.158, rz: 0.114, cz: 0.012 },
-        { y: 0.08, rx: 0.18, rz: 0.122, cz: 0.016 },
-        { y: 0.14, rx: 0.192, rz: 0.118, cz: 0.01 },
-        { y: 0.185, rx: 0.182, rz: 0.108, cz: 0.0 },
-        { y: 0.215, rx: 0.145, rz: 0.09, cz: -0.006 },
+        { y: -0.12, rx: 0.12, rz: 0.085, cz: 0.002 },
+        { y: -0.09, rx: 0.15, rz: 0.106, cz: 0.004 },
+        { y: 0.0, rx: 0.162, rz: 0.116, cz: 0.012 },
+        { y: 0.08, rx: 0.185, rz: 0.123, cz: 0.016 },
+        { y: 0.14, rx: 0.198, rz: 0.119, cz: 0.01 },
+        { y: 0.185, rx: 0.188, rz: 0.109, cz: 0.0 },
+        { y: 0.215, rx: 0.148, rz: 0.09, cz: -0.006 },
         { y: 0.235, rx: 0.075, rz: 0.058, cz: -0.012 },
         { y: 0.242, rx: 0.02, rz: 0.02, cz: -0.012 },
       ],
@@ -343,7 +340,7 @@ export function buildHeroGeometry(): HeroGeometry {
       2.6,
     ),
     J.spine2,
-    chestColor,
+    coral,
   );
   // Chest emblem: a chevron, glowing trim at night.
   trim.add(chevron(), J.spine2, K.cream, m4(0, 0.075, 0.128, -0.12, 0, 0));
@@ -372,20 +369,21 @@ export function buildHeroGeometry(): HeroGeometry {
   // A small crest gives the head a front and a back from any angle.
   suit.add(ellipsoid(0.022, 0.05, 0.075, 10, 8), J.head, teal, m4(0, 0.245, -0.01, -0.35, 0, 0));
 
-  // --- Arms: teal upper arms with round shoulder caps, coral forearms, charcoal mittens, cuffs in
-  // the hand colours.
+  // --- Arms: teal upper arms with round shoulder caps, coral forearms, and mittens in the hand
+  // colours (left cyan, right magenta), so the hand that fires a line is the one that lights up.
   for (const side of [1, -1] as const) {
     const sh = side > 0 ? J.shoulderL : J.shoulderR;
     const el = side > 0 ? J.elbowL : J.elbowR;
     const wr = side > 0 ? J.wristL : J.wristR;
-    suit.add(ellipsoid(0.074, 0.07, 0.074, 16, 12), sh, teal, m4(0.006 * side, -0.005, 0));
-    suit.add(taperedCapsule(0.06, 0.049, DIM.upperArm, 14, 5), sh, teal);
-    suit.add(ellipsoid(0.052, 0.052, 0.052, 12, 8), el, coral);
-    suit.add(taperedCapsule(0.05, 0.041, DIM.forearm - 0.01, 14, 5), el, coral);
-    suit.add(new THREE.TorusGeometry(0.044, 0.015, 8, 16), wr, side > 0 ? K.left : K.right, m4(0, 0.008, 0, Math.PI / 2, 0, 0));
-    // Mitten: palm toward the body's midline (−X for the left hand), thumb forward.
-    suit.add(ellipsoid(0.03, 0.058, 0.046, 12, 10), wr, charcoal, m4(0, -0.055, 0.0));
-    suit.add(capsuleBetween(new THREE.Vector3(-0.004 * side, -0.025, 0.03), new THREE.Vector3(-0.012 * side, -0.06, 0.058), 0.017, 0.015, 8, 3), wr, charcoal);
+    const glove = side > 0 ? K.left : K.right;
+    suit.add(ellipsoid(0.078, 0.074, 0.078, 16, 12), sh, teal, m4(0.008 * side, -0.004, 0));
+    suit.add(taperedCapsule(0.064, 0.053, DIM.upperArm, 14, 5), sh, teal);
+    suit.add(ellipsoid(0.055, 0.055, 0.055, 12, 8), el, coral);
+    suit.add(taperedCapsule(0.054, 0.045, DIM.forearm - 0.01, 14, 5), el, coral);
+    suit.add(new THREE.TorusGeometry(0.047, 0.016, 8, 16), wr, charcoal, m4(0, 0.006, 0, Math.PI / 2, 0, 0));
+    // Mitten: palm toward the body's midline, thumb forward.
+    suit.add(ellipsoid(0.034, 0.064, 0.052, 12, 10), wr, glove, m4(0, -0.06, 0.0));
+    suit.add(capsuleBetween(new THREE.Vector3(-0.004 * side, -0.026, 0.034), new THREE.Vector3(-0.012 * side, -0.064, 0.064), 0.019, 0.017, 8, 3), wr, glove);
   }
 
   // --- Legs: teal thighs and shins, coral boots with charcoal soles.
@@ -393,12 +391,12 @@ export function buildHeroGeometry(): HeroGeometry {
     const hip = side > 0 ? J.hipL : J.hipR;
     const knee = side > 0 ? J.kneeL : J.kneeR;
     const ankle = side > 0 ? J.ankleL : J.ankleR;
-    suit.add(taperedCapsule(0.088, 0.064, DIM.thigh, 16, 5), hip, teal);
-    suit.add(ellipsoid(0.064, 0.064, 0.066, 12, 8), knee, teal);
-    suit.add(taperedCapsule(0.062, 0.05, DIM.shin - 0.1, 14, 5), knee, teal);
+    suit.add(taperedCapsule(0.097, 0.07, DIM.thigh, 16, 5), hip, teal);
+    suit.add(ellipsoid(0.07, 0.07, 0.072, 12, 8), knee, teal);
+    suit.add(taperedCapsule(0.068, 0.054, DIM.shin - 0.1, 14, 5), knee, teal);
     // Boot shaft from mid-shin to the ankle, then the boot itself.
-    suit.add(capsuleBetween(new THREE.Vector3(0, -0.24, 0.0), new THREE.Vector3(0, -DIM.shin + 0.005, 0), 0.06, 0.056, 14, 4), knee, coral);
-    suit.add(new THREE.TorusGeometry(0.061, 0.012, 8, 18), knee, K.cream, m4(0, -0.235, 0, Math.PI / 2, 0, 0));
+    suit.add(capsuleBetween(new THREE.Vector3(0, -0.24, 0.0), new THREE.Vector3(0, -DIM.shin + 0.005, 0), 0.064, 0.06, 14, 4), knee, coral);
+    suit.add(new THREE.TorusGeometry(0.065, 0.013, 8, 18), knee, K.cream, m4(0, -0.235, 0, Math.PI / 2, 0, 0));
     suit.add(boot(), ankle, (p, out) => out.setHex(p.y < -0.062 ? K.charcoal : K.coral));
   }
 
@@ -458,14 +456,14 @@ function boot(): THREE.BufferGeometry {
 
 /** Width of the scarf at point k (m). */
 export function scarfWidth(k: number): number {
-  return 0.13 - 0.03 * (k / SCARF_LINKS);
+  return 0.17 - 0.04 * (k / SCARF_LINKS);
 }
 
 function addScarfTail(builder: PartBuilder): void {
   // Each bone's frame: +X across the scarf, +Y back toward the knot, +Z the face normal. A thin
   // closed cross-section (two faces and two edges) so it reads from both sides with back faces
   // culled.
-  const t = 0.008;
+  const t = 0.012;
   const pos: number[] = [];
   const bones: number[] = [];
   const cols: number[] = [];

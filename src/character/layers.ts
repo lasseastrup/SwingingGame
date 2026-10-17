@@ -75,13 +75,17 @@ function worldToGoal(c: LayerContext, o: PoseTarget, limb: number, world: Vector
   return out.applyQuaternion(q1);
 }
 
-/** World rotation of a foot planted on a plane, toes along `toward`, pitched toe-down by `pitch`. */
-function plantedFoot(normal: Vector3, toward: Vector3, pitch: number, out: Quaternion): Quaternion {
+/**
+ * World rotation of a foot planted on a plane, toes along `toward` turned by `yaw` (positive to the
+ * hero's left), pitched toe-down by `pitch`.
+ */
+function plantedFoot(normal: Vector3, toward: Vector3, pitch: number, out: Quaternion, yaw = 0): Quaternion {
   const c = Math.cos(pitch);
   const s = Math.sin(pitch);
   zAxis.copy(toward).addScaledVector(normal, -toward.dot(normal));
   if (zAxis.lengthSq() < 1e-8) orthonormalTo(zAxis, normal);
   zAxis.normalize();
+  if (yaw !== 0) zAxis.applyAxisAngle(normal, yaw);
   yAxis.copy(normal).multiplyScalar(c).addScaledVector(zAxis, s);
   zAxis.multiplyScalar(c).addScaledVector(normal, -s);
   return frameQ(yAxis, zAxis, out);
@@ -159,16 +163,18 @@ function gaitLayer(c: LayerContext, o: PoseTarget, g: GaitFrame): void {
     foot.height *= moving;
     foot.pitch *= moving;
     if (i === LEG_L) swingL = foot.swing * moving;
-    const width = 0.105 - 0.03 * run;
-    underHip.copy(c.ground).addScaledVector(side, width * s).addScaledVector(g.travel, 0.02 * (1 - moving) * s);
+    // A confident stance when still (feet apart, the left a little forward), narrowing at a run.
+    const width = 0.13 * (1 - moving) + (0.1 - 0.03 * run) * moving;
+    underHip.copy(c.ground).addScaledVector(side, width * s).addScaledVector(g.travel, 0.05 * (1 - moving) * s);
     footWorld(underHip, g.travel, g.normal, foot, footW);
     const l = limb(o, i);
     l.contact.copy(footW);
     l.contactW = 1;
-    plantedFoot(g.normal, g.facing, foot.pitch, l.contactRot);
+    // Toes turn out a little when standing.
+    plantedFoot(g.normal, g.facing, foot.pitch, l.contactRot, 0.14 * s * (1 - moving));
     l.contactRotW = 1;
     worldToGoal(c, o, i, footW, l.goal);
-    l.pole.set(0.12 * s, 0, 1);
+    l.pole.set((0.12 + 0.15 * (1 - moving)) * s, 0, 1);
   }
 
   // Hips twist with the legs, the chest against them.
@@ -187,7 +193,7 @@ function gaitLayer(c: LayerContext, o: PoseTarget, g: GaitFrame): void {
     // Back: hand behind the hip, elbow high. Forward: hand in front of the chest.
     setLimb(l, s, 0.09 - 0.14 * t, -0.42 + 0.2 * t, -0.25 + 0.55 * t, 0.35, 0.25 - 0.55 * t, -1);
     // Standing: arms relaxed at the sides, hands a little forward in a crouch.
-    mixLimb(l, s, 1 - moving, 0.06, -0.5 + 0.12 * c.crouch, 0.04 + 0.25 * c.crouch, 0.3, 0, -1);
+    mixLimb(l, s, 1 - moving, 0.1, -0.49 + 0.12 * c.crouch, 0.05 + 0.25 * c.crouch, 0.45, 0, -1);
     l.end.identity();
   }
   o.lookW = 1;

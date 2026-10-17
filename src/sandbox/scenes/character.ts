@@ -26,8 +26,25 @@ import { DEFAULT_SETTINGS } from '../../contracts/game';
 import { createCharacterView, type HeroView } from '../../character/view';
 import { SCENARIO_NAMES, SIM_DT, type ScenarioName, SyntheticSim } from '../../character/synthetic';
 import { createEffectsView, type FxView } from '../../fx/view';
+import { newRayHit } from '../../contracts/world';
+
+export interface PlaybackOptions {
+  scenario: ScenarioName;
+  /** Force the flow level (effects: the trail shows from level 2). */
+  flowLevel?: 0 | 1 | 2 | 3;
+  /** Called once per frame after the views update (for extra effect triggers). */
+  onFrame?: (fx: FxView | null, hero: HeroView, dt: number) => void;
+}
 
 export default function character(ctx: SandboxContext): void {
+  const p = ctx.params;
+  const scenarioName = (SCENARIO_NAMES as readonly string[]).includes(p.get('state') ?? '') ? (p.get('state') as ScenarioName) : 'tour';
+  const flow = p.get('flow');
+  playback(ctx, { scenario: scenarioName, flowLevel: flow !== null ? (Math.min(3, Math.max(0, Number(flow))) as 0 | 1 | 2 | 3) : undefined });
+}
+
+/** Play a synthetic scenario on the stand-in city with the hero and effects (shared with `?scene=fx`). */
+export function playback(ctx: SandboxContext, o: PlaybackOptions): void {
   const world = buildPlaceholderWorld(1);
   ctx.scene.add(world.group);
   const lights = new StandInLights();
@@ -36,7 +53,7 @@ export default function character(ctx: SandboxContext): void {
   lights.setSun(new THREE.Vector3(0.35, 0.55, -0.75));
 
   const p = ctx.params;
-  const scenarioName = (SCENARIO_NAMES as readonly string[]).includes(p.get('state') ?? '') ? (p.get('state') as ScenarioName) : 'tour';
+  const scenarioName = o.scenario;
   const camMode = p.get('cam') ?? 'side';
   const camDist = Number(p.get('dist') ?? (camMode === 'chase' ? 6.5 : 4.5));
   const turntable = p.get('turntable') === '1';
@@ -55,7 +72,8 @@ export default function character(ctx: SandboxContext): void {
     fx.applySettings({ ...DEFAULT_SETTINGS, reduceMotion: p.get('reduceMotion') === '1' });
   }
 
-  let sim = new SyntheticSim(world.query, scenarioName);
+  const simOptions = { flowLevel: o.flowLevel };
+  let sim = new SyntheticSim(world.query, scenarioName, simOptions);
   const prev = newPlayerSnapshot();
   const next = newPlayerSnapshot();
   let acc = 0;
@@ -63,7 +81,7 @@ export default function character(ctx: SandboxContext): void {
   const perf: number[] = [];
 
   const reset = () => {
-    sim = new SyntheticSim(world.query, scenarioName);
+    sim = new SyntheticSim(world.query, scenarioName, simOptions);
     copyPlayerSnapshot(sim.snapshot, prev);
     copyPlayerSnapshot(sim.snapshot, next);
     acc = 0;
@@ -91,6 +109,8 @@ export default function character(ctx: SandboxContext): void {
   const look = new THREE.Vector3();
   const tmp = new THREE.Vector3();
   const up = new THREE.Vector3();
+  const rayDir = new THREE.Vector3();
+  const rayHit = newRayHit();
   let camInit = false;
   let orbit = Number(p.get('angle') ?? 0) * (Math.PI / 180);
 
@@ -109,9 +129,14 @@ export default function character(ctx: SandboxContext): void {
     simTime += dt;
     const t0 = performance.now();
     hero.update(prev, next, acc / SIM_DT, dt);
+    const t1 = performance.now();
+    // The camera follows the posed hero; the effects then see this frame's camera.
+    placeCamera(dt);
+    const t2 = performance.now();
     fx?.update(prev, next, acc / SIM_DT, dt, ctx.camera);
-    perf.push(performance.now() - t0);
+    perf.push(t1 - t0 + (performance.now() - t2));
     if (perf.length > 600) perf.shift();
+    o.onFrame?.(fx, hero, dt);
   };
 
   const placeCamera = (dt: number) => {
@@ -143,12 +168,41 @@ export default function character(ctx: SandboxContext): void {
       case 'orbit':
         camPos.copy(look).addScaledVector(camFwd, Math.cos(orbit) * camDist).addScaledVector(left, Math.sin(orbit) * camDist).addScaledVector(up, 1.0);
         break;
+      case 'targets': {
+        // Behind the hero, framing both anchor markers.
+        const tl = f.targetLeft;
+        const tr = f.targetRight;
+        tmp.copy(look).addScaledVector(camFwd, 10).addScaledVector(up, 8);
+        if (tl.valid && tr.valid) tmp.addVectors(tl.point, tr.point).multiplyScalar(0.5);
+        else if (tl.valid || tr.valid) tmp.copy(tl.valid ? tl.point : tr.point);
+        const toT = tmp.sub(look);
+        toT.addScaledVector(up, -toT.dot(up)).normalize();
+        camPos.copy(look).addScaledVector(toT, -camDist).addScaledVector(up, 1.0);
+        look.addScaledVector(toT, 8).addScaledVector(up, 8);
+        break;
+      }
+      case 'up': // behind the hero, looking up and ahead where the anchors are
+        camPos.copy(look).addScaledVector(camFwd, -camDist).addScaledVector(up, 0.8);
+        look.addScaledVector(camFwd, 6).addScaledVector(up, 7);
+        break;
+      case 'wall': // for wall-runs: out from the wall and a little behind
+        camPos.copy(look).addScaledVector(f.normal, camDist).addScaledVector(camFwd, -0.45 * camDist).addScaledVector(up, 0.25 * camDist);
+        break;
       default: // side: on the hero's left, looking across the line of travel
         camPos
           .copy(look)
           .addScaledVector(left, Math.cos(orbit) * camDist)
           .addScaledVector(camFwd, Math.sin(orbit) * camDist)
           .addScaledVector(up, 0.35);
+    }
+    // Never inside a building: pull in to just short of the first wall between hero and camera.
+    rayDir.subVectors(camPos, look);
+    const want = rayDir.length();
+    if (want > 1e-3) {
+      rayDir.divideScalar(want);
+      if (world.query.raycast(look, rayDir, want, rayHit) && rayHit.surface !== 'ground') {
+        camPos.copy(look).addScaledVector(rayDir, Math.max(0.6, rayHit.distance - 0.3));
+      }
     }
     camInit = true;
     ctx.camera.up.copy(up);
@@ -173,17 +227,12 @@ export default function character(ctx: SandboxContext): void {
   const seek = (t: number) => {
     reset();
     const dt = 1 / 60;
-    while (simTime + 1e-9 < t) {
-      advance(dt);
-      placeCamera(dt);
-    }
-    placeCamera(0);
+    while (simTime + 1e-9 < t) advance(dt);
     writeHud();
   };
 
   ctx.onFrame((dt) => {
     advance(dt);
-    placeCamera(dt);
     writeHud();
   });
 
@@ -218,7 +267,6 @@ export default function character(ctx: SandboxContext): void {
   if (t0 > 0) seek(t0);
   else {
     advance(1 / 60);
-    placeCamera(0);
   }
   if (p.get('pause') === '1') (ctx.hooks.pause as () => void)();
   ctx.ready({ scenario: scenarioName, scenarios: SCENARIO_NAMES.join(',') });

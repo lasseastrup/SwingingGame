@@ -168,6 +168,7 @@ export class SyntheticSim {
   readonly memoV = new Vector3();
   readonly memoN = new Vector3();
   private readonly snapUp = new Vector3();
+  private readonly swingDown = new Vector3();
 
   constructor(
     readonly world: WorldQuery,
@@ -365,7 +366,8 @@ export class SyntheticSim {
         const dist0 = r.anchor.distanceTo(this.p);
         // Clearance: the bottom of the arc stays 2.5 m above the ground (DESIGN §3.3).
         const anchorHeight = r.anchor.length() - this.groundRadiusBelow(r.anchor);
-        r.goal = Math.max(4, Math.min(dist0, anchorHeight - 2.5));
+        // A little reel-in so the swing bites at once rather than after a slack fall.
+        r.goal = Math.max(4, Math.min(dist0 * 0.92, anchorHeight - 2.5));
         r.length = dist0;
         r.rest = dist0 * 0.35;
         if (r.zip) {
@@ -428,6 +430,17 @@ export class SyntheticSim {
       tmp2.copy(this.v).normalize();
       this.v.addScaledVector(tmp2, 9 * below * h);
     }
+  }
+
+  /** How far off the lane the hero is and moving further (m, ≤ 0 when not drifting away). */
+  laneDrift(): number {
+    if (this.laneZ === null) return 0;
+    const up = tmp3.copy(this.p).normalize();
+    const c = localToChart(this.p.x, this.p.y, this.p.z, tmp2);
+    const off = c.z - this.laneZ;
+    const south = tmp.set(0, 1, 0).cross(up).normalize().cross(up).normalize();
+    const vLat = this.v.dot(south);
+    return off * vLat > 0 ? Math.abs(off) : 0;
   }
 
   private keepLane(h: number, up: Vector3): void {
@@ -514,15 +527,29 @@ export class SyntheticSim {
     }
   }
 
+  /**
+   * θ (DESIGN §3.4): the angle of the line from straight down measured in the swing plane (the plane
+   * of the line and the velocity), positive once past the bottom. Measuring it in the plane keeps it
+   * continuous through the bottom of a swing whose anchor is off to the side.
+   */
   private computeSwingAngle(up: Vector3): number {
     const r = this.mainRope();
     if (!r) return 0;
-    const d = tmp.subVectors(this.p, r.anchor);
-    const dist = d.length();
+    const e = tmp.subVectors(this.p, r.anchor);
+    const dist = e.length();
     if (dist < 1e-6) return 0;
-    const angle = Math.acos(Math.min(1, Math.max(-1, -d.dot(up) / dist)));
-    // Past the bottom when the hero is displaced from below the anchor the way they are moving.
-    const past = d.addScaledVector(up, -d.dot(up)).dot(this.v) > 0;
+    e.divideScalar(dist);
+    const n = tmp2.crossVectors(e, this.v);
+    if (n.lengthSq() < 1e-10) return 0;
+    n.normalize();
+    // Straight down, projected into the swing plane.
+    const down = this.swingDown.copy(up).negate();
+    down.addScaledVector(n, -down.dot(n));
+    if (down.lengthSq() < 1e-10) return 0;
+    down.normalize();
+    const angle = Math.atan2(n.crossVectors(down, e).length(), down.dot(e));
+    // Past the bottom when the hero has moved from the bottom along the velocity.
+    const past = this.v.dot(e.sub(down)) > 0;
     return past ? angle : -angle;
   }
 
@@ -724,13 +751,19 @@ export class SyntheticSim {
     const fwd = new Vector3().copy(this.v).addScaledVector(up, -this.v.dot(up));
     if (fwd.length() < 3) fwd.copy(this.heading);
     fwd.normalize();
+    // On a lane, aim down the lane (the way a player steers down an avenue), not along a velocity
+    // that one swing may have bent toward a facade.
+    if (this.laneZ !== null) {
+      const east = new Vector3(0, 1, 0).cross(up).normalize();
+      fwd.copy(east).multiplyScalar(Math.sign(fwd.dot(east)) || 1);
+    }
     const left = new Vector3().crossVectors(up, fwd).normalize();
     const side = hand === 'left' ? left : left.clone().negate();
     const speed = this.v.length();
     const slow = speed < 8 ? 1 : 0;
-    const alpha = ((30 + 15 * slow) * Math.PI) / 180;
-    const beta = ((58 + 6 * slow) * Math.PI) / 180;
-    const dStar = Math.min(45, Math.max(18, 16 + speed * 0.7));
+    const alpha = ((28 + 15 * slow) * Math.PI) / 180;
+    const beta = ((52 + 10 * slow) * Math.PI) / 180;
+    const dStar = Math.min(40, Math.max(18, 15 + speed * 0.5));
     const ideal = new Vector3()
       .copy(fwd)
       .multiplyScalar(Math.cos(alpha) * Math.cos(beta))
@@ -902,6 +935,7 @@ function swing(hand: Hand | 'auto', releaseDeg = 40, maxTime = 3.5): Step {
       if (!s.targets[h].valid) h = h === 'left' ? 'right' : 'left';
       s.memo.lastHand = h === 'left' ? 0 : 1;
       s.memo.swingHand = h === 'left' ? 0 : 1;
+      s.memo.lastDeg = -90;
       s.memo.fired = s.fire(h) ? 1 : 0;
     },
     tick: (s) => {
@@ -911,7 +945,13 @@ function swing(hand: Hand | 'auto', releaseDeg = 40, maxTime = 3.5): Step {
       if (!r.active) return true;
       if (r.phase !== 'attached') return false;
       const deg = (s.swingAngle * 180) / Math.PI;
-      if ((deg >= releaseDeg && s.stepTime > 0.5) || s.stepTime > maxTime || (s.stepTime > 0.6 && s.nearWall(2.2))) {
+      // Release in the sweet spot, or at the top of the arc if it never gets there.
+      const apex = deg > 12 && deg < (s.memo.lastDeg ?? -90) - 0.01;
+      s.memo.lastDeg = deg;
+      // Drifting off the lane past the bottom: let go so the next line can bring us back.
+      const drift = s.laneDrift();
+      const offLane = deg > 5 && drift > 4;
+      if ((deg >= releaseDeg && s.stepTime > 0.5) || apex || offLane || s.stepTime > maxTime || (s.stepTime > 0.6 && s.nearWall(2.2))) {
         s.release(h);
         return true;
       }

@@ -212,7 +212,8 @@ export class HeroLines {
     // Pop in with a little overshoot.
     const k = Math.min(1, s.age / 0.08);
     const grow = k < 1 ? k * k * (3 - 2 * k) * 1.15 : 1 + 0.15 * Math.exp(-(s.age - 0.08) * 18);
-    const r = 0.32 * grow;
+    // Big enough to read from a swing's distance (lines land 20–45 m away).
+    const r = 0.55 * grow;
     // A frame in the surface's plane.
     u.set(1, 0, 0).addScaledVector(s.normal, -s.normal.x);
     if (u.lengthSq() < 1e-6) u.set(0, 0, 1).addScaledVector(s.normal, -s.normal.z);
