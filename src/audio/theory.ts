@@ -252,9 +252,65 @@ export function chimeHarmony(chord: Chord, midi: number): number {
 // Voicing
 
 /**
+ * Every way to voice `chord` as `count` notes in [low, high], each ascending. With more tones than
+ * voices the root is left out (the bass has it). Adjacent voices a semitone apart are left out too:
+ * they muddy a pad. Computed once per chord and range; `pickVoicing` chooses among them.
+ */
+export function voicingCandidates(chord: Chord, count: number, low: number, high: number): number[][] {
+  const pcs = chord.tones.length > count ? chord.tones.slice(1, 1 + count) : chord.tones.slice(0, count);
+  const cands = pcs.map((p) => {
+    const list: number[] = [];
+    for (let m = low; m <= high; m++) if (pc(m) === p) list.push(m);
+    return list;
+  });
+  const out: number[][] = [];
+  const pick: number[] = new Array(pcs.length).fill(0);
+  const walk = (i: number): void => {
+    if (i === pcs.length) {
+      const notes = pick.slice().sort((a, b) => a - b);
+      for (let k = 1; k < notes.length; k++) if (notes[k] - notes[k - 1] < 2) return;
+      out.push(notes);
+      return;
+    }
+    for (const m of cands[i]) {
+      pick[i] = m;
+      walk(i + 1);
+    }
+  };
+  walk(0);
+  if (out.length === 0) out.push(cands.map((c) => c[0]).sort((a, b) => a - b));
+  return out;
+}
+
+/**
+ * Choose the candidate that moves least from `prev` (ascending, same length), or with no previous
+ * voicing the one closest to `centre`; spans over 14 semitones are penalised. Writes into `out`
+ * and allocates nothing.
+ */
+export function pickVoicing(cands: readonly (readonly number[])[], prev: readonly number[] | null, centre: number, out: number[]): number[] {
+  let best = 0;
+  let bestScore = Infinity;
+  for (let c = 0; c < cands.length; c++) {
+    const notes = cands[c];
+    let score = 0;
+    if (prev && prev.length === notes.length) for (let k = 0; k < notes.length; k++) score += Math.abs(notes[k] - prev[k]);
+    else for (let k = 0; k < notes.length; k++) score += Math.abs(notes[k] - centre) * 0.5;
+    const span = notes[notes.length - 1] - notes[0];
+    if (span > 14) score += (span - 14) * 2;
+    if (score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  const chosen = cands[best];
+  out.length = chosen.length;
+  for (let k = 0; k < chosen.length; k++) out[k] = chosen[k];
+  return out;
+}
+
+/**
  * Voice `chord` as `count` notes in [low, high], moving as little as possible from `prev` (the
- * previous voicing, ascending). With five tones and four voices the root is left out (the bass
- * has it). Adjacent voices a semitone apart are avoided. Writes ascending notes into `out`.
+ * previous voicing, ascending). Writes ascending notes into `out`.
  */
 export function voiceChord(
   chord: Chord,
@@ -264,41 +320,7 @@ export function voiceChord(
   prev: readonly number[] | null,
   out: number[],
 ): number[] {
-  const pcs = chord.tones.length > count ? chord.tones.slice(1, 1 + count) : chord.tones.slice(0, count);
-  const cands = pcs.map((p) => {
-    const list: number[] = [];
-    for (let m = low; m <= high; m++) if (pc(m) === p) list.push(m);
-    return list;
-  });
-  const centre = (low + high) / 2;
-  let best: number[] | null = null;
-  let bestScore = Infinity;
-  const pick: number[] = new Array(pcs.length).fill(0);
-  const walk = (i: number): void => {
-    if (i === pcs.length) {
-      const notes = pick.slice().sort((a, b) => a - b);
-      for (let k = 1; k < notes.length; k++) if (notes[k] - notes[k - 1] < 2) return;
-      let score = 0;
-      if (prev && prev.length === notes.length) for (let k = 0; k < notes.length; k++) score += Math.abs(notes[k] - prev[k]);
-      else for (const n of notes) score += Math.abs(n - centre) * 0.5;
-      const span = notes[notes.length - 1] - notes[0];
-      if (span > 14) score += (span - 14) * 2;
-      if (score < bestScore) {
-        bestScore = score;
-        best = notes;
-      }
-      return;
-    }
-    for (const m of cands[i]) {
-      pick[i] = m;
-      walk(i + 1);
-    }
-  };
-  walk(0);
-  out.length = 0;
-  const chosen: number[] = best ?? cands.map((c) => c[0]).sort((a, b) => a - b);
-  for (const n of chosen) out.push(n);
-  return out;
+  return pickVoicing(voicingCandidates(chord, count, low, high), prev, (low + high) / 2, out);
 }
 
 /** The chord's root in [low, low + 11]. */
