@@ -15,7 +15,13 @@ describe('quality tiers', () => {
     expect(low.planet.atmoSteps).toBeLessThan(high.planet.atmoSteps);
     expect(low.cascadeSize).toBeLessThan(high.cascadeSize);
     expect(low.bloom).toBe(false);
-    expect(low.planet.defines.SHADOW_TAPS).toBe(4);
+    expect(low.shadowTaps).toBe(4);
+    expect(low.sunSteps).toBeLessThan(high.sunSteps);
+    expect(low.propNear).toBeLessThan(high.propNear);
+    // Every tier compiles the same programs (the counts are uniforms): switching tiers compiles nothing.
+    expect(low.planet.defines).toEqual(high.planet.defines);
+    expect(medium.planet.defines).toEqual(high.planet.defines);
+    expect(high.sunSteps).toBeLessThanOrEqual(high.planet.defines.SUN_STEPS);
     // The terrain mesh frequency is the same everywhere: the ground under the hero must not differ.
     for (const q of [low, medium, high]) expect(q.planet.maxFrequency).toBe(120);
   });

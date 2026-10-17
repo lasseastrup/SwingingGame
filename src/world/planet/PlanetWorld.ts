@@ -222,6 +222,8 @@ export class PlanetWorld {
   private exposure = 1;
   readonly look: PlanetLook;
   private readonly bounce = { value: 0 };
+  /** The uniforms lit materials take (one object for the planet's life: their programs are cached by it). */
+  private readonly lightingUniforms: Record<string, THREE.IUniform>;
 
   constructor(quality: GameQuality = gameQuality('medium'), look: Partial<PlanetLook> = {}) {
     this.quality = quality;
@@ -238,6 +240,8 @@ export class PlanetWorld {
     this.view.uniforms.uNightLight.value.setRGB(...this.look.nightLight);
     this.view.uniforms.uSunsetTint.value.setRGB(...this.look.sunsetTint);
     this.bounce.value = this.look.bounce;
+    this.lightingUniforms = { ...this.view.uniforms, uBounce: this.bounce };
+    this.applyCounts();
     this.scene.add(this.view.root);
     this.space = new SpaceBackground(this.view.uniforms.uTime);
     this.scene.add(this.space.group);
@@ -578,6 +582,7 @@ export class PlanetWorld {
 
   setQuality(q: GameQuality): void {
     this.quality = q;
+    this.applyCounts();
     if (this.propLod) this.propLod.nearDistance = q.propNear / this.metresPerUnit;
     this.view.setQuality(q.planet.defines);
     this.applyShadowOptions();
@@ -588,7 +593,13 @@ export class PlanetWorld {
   }
 
   private installLighting(): void {
-    setPlanetLighting({ uniforms: { ...this.view.uniforms, uBounce: this.bounce }, defines: { ...this.quality.planet.defines } });
+    setPlanetLighting({ uniforms: this.lightingUniforms, defines: { ...this.quality.planet.defines } });
+  }
+
+  /** The tier's per-fragment counts, as the shared shaders read them (uniforms: no new programs). */
+  private applyCounts(): void {
+    this.view.uniforms.uSunSteps.value = this.quality.sunSteps;
+    this.view.uniforms.uShadowTaps.value = this.quality.shadowTaps;
   }
 
   /**

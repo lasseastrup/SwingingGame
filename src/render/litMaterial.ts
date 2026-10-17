@@ -66,16 +66,22 @@ export interface PlanetLighting {
 
 let lighting: PlanetLighting | null = null;
 let lightingKey = 'stand-in';
-let lightingSerial = 0;
 const live = new Set<WeakRef<PlanetLitMaterial>>();
+/** Ids of the uniform sets lighting has used: a program is bound to the uniforms it was compiled with. */
+const uniformIds = new WeakMap<object, number>();
+let nextUniformId = 1;
 
 /**
  * Light every lit material with the planet (or with the stand-in lights again, given null).
- * Materials made before or after the call both follow it: they recompile on their next draw.
+ * Materials made before or after the call both follow it: they take another program on their
+ * next draw. The program cache key is the uniform set's identity and the defines, so going back to
+ * lighting used before (a quality tier switched back to) finds its programs compiled already.
  */
 export function setPlanetLighting(l: PlanetLighting | null): void {
   lighting = l;
-  lightingKey = l ? `planet${++lightingSerial}:${JSON.stringify(l.defines)}` : 'stand-in';
+  let id = l ? uniformIds.get(l.uniforms) : undefined;
+  if (l && id === undefined) uniformIds.set(l.uniforms, (id = nextUniformId++));
+  lightingKey = l ? `planet${id}:${JSON.stringify(l.defines)}` : 'stand-in';
   for (const ref of live) {
     const m = ref.deref();
     if (m) m.needsUpdate = true;

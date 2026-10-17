@@ -60,6 +60,12 @@ Rules:
     nor is a new cascade's before its first draw (the menu, after a tier change), and every draw
     that declares the sampler then fails.
     `casterRadius` widens the planet map for the city's towers.
+  - **Quality as uniforms** (`render/shaders/common.ts`, `render/PostFX.ts`, `render/PlanetView.ts`).
+    The sun's transmittance steps (`uSunSteps`, at most `SUN_STEPS`, 0 for `SUN_STEPS`), the shadow
+    filter's taps (`uShadowTaps` 4: 2×2 in the 4×4 build) and the atmosphere pass's steps
+    (`uAtmoSteps`, `uAtmoLightSteps`, at most 16 and 6) are uniforms that the loops break at, so
+    every quality compiles the same programs and a quality change compiles nothing (upstream
+    recompiles every planet program with new defines). `PostFX.setQuality()` sets its two.
   - **Ground-level rendering.** Terrain material gets a polygon offset, so ground-level geometry
     5 cm above the flattened terrain never z-fights with it. `SpaceBackground.follow(camera,
     brightness)` keeps the stars and the sun billboard round the camera and inside its far plane

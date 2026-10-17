@@ -68,6 +68,9 @@ export interface SharedUniforms {
   uShadowBias: THREE.IUniform<THREE.Vector2>;
   uNightLight: THREE.IUniform<THREE.Color>;
   uSunsetTint: THREE.IUniform<THREE.Color>;
+  // SWING: per-tier counts as uniforms (see shaders/common.ts): 0 means the defines' own.
+  uSunSteps: THREE.IUniform<number>;
+  uShadowTaps: THREE.IUniform<number>;
 }
 
 function createSharedUniforms(): SharedUniforms {
@@ -119,6 +122,8 @@ function createSharedUniforms(): SharedUniforms {
     uShadowBias: { value: new THREE.Vector2(0.0004, 0.0004) },
     uNightLight: { value: new THREE.Color(0, 0, 0) },
     uSunsetTint: { value: new THREE.Color(1, 1, 1) },
+    uSunSteps: { value: 0 },
+    uShadowTaps: { value: 0 },
   };
 }
 

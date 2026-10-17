@@ -39,6 +39,9 @@ uniform float uIntensity;
 uniform float uSurfaceHaze;
 uniform vec3 uSunsetTint; // SWING: see shaders/common.ts sunsetTint()
 uniform float uMieScale; // SWING: the haze's share of uIntensity (1 = upstream)
+// SWING: the step counts as uniforms, at most the defines (a quality tier compiles nothing).
+uniform int uAtmoSteps;
+uniform int uAtmoLightSteps;
 varying vec2 vUv;
 
 vec2 raySphere(vec3 ro, vec3 rd, vec3 c, float r) {
@@ -72,7 +75,7 @@ void main() {
     return;
   }
 
-  float segLen = (t1 - t0) / float(ATMO_STEPS);
+  float segLen = (t1 - t0) / float(uAtmoSteps); // SWING: was ATMO_STEPS
   // SWING: jitter the samples per pixel (interleaved gradient noise): with few steps through a
   // thick atmosphere, the planet's shadow and the density fall-off otherwise show as rings.
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -82,6 +85,7 @@ void main() {
   float odM = 0.0;
   float shadowR = uAtmoInner * 0.99;
   for (int i = 0; i < ATMO_STEPS; i++) {
+    if (i >= uAtmoSteps) break; // SWING
     vec3 p = ro + rd * (t0 + segLen * (float(i) + jitter)); // SWING: was + 0.5
     float h = max(length(p - uPlanetCenter) - uAtmoInner, 0.0);
     float dR = exp(-h / uScaleR) * segLen;
@@ -100,10 +104,11 @@ void main() {
     if (lit <= 0.0) continue;
 
     vec2 tl = raySphere(p, uSunDir, uPlanetCenter, uAtmoOuter);
-    float lseg = max(tl.y, 0.0) / float(ATMO_LIGHT_STEPS);
+    float lseg = max(tl.y, 0.0) / float(uAtmoLightSteps); // SWING: was ATMO_LIGHT_STEPS
     float lR = 0.0;
     float lM = 0.0;
     for (int j = 0; j < ATMO_LIGHT_STEPS; j++) {
+      if (j >= uAtmoLightSteps) break; // SWING
       vec3 q = p + uSunDir * (lseg * (float(j) + 0.5));
       float hq = max(length(q - uPlanetCenter) - uAtmoInner, 0.0);
       lR += exp(-hq / uScaleR);
@@ -135,6 +140,10 @@ void main() {
   gl_FragColor = vec4(scene.rgb * trans + inscatter, 1.0);
 }
 `;
+
+/** SWING: the most atmosphere steps any quality takes (Tiny Planet's High). */
+const MAX_ATMO_STEPS = 16;
+const MAX_ATMO_LIGHT_STEPS = 6;
 
 const FINAL_FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
@@ -209,11 +218,14 @@ export class PostFX {
         uScaleM: shared.uScaleM,
         uSunsetTint: shared.uSunsetTint,
         uMieScale: { value: 1 },
+        uAtmoSteps: { value: quality.atmoSteps }, // SWING
+        uAtmoLightSteps: { value: quality.atmoLightSteps }, // SWING
         uMieG: { value: 0.76 },
         uIntensity: { value: 4.5 },
         uSurfaceHaze: { value: 0.6 },
       },
-      defines: { ATMO_STEPS: quality.atmoSteps, ATMO_LIGHT_STEPS: quality.atmoLightSteps },
+      // SWING: the most steps any quality takes; the uniforms say how many.
+      defines: { ATMO_STEPS: MAX_ATMO_STEPS, ATMO_LIGHT_STEPS: MAX_ATMO_LIGHT_STEPS },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: ATMO_FRAG,
       depthTest: false,
@@ -255,9 +267,9 @@ export class PostFX {
   setQuality(q: QualitySettings): void {
     const msaaChanged = q.msaa !== this.quality.msaa;
     this.quality = q;
-    this.atmoMat.defines.ATMO_STEPS = q.atmoSteps;
-    this.atmoMat.defines.ATMO_LIGHT_STEPS = q.atmoLightSteps;
-    this.atmoMat.needsUpdate = true;
+    // SWING: uniforms, not defines: no new program.
+    this.atmoMat.uniforms.uAtmoSteps.value = Math.min(q.atmoSteps, MAX_ATMO_STEPS);
+    this.atmoMat.uniforms.uAtmoLightSteps.value = Math.min(q.atmoLightSteps, MAX_ATMO_LIGHT_STEPS);
     if (msaaChanged) {
       this.sceneRT.depthTexture?.dispose();
       this.sceneRT.dispose();
