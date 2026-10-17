@@ -1060,7 +1060,10 @@ export class Player {
    * The arc direction is the velocity's own sideways part, or the heading's when that is tiny.
    */
   private carryIntoSwing(rope: Rope): void {
-    const carry = this.tuning.attachCarry;
+    const T = this.tuning;
+    // Full carry for a line that catches a fall; less for one fired while still climbing.
+    const rising = clamp(dot(this.v, this.up) / T.carryRiseSpeed, 0, 1);
+    const carry = T.attachCarry * (1 - rising * (1 - T.carryWhenRising));
     if (carry <= 0) return;
     const n = this.t0;
     sub(n, this.p, rope.pivot);
@@ -1490,7 +1493,8 @@ export class Player {
   private flowStep(dt: number): void {
     const T = this.tuning;
     const onGround = this.supported && this.mode !== 'perched';
-    this.flow = Math.max(0, this.flow - (onGround ? T.flowDecayGround : T.flowDecayAir) * dt);
+    const decay = (onGround ? T.flowDecayGround : T.flowDecayAir) + T.flowDecayPerPoint * this.flow;
+    this.flow = Math.max(0, this.flow - decay * dt);
     if (onGround && len(this.v) < 1) this.stillTime += dt;
     else this.stillTime = 0;
     if (T.flowStillReset > 0 && this.stillTime > T.flowStillReset) this.flow = 0;

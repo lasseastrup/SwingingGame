@@ -61,6 +61,13 @@ export interface Tuning {
    */
   attachCarry: number;
   /**
+   * Share of the carry kept when the line catches the hero still rising toward the anchor (a press
+   * at the wrong moment); the full carry is for a line that catches a fall (DESIGN §6: firing on
+   * the way down is a skill). Blends linearly over `carryRiseSpeed` (m/s) of climb.
+   */
+  carryWhenRising: number;
+  carryRiseSpeed: number;
+  /**
    * Swing pivot shift: a line swings about a point moved this share of the way from its anchor
    * toward the hero's line of travel (horizontally, fixed when the line lands; the line is still
    * drawn to the anchor). An anchor on a facade beside a 30 m avenue otherwise turns the path 35–50°
@@ -203,6 +210,11 @@ export interface Tuning {
   /** Decay per second in the air and on the ground. */
   flowDecayAir: number;
   flowDecayGround: number;
+  /**
+   * Extra decay per second per point of flow: holding a high level takes a steady supply of good
+   * swings (perfect releases, near misses, slingshots), not just swinging about.
+   */
+  flowDecayPerPoint: number;
   /** Standing still this long empties the meter (s); 0 = never (Relaxed). */
   flowStillReset: number;
   /** Each flow level raises the soft cap and the release boost by this fraction. */
@@ -235,6 +247,8 @@ const STANDARD: Tuning = {
   liftOffJump: 6,
   liftOffReel: 0.8,
   attachCarry: 1,
+  carryWhenRising: 1,
+  carryRiseSpeed: 8,
   pivotShift: 0.65,
 
   releaseBoost: 6,
@@ -315,6 +329,7 @@ const STANDARD: Tuning = {
   flowZip: 5,
   flowDecayAir: 2,
   flowDecayGround: 12,
+  flowDecayPerPoint: 0,
   flowStillReset: 1,
   flowLevelBonus: 0.1,
   nearMissDistance: 1.5,

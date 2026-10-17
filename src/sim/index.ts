@@ -15,6 +15,7 @@ export {
   SkilledBot,
   CourseTracker,
   runBot,
+  standInCityBounds,
   courseFromChart,
   chartSpawn,
   CITY_LOOP,

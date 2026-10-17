@@ -34,9 +34,10 @@ for (const assist of assists) {
   const skilled = [];
   for (const seed of seeds) {
     const t0 = performance.now();
-    if (which !== 'skilled') masher.push({ ...bots.runBot(world.query, new bots.MasherBot({ seed }), { seconds, assist, spawn }), wallMs: performance.now() - t0 });
+    const inBounds = bots.standInCityBounds;
+    if (which !== 'skilled') masher.push({ ...bots.runBot(world.query, new bots.MasherBot({ seed }), { seconds, assist, spawn, inBounds }), wallMs: performance.now() - t0 });
     const t1 = performance.now();
-    if (which !== 'masher') skilled.push({ ...bots.runBot(world.query, new bots.SkilledBot({ course, seed }), { seconds, assist, spawn }), wallMs: performance.now() - t1 });
+    if (which !== 'masher') skilled.push({ ...bots.runBot(world.query, new bots.SkilledBot({ course, seed }), { seconds, assist, spawn, inBounds }), wallMs: performance.now() - t1 });
   }
   rows.push({ assist, masher, skilled });
 }
@@ -49,7 +50,7 @@ if (args.json) {
     const line = (m) =>
       `${m.bot.padEnd(8)} mean ${m.meanSpeed.toFixed(1).padStart(5)} m/s  max ${m.maxSpeed.toFixed(0).padStart(3)}  ground ${(m.groundedFraction * 100).toFixed(1).padStart(5)}%  ` +
       `stumbles ${String(m.stumbles).padStart(3)}  dist ${(m.distance / 1000).toFixed(2)} km  laps ${m.laps.toFixed(2)}  course ${m.courseSpeed.toFixed(1)} m/s  ` +
-      `rel ${m.releases} boost ${m.boosted} perfect ${m.perfects} zip ${m.zips} sling ${m.slingshots} wall ${m.wallruns} fizz ${m.fizzles} flow ${m.meanFlow.toFixed(0)}  (${(m.wallMs / 1000).toFixed(1)} s)`;
+      `rel ${m.releases} boost ${m.boosted} perfect ${m.perfects} zip ${m.zips} sling ${m.slingshots} wall ${m.wallruns} fizz ${m.fizzles} out ${m.respawns} flow ${m.meanFlow.toFixed(0)}  (${(m.wallMs / 1000).toFixed(1)} s)`;
     for (const m of masher) console.log(line(m));
     for (const m of skilled) console.log(line(m));
     const mean = (a, f) => a.reduce((s, m) => s + f(m), 0) / Math.max(1, a.length);

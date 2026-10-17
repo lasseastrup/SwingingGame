@@ -13,10 +13,12 @@
  */
 import type { Hand, PlayerSnapshot } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
+import { newRayHit } from '../contracts/world';
 import { Rng } from '../core/rng';
 import { chartToLocal, deltaX, localToChart } from '../world/chart';
 import { SIM_DT, Simulation } from './simulation';
 import type { AssistLevel } from '../contracts/game';
+import type { Tuning } from './tuning';
 import { DEG, cross, dot, normalize, projectOnPlane, signedAngle, sub, v3 } from './vec';
 
 export interface Bot {
@@ -89,9 +91,23 @@ export interface Course {
   length: number;
 }
 
-/** A course from chart (x, z) waypoints (closed: the last point leads back to the first). */
+/** Course legs are cut into pieces at most this long, so a straight chord stays on the ground (m). */
+const COURSE_PIECE = 10;
+
+/**
+ * A course from chart (x, z) waypoints (closed: the last point leads back to the first). Each leg is
+ * subdivided in chart space before it is mapped onto the planet: a 600 m leg's chord would run
+ * 70 m under the ground, and following a chord is not following the street.
+ */
 export function courseFromChart(name: string, chart: [number, number][]): Course {
-  const points = chart.map(([x, z]) => chartToLocal(x, 0, z, v3()));
+  const points: Vec3[] = [];
+  for (let i = 0; i < chart.length; i++) {
+    const [x0, z0] = chart[i];
+    const [x1, z1] = chart[(i + 1) % chart.length];
+    const dx = deltaX(x1, x0);
+    const pieces = Math.max(1, Math.ceil(Math.hypot(dx, z1 - z0) / COURSE_PIECE));
+    for (let k = 0; k < pieces; k++) points.push(chartToLocal(x0 + (dx * k) / pieces, 0, z0 + ((z1 - z0) * k) / pieces, v3()));
+  }
   const cumulative: number[] = [0];
   let length = 0;
   for (let i = 0; i < points.length; i++) {
@@ -238,28 +254,33 @@ export interface SkilledOptions {
   seed?: number;
 }
 
-type SkilledState = 'free' | 'single' | 'double' | 'sling' | 'tap';
-
+/**
+ * The skilled bot. Every hand it holds is let go by its own rules; it presses only when no hand is
+ * held (plus the second press of a double swing, scheduled when the first goes out).
+ */
 export class SkilledBot implements Bot {
   readonly name = 'skilled';
   readonly tracker: CourseTracker;
   private readonly slingshots: boolean;
   private readonly doubles: boolean;
-  private state: SkilledState = 'free';
-  private side: Hand = 'left';
-  private lastSide: Hand = 'left';
-  private pressedAt = 0;
+  /** When each hand was pressed, or −1 when the bot is not holding it. */
+  private readonly pressedAt = { left: -1, right: -1 };
+  /** Release this hand at this time (taps and slingshots), or −1. */
+  private readonly releaseAt = { left: -1, right: -1 };
+  /** The second press of a double swing: which hand and when. */
+  private secondHand: Hand | null = null;
   private secondAt = -1;
-  private secondPressedAt = -1;
-  private releaseAt = 0;
+  private lastSide: Hand = 'left';
   private releasedAt = -10;
-  /** When a swing last died on us (hanging still): drop for a while before the next line. */
   private dudAt = -10;
   private prevTheta = 0;
   private readonly goal = v3();
   private readonly desired = v3();
   private readonly fwd = v3();
   private readonly tmp = v3();
+  private readonly ray = v3();
+  private readonly wallNormal = v3();
+  private readonly hit = newRayHit();
 
   constructor(o: SkilledOptions) {
     this.tracker = new CourseTracker(o.course);
@@ -286,150 +307,153 @@ export class SkilledBot implements Bot {
     // Positive: the course is to the left.
     const err = signedAngle(this.fwd, this.desired, up) / DEG;
     const theta = s.swingAngle / DEG;
-    const grounded = s.mode === 'running' || s.mode === 'rolling' || s.mode === 'waterRun' || s.mode === 'perched';
+    const peaked = theta > 0 && theta < this.prevTheta - 0.5;
+    this.prevTheta = theta;
+    // Eyes: is a wall coming up within half a second along the way we are going? (A player sees it.)
+    const wallAhead = this.lookAhead(sim, 0.5);
 
-    switch (this.state) {
-      case 'tap':
-      case 'sling':
-        if (t >= this.releaseAt) {
-          if (this.state === 'sling') release(sim, 'left');
-          if (this.state === 'sling') release(sim, 'right');
-          else release(sim, this.side);
-          this.state = 'free';
-          this.releasedAt = t;
-        }
-        return;
-      case 'single':
-      case 'double': {
-        const other: Hand = this.side === 'left' ? 'right' : 'left';
-        if (this.state === 'double' && this.secondAt >= 0 && t >= this.secondAt) {
-          this.secondAt = -1;
-          this.secondPressedAt = t;
-          if (this.valid(s, other)) press(sim, other);
-          else this.state = 'single';
-        }
-        const rope = this.side === 'left' ? s.left : s.right;
-        const otherRope = other === 'left' ? s.left : s.right;
-        if (!rope.active && !otherRope.active && t - this.pressedAt > 0.3) {
-          this.letGo(sim, t);
-          return;
-        }
-        if (this.state === 'double') {
-          // Wait for both lines, and never let go of the second within a tap (that would zip).
-          if (this.secondAt >= 0 || !rope.active || !otherRope.active) {
-            if (!rope.active || !otherRope.active) this.state = 'single';
-            else return;
-          }
-          if (rope.phase !== 'attached' || otherRope.phase !== 'attached') return;
-          if (t - this.secondPressedAt < T.tapTime + 0.05) {
-            this.prevTheta = theta;
-            return;
-          }
-        } else if (rope.phase !== 'attached') return;
-        const held = t - this.pressedAt;
-        const peaked = theta < this.prevTheta - 0.5 && theta > 0;
-        this.prevTheta = theta;
-        const centre = (T.perfectMin + T.perfectMax) / 2;
-        const sweet = held > T.minSwingTime + 0.02 && theta >= centre - 2;
-        const late = theta > T.windowMax;
-        const wall = s.mode === 'wallrun' && held > 0.15;
-        // A dud: hanging nearly still (against a wall, or a swing that died). Let go and re-fire.
-        const dud = held > 0.6 && s.speed < 6;
-        let go = peaked || late || wall || dud || held > 2.6 || s.mode === 'stumbling';
-        if (dud) this.dudAt = t;
-        if (this.state === 'single') {
-          // A single line turns us toward its side: let go when facing where we want to go
-          // (DESIGN §4), in the sweet spot if the turn is done by then.
-          const turning = this.side === 'left' ? err : -err; // > 0: still turning toward the course
-          const facing = turning < 3;
-          if (held > T.tapTime + 0.05 && facing && (sweet || turning < -3 || theta >= T.windowMin)) go = true;
-          if (sweet && turning < 10) go = true;
-        } else if (sweet) go = true;
-        if (go) this.letGo(sim, t);
-        return;
+    // Scheduled presses and releases.
+    if (this.secondHand && t >= this.secondAt) {
+      if (this.valid(s, this.secondHand)) this.press(sim, this.secondHand, t);
+      this.secondHand = null;
+    }
+    for (const hand of HANDS) {
+      if (this.releaseAt[hand] >= 0 && t >= this.releaseAt[hand]) {
+        this.releaseAt[hand] = -1;
+        this.letGo(sim, hand, t);
       }
-      case 'free':
-        break;
     }
 
+    // Let go of held lines by their own rules.
+    const heldL = this.pressedAt.left >= 0;
+    const heldR = this.pressedAt.right >= 0;
+    for (const hand of HANDS) {
+      const pressed = this.pressedAt[hand];
+      if (pressed < 0 || this.releaseAt[hand] >= 0) continue;
+      const held = t - pressed;
+      if (held < T.tapTime + 0.04) continue; // never a tap by accident
+      const rope = hand === 'left' ? s.left : s.right;
+      if (!rope.active) {
+        this.letGo(sim, hand, t); // the line is gone: a stumble, a slingshot that let go
+        continue;
+      }
+      if (rope.phase !== 'attached') continue;
+      const other: Hand = hand === 'left' ? 'right' : 'left';
+      const otherRope = other === 'left' ? s.left : s.right;
+      const otherHeld = other === 'left' ? heldL : heldR;
+      const sweet = held > T.minSwingTime + 0.02 && theta >= (T.perfectMin + T.perfectMax) / 2 - 2;
+      const bad = peaked || wallAhead || theta > T.windowMax || (s.mode === 'wallrun' && held > 0.25) || held > 2.6 || s.mode === 'stumbling' || (held > 0.6 && s.speed < 6);
+      if (held > 0.6 && s.speed < 6) this.dudAt = t;
+      if (otherHeld && (this.secondHand === other || (otherRope.active && otherRope.phase === 'flying'))) continue; // a double in the making
+      if (otherHeld && otherRope.active) {
+        // Double swing: steer by letting go of the off side a little early, else both in the sweet spot.
+        const offSide: Hand | null = err > STEER_DEADBAND ? 'right' : err < -STEER_DEADBAND ? 'left' : null;
+        if (hand === offSide && theta >= 12) this.letGo(sim, hand, t);
+        else if (sweet || bad) this.letGo(sim, hand, t);
+        continue;
+      }
+      // Single line: it turns us toward its side; let go when facing the course (DESIGN §4), in the
+      // sweet spot if the turn is done by then.
+      const turning = hand === 'left' ? err : -err;
+      const settled = held > 0.3;
+      if (bad || (settled && turning < 3 && theta >= T.windowMin) || (sweet && turning < 10) || (settled && turning < -8)) this.letGo(sim, hand, t);
+    }
+    if (this.pressedAt.left >= 0 || this.pressedAt.right >= 0 || this.secondHand) return;
+
     // Nothing held: decide the next move.
+    const grounded = s.mode === 'running' || s.mode === 'rolling' || s.mode === 'waterRun' || s.mode === 'perched';
     const sinceRelease = t - this.releasedAt;
     if (s.mode === 'stumbling') return;
     if (s.mode === 'wallrun') {
-      // Kick off the wall with the hand away from it.
-      const away = this.awayFromWall(s);
-      this.pressSingle(sim, away, t);
+      this.press(sim, this.awayFromWall(s), t); // kick off the wall
       return;
     }
     if (grounded) {
       const side: Hand = Math.abs(err) > 10 ? (err > 0 ? 'left' : 'right') : this.lastSide === 'left' ? 'right' : 'left';
       const pick = this.valid(s, side) ? side : side === 'left' ? 'right' : 'left';
-      if (this.valid(s, pick)) this.pressSingle(sim, pick, t);
+      if (this.valid(s, pick) || s.mode === 'perched') this.press(sim, pick, t); // a perch press is a leap
       return;
     }
     const vu = dot(s.velocity, up);
     const altitude = sim.extras.altitude;
-    // After a dud (hung still in a slot or against a wall) fall clear before trying again.
-    if (t - this.dudAt < 1.2) return;
-    // Let the release carry the hero up; catch the next swing on the way down.
-    if (vu > 1 && sinceRelease < 0.7 && altitude > 6) return;
-    // From height, dive for speed before catching a line.
-    if (altitude > 40 && vu < 0 && s.speed < 42 && sinceRelease < 2.5) return;
+    if (t - this.dudAt < 1.2) return; // hung still last time: drop clear first
+    if (vu > 1 && sinceRelease < 0.7 && altitude > 6) return; // let the release carry us up
+    if (altitude > 40 && vu < 0 && s.speed < 42 && sinceRelease < 2.5) return; // dive for speed
 
-    if (this.slingshots && s.slingshotCooldown <= 0 && Math.abs(err) < 10 && s.speed < 34 && this.ahead(s, 'left', 10) && this.ahead(s, 'right', 10)) {
-      press(sim, 'left');
-      press(sim, 'right');
-      this.state = 'sling';
-      this.releaseAt = t + 0.5;
+    if (
+      this.slingshots &&
+      s.slingshotCooldown <= 0 &&
+      Math.abs(err) < 10 &&
+      s.speed < 34 &&
+      altitude < 35 &&
+      this.ahead(s, 'left', 10) &&
+      this.ahead(s, 'right', 10)
+    ) {
+      this.press(sim, 'left', t);
+      this.press(sim, 'right', t);
+      this.releaseAt.left = this.releaseAt.right = t + 0.5;
       return;
     }
-    // Low and dropping with nothing good ahead: zip to gain height.
+    // Low and dropping with nothing good ahead: zip for height.
     if (altitude < 5 && vu < -8) {
       const side: Hand = err >= 0 ? 'left' : 'right';
       if (this.valid(s, side) && !this.ahead(s, side, 12)) {
-        press(sim, side);
-        this.side = side;
-        this.state = 'tap';
-        this.releaseAt = t + 0.08;
+        this.press(sim, side, t);
+        this.releaseAt[side] = t + 0.08;
         return;
       }
     }
-    if (Math.abs(err) > 6 || !this.doubles) {
+    if (wallAhead) {
+      // Swing away from the wall in front.
+      cross(this.tmp, up, this.fwd); // left
+      const away: Hand = dot(this.tmp, this.wallNormal) > 0 ? 'left' : 'right';
+      if (this.valid(s, away)) this.press(sim, away, t);
+      return;
+    }
+    if (Math.abs(err) > 20 || !this.doubles || !this.valid(s, 'left') || !this.valid(s, 'right')) {
       let side: Hand = Math.abs(err) > 6 ? (err > 0 ? 'left' : 'right') : this.lastSide === 'left' ? 'right' : 'left';
       if (!this.valid(s, side)) side = side === 'left' ? 'right' : 'left';
-      if (this.valid(s, side)) this.pressSingle(sim, side, t);
+      if (this.valid(s, side)) this.press(sim, side, t);
       return;
     }
     // On a straight: a double swing, the steady way down an avenue (DESIGN §3.6).
-    if (this.valid(s, 'left') && this.valid(s, 'right')) {
-      const first: Hand = this.lastSide === 'left' ? 'right' : 'left';
-      press(sim, first);
-      this.side = first;
-      this.state = 'double';
-      this.pressedAt = t;
-      this.secondAt = t + 0.15;
-      this.prevTheta = -90;
-      return;
-    }
-    const side: Hand = this.valid(s, 'left') ? 'left' : 'right';
-    if (this.valid(s, side)) this.pressSingle(sim, side, t);
+    const first: Hand = this.lastSide === 'left' ? 'right' : 'left';
+    this.press(sim, first, t);
+    this.secondHand = first === 'left' ? 'right' : 'left';
+    this.secondAt = t + 0.15;
   }
 
-  private pressSingle(sim: Simulation, side: Hand, t: number): void {
-    press(sim, side);
-    this.side = side;
-    this.state = 'single';
-    this.pressedAt = t;
+  private press(sim: Simulation, hand: Hand, t: number): void {
+    if (this.pressedAt[hand] >= 0) return;
+    press(sim, hand);
+    this.pressedAt[hand] = t;
     this.prevTheta = -90;
   }
 
-  private letGo(sim: Simulation, t: number): void {
-    if (sim.snapshot.left.active || sim.player.handDown('left')) release(sim, 'left');
-    if (sim.snapshot.right.active || sim.player.handDown('right')) release(sim, 'right');
-    this.lastSide = this.side;
-    this.state = 'free';
-    this.secondAt = -1;
+  private letGo(sim: Simulation, hand: Hand, t: number): void {
+    if (this.pressedAt[hand] < 0) return;
+    release(sim, hand);
+    this.pressedAt[hand] = -1;
+    this.lastSide = hand;
     this.releasedAt = t;
+  }
+
+  /** A wall (not the ground) within `seconds` of travel straight ahead; its normal is kept. */
+  private lookAhead(sim: Simulation, seconds: number): boolean {
+    const v = sim.snapshot.velocity;
+    const speed = Math.sqrt(dot(v, v));
+    if (speed < 3) return false;
+    this.ray.x = v.x / speed;
+    this.ray.y = v.y / speed;
+    this.ray.z = v.z / speed;
+    if (!sim.world.raycast(sim.snapshot.position, this.ray, Math.max(4, speed * seconds), this.hit)) return false;
+    if (this.hit.surface === 'ground' || this.hit.surface === 'water' || this.hit.surface === 'roof') return false;
+    // Only walls we would hit fairly square: glancing ones are wall-runs.
+    if (-dot(this.ray, this.hit.normal) < 0.5) return false;
+    this.wallNormal.x = this.hit.normal.x;
+    this.wallNormal.y = this.hit.normal.y;
+    this.wallNormal.z = this.hit.normal.z;
+    return true;
   }
 
   private awayFromWall(s: PlayerSnapshot): Hand {
@@ -450,6 +474,13 @@ export class SkilledBot implements Bot {
     return dot(this.tmp, this.desired) > minAhead;
   }
 }
+
+const HANDS: readonly Hand[] = ['left', 'right'];
+/**
+ * The skilled bot steers only when the course is clearly off to one side (deg): a swing takes a
+ * second or two to change the heading, and steering at every small error makes it oscillate.
+ */
+const STEER_DEADBAND = 12;
 
 // ---------------------------------------------------------------------------------------------
 // Running a bot and measuring it
@@ -476,6 +507,7 @@ export interface BotMetrics {
   slingshots: number;
   wallruns: number;
   fizzles: number;
+  respawns: number;
   meanFlow: number;
   /** Seconds at each flow level. */
   flowLevelTime: [number, number, number, number];
@@ -487,11 +519,28 @@ export interface RunOptions {
   spawn: { position: Vec3; heading: Vec3 };
   /** Called after every step, e.g. for invariant checks. */
   onStep?: (sim: Simulation) => void;
+  /**
+   * Where the run counts: out of bounds for `outOfBoundsTime` the bot is put back at the spawn
+   * (counted in `respawns`). On the stand-in world a masher can wander off the city belt into
+   * empty countryside, which measures the stand-in rather than the movement.
+   */
+  inBounds?: (p: Vec3) => boolean;
+  outOfBoundsTime?: number;
+  /** Overrides on top of the assist profile (for tuning sweeps). */
+  tune?: Partial<Tuning>;
 }
+
+/** The stand-in world's built-up city: inside the outer avenues and outside the park district. */
+export function standInCityBounds(p: Vec3): boolean {
+  const c = localToChart(p.x, p.y, p.z, BOUNDS_TMP);
+  return Math.abs(c.z) < 315 && !(c.x > 2199 && c.x < 2932);
+}
+const BOUNDS_TMP = v3();
 
 export function runBot(world: WorldQuery, bot: Bot, o: RunOptions): BotMetrics {
   const assist = o.assist ?? 'standard';
   const sim = new Simulation(world, { assist, spawn: o.spawn });
+  if (o.tune) Object.assign(sim.tuning, o.tune);
   const steps = Math.round(o.seconds / SIM_DT);
   const m: BotMetrics = {
     bot: bot.name,
@@ -511,6 +560,7 @@ export function runBot(world: WorldQuery, bot: Bot, o: RunOptions): BotMetrics {
     slingshots: 0,
     wallruns: 0,
     fizzles: 0,
+    respawns: 0,
     meanFlow: 0,
     flowLevelTime: [0, 0, 0, 0],
   };
@@ -518,9 +568,22 @@ export function runBot(world: WorldQuery, bot: Bot, o: RunOptions): BotMetrics {
   let grounded = 0;
   let flowSum = 0;
   const last = v3(o.spawn.position.x, o.spawn.position.y, o.spawn.position.z);
+  let outside = 0;
   for (let i = 0; i < steps; i++) {
     bot.act(sim);
     sim.step();
+    if (o.inBounds) {
+      outside = o.inBounds(sim.player.p) ? 0 : outside + SIM_DT;
+      if (outside > (o.outOfBoundsTime ?? 3)) {
+        for (const hand of ['left', 'right'] as const) if (sim.player.handDown(hand)) release(sim, hand);
+        sim.spawn(o.spawn.position, o.spawn.heading);
+        m.respawns++;
+        outside = 0;
+        last.x = o.spawn.position.x;
+        last.y = o.spawn.position.y;
+        last.z = o.spawn.position.z;
+      }
+    }
     const s = sim.snapshot;
     speedSum += s.speed;
     if (s.speed > m.maxSpeed) m.maxSpeed = s.speed;
