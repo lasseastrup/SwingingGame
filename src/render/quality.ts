@@ -1,0 +1,182 @@
+/**
+ * Graphics quality for the game (DESIGN §12.4, §15.7, §16): three tiers, plus Auto, which picks a
+ * tier for the device and then adapts the render resolution to the frame rate.
+ *
+ * A tier is Tiny Planet's QualitySettings (atmosphere ray-march steps, MSAA, shader defines) plus
+ * what the game adds: the pixel-ratio range, the sun shadow maps and bloom. What the simulation
+ * sees never depends on the tier: the terrain mesh frequency and the prop budget are fixed in
+ * world/planet/config.ts, so the ground, the colliders and the tree anchors are the same on every
+ * device and a recorded run replays anywhere.
+ *
+ * Lessons measured on iPhones (BuildingInterior) that the tiers follow: no `discard` in opaque
+ * shaders, closed meshes with back faces culled, diffuse-only lighting (the planet lighting has no
+ * specular term at all), fewer shadow taps on Low, and a pixel-ratio cap well under the screen's.
+ */
+import type { QualityLevel } from '../contracts/game';
+import type { QualitySettings } from '../vendor/tinyplanet/render/quality';
+
+export type QualityTier = 'low' | 'medium' | 'high';
+
+export interface GameQuality {
+  tier: QualityTier;
+  /** Tiny Planet's settings: MSAA samples, atmosphere steps, shader defines. */
+  planet: QualitySettings;
+  /** Render pixel ratio range; Auto moves between them, a fixed tier stays at the maximum. */
+  maxPixelRatio: number;
+  minPixelRatio: number;
+  bloom: boolean;
+  /** Planet-wide sun shadow map, in texels; drawn once per sun position (0 = no sun shadows). */
+  shadowMapSize: number;
+  /** Near shadow cascade round the hero, in texels; drawn every frame (0 = none). */
+  cascadeSize: number;
+  /** Half the cascade's width across the sun, in metres. */
+  cascadeHalfExtent: number;
+}
+
+/** Defines the planet's shaders and the lit material read (see vendor render/shaders/common.ts). */
+function defines(sunSteps: number, cloudOctaves: number, shadowTaps: number): QualitySettings['defines'] {
+  // Clouds are puffs in the game: no layer-cloud shadows to march.
+  return { SUN_STEPS: sunSteps, CLOUD_OCTAVES: cloudOctaves, SHADOW_OCTAVES: 2, CLOUD_SHADOWS: 0, SUN_SHADOWS: 1, SHADOW_TAPS: shadowTaps };
+}
+
+/** The settings of one tier. */
+export function gameQuality(tier: QualityTier): GameQuality {
+  switch (tier) {
+    case 'low':
+      return {
+        tier,
+        planet: { level: 'low', maxPixelRatio: 1, msaa: 0, atmoSteps: 6, atmoLightSteps: 2, maxFrequency: 120, maxProps: 0, defines: defines(3, 3, 4) },
+        maxPixelRatio: 1,
+        minPixelRatio: 0.6,
+        bloom: false,
+        shadowMapSize: 1024,
+        cascadeSize: 512,
+        cascadeHalfExtent: 96,
+      };
+    case 'medium':
+      return {
+        tier,
+        planet: { level: 'medium', maxPixelRatio: 1.5, msaa: 2, atmoSteps: 10, atmoLightSteps: 3, maxFrequency: 120, maxProps: 0, defines: defines(4, 4, 16) },
+        maxPixelRatio: 1.5,
+        minPixelRatio: 0.75,
+        bloom: true,
+        shadowMapSize: 2048,
+        cascadeSize: 1024,
+        cascadeHalfExtent: 128,
+      };
+    default:
+      return {
+        tier: 'high',
+        planet: { level: 'high', maxPixelRatio: 2, msaa: 4, atmoSteps: 14, atmoLightSteps: 5, maxFrequency: 120, maxProps: 0, defines: defines(6, 5, 16) },
+        maxPixelRatio: 2,
+        minPixelRatio: 1,
+        bloom: true,
+        shadowMapSize: 2048,
+        cascadeSize: 2048,
+        cascadeHalfExtent: 128,
+      };
+  }
+}
+
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const touch = navigator.maxTouchPoints > 1;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (touch && /Macintosh/.test(ua));
+}
+
+/** The tier Auto starts on: Medium on phones and tablets, High elsewhere. */
+export function detectTier(): QualityTier {
+  return isMobileDevice() ? 'medium' : 'high';
+}
+
+/** The tier for a setting, and whether the resolution should adapt (Auto only). */
+export function resolveQuality(level: QualityLevel): { tier: QualityTier; adaptive: boolean } {
+  return level === 'auto' ? { tier: detectTier(), adaptive: true } : { tier: level, adaptive: false };
+}
+
+/** The tier below or above, or null at either end. */
+export function stepTier(tier: QualityTier, dir: -1 | 1): QualityTier | null {
+  const order: QualityTier[] = ['low', 'medium', 'high'];
+  return order[order.indexOf(tier) + dir] ?? null;
+}
+
+/**
+ * Dynamic resolution for Auto: lowers the pixel ratio when frames run long and raises it again
+ * when there is headroom, and asks for a lower tier when even the lowest pixel ratio is too slow.
+ *
+ * A display capped at 30 Hz (iOS Low Power Mode) looks like a slow GPU from frame times alone. So
+ * a step down that does not make frames any faster is undone, and the adapter holds still for a
+ * while: lowering the resolution cannot beat a refresh-rate cap.
+ */
+export class DynamicResolution {
+  pixelRatio: number;
+  private readonly samples: number[] = [];
+  private cooldown = 0;
+  private hold = 0;
+  private lastDown: { from: number; before: number } | null = null;
+  private slowAtFloor = 0;
+
+  constructor(
+    private min: number,
+    private max: number,
+    private readonly window = 60,
+  ) {
+    this.pixelRatio = max;
+  }
+
+  setRange(min: number, max: number): void {
+    this.min = min;
+    this.max = max;
+    this.pixelRatio = Math.min(max, Math.max(min, this.pixelRatio));
+  }
+
+  /**
+   * Feed one frame's duration (s). Returns 'resize' when the pixel ratio changed, 'tierDown' when
+   * even the lowest pixel ratio is too slow, otherwise null. (Frame intervals cannot show headroom
+   * beyond the display's refresh rate, so there is no automatic step back up a tier.)
+   */
+  update(dt: number): 'resize' | 'tierDown' | null {
+    if (dt <= 0 || dt > 0.25) return null; // hitches (tab switches, loading) say nothing
+    this.cooldown -= dt;
+    this.hold -= dt;
+    this.samples.push(dt);
+    if (this.samples.length < this.window) return null;
+    const sorted = this.samples.slice().sort((a, b) => a - b);
+    this.samples.length = 0;
+    // The median ignores the odd garbage-collection pause; the 80th percentile catches judder.
+    const typical = 0.5 * sorted[Math.floor(sorted.length * 0.5)] + 0.5 * sorted[Math.floor(sorted.length * 0.8)];
+    if (this.lastDown) {
+      const { from, before } = this.lastDown;
+      this.lastDown = null;
+      if (typical > before * 0.95) {
+        // No faster at a lower resolution: a refresh-rate cap, not the GPU. Undo and hold.
+        this.pixelRatio = from;
+        this.hold = 20;
+        return 'resize';
+      }
+    }
+    if (this.cooldown > 0 || this.hold > 0) return null;
+    if (typical > 1 / 50) {
+      if (this.pixelRatio > this.min + 1e-3) {
+        this.lastDown = { from: this.pixelRatio, before: typical };
+        this.pixelRatio = Math.max(this.min, this.pixelRatio - (typical > 1 / 35 ? 0.25 : 0.1));
+        this.cooldown = 1.5;
+        return 'resize';
+      }
+      if (++this.slowAtFloor >= 3) {
+        this.slowAtFloor = 0;
+        this.cooldown = 4;
+        return 'tierDown';
+      }
+      return null;
+    }
+    this.slowAtFloor = 0;
+    if (typical < 1 / 57 && this.pixelRatio < this.max - 1e-3) {
+      this.pixelRatio = Math.min(this.max, this.pixelRatio + 0.1);
+      this.cooldown = 2.5;
+      return 'resize';
+    }
+    return null;
+  }
+}
