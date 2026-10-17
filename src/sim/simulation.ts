@@ -150,13 +150,29 @@ export class Simulation {
    */
   update(input: InputFrame, nowMs: number): number {
     this.events.length = 0;
-    if (!this.synced) this.syncClock(nowMs);
-    for (const e of input.events) this.pushInput(e);
-    let target = (nowMs - this.originMs) / 1000;
-    if (target - this.time > MAX_CATCH_UP) {
-      this.originMs += (target - this.time - MAX_CATCH_UP) * 1000;
-      target = this.time + MAX_CATCH_UP;
+    // A broken clock reading runs nothing (a NaN here would freeze the clock for good); this
+    // frame's input waits for the next good one.
+    if (!Number.isFinite(nowMs)) {
+      if (this.synced) for (const e of input.events) this.pushInput(e);
+      return 0;
     }
+    if (!this.synced) this.syncClock(nowMs);
+    let target = (nowMs - this.originMs) / 1000;
+    let clamped = false;
+    if (target - this.time > MAX_CATCH_UP) {
+      // After a hitch the clock jumps ahead: input already queued moves with it, and this frame's
+      // input is stamped on the moved clock, so a press made just before the hitch ended lands
+      // just before this frame's end, not after the skipped time has been made up.
+      const shift = target - this.time - MAX_CATCH_UP;
+      this.originMs += shift * 1000;
+      target = this.time + MAX_CATCH_UP;
+      for (const q of this.queue) q.t = Math.max(this.time, q.t - shift);
+      clamped = true;
+    }
+    const queued = this.queue.length;
+    for (const e of input.events) this.pushInput(e);
+    // Input from the part of the hitch that was skipped: at once, in the order it happened.
+    if (clamped) for (let i = queued; i < this.queue.length; i++) this.queue[i].t = Math.max(this.time, this.queue[i].t);
     let steps = 0;
     while (this.time + SIM_DT <= target + 1e-9) {
       this.step();
@@ -182,7 +198,8 @@ export class Simulation {
     const q = this.spare.pop() ?? { hand: 'left', kind: 'press', t: 0 };
     q.hand = e.hand;
     q.kind = e.kind;
-    q.t = (e.time - this.originMs) / 1000;
+    // An event with no usable time happens now (a NaN would never come due and block the queue).
+    q.t = Number.isFinite(e.time) ? (e.time - this.originMs) / 1000 : this.time;
     this.queue.push(q);
   }
 
