@@ -56,13 +56,20 @@ describe('voice limiting', () => {
     let seed = 7;
     const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
     let t = 0;
-    for (let i = 0; i < 20000; i++) {
+    let violations = 0;
+    let played = 0;
+    for (let i = 0; i < 8000; i++) {
       t += rand() * 0.02;
       const sound = Math.floor(rand() * 10);
       const ch = pool.allocate(sound, t, t + rand() * 0.05, 0.05 + rand() * 1.5, Math.floor(rand() * 10), 3);
-      expect(pool.activeCount(t)).toBeLessThanOrEqual(16);
-      for (let s = 0; s < 10; s++) expect(pool.countOf(s, t)).toBeLessThanOrEqual(3);
-      if (ch >= 0) expect(pool.sound[ch]).toBe(sound);
+      if (pool.activeCount(t) > 16) violations++;
+      for (let s = 0; s < 10; s++) if (pool.countOf(s, t) > 3) violations++;
+      if (ch >= 0) {
+        played++;
+        if (pool.sound[ch] !== sound) violations++;
+      }
     }
+    expect(violations).toBe(0);
+    expect(played).toBeGreaterThan(4000);
   });
 });

@@ -356,7 +356,9 @@ export class Composer {
   private padChord(out: BarPlan, chord: Chord, step: number, dur: number): void {
     const cache = this.voicingCache.get(chord)!;
     pickVoicing(cache.pads, this.padVoicing.length ? this.padVoicing : null, 65, this.padVoicing);
-    for (let i = 0; i < this.padVoicing.length; i++) out.add('pads', step, dur, this.padVoicing[i], 0.8).long = true;
+    // The pads carry the menu on their own, so they speak up there.
+    const vel = this.style === 'menu' ? 1 : 0.8;
+    for (let i = 0; i < this.padVoicing.length; i++) out.add('pads', step, dur, this.padVoicing[i], vel).long = true;
   }
 
   private keysStyle(): 'calm' | 'funk' | 'drive' | 'results' | null {

@@ -86,51 +86,56 @@ const m = (gainDb: number, maxVoices: number, priority: number, verb: number, ji
 });
 
 export const SFX_MIX: Readonly<Record<SfxId | MusicCueId, SoundMix>> = {
-  uiTap: m(-19, 3, 9, 0, 0.02, 'ui'),
-  uiOpen: m(-18, 2, 9, 0, 0.02, 'ui'),
-  uiClose: m(-18, 2, 9, 0, 0.02, 'ui'),
-  uiBack: m(-19, 2, 9, 0, 0.02, 'ui'),
-  uiToggle: m(-19, 2, 9, 0, 0.02, 'ui'),
+  // Levels set from measurement (tools/audio/check.mjs): each effect's loudest 100 ms through the
+  // whole chain at the default settings, against the soundtrack at about −16 LUFS. Targets: the
+  // lines and impacts −18…−14 LUFS, the snap and the fizzle −27…−24, feet −27, UI −25, the
+  // fanfares −13 over a music duck. Gains above 0 dB are fine: the pipeline is floating point and
+  // the master limiter keeps the output under −1 dBTP.
+  uiTap: m(-7.5, 3, 9, 0, 0.02, 'ui'),
+  uiOpen: m(-12.5, 2, 9, 0, 0.02, 'ui'),
+  uiClose: m(-11.5, 2, 9, 0, 0.02, 'ui'),
+  uiBack: m(-8, 2, 9, 0, 0.02, 'ui'),
+  uiToggle: m(-10.5, 2, 9, 0, 0.02, 'ui'),
 
-  thwip: m(-10, 4, 6, 0.12),
-  attach: m(-10, 3, 6, 0.1),
-  attachWood: m(-10, 3, 6, 0.1),
-  release: m(-17, 3, 4, 0.08),
-  fizzle: m(-16, 2, 5, 0),
-  zip: m(-11, 3, 6, 0.12),
+  thwip: m(0, 4, 6, 0.12),
+  attach: m(-5.5, 3, 6, 0.1),
+  attachWood: m(-5.5, 3, 6, 0.1),
+  release: m(-5.5, 3, 4, 0.08),
+  fizzle: m(-6.5, 2, 5, 0),
+  zip: m(-6, 3, 6, 0.12),
 
-  stepGround: m(-21, 3, 2, 0.05, 0.05),
-  stepRoof: m(-21, 3, 2, 0.05, 0.05),
-  stepTerrain: m(-21, 3, 2, 0.03, 0.05),
-  stepWater: m(-19, 3, 2, 0.05, 0.05),
-  stepWall: m(-20, 3, 2, 0.06, 0.05),
-  stepWood: m(-20, 3, 2, 0.06, 0.05),
-  landLight: m(-13, 2, 5, 0.08),
-  landHeavy: m(-6, 2, 7, 0.1, 0.03),
-  roll: m(-10, 1, 6, 0.06, 0.03),
-  perch: m(-15, 1, 5, 0.06),
+  stepGround: m(-8.5, 3, 2, 0.05, 0.05),
+  stepRoof: m(-10.5, 3, 2, 0.05, 0.05),
+  stepTerrain: m(-7.5, 3, 2, 0.03, 0.05),
+  stepWater: m(-9, 3, 2, 0.05, 0.05),
+  stepWall: m(-10, 3, 2, 0.06, 0.05),
+  stepWood: m(-9.5, 3, 2, 0.06, 0.05),
+  landLight: m(-7.5, 2, 5, 0.08),
+  landHeavy: m(-1.5, 2, 7, 0.1, 0.03),
+  roll: m(-3.5, 1, 6, 0.06, 0.03),
+  perch: m(-7.5, 1, 5, 0.06),
 
-  wallrunStart: m(-14, 2, 5, 0.08),
-  wallrunEnd: m(-16, 2, 4, 0.08),
-  wallJump: m(-11, 2, 6, 0.1),
-  stumble: m(-9, 1, 6, 0.08, 0.03),
-  diveStart: m(-14, 1, 5, 0.06, 0.03),
-  whoosh: m(-9, 2, 6, 0.06, 0.05),
-  slingFire: m(-9, 1, 7, 0.1, 0.02),
-  slingLaunch: m(-5, 1, 8, 0.12, 0.02),
-  splashBig: m(-8, 2, 6, 0.08, 0.04),
-  splashSmall: m(-14, 2, 4, 0.06, 0.05),
+  wallrunStart: m(-5, 2, 5, 0.08),
+  wallrunEnd: m(-8, 2, 4, 0.08),
+  wallJump: m(-4, 2, 6, 0.1),
+  stumble: m(-4.5, 1, 6, 0.08, 0.03),
+  diveStart: m(-7, 1, 5, 0.06, 0.03),
+  whoosh: m(-3.5, 2, 6, 0.06, 0.05),
+  slingFire: m(-5, 1, 7, 0.1, 0.02),
+  slingLaunch: m(-3.5, 1, 8, 0.12, 0.02),
+  splashBig: m(-1, 2, 6, 0.08, 0.04),
+  splashSmall: m(-6.5, 2, 4, 0.06, 0.05),
 
-  ringWhoosh: m(-11, 2, 7, 0.12, 0.03),
-  challengeGo: m(-8, 1, 9, 0.15, 0),
-  fanfareGold: m(-5, 1, 10, 0.2, 0),
-  fanfareSilver: m(-5, 1, 10, 0.2, 0),
-  fanfareBronze: m(-5, 1, 10, 0.2, 0),
+  ringWhoosh: m(-5.5, 2, 7, 0.12, 0.03),
+  challengeGo: m(-3.5, 1, 9, 0.15, 0),
+  fanfareGold: m(-2, 1, 10, 0.2, 0),
+  fanfareSilver: m(-1.5, 1, 10, 0.2, 0),
+  fanfareBronze: m(-2, 1, 10, 0.2, 0),
   fanfareDone: m(-7, 1, 10, 0.2, 0),
 
-  chime: m(-10, 6, 8, 0.3, 0),
-  spark: m(-13, 10, 6, 0.25, 0),
-  ringChord: m(-14, 8, 7, 0.25, 0),
+  chime: m(-6, 6, 8, 0.3, 0),
+  spark: m(-9, 10, 6, 0.25, 0),
+  ringChord: m(-10, 8, 7, 0.25, 0),
 };
 
 /** The soundtrack's layers (DESIGN §13.2). */
@@ -145,35 +150,39 @@ export interface StemMix {
 }
 
 export const STEM_MIX: Readonly<Record<Stem, StemMix>> = {
-  pads: { gainDb: -14, verb: 0.35 },
-  keys: { gainDb: -15, verb: 0.25 },
-  bass: { gainDb: -9, verb: 0.03 },
-  drumsCore: { gainDb: -8, verb: 0.08 },
-  drumsFull: { gainDb: -14, verb: 0.1 },
-  arp: { gainDb: -18, verb: 0.3 },
-  lead: { gainDb: -14, verb: 0.28 },
+  // Set from solo renders of each stem at flow level 3 (default music volume): drums core −21
+  // LUFS, bass and lead −22, pads −25, keys and arpeggio −26, full drums −27; together about −15.
+  pads: { gainDb: -11, verb: 0.35 },
+  keys: { gainDb: -18, verb: 0.25 },
+  bass: { gainDb: -12, verb: 0.03 },
+  drumsCore: { gainDb: -4.5, verb: 0.08 },
+  drumsFull: { gainDb: -4.5, verb: 0.1 },
+  arp: { gainDb: -11, verb: 0.3 },
+  lead: { gainDb: -9, verb: 0.28 },
 };
 
 /** Continuous layers, at their loudest (dB). */
 export const AMBIENCE_MIX = {
-  wind: -10,
-  highWind: -18,
-  cityHum: -26,
-  traffic: -27,
-  crickets: -33,
-  birds: -24,
+  wind: -8,
+  highWind: -10,
+  cityHum: -22,
+  traffic: -23,
+  crickets: -31,
+  birds: -22,
 };
 
 /**
  * The master chain: a gentle glue compressor and a fast limiter, both DynamicsCompressorNodes. The
  * Web Audio compressor adds its own make-up gain, (1 / full-range gain)^0.6, so `inputDb` and
- * `outputDb` trim round it; the analysis in the sandbox checks the result stays below −1 dBFS.
+ * `outputDb` trim round it. Measured (a sine into the master, see the sandbox's `masterCurve`):
+ * unity gain up to −12 dBFS, −6 dBFS in comes out at −6.5, 0 dBFS at −3, and nothing gets past
+ * about −2.2 dBFS; the analysis checks real renders stay under −1 dBTP.
  */
 export const MASTER = {
-  inputDb: -3,
-  glue: { threshold: -16, knee: 8, ratio: 2.5, attack: 0.008, release: 0.25 },
-  limiter: { threshold: -6, knee: 0, ratio: 20, attack: 0.001, release: 0.08 },
-  outputDb: -3.2,
+  inputDb: -6,
+  glue: { threshold: -16, knee: 8, ratio: 2, attack: 0.008, release: 0.25 },
+  limiter: { threshold: -5, knee: 0, ratio: 20, attack: 0.001, release: 0.08 },
+  outputDb: -0.5,
 };
 
 /** Pause: the music is ducked and muffled, the world dimmed and muffled; UI sounds stay clear. */
