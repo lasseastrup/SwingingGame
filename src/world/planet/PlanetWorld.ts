@@ -63,9 +63,10 @@ import { PostFX } from '../../vendor/tinyplanet/render/PostFX';
 import { SpaceBackground } from '../../vendor/tinyplanet/render/SpaceBackground';
 import { CASCADE_LAYER, SHADOW_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
 import { terrainCollider, treeAnchors } from './colliders';
-import { DEFAULT_PLANET_SEED, PROP_EXCLUSION_LATITUDE, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
+import { DEFAULT_PLANET_SEED, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
 import { generatePlanet, planetRequest, type PlanetResponse } from './generate';
 import { PatchedMesh } from './patchedMesh';
+import { PropLod } from './propLod';
 import { PlanetSurface } from './surface';
 
 export { SHADOW_LAYER, CASCADE_LAYER };
@@ -195,6 +196,9 @@ export class PlanetWorld {
   /** The terrain and the sea drawn patch by patch (null until built, or without patches). */
   terrainPatches: PatchedMesh | null = null;
   oceanPatches: PatchedMesh | null = null;
+  /** The countryside's props by distance (null until built). */
+  propLod: PropLod | null = null;
+  private readonly eye = new THREE.Vector3();
 
   private quality: GameQuality;
   /** The camera of the frame being rendered, and the renderer's counters when its main pass began. */
@@ -212,8 +216,6 @@ export class PlanetWorld {
   private readonly drawSize = new THREE.Vector2();
   private propsInCascade = false;
   private terrainInCascade = true;
-  /** Highest prop top (world units), and the latitude where props begin: for horizon culling. */
-  private propTop = 0;
   private castersDirty = true;
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
@@ -259,6 +261,7 @@ export class PlanetWorld {
       const horizon = this.scale.seaRadius - 0.5 / this.metresPerUnit;
       this.terrainPatches?.cull(camera, horizon);
       this.oceanPatches?.cull(camera, horizon);
+      this.propLod?.update(this.eye.setFromMatrixPosition(camera.matrixWorld), horizon);
       this.mainStart.calls = renderer.info.render.calls;
       this.mainStart.triangles = renderer.info.render.triangles;
     };
@@ -303,6 +306,11 @@ export class PlanetWorld {
     this.terrainPatches = res.patches ? new PatchedMesh(view.terrain, res.patches.terrain) : null;
     this.oceanPatches = res.patches?.ocean && view.ocean.geometry !== view.terrain.geometry ? new PatchedMesh(view.ocean, res.patches.ocean, 3000, 6) : null;
     this.stats.patchMs = res.patches?.ms ?? 0;
+    // Props near the camera in full, the rest as their far models or not at all (behind the
+    // horizon); all of them in full for the planet-wide shadow map.
+    this.propLod?.dispose();
+    this.propLod = res.props ? new PropLod(view, this.quality.propNear / this.metresPerUnit) : null;
+    view.beforeShadowMap = () => this.propLod?.showAll();
     this.space.setSun(this.sun, new THREE.Color(1, 0.95, 0.88), p.sunIntensity);
 
     // The worker built the surface lookup for the props already: adopt it rather than rebuild it.
@@ -314,13 +322,6 @@ export class PlanetWorld {
     this.colliders = [terrainCollider(this.mesh, this.scale)];
     this.anchors = res.props ? treeAnchors(res.props.sets, this.scale) : [];
     this.stats.props = res.props ? res.props.sets.reduce((n, s) => n + s.count, 0) : 0;
-    this.propTop = 0;
-    for (const set of res.props?.sets ?? []) {
-      for (let i = 0; i < set.count; i++) {
-        const r = Math.hypot(set.positions[i * 3], set.positions[i * 3 + 1], set.positions[i * 3 + 2]) + set.scales[i] * 2;
-        if (r > this.propTop) this.propTop = r;
-      }
-    }
     this.stats.colliderTriangles = this.colliders[0].index!.count / 3;
     this.stats.anchors = this.anchors.length;
 
@@ -532,27 +533,10 @@ export class PlanetWorld {
     this.view.renderShadows(renderer, this.scene);
     this.stats.shadowMs = performance.now() - t0;
     if (this.view.shadowRenders !== draws) this.stats.shadowMapDraws = this.view.shadowRenders;
-    // From low in the city the countryside's props are all below the horizon: skip them (after the
-    // shadow pass, whose static map must keep them).
-    const hidden = !this.propsInView(cam);
-    if (hidden) this.view.setPropsVisible(false);
+    // The main pass: the scene's onBeforeRender culls the terrain, the sea and the props for it.
     this.mainCamera = camera;
     post.render(this.scene, camera, dt);
     this.mainCamera = null;
-    if (hidden) this.view.setPropsVisible(true);
-  }
-
-  /**
-   * Whether any prop can show over the horizon from a camera (world units): props stand beyond
-   * PROP_EXCLUSION_LATITUDE, their tops at most `propTop` from the centre.
-   */
-  private propsInView(cam: THREE.Vector3): boolean {
-    const r = cam.length();
-    const ground = this.scale.cityRadius;
-    if (r <= ground || this.propTop <= ground) return true;
-    const reach = Math.acos(ground / r) + Math.acos(ground / this.propTop) + 2 * DEG;
-    const lat = Math.asin(Math.min(1, Math.abs(cam.y) / r));
-    return PROP_EXCLUSION_LATITUDE - lat < reach;
   }
 
   /** Create the GPU-side pieces on first use, and follow the canvas's size. */
@@ -594,6 +578,7 @@ export class PlanetWorld {
 
   setQuality(q: GameQuality): void {
     this.quality = q;
+    if (this.propLod) this.propLod.nearDistance = q.propNear / this.metresPerUnit;
     this.view.setQuality(q.planet.defines);
     this.applyShadowOptions();
     this.post?.setQuality(q.planet);
@@ -646,6 +631,8 @@ export class PlanetWorld {
 
   dispose(): void {
     setPlanetLighting(null);
+    this.propLod?.dispose();
+    this.view.beforeShadowMap = null;
     this.post?.dispose();
     this.view.dispose();
     this.space.dispose();

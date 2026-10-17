@@ -31,6 +31,11 @@ export interface GameQuality {
   cascadeSize: number;
   /** Half the cascade's width across the sun, in metres. */
   cascadeHalfExtent: number;
+  /**
+   * Countryside props closer than this (m) are drawn in full, farther ones as their far model
+   * (world/planet/propLod.ts): where a 10 m tree is about 26 pixels tall at the tier's pixel ratio.
+   */
+  propNear: number;
 }
 
 /** Defines the planet's shaders and the lit material read (see vendor render/shaders/common.ts). */
@@ -52,6 +57,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 1024,
         cascadeSize: 512,
         cascadeHalfExtent: 96,
+        propNear: 150,
       };
     case 'medium':
       return {
@@ -63,6 +69,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 2048,
         cascadeSize: 1024,
         cascadeHalfExtent: 128,
+        propNear: 220,
       };
     default:
       return {
@@ -74,6 +81,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 2048,
         cascadeSize: 2048,
         cascadeHalfExtent: 128,
+        propNear: 300,
       };
   }
 }

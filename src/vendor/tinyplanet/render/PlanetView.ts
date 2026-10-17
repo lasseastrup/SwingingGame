@@ -522,6 +522,7 @@ export class PlanetView {
       let radius = peak + (p.trees + p.rocks + p.houses > 0.001 ? propScale(p.size) * 1.9 : 0);
       if (this.puffs?.visible) radius = Math.max(radius, u.uCloudRadius.value + 0.05);
       radius = Math.max(radius, this.casterRadius); // SWING: the game's tallest buildings
+      this.beforeShadowMap?.(); // SWING
       sh.render(renderer, scene, u.uPlanetCenter.value, u.uSunDir.value, radius + 0.02);
       u.uShadowMatrix.value.copy(sh.matrix);
       u.uShadowTexel.value.set(1 / sh.mapSize, sh.texelWorld);
@@ -595,6 +596,19 @@ export class PlanetView {
 
   /** SWING: planet-wide map draws so far (to check it is static). */
   shadowRenders = 0;
+  /** SWING: runs right before the planet-wide shadow map is drawn (every prop must be in it). */
+  beforeShadowMap: (() => void) | null = null;
+
+  /** SWING: the prop meshes and their contact discs by "kind:variant", and the props' material, for the game's culling. */
+  get propMeshByKey(): ReadonlyMap<string, THREE.InstancedMesh> {
+    return this.propMeshes;
+  }
+  get propDiscByKey(): ReadonlyMap<string, THREE.InstancedMesh> {
+    return this.shadowMeshes;
+  }
+  get propMaterial(): THREE.ShaderMaterial {
+    return this.propMat;
+  }
   /** SWING: radius (world units) that holds every caster besides the planet's own (the city). */
   casterRadius = 0;
 

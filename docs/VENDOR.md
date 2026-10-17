@@ -84,6 +84,12 @@ Rules:
     draw (the game skips them while the countryside is below the horizon), and
     `setTerrainInCascade()` keeps the terrain out of the near cascade when its hills are too far
     to shadow it.
+  - **Props by distance** (`render/propGeometry.ts`, `render/PlanetView.ts`). `propGeometryFar(kind,
+    variant)`: a far level of detail from the same builder (each conifer tier a five-sided cone, a
+    crown one low blob, a three-sided trunk; same parts, ambient occlusion and sway), null for
+    rocks, houses and the tower. `PlanetView.propMeshByKey`, `propDiscByKey` and `propMaterial`
+    give the game's culling (world/planet/propLod.ts) the prop meshes, and `beforeShadowMap` runs
+    right before the planet-wide shadow map is drawn, so every prop can be put back for it.
 
 ## `src/vendor/roads`
 
