@@ -269,6 +269,7 @@ export class FurnitureView {
   private readonly heads: { material: THREE.Material; up: THREE.Vector3 }[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
+  private readonly sun = new THREE.Vector3();
 
   constructor(data: FurnitureData, grid: ChunkGrid = DEFAULT_CHUNK_GRID) {
     this.group.name = 'street-furniture';
@@ -326,7 +327,7 @@ export class FurnitureView {
    * `force` lights every lamp (true) or none (false) whatever the sun says.
    */
   updateLighting(towardSun: THREE.Vector3 | null, force?: boolean, intensity = 2.2): void {
-    const sun = towardSun ? towardSun.clone().normalize() : null;
+    const sun = towardSun ? this.sun.copy(towardSun).normalize() : null;
     for (const h of this.heads) {
       let lit = force === undefined ? 0 : force ? 1 : 0;
       if (force === undefined && sun) lit = THREE.MathUtils.clamp((0.05 - h.up.dot(sun)) / 0.2, 0, 1);
