@@ -6,12 +6,12 @@
  * (src/app/worldSync.ts, src/app/worldQuery.ts).
  *
  *   node tools/scripts/realbots.mjs [--seconds 120] [--assist standard|relaxed|pro|all]
- *                                   [--seeds 1,2,3] [--world 5150] [--course loop|downtown|lap]
+ *                                   [--seeds 1,2,3] [--world 5150] [--course loop|lap]
  *                                   [--bot masher|skilled|both] [--json]
  *
  * `loop` is D's course on the stand-in world (the same chart points: downtown and the park
- * district), `downtown` a loop inside downtown, `lap` the central avenue round the planet. A bot
- * that leaves the belt for 3 s is put back at the start (counted as `out`).
+ * district), `lap` the central avenue round the planet. Both start on the ground at D's start.
+ * A bot that leaves the belt for 3 s is put back at the start (counted as `out`).
  *
  * Targets (DESIGN §6): the masher averages at least 15 m/s and spends less than 30% of its time on
  * the ground; the skilled bot is at least 1.8× as fast. D's numbers on the stand-in world
@@ -40,17 +40,6 @@ const buildMs = performance.now() - t0;
 
 const COURSES = {
   loop: { points: bots.CITY_LOOP, start: bots.CITY_LOOP_START },
-  downtown: {
-    points: [
-      [100, 0],
-      [400, 0],
-      [700, 0],
-      [700, 150],
-      [400, 150],
-      [100, 150],
-    ],
-    start: [150, 0],
-  },
   lap: { points: bots.AVENUE_LAP, start: [bots.AVENUE_LAP[0][0], 0] },
 };
 const def = COURSES[courseName];
