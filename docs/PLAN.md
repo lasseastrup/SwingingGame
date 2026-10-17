@@ -306,13 +306,9 @@ behaviour (the harness runs Chromium), and how the game sounds.
   merge commits, so each workstream's history stays readable.
 - GitHub Pages needs a one-time switch by the repository owner: Settings → Pages → Source:
   **GitHub Actions**. After that, every push to `main` deploys.
-- **Open decision, source visibility:** SwingingGame is public and Spline-road-mesh is private.
-  Vendoring the road generator into this repository would publish its source. Until the owner
-  decides, road code stays on the local branch and is not pushed. The options:
-  - make SwingingGame private (Pages still works on a paid plan);
-  - accept publishing the road generator;
-  - keep the road generator out of this repository and pull it in at build time from the private
-    repository, which needs a deploy key in CI.
+- **Source visibility (decided):** Spline-road-mesh is private, so the owner made SwingingGame
+  private too. Vendored road code is pushed with everything else. The Pages site serves only the
+  built game.
 
 ---
 

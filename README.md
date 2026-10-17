@@ -15,7 +15,7 @@ Built on three generators:
 - [Tiny Planet](https://github.com/lasseastrup/Tinyplanet): the planet, its terrain, sea, clouds
   and atmosphere.
 - [BuildingInterior](https://github.com/lasseastrup/BuildingInterior) (Storey): the buildings.
-- Spline-road-mesh: the street network.
+- [Spline-road-mesh](https://github.com/lasseastrup/Spline-road-mesh): the street network.
 
 ## Development
 

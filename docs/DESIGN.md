@@ -845,7 +845,7 @@ For an iPhone 12-class device at 60 fps, degrading to 30–60 fps on an iPhone X
 | Cracks at the seam, or paint z-fighting after bending | halo generation, subdivision, a seam audit test, paint hidden at distance |
 | Swinging that is easy but shallow, or deep but hard | bot metrics (§6), a live tuning panel, playtests on a phone |
 | iOS web limits: no orientation lock, audio unlock, memory | rotate card, unlock on first touch, memory budget; the native wrapper as a fallback |
-| **Source visibility** | SwingingGame is public. Spline-road-mesh is private, so vendoring its source here would publish it. BuildingInterior's Unity packages are marked Triband-internal, though the repository itself is public. Needs a decision before road code is pushed (PLAN.md). |
+| Source visibility | Resolved: SwingingGame is private like Spline-road-mesh, so its vendored source can live here. BuildingInterior's Unity packages are marked Triband-internal; this is a Triband project. |
 
 ---
 
