@@ -159,6 +159,16 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
     };
     return { frame: stat(total), update: stat(upd), cascadeShadow: stat(shadow), calls, triangles, planetMapRedraw: { frameMs: +redraw.toFixed(2), shadowMs: +redrawShadowMs.toFixed(2), calls: redrawCalls } };
   });
+  // One frame's CPU time (ms), for a harness that waits between frames so software WebGL can
+  // catch up: then the time is the main thread's own work, not back-pressure from the rasteriser.
+  ctx.hook('frameOnce', () => {
+    const a = performance.now();
+    world.update(1 / 60);
+    world.setShadowFocus(hero);
+    world.placeCamera(ctx.camera, current.pose, current.mode);
+    world.render(ctx.renderer, ctx.camera, 1 / 60);
+    return { ms: performance.now() - a, shadowMs: world.stats.shadowMs };
+  });
   ctx.hook('info', () => ({ renderer: ctx.renderer.info.render, memory: ctx.renderer.info.memory, programs: ctx.renderer.info.programs?.length }));
 
   ctx.ready({
