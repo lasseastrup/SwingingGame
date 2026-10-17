@@ -64,6 +64,8 @@ export const LAMP_REACH = 1.6;
 export const TREE_CROWN_Y = 6.2;
 export const TREE_CROWN_R = 3.2;
 export const TREE_TRUNK_R = 0.24;
+/** How far a tree's base is sunk into the ground, so it never floats on a lawn's slope. */
+const TREE_SINK = 0.05;
 /** Trees' object ids start here, clear of the lots' (building) ids. */
 export const TREE_ID_BASE = 1_000_000;
 
@@ -148,12 +150,20 @@ function edgeDistance(p: Polygon, x: number, z: number): number {
 // ---------------------------------------------------------------------------------------------
 // Anchors and colliders
 
-/** One anchor per tree, in its crown, in planet-local metres (DESIGN §5: trees are anchors). */
+/**
+ * One anchor per tree, in the upper part of its crown, in planet-local metres (DESIGN §5: trees
+ * are anchors). Measured up the tree's own axis, as `treeMatrix` stands it: a tree is placed
+ * rigidly, so its crown is not lowered with the chart's scale towards the belt's edges.
+ */
 export function treeAnchors(trees: readonly TreePlacement[]): AnchorFeature[] {
   const frame = newFrame();
   return trees.map((t, i) => {
-    const p = chartToLocal(t.x, (TREE_CROWN_Y + TREE_CROWN_R * 0.4) * t.scale, t.z, { x: 0, y: 0, z: 0 });
+    const p = chartToLocal(t.x, 0, t.z, { x: 0, y: 0, z: 0 });
     frameAt(t.x, t.z, frame);
+    const h = (TREE_CROWN_Y + TREE_CROWN_R * 0.4) * t.scale - TREE_SINK;
+    p.x += frame.up.x * h;
+    p.y += frame.up.y * h;
+    p.z += frame.up.z * h;
     return { position: p, normal: { ...frame.up }, kind: 'tree', objectId: TREE_ID_BASE + i };
   });
 }
@@ -199,7 +209,7 @@ const _scale = new THREE.Matrix4();
 
 /** A tree's placement: on the ground at its chart position, turned and scaled. */
 export function treeMatrix(t: TreePlacement, out: THREE.Matrix4): THREE.Matrix4 {
-  out.fromArray(placementMatrix(t.x, t.z, 0.05, _place));
+  out.fromArray(placementMatrix(t.x, t.z, TREE_SINK, _place));
   _rot.makeRotationY(t.rotation);
   _scale.makeScale(t.scale, t.scale, t.scale);
   return out.multiply(_rot).multiply(_scale);
