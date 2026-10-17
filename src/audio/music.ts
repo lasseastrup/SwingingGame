@@ -31,6 +31,11 @@ interface StemChain {
   lanes: GainNode[];
   /** Last target given, for change detection. */
   target: number;
+  /**
+   * While a layer fades out its notes go on being scheduled until the fade is inaudible, so the
+   * fade is a fade and not a cut at the end of the lookahead.
+   */
+  audibleUntil: number;
 }
 
 interface ChordMark {
@@ -86,7 +91,7 @@ export class MusicPlayer {
       layer.connect(out);
       layer.connect(send);
       send.connect(verbSend);
-      this.stems[s] = { input, layer, lanes, target: 0 };
+      this.stems[s] = { input, layer, lanes, target: 0, audibleUntil: 0 };
     }
     // Pads: a gentle low-pass and a stereo chorus, then the pump (the challenge's sidechain feel).
     this.padPump = ctx.createGain();
@@ -178,6 +183,8 @@ export class MusicPlayer {
       } else {
         g.setTargetAtTime(target, now, target > chain.target ? 0.12 : 0.6);
       }
+      // Five time constants of the fade-out: 0.7 % of the level, about −43 dB.
+      chain.audibleUntil = target > 0.001 ? Infinity : now + 3;
       chain.target = target;
     }
   }
@@ -233,8 +240,8 @@ export class MusicPlayer {
 
   private playNote(n: NoteEvent, t: number): void {
     const chain = this.stems[n.stem];
-    // A silent stem schedules nothing (its fade-out tail has its own notes already).
-    if (chain.target <= 0.001) return;
+    // A silent stem schedules nothing; a fading one plays on under its fade.
+    if (chain.target <= 0.001 && t > chain.audibleUntil) return;
     const dur = n.dur * this.transport.stepDuration;
     switch (n.stem) {
       case 'pads': {
