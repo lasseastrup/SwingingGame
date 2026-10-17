@@ -19,7 +19,16 @@ Rules:
   copied with `git archive` into the same layout. `src/app`, `src/ui` and `src/export` are not used.
 - **Licence:** Tiny Planet is the owner's own repository and has no licence file. The GLSL simplex
   noise in `render/shaders/noise.ts` is from webgl-noise (MIT); its notice is kept in that file.
-- **Patches:** *(none yet)*
+- **Patches** (each marked `// SWING:` in the code):
+  - **Belt flatten mask** (DESIGN §9.2). New `planet/flatten.ts`: `FlattenMask` (half-latitude,
+    feather, height) and the smoothstep weight. `ShapeParams.flatten` (optional, plain data so it
+    can be posted to the worker). `generator.ts` applies it right after the terraces, before the
+    climate pass, so normals, coast moisture, AO and the land fraction all follow the flattened
+    terrain; rockiness fades out with it. Without a mask the generator is unchanged.
+  - **Height query.** New `planet/heightField.ts`: `createHeightField(shape)` returns
+    `heightAt(x, y, z)`, the generator's height stack for one direction (same noise instances in
+    the same order, craters, terraces, the mask). It equals the mesh's `data.x` at the vertices up
+    to float32 rounding (tests/planet/terrain.test.ts); keep it in step with `generateTerrain`.
 
 ## `src/vendor/roads`
 

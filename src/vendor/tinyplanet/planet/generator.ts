@@ -6,6 +6,7 @@ import { clamp, lerp, smoothMax, smoothMin, smoothstep } from '../core/math';
 import { Simplex3 } from '../core/noise';
 import { Rng, mixSeed } from '../core/rng';
 import { cavityOcclusion } from './ao';
+import { applyFlatten } from './flatten'; // SWING: city belt flatten mask
 import { buildIcosphere, buildNeighbors } from './icosphere';
 import { effectiveHeightScale, sizeFrequencyFactor, terrainFrequency, type ShapeParams } from './params';
 
@@ -126,6 +127,9 @@ export function generateTerrain(s: ShapeParams, preview = false, frequencyOverri
       heights[v] = lerp(h, stepped, s.terraces);
     }
   }
+
+  // SWING: flatten the city belt here, so normals, coast moisture, AO and the land fraction follow it.
+  if (s.flatten) applyFlatten(dirs, V, heights, rock, s.flatten);
 
   // --- Climate --------------------------------------------------------------------------
   const temps = new Float32Array(V);
