@@ -10,20 +10,12 @@ import type { Insets } from './safeArea';
 // ---------------------------------------------------------------------------------------------
 // Challenges (DESIGN §11). Workstream H fills the list; the UI shows it with the player's progress.
 
-export type ChallengeKind = 'rings' | 'lap' | 'summit' | 'flow';
+// The challenge types are the contract's (src/contracts/modes.ts), shared with the game modes.
+export type { ChallengeDescriptor, ChallengeKind } from '../contracts/modes';
+import type { ChallengeDescriptor } from '../contracts/modes';
 
 /** Seconds to beat for each medal: gold < silver < bronze (lower is better). */
 export type MedalTimes = Record<Medal, number>;
-
-export interface ChallengeDescriptor {
-  /** Stable id: the key for this challenge's best time and medal in `Progress`. */
-  id: string;
-  name: string;
-  /** One short line under the name. */
-  description: string;
-  kind: ChallengeKind;
-  medalTimes: MedalTimes;
-}
 
 /** What the results screen shows after a challenge (DESIGN §12.6). */
 export interface ResultsData {
