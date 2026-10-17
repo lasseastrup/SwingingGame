@@ -265,6 +265,8 @@ export class Player {
   private readonly nearContacts: SphereContact[] = [newSphereContact(), newSphereContact()];
   private shrinkLeft = 0;
   private shrinkRight = 0;
+  /** The energy this step may reach at most (the energy guard in `solveLines`). */
+  private expectedEnergy = 0;
 
   constructor(
     private readonly world: WorldQuery,
@@ -460,12 +462,21 @@ export class Player {
 
     copy(this.prevP, this.p);
     this.forces(dt);
+    // What the energy should be after this step, for the guard in `solveLines`: now, plus the work of
+    // every force but gravity at the step's mean velocity (to O(g·a·dt²)).
+    const g = this.tuning.gravity;
+    const anx = this.a.x + this.up.x * g;
+    const any = this.a.y + this.up.y * g;
+    const anz = this.a.z + this.up.z * g;
+    const w0 = anx * this.v.x + any * this.v.y + anz * this.v.z;
+    const e0 = this.energy();
     addScaled(this.v, this.v, this.a, dt);
     if (this.mode === 'slingshot') {
       const before = this.ledger ? dot(this.v, this.v) : 0;
       this.limitSpeed(this.tuning.slingMaxSpeed);
       if (this.ledger) this.book('elastic', 0.5 * (dot(this.v, this.v) - before));
     }
+    this.expectedEnergy = e0 + 0.5 * (w0 + anx * this.v.x + any * this.v.y + anz * this.v.z) * dt;
     addScaled(this.p, this.p, this.v, dt);
     if (this.ledger) {
       this.book('drag', this.workDrag * dt);
@@ -1091,9 +1102,9 @@ export class Player {
    * soft catch a line may stretch up to `maxStretch` (the spring in `forces` pulls it back); what is
    * left of the stretch after it is taken back up by position alone.
    *
-   * The projection can raise the hero a hair (it moves them back onto the sphere along the line);
-   * any potential energy that adds is taken out of the kinetic energy, so the constraint itself
-   * never adds energy. Reeling is a motor and is exempt.
+   * The constraint never adds energy: over the step, the hero's energy may rise by the work of the
+   * forces and no more, and any excess (the projection raising the hero, a stretch taken up) comes
+   * out of the kinetic energy. Reeling is a motor and is exempt.
    */
   private solveLines(dt: number): void {
     const T = this.tuning;
@@ -1120,13 +1131,11 @@ export class Player {
       }
     }
 
-    const r0 = len(this.p);
     const iterations = hardL && hardR ? 4 : 1;
     for (let it = 0; it < iterations; it++) {
       if (hardL) this.project(rl);
       if (hardR) this.project(rr);
     }
-    const r1 = len(this.p);
     for (let it = 0; it < iterations; it++) {
       if (hardL) this.radialVelocity(rl, this.shrinkLeft, dt);
       if (hardR) this.radialVelocity(rr, this.shrinkRight, dt);
@@ -1139,11 +1148,15 @@ export class Player {
       }
     }
     if (!motor) {
-      // Energy guard: projecting outward-moving positions back can lift the hero by O(dt²).
-      const dPE = T.gravity * (r1 - r0);
+      // Energy guard: over the whole step the energy may rise by the work of the forces (drag, pump,
+      // the catch's spring) and no more; anything above that is the projection's doing (or a stretch
+      // taken up) and comes out of the kinetic energy. Judged on the whole step, not the projection
+      // alone: the projection mostly gives back height the free step lost drifting outward along
+      // the line, and charging for that doubled the integrator's damping.
+      const rise = this.energy() - this.expectedEnergy;
       const ke = 0.5 * dot(this.v, this.v);
-      if (dPE > 0 && ke > 1e-9) {
-        const s = Math.sqrt(Math.max(0, 1 - dPE / ke));
+      if (rise > 0 && ke > 1e-9) {
+        const s = Math.sqrt(Math.max(0, 1 - rise / ke));
         this.v.x *= s;
         this.v.y *= s;
         this.v.z *= s;
