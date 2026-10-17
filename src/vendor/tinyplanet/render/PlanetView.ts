@@ -314,10 +314,13 @@ export class PlanetView {
   /** Swap in a freshly generated terrain mesh. */
   setTerrain(result: TerrainResult, heightScale: number, lowPoly: boolean): void {
     const old = this.terrain.geometry;
+    const oldOcean = this.ocean.geometry;
     const g = meshToGeometry(result.mesh);
     this.terrain.geometry = g;
     this.ocean.geometry = g;
     old.dispose();
+    if (oldOcean !== old) oldOcean.dispose(); // SWING: the ocean may have had its own index
+    this.oceanSeaLevel = NaN; // SWING: applyParams() rebuilds the ocean's index
     this.terrainInfo = result;
     this.meshHeightScale = heightScale;
     this.shadowsDirty = true; // SWING
@@ -536,6 +539,58 @@ export class PlanetView {
     }
   }
 
+  private oceanSeaLevel = NaN;
+
+  /**
+   * SWING: draw the ocean only over triangles that reach down to the sea (its shader discards
+   * water more than 0.004 above sea level). It used to draw the whole terrain mesh again, which
+   * on the game's planet is mostly land and city.
+   */
+  private updateOceanGeometry(seaLevel: number): void {
+    const g = this.terrain.geometry;
+    const index = g.getIndex();
+    const data = g.getAttribute('aData') as THREE.BufferAttribute | undefined;
+    this.oceanSeaLevel = seaLevel;
+    if (this.ocean.geometry !== g) this.ocean.geometry.dispose();
+    if (!index || !data) {
+      this.ocean.geometry = g; // flat-shaded meshes are not indexed: keep the upstream way
+      return;
+    }
+    const I = index.array;
+    const D = data.array;
+    const limit = seaLevel + 0.01;
+    const keep = new Uint32Array(I.length);
+    let n = 0;
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t], b = I[t + 1], c = I[t + 2];
+      if (D[a * 4] < limit || D[b * 4] < limit || D[c * 4] < limit) {
+        keep[n++] = a;
+        keep[n++] = b;
+        keep[n++] = c;
+      }
+    }
+    const og = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(g.attributes)) og.setAttribute(name, attr);
+    og.setIndex(new THREE.BufferAttribute(keep.slice(0, n), 1));
+    og.boundingSphere = g.boundingSphere ? g.boundingSphere.clone() : null;
+    this.ocean.geometry = og;
+  }
+
+  /** SWING: show or hide every prop (and its contact shadow) for the next draws. */
+  setPropsVisible(on: boolean): void {
+    for (const [key, m] of this.propMeshes) {
+      m.visible = on && m.count > 0;
+      const disc = this.shadowMeshes.get(key);
+      if (disc) disc.visible = m.visible;
+    }
+  }
+
+  /** SWING: draw the terrain into the near cascade (its hills can only shadow the belt's edges). */
+  setTerrainInCascade(on: boolean): void {
+    if (on) this.terrain.layers.enable(CASCADE_LAYER);
+    else this.terrain.layers.disable(CASCADE_LAYER);
+  }
+
   /** SWING: planet-wide map draws so far (to check it is static). */
   shadowRenders = 0;
   /** SWING: radius (world units) that holds every caster besides the planet's own (the city). */
@@ -669,6 +724,7 @@ export class PlanetView {
 
     // Ocean
     this.ocean.visible = hasOcean;
+    if (hasOcean && p.seaLevel !== this.oceanSeaLevel) this.updateOceanGeometry(p.seaLevel); // SWING
     const ou = this.oceanMat.uniforms;
     ou.uOceanRadius.value = oceanR;
     ou.uShallow.value.set(p.cShallow);

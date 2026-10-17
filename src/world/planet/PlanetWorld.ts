@@ -59,7 +59,7 @@ import { PostFX } from '../../vendor/tinyplanet/render/PostFX';
 import { SpaceBackground } from '../../vendor/tinyplanet/render/SpaceBackground';
 import { CASCADE_LAYER, SHADOW_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
 import { terrainCollider, treeAnchors } from './colliders';
-import { DEFAULT_PLANET_SEED, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
+import { DEFAULT_PLANET_SEED, PROP_EXCLUSION_LATITUDE, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
 import { generatePlanet, planetRequest } from './generate';
 import { PlanetSurface } from './surface';
 
@@ -180,6 +180,9 @@ export class PlanetWorld {
   private readonly focus = new THREE.Vector3();
   private readonly drawSize = new THREE.Vector2();
   private propsInCascade = false;
+  private terrainInCascade = true;
+  /** Highest prop top (world units), and the latitude where props begin: for horizon culling. */
+  private propTop = 0;
   private castersDirty = true;
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
@@ -246,6 +249,13 @@ export class PlanetWorld {
     this.colliders = [terrainCollider(this.mesh, this.scale)];
     this.anchors = res.props ? treeAnchors(res.props.sets, this.scale) : [];
     this.stats.props = res.props ? res.props.sets.reduce((n, s) => n + s.count, 0) : 0;
+    this.propTop = 0;
+    for (const set of res.props?.sets ?? []) {
+      for (let i = 0; i < set.count; i++) {
+        const r = Math.hypot(set.positions[i * 3], set.positions[i * 3 + 1], set.positions[i * 3 + 2]) + set.scales[i] * 2;
+        if (r > this.propTop) this.propTop = r;
+      }
+    }
     this.stats.colliderTriangles = this.colliders[0].index!.count / 3;
     this.stats.anchors = this.anchors.length;
 
@@ -357,11 +367,18 @@ export class PlanetWorld {
     const k = 1 / this.metresPerUnit;
     this.focus.set(p.x * k, p.y * k, p.z * k);
     this.view.setShadowFocus(this.focus);
-    // Props live outside the belt; draw them into the cascade only when it can reach them.
-    const near = Math.abs(p.y) / (Math.hypot(p.x, p.y, p.z) || 1) > Math.sin(20 * DEG);
-    if (near !== this.propsInCascade) {
-      this.propsInCascade = near;
-      this.view.setPropsInCascade(near);
+    // The countryside casts into the cascade only when the cascade can reach it: hills from
+    // within about 130 m of the belt's edge, props (beyond the ramp) from a little further out.
+    const lat = Math.asin(Math.min(1, Math.abs(p.y) / (Math.hypot(p.x, p.y, p.z) || 1)));
+    const props = lat > 20 * DEG;
+    const terrain = lat > 15 * DEG;
+    if (props !== this.propsInCascade) {
+      this.propsInCascade = props;
+      this.view.setPropsInCascade(props);
+    }
+    if (terrain !== this.terrainInCascade) {
+      this.terrainInCascade = terrain;
+      this.view.setTerrainInCascade(terrain);
     }
   }
 
@@ -449,7 +466,25 @@ export class PlanetWorld {
     this.view.renderShadows(renderer, this.scene);
     this.stats.shadowMs = performance.now() - t0;
     if (this.view.shadowRenders !== draws) this.stats.shadowMapDraws = this.view.shadowRenders;
+    // From low in the city the countryside's props are all below the horizon: skip them (after the
+    // shadow pass, whose static map must keep them).
+    const hidden = !this.propsInView(cam);
+    if (hidden) this.view.setPropsVisible(false);
     post.render(this.scene, camera, dt);
+    if (hidden) this.view.setPropsVisible(true);
+  }
+
+  /**
+   * Whether any prop can show over the horizon from a camera (world units): props stand beyond
+   * PROP_EXCLUSION_LATITUDE, their tops at most `propTop` from the centre.
+   */
+  private propsInView(cam: THREE.Vector3): boolean {
+    const r = cam.length();
+    const ground = this.scale.cityRadius;
+    if (r <= ground || this.propTop <= ground) return true;
+    const reach = Math.acos(ground / r) + Math.acos(ground / this.propTop) + 2 * DEG;
+    const lat = Math.asin(Math.min(1, Math.abs(cam.y) / r));
+    return PROP_EXCLUSION_LATITUDE - lat < reach;
   }
 
   /** Create the GPU-side pieces on first use, and follow the canvas's size. */

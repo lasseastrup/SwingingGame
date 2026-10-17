@@ -101,6 +101,47 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
       camera: { near: ctx.camera.near, far: ctx.camera.far, pos: ctx.camera.position.toArray() },
     };
   });
+  // CPU cost per frame, measured synchronously over `frames` frames (run at a tiny canvas size so
+  // software WebGL's rasterising does not stall the main thread). Draw calls and triangles are
+  // summed over every pass of a frame.
+  ctx.hook('measure', (frames = 120) => {
+    const r = ctx.renderer;
+    r.info.autoReset = false;
+    const total: number[] = [];
+    const upd: number[] = [];
+    const shadow: number[] = [];
+    let calls = 0;
+    let triangles = 0;
+    for (let i = 0; i < frames; i++) {
+      r.info.reset();
+      const a = performance.now();
+      world.update(1 / 60);
+      world.setShadowFocus(hero);
+      const b = performance.now();
+      world.placeCamera(ctx.camera, current.pose, current.mode);
+      world.render(r, ctx.camera, 1 / 60);
+      const c = performance.now();
+      total.push(c - a);
+      upd.push(b - a);
+      shadow.push(world.stats.shadowMs);
+      calls = r.info.render.calls;
+      triangles = r.info.render.triangles;
+    }
+    // One planet-wide shadow map redraw, as after the sun moves or the city changes.
+    world.invalidateShadows();
+    r.info.reset();
+    const t0 = performance.now();
+    world.render(r, ctx.camera, 1 / 60);
+    const redraw = performance.now() - t0;
+    const redrawShadowMs = world.stats.shadowMs;
+    const redrawCalls = r.info.render.calls;
+    r.info.autoReset = true;
+    const stat = (a: number[]) => {
+      const s2 = a.slice().sort((x, y) => x - y);
+      return { mean: +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(3), p50: +s2[Math.floor(s2.length / 2)].toFixed(3), p95: +s2[Math.floor(s2.length * 0.95)].toFixed(3) };
+    };
+    return { frame: stat(total), update: stat(upd), cascadeShadow: stat(shadow), calls, triangles, planetMapRedraw: { frameMs: +redraw.toFixed(2), shadowMs: +redrawShadowMs.toFixed(2), calls: redrawCalls } };
+  });
   ctx.hook('info', () => ({ renderer: ctx.renderer.info.render, memory: ctx.renderer.info.memory, programs: ctx.renderer.info.programs?.length }));
 
   ctx.ready({
