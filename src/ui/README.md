@@ -8,7 +8,7 @@ receives data and emits callbacks; it never imports the simulation, the renderer
 
 ```ts
 import { InputController } from '../input';
-import { createUI, newHudInfo, registerServiceWorker, standardTutorial } from '../ui';
+import { createUI, hudInfoFromStatus, newHudInfo, registerServiceWorker, standardTutorial } from '../ui';
 
 const ui = createUI(document.getElementById('app')!, {
   onFirstGesture: () => audio.unlock(),            // inside the first user-activation event
@@ -30,6 +30,8 @@ const hudInfo = newHudInfo();                       // keep one and mutate it: n
 
 // every frame
 for (const e of events) ui.onEvent(e);              // HUD flashes and tutorial conditions
+hudInfoFromStatus(mode.status, hudInfo);            // sparks, clock, rings, progress, Free Swing's tallies
+// (and hudInfo.target: the objective projected to CSS px, see below)
 ui.update(dt, snapshot, hudInfo);                   // HUD and tutorial
 if (frame.pause && ui.screen === 'play') ui.pause.open();
 
@@ -59,7 +61,7 @@ memory), `challenges`, `seed`, `defaultSeed`, `insets` (simulated safe areas; de
 | `update(dt, snapshot, info?)`, `onEvent(e)` | per frame and per game event: HUD and tutorial together |
 | `hud.update(snapshot, info?)`, `hud.onEvent(e)`, `hud.press(hand)`, `hud.visible` | the HUD on its own; `press` flashes a hand straight from raw input |
 | `menu.setContinue(on)`, `menu.setSeed(seed)` | Play ↔ Continue; the planet chip |
-| `pause.open({ restart?, subtitle? })` | Restart defaults to on when the HUD last showed a challenge |
+| `pause.open({ restart?, subtitle?, stats? })` | Restart defaults to on when the HUD last showed a challenge; Free Swing's tallies default to the HUD's last ones |
 | `results.finish(id, time)` | records the run in progress (saved), works out medal, best and Next, shows the results; returns the `ResultsData` (null for an unknown id) |
 | `results.open(data)` | shows results computed elsewhere |
 | `challenges.set(list)`, `challenges.list()` | the challenge list, in unlock order |
@@ -80,11 +82,22 @@ callback runs.
 
 `HudInfo` (`newHudInfo()`): `mode` (`'free'` shows sparks, `'challenge'` the clock and rings,
 `'none'` nothing), `sparks`, `sparksTotal`, `time`, `rings`, `ringsTotal` (0 hides the ring count),
-`target` (`{ show, x, y, behind, distance }`: the next ring projected to CSS pixels by the app; the
-arrow appears when it is off screen or behind), `slingshotCooldown` (the cooldown's full length,
-default 3 s). From the `PlayerSnapshot` the HUD reads `speed`, `flow`, `flowLevel`, the ropes, the
-targets and `slingshotCooldown`; from events, `lineFired`, `lineFizzled`, `lineReleased` (perfect:
-gold burst and screen-edge flash), `slingshotFired`, `flowLevel`, `collect` and `ringPassed`.
+`progress`, `progressTotal`, `progressLabel` (`ModeStatus.progress`: a chip beside the clock, its icon
+picked from the label, which shows where there is room; total 0 hides it), `stats` (`{ show, style,
+topSpeed, longestChain, laps }`: Free Swing's tallies, for the style count beside the sparks and the
+pause screen), `target` (`{ show, x, y, behind, distance }`: the next ring projected to CSS pixels by
+the app, mirrored when behind the camera; the arrow appears when it is off screen or behind),
+`slingshotCooldown` (the cooldown's full length, default 3 s). `hudInfoFromStatus(status, info)` fills
+everything but `target` and `slingshotCooldown` from a `ModeStatus`. From the `PlayerSnapshot` the HUD
+reads `speed`, `flow`, `flowLevel`, the ropes, the targets and `slingshotCooldown`; from events,
+`lineFired`, `lineFizzled`, `lineReleased` (perfect: gold burst and screen-edge flash),
+`slingshotFired`, `flowLevel`, `collect`, `ringPassed` and `ringMissed` ("Missed" fades in under the
+ring count, the arrow's badge swells once; no flash).
+
+The objective arrow (`arrow.ts`, pure and tested) sits where a ray from the middle of the screen toward
+the objective meets a track inside the safe area: below the top row, cut back round the meter and the
+hand indicators. Behind the camera only the objective's bearing counts: straight behind is the bottom
+edge pointing down, and the arrow moves round toward the nearer side as the objective comes abeam.
 
 A frame writes only transforms, opacity (via classes on state changes) and text, and only values
 that changed; it creates no elements and reads no layout. Flashes use the Web Animations API.
@@ -130,8 +143,9 @@ Icons are drawn in `art.ts` and rendered by `node tools/icons/render.mjs` into `
 
 `?scene=ui&screen=menu|challenges|settings|newplanet|credits|hud|pause|results|tutorial|rotate|loader`
 with `insets=`, `notch=left|right|none`, `mode=challenge`, `t=<s>` (freeze), `medal=`,
-`progress=none`, `unlock=all`, `backdrop=none` (no 3D world, for quick interaction runs). Scripts,
-all touch-only (`node tools/shoot.mjs ui --touch --no-shot --query <q> --script <file>`):
+`progress=none`, `unlock=all`, `backdrop=none` (no 3D world, for quick interaction runs). Hooks
+`info(patch)` (merge into the HUD data; a `target` pins the arrow) and `event(e)` (a game event, e.g.
+`ringMissed`). Scripts, all touch-only (`node tools/shoot.mjs ui --touch --no-shot --query <q> --script <file>`):
 
 | Script | Query | Checks |
 | --- | --- | --- |
