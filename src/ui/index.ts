@@ -252,7 +252,11 @@ class UIShell implements UI {
     };
     const hud = this.hudView;
     this.hud = {
-      update: (s, info) => hud.update(s, info ?? this.lastInfo),
+      update: (s, info) => {
+        // The pause screen offers Restart by default when the HUD last showed a challenge.
+        if (info) this.lastInfo.mode = info.mode;
+        hud.update(s, info ?? this.lastInfo);
+      },
       onEvent: (e) => hud.onEvent(e),
       press: (hand) => hud.press(hand),
       get visible() {
