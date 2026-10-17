@@ -14,7 +14,7 @@ import { createRingGeometry, createRingMaterial } from './materials/rings';
 import { createTerrainMaterial } from './materials/terrain';
 import { cloudPuffGeometry, propGeometry, propMatrix, shadowGeometry } from './propGeometry';
 import type { QualityDefines } from './quality';
-import { SHADOW_LAYER, SunShadow } from './SunShadow';
+import { CASCADE_LAYER, SHADOW_LAYER, SunShadow } from './SunShadow';
 
 const DEG = Math.PI / 180;
 
@@ -60,6 +60,14 @@ export interface SharedUniforms {
   uShadowMap: THREE.IUniform<THREE.Texture | null>;
   uShadowMatrix: THREE.IUniform<THREE.Matrix4>;
   uShadowTexel: THREE.IUniform<THREE.Vector2>;
+  // SWING: near shadow cascade, per-map depth biases and the night fill (see shaders/common.ts).
+  uShadowMapNear: THREE.IUniform<THREE.Texture | null>;
+  uShadowMatrixNear: THREE.IUniform<THREE.Matrix4>;
+  uShadowTexelNear: THREE.IUniform<THREE.Vector2>;
+  uShadowNearOn: THREE.IUniform<number>;
+  uShadowBias: THREE.IUniform<THREE.Vector2>;
+  uNightLight: THREE.IUniform<THREE.Color>;
+  uSunsetTint: THREE.IUniform<THREE.Color>;
 }
 
 function createSharedUniforms(): SharedUniforms {
@@ -104,7 +112,30 @@ function createSharedUniforms(): SharedUniforms {
     uShadowMap: { value: null },
     uShadowMatrix: { value: new THREE.Matrix4() },
     uShadowTexel: { value: new THREE.Vector2(1 / 1024, 0.002) },
+    uShadowMapNear: { value: null },
+    uShadowMatrixNear: { value: new THREE.Matrix4() },
+    uShadowTexelNear: { value: new THREE.Vector2(1 / 1024, 0.002) },
+    uShadowNearOn: { value: 0 },
+    uShadowBias: { value: new THREE.Vector2(0.0004, 0.0004) },
+    uNightLight: { value: new THREE.Color(0, 0, 0) },
+    uSunsetTint: { value: new THREE.Color(1, 1, 1) },
   };
+}
+
+/** SWING: how the game draws sun shadows (see PlanetView.setShadowOptions). */
+export interface ShadowOptions {
+  /** Planet-wide map size in texels (0 = no sun shadows). */
+  mapSize: number;
+  /** Draw the planet-wide map only when something changed (the sun, terrain, props, invalidateShadows()). */
+  staticMap: boolean;
+  /** Near cascade size in texels (0 = none). */
+  nearSize: number;
+  /** Half the cascade's width across the sun, in world units. */
+  nearHalfSize: number;
+  /** How far towards the sun the cascade reaches for casters, in world units. */
+  nearReach: number;
+  /** Depth bias of the cascade, in world units. */
+  nearBias: number;
 }
 
 interface MoonInstance {
@@ -144,6 +175,26 @@ export class PlanetView {
   private readonly puffMat: THREE.ShaderMaterial;
   private readonly shadowMat: THREE.ShaderMaterial;
   private sunShadow: SunShadow | null = null;
+  // SWING: static planet map, near cascade, sun override and frozen moons.
+  private shadowOptions: ShadowOptions | null = null;
+  private shadowsDirty = true;
+  private nearShadow: SunShadow | null = null;
+  private nearFocus: THREE.Vector3 | null = null;
+  private sunOverride: THREE.Vector3 | null = null;
+  /** Multiplies the moons' orbital speed; 0 holds them still. */
+  moonSpeed = 1;
+  /** SWING: metre-scale terrain detail for views from the ground (0 = off, as upstream). */
+  set fineDetail(k: number) {
+    this.terrainMat.uniforms.uFineDetail.value = k;
+  }
+  /**
+   * SWING: atmosphere scale heights as fractions of atmoHeight (upstream 0.26 and 0.11), and a
+   * multiplier on the sky light. A city's streets sit at the bottom of the air: the game wants a
+   * sky that stays blue over the towers and shade that sky light keeps readable.
+   */
+  atmoScaleRayleigh = 0.26;
+  atmoScaleMie = 0.11;
+  skyLightScale = 1;
   /** Frames since the shadow map was drawn, and the sun direction it was drawn for. */
 
   /** Prop models, meshes and contact shadows keyed by "kind:variant". */
@@ -222,6 +273,12 @@ export class PlanetView {
     this.ocean.renderOrder = 1;
     this.spin.add(this.terrain, this.ocean);
     this.terrain.layers.enable(SHADOW_LAYER);
+    this.terrain.layers.enable(CASCADE_LAYER); // SWING: hills shadow the hero too
+    // SWING: the game's city ground sits 5 cm above the flattened terrain; push the terrain back in
+    // depth so ground-level geometry never z-fights with it, even far away.
+    this.terrainMat.polygonOffset = true;
+    this.terrainMat.polygonOffsetFactor = 1;
+    this.terrainMat.polygonOffsetUnits = 2;
     this.configureShadows(quality);
 
     const sphere = sphereGeometry(40);
@@ -263,6 +320,7 @@ export class PlanetView {
     old.dispose();
     this.terrainInfo = result;
     this.meshHeightScale = heightScale;
+    this.shadowsDirty = true; // SWING
     this.setFlat(lowPoly);
     if (this.params) this.applyParams(this.params);
   }
@@ -300,6 +358,7 @@ export class PlanetView {
   setProps(placement: PropPlacement): void {
     const sets = placement.sets;
     this.propSets = sets;
+    this.shadowsDirty = true; // SWING
     // Village squares and fields are painted by the terrain shader.
     const tu = this.terrainMat.uniforms;
     const sites = placement.villages.slice(0, MAX_VILLAGES);
@@ -389,9 +448,11 @@ export class PlanetView {
         this.puffs = new THREE.InstancedMesh(this.puffGeo, this.puffMat, Math.max(64, set.count));
         this.puffs.name = 'CloudPuffs';
         this.puffs.layers.enable(SHADOW_LAYER);
+        this.puffs.layers.enable(CASCADE_LAYER); // SWING: cloud shadows don't stop at the cascade
         this.cloudPivot.add(this.puffs);
       }
       writeInstances(this.puffs, set);
+      this.shadowsDirty = true; // SWING
     }
     this.puffs.visible = true;
     (this.puffMat.uniforms.uPuffColor.value as THREE.Color).set(p.cCloud);
@@ -407,7 +468,9 @@ export class PlanetView {
 
   private configureShadows(quality: QualityDefines): void {
     // A 1024 map is too coarse for tiny trees: their shadows crawl in texel steps as the planet turns.
-    const size = quality.SUN_SHADOWS > 0 ? 2048 : 0;
+    // SWING: the game picks the map size (and a near cascade) with setShadowOptions().
+    const opts = this.shadowOptions;
+    const size = quality.SUN_SHADOWS > 0 ? (opts ? opts.mapSize : 2048) : 0;
     if (size === 0) {
       this.sunShadow?.dispose();
       this.sunShadow = null;
@@ -417,6 +480,20 @@ export class PlanetView {
       this.sunShadow = new SunShadow(size);
     }
     this.uniforms.uShadowMap.value = this.sunShadow ? this.sunShadow.texture : null;
+    const nearSize = size > 0 && opts ? opts.nearSize : 0;
+    if (nearSize === 0) {
+      this.nearShadow?.dispose();
+      this.nearShadow = null;
+    } else if (this.nearShadow) {
+      this.nearShadow.setSize(nearSize);
+    } else {
+      this.nearShadow = new SunShadow(nearSize, CASCADE_LAYER);
+    }
+    // A shadow sampler must always see a depth texture (three's empty one is never uploaded, and
+    // the draw fails); without a cascade, bind the planet map, which is then never sampled.
+    this.uniforms.uShadowMapNear.value = this.nearShadow ? this.nearShadow.texture : this.uniforms.uShadowMap.value;
+    this.uniforms.uShadowNearOn.value = 0;
+    this.shadowsDirty = true;
     // With real shadows the contact discs only darken where props meet the ground.
     this.shadowMat.uniforms.uOffset.value = size ? 0 : 0.35;
     this.shadowMat.uniforms.uStrength.value = size ? 0.4 : 0.75;
@@ -426,19 +503,84 @@ export class PlanetView {
    * Render the sun's shadow map; call once per frame after update() and before the main render.
    * It must be redrawn every frame: the planet turns under a fixed sun, so a stale map shows
    * shadows that lag behind their casters.
+   * SWING: with a static map (setShadowOptions) it is drawn only when something changed, and the
+   * near cascade, if any, is drawn every frame round the shadow focus.
    */
   renderShadows(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
     const sh = this.sunShadow;
     const p = this.params;
     if (!sh || !p) return;
     const u = this.uniforms;
-    // Tightest sphere around every caster: terrain peaks, the tallest props and the puffy clouds.
-    const peak = 1 + Math.max(this.terrainInfo?.maxHeight ?? 1, p.seaLevel) * this.meshHeightScale;
-    let radius = peak + (p.trees + p.rocks + p.houses > 0.001 ? propScale(p.size) * 1.9 : 0);
-    if (this.puffs?.visible) radius = Math.max(radius, u.uCloudRadius.value + 0.05);
-    sh.render(renderer, scene, u.uPlanetCenter.value, u.uSunDir.value, radius + 0.02);
-    u.uShadowMatrix.value.copy(sh.matrix);
-    u.uShadowTexel.value.set(1 / sh.mapSize, sh.texelWorld);
+    if (!this.shadowOptions?.staticMap || this.shadowsDirty) {
+      // Tightest sphere around every caster: terrain peaks, the tallest props and the puffy clouds.
+      const peak = 1 + Math.max(this.terrainInfo?.maxHeight ?? 1, p.seaLevel) * this.meshHeightScale;
+      let radius = peak + (p.trees + p.rocks + p.houses > 0.001 ? propScale(p.size) * 1.9 : 0);
+      if (this.puffs?.visible) radius = Math.max(radius, u.uCloudRadius.value + 0.05);
+      radius = Math.max(radius, this.casterRadius); // SWING: the game's tallest buildings
+      sh.render(renderer, scene, u.uPlanetCenter.value, u.uSunDir.value, radius + 0.02);
+      u.uShadowMatrix.value.copy(sh.matrix);
+      u.uShadowTexel.value.set(1 / sh.mapSize, sh.texelWorld);
+      this.shadowsDirty = false;
+      this.shadowRenders++;
+    }
+    const near = this.nearShadow;
+    const o = this.shadowOptions;
+    if (near && o && this.nearFocus) {
+      near.renderFocused(renderer, scene, this.nearFocus, u.uSunDir.value, o.nearHalfSize, o.nearReach);
+      u.uShadowMatrixNear.value.copy(near.matrix);
+      u.uShadowTexelNear.value.set(1 / near.mapSize, near.texelWorld);
+      u.uShadowBias.value.y = o.nearBias / near.depthRange;
+      u.uShadowNearOn.value = 1;
+    } else {
+      u.uShadowNearOn.value = 0;
+    }
+  }
+
+  /** SWING: planet-wide map draws so far (to check it is static). */
+  shadowRenders = 0;
+  /** SWING: radius (world units) that holds every caster besides the planet's own (the city). */
+  casterRadius = 0;
+
+  /** SWING: shadow settings for the game: a static planet map plus a near cascade. */
+  setShadowOptions(o: ShadowOptions, quality: QualityDefines): void {
+    this.shadowOptions = { ...o };
+    this.configureShadows(quality);
+  }
+
+  /** SWING: centre the near cascade here (world units), or turn it off with null. */
+  setShadowFocus(focus: THREE.Vector3 | null): void {
+    if (!focus) this.nearFocus = null;
+    else (this.nearFocus ??= new THREE.Vector3()).copy(focus);
+  }
+
+  /** SWING: redraw the planet-wide shadow map before the next frame (e.g. the city changed). */
+  invalidateShadows(): void {
+    this.shadowsDirty = true;
+  }
+
+  /** SWING: draw props into the near cascade too (only worth it near the countryside). */
+  setPropsInCascade(on: boolean): void {
+    for (const m of this.propMeshes.values()) {
+      if (on) m.layers.enable(CASCADE_LAYER);
+      else m.layers.disable(CASCADE_LAYER);
+    }
+  }
+
+  /** SWING: hold the sun in this direction (world space) instead of sunAzimuth/sunElevation. */
+  setSunDirection(dir: THREE.Vector3 | null): void {
+    this.sunOverride = dir ? (this.sunOverride ?? new THREE.Vector3()).copy(dir).normalize() : null;
+    if (this.params) this.applyParams(this.params);
+  }
+
+  /** SWING: move moon `index` along its orbit to the point nearest direction `dir` (world space). */
+  pointMoonAt(index: number, dir: THREE.Vector3): void {
+    const m = this.moons[index];
+    if (!m) return;
+    // Orbit point = Q · (cos a, 0, sin a) · r, with Q the inclination about the node axis.
+    this.tmpAxis.set(Math.cos(m.info.node), 0, Math.sin(m.info.node));
+    this.tmpQuat.setFromAxisAngle(this.tmpAxis, -m.info.inclination);
+    this.tmpVec.copy(dir).applyQuaternion(this.tmpQuat);
+    m.angle = Math.atan2(this.tmpVec.z, this.tmpVec.x);
   }
 
   /** Oceans sit at this radius (also the reference "ground" for the atmosphere). */
@@ -461,14 +603,17 @@ export class PlanetView {
     // Sun
     const az = p.sunAzimuth * DEG;
     const el = p.sunElevation * DEG;
+    const prevSun = this.tmpSun.copy(u.uSunDir.value);
     u.uSunDir.value.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).normalize();
+    if (this.sunOverride) u.uSunDir.value.copy(this.sunOverride); // SWING: the game places the sun
+    if (!prevSun.equals(u.uSunDir.value)) this.shadowsDirty = true;
     u.uSunColor.value.setRGB(1.0, 0.96, 0.9).multiplyScalar(2.0 * p.sunIntensity);
 
     // Atmosphere: scattering coefficients derived from the chosen sky colour.
     const sky = new THREE.Color(p.cSky);
     const mx = Math.max(sky.r, sky.g, sky.b, 1e-4);
-    const scaleR = p.atmoHeight * 0.26;
-    const scaleM = p.atmoHeight * 0.11;
+    const scaleR = p.atmoHeight * this.atmoScaleRayleigh; // SWING: was 0.26
+    const scaleM = p.atmoHeight * this.atmoScaleMie; // SWING: was 0.11
     const kR = (0.2 * p.atmoDensity) / scaleR;
     u.uBetaR.value.set(Math.pow(sky.r / mx, 0.6) * kR, Math.pow(sky.g / mx, 0.6) * kR, Math.pow(sky.b / mx, 0.6) * kR);
     const haze = new THREE.Color(p.cHaze);
@@ -489,7 +634,7 @@ export class PlanetView {
     u.uSkyLight.value
       .setRGB(1, 1, 1)
       .lerp(new THREE.Color(p.cSky), 0.55)
-      .multiplyScalar((0.05 + 0.24 * atmoAmbient) * p.sunIntensity);
+      .multiplyScalar((0.05 + 0.24 * atmoAmbient) * p.sunIntensity * this.skyLightScale); // SWING: skyLightScale
     this.propMat.uniforms.uWind.value = 0.008 + 0.022 * p.cloudSpeed;
 
     // Climate
@@ -609,6 +754,7 @@ export class PlanetView {
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpAxis = new THREE.Vector3();
+  private readonly tmpSun = new THREE.Vector3();
 
   /** Advance animation. `time` in seconds. */
   update(time: number, dt: number): void {
@@ -621,7 +767,8 @@ export class PlanetView {
     this.cloudPivot.rotation.y = this.spin.rotation.y + time * p.cloudSpeed * 0.012;
     u.uCloudTime.value = time * p.cloudSpeed * 0.006;
 
-    this.root.updateMatrixWorld(true);
+    // SWING: not forced, so a static scene graph under the planet (the game's city) is not recomputed.
+    this.root.updateMatrixWorld();
     u.uCloudInvMatrix.value.copy(this.cloudPivot.matrixWorld).invert();
     u.uRingNormal.value.set(0, 1, 0).transformDirection(this.tilt.matrixWorld);
     this.root.getWorldPosition(u.uPlanetCenter.value);
@@ -637,7 +784,7 @@ export class PlanetView {
       const size = p.moonSize * m.info.sizeFactor;
       const radius = inner + size + (i > 0 ? 0.12 : 0) + m.info.orbitFactor * 0.3;
       inner = radius + size;
-      m.angle += (dt * 0.3 * m.info.speedFactor) / Math.pow(radius / 2.2, 1.5);
+      m.angle += (this.moonSpeed * dt * 0.3 * m.info.speedFactor) / Math.pow(radius / 2.2, 1.5); // SWING: moonSpeed
       this.tmpVec.set(Math.cos(m.angle) * radius, 0, Math.sin(m.angle) * radius);
       this.tmpAxis.set(Math.cos(m.info.node), 0, Math.sin(m.info.node));
       this.tmpQuat.setFromAxisAngle(this.tmpAxis, m.info.inclination);
@@ -671,6 +818,7 @@ export class PlanetView {
     for (const m of this.shadowMeshes.values()) m.dispose();
     this.shadowMat.dispose();
     this.sunShadow?.dispose();
+    this.nearShadow?.dispose(); // SWING
     this.puffGeo.dispose();
     this.puffs?.dispose();
     this.biomeTex.dispose();

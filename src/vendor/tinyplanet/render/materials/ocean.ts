@@ -56,7 +56,7 @@ void main() {
 #endif
   shadow *= sunShadowMap(vWorldPos, up);
   vec3 sunLight = uSunColor * sunTransmittance(vWorldPos) * dayMask * shadow;
-  vec3 ambient = uAmbient * (0.12 + 0.88 * smoothstep(-0.25, 0.5, sunDot));
+  vec3 ambient = uAmbient * (0.12 + 0.88 * smoothstep(-0.25, 0.5, sunDot)) + nightLight(sunDot); // SWING: night fill
   float NdotL = max(sunDot, 0.0);
 
   if (uLava > 0.5) {

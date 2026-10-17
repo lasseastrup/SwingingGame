@@ -82,7 +82,7 @@ void main() {
   float wrap = smoothstep(-0.2, 0.6, sunDot);
   float diff = mix(0.55, 0.25, thickness) * wrap + max(dot(N, L), 0.0) * mix(0.45, 0.75, thickness);
   float thick = mix(1.0, 0.78, smoothstep(0.6, 1.0, d));
-  vec3 ambient = uAmbient * (0.15 + 0.85 * smoothstep(-0.3, 0.5, sunDot));
+  vec3 ambient = uAmbient * (0.15 + 0.85 * smoothstep(-0.3, 0.5, sunDot)) + nightLight(sunDot); // SWING: night fill
   vec3 col = uCloudColor * 0.82 * (sunLight * diff * thick + ambient * 0.6);
 
   // Bright edges when the clouds are backlit by the sun.

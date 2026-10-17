@@ -79,7 +79,7 @@ void main() {
   vec3 L = uSunDir;
   vec3 V = normalize(cameraPosition - vWorldPos);
   float sunDot = dot(up, L);
-  vec3 ambient = uAmbient * (0.15 + 0.85 * smoothstep(-0.25, 0.5, sunDot));
+  vec3 ambient = uAmbient * (0.15 + 0.85 * smoothstep(-0.25, 0.5, sunDot)) + nightLight(sunDot); // SWING: night fill
   // Sky light: bright from above, dimmer bounce from below.
   vec3 sky = skyLight(N, up, sunDot);
 

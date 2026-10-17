@@ -42,6 +42,7 @@ uniform vec3 uLavaColor;
 uniform vec3 uMoonColor;
 uniform vec4 uVillages[16];
 uniform int uVillageCount;
+uniform float uFineDetail; // SWING: 0..1, metre-scale grass and soil detail for street level
 
 varying vec3 vWorldPos;
 varying vec3 vWorldNormal;
@@ -138,6 +139,16 @@ void main() {
 #endif
   float nd = n1 * 0.65 + n2 * 0.35;
   float slope = 1.0 - max(dot(N, up), 0.0);
+  // SWING: at street level the coarsest octave above is about 7 m across; add metre-scale detail,
+  // faded out before it gets smaller than a pixel.
+  float fine = 0.0;
+#if !defined(MOON) && !defined(FLAT_SHADED)
+  if (uFineDetail > 0.0) {
+    vec3 fp = vLocalPos * uDetailFreq * 48.0;
+    float fade = clamp(1.5 - length(fwidth(fp)) * 1.2, 0.0, 1.0) * uFineDetail;
+    if (fade > 0.0) fine = (snoise(fp) * 0.6 + snoise(fp * 3.1 + 7.0) * 0.4) * fade;
+  }
+#endif
 
   vec3 albedo;
   float snow = 0.0;
@@ -163,6 +174,7 @@ void main() {
   vec2 lutUV = vec2(clamp(moist + nd * 0.06, 0.01, 0.99), clamp(temp + nd * 0.04, 0.01, 0.99));
   albedo = texture2D(uBiomeLUT, lutUV).rgb;
   albedo *= 0.9 + 0.2 * (n2 * 0.5 + 0.5);
+  albedo *= 1.0 + 0.16 * fine; // SWING: fine detail
 
   // Bare rock on steep slopes and mountain ridges.
   rockAmt = max(smoothstep(0.09, 0.2, slope + nd * 0.03), smoothstep(0.35, 0.85, vData.w + nd * 0.12));
@@ -213,6 +225,7 @@ void main() {
   float bump = n1 * uDetailBump;
 #else
   float bump = (n1 * 0.6 + n2 * 0.4) * uDetailBump * (underwater ? 0.3 : 1.0) * (1.0 - snow * 0.5);
+  bump += fine * uDetailBump * 0.08; // SWING: fine detail
 #endif
   N = perturbNormal(vWorldPos, N, bump);
 #endif
@@ -233,7 +246,7 @@ void main() {
 #endif
   vec3 sunLight = uSunColor * sunTransmittance(vWorldPos) * dayMask * shadow;
   float diff = max(dot(N, L), 0.0);
-  vec3 ambient = uAmbient * (0.12 + 0.88 * smoothstep(-0.25, 0.5, sunDot));
+  vec3 ambient = uAmbient * (0.12 + 0.88 * smoothstep(-0.25, 0.5, sunDot)) + nightLight(sunDot); // SWING: night fill
 #ifdef MOON
   // Planetshine: faint light reflected from the planet onto the moon's night side.
   vec3 toPlanet = normalize(uPlanetCenter - vWorldPos);
@@ -310,6 +323,7 @@ export function createTerrainMaterial(
     uMoonColor: { value: new THREE.Color() },
     uVillages: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
     uVillageCount: { value: 0 },
+    uFineDetail: { value: 0 },
   };
   const defines: Record<string, string | number | boolean> = { ...quality };
   if (opts.flat) defines.FLAT_SHADED = '';

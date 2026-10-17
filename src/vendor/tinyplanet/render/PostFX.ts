@@ -37,6 +37,8 @@ uniform float uScaleM;
 uniform float uMieG;
 uniform float uIntensity;
 uniform float uSurfaceHaze;
+uniform vec3 uSunsetTint; // SWING: see shaders/common.ts sunsetTint()
+uniform float uMieScale; // SWING: the haze's share of uIntensity (1 = upstream)
 varying vec2 vUv;
 
 vec2 raySphere(vec3 ro, vec3 rd, vec3 c, float r) {
@@ -71,13 +73,16 @@ void main() {
   }
 
   float segLen = (t1 - t0) / float(ATMO_STEPS);
+  // SWING: jitter the samples per pixel (interleaved gradient noise): with few steps through a
+  // thick atmosphere, the planet's shadow and the density fall-off otherwise show as rings.
+  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec3 sumR = vec3(0.0);
   vec3 sumM = vec3(0.0);
   float odR = 0.0;
   float odM = 0.0;
   float shadowR = uAtmoInner * 0.99;
   for (int i = 0; i < ATMO_STEPS; i++) {
-    vec3 p = ro + rd * (t0 + segLen * (float(i) + 0.5));
+    vec3 p = ro + rd * (t0 + segLen * (float(i) + jitter)); // SWING: was + 0.5
     float h = max(length(p - uPlanetCenter) - uAtmoInner, 0.0);
     float dR = exp(-h / uScaleR) * segLen;
     float dM = exp(-h / uScaleM) * segLen;
@@ -107,7 +112,9 @@ void main() {
     vec3 tau = uBetaR * (odR + lR * lseg) + uBetaM * 1.1 * (odM + lM * lseg);
     vec3 attn = exp(-tau) * lit;
     sumR += dR * attn;
-    sumM += dM * attn;
+    // SWING: the golden-hour tint (see shaders/common.ts sunsetTint) on the haze's glow round the
+    // sun only; on the blue sky it would turn grey-green.
+    sumM += dM * attn * mix(uSunsetTint, vec3(1.0), smoothstep(0.0, 0.4, dot(normalize(p - uPlanetCenter), uSunDir)));
   }
 
   float mu = dot(rd, uSunDir);
@@ -119,7 +126,11 @@ void main() {
   vec3 oc0 = uPlanetCenter - ro;
   float closest = sqrt(max(dot(oc0, oc0) - pow(max(dot(oc0, rd), 0.0), 2.0), 0.0));
   float hazeK = mix(uSurfaceHaze, 1.0, smoothstep(uAtmoInner * 0.55, uAtmoInner * 1.02, closest));
-  vec3 inscatter = uSunColor * uIntensity * hazeK * (sumR * uBetaR * phaseR + sumM * uBetaM * phaseM);
+  // SWING: inside the atmosphere the haze is physical whichever way the camera looks; the
+  // reduction above is for views from space (at street level it changed with the camera's pitch).
+  float camR = length(ro - uPlanetCenter);
+  hazeK = mix(1.0, hazeK, smoothstep(mix(uAtmoInner, uAtmoOuter, 0.25), uAtmoOuter, camR));
+  vec3 inscatter = uSunColor * uIntensity * hazeK * (sumR * uBetaR * phaseR + uMieScale * sumM * uBetaM * phaseM);
   vec3 trans = exp(-(uBetaR * odR + uBetaM * 1.1 * odM) * hazeK);
   gl_FragColor = vec4(scene.rgb * trans + inscatter, 1.0);
 }
@@ -196,6 +207,8 @@ export class PostFX {
         uBetaM: shared.uBetaM,
         uScaleR: shared.uScaleR,
         uScaleM: shared.uScaleM,
+        uSunsetTint: shared.uSunsetTint,
+        uMieScale: { value: 1 },
         uMieG: { value: 0.76 },
         uIntensity: { value: 4.5 },
         uSurfaceHaze: { value: 0.6 },
@@ -262,10 +275,11 @@ export class PostFX {
     (this.finalMat.uniforms.uResolution.value as THREE.Vector2).set(this.width, this.height);
   }
 
-  setLook(bloomStrength: number, atmosphereIntensity: number): void {
+  setLook(bloomStrength: number, atmosphereIntensity: number, mieScale = 1): void {
     this.bloom.strength = bloomStrength;
     this.bloom.enabled = bloomStrength > 0.001;
     this.atmoMat.uniforms.uIntensity.value = atmosphereIntensity;
+    this.atmoMat.uniforms.uMieScale.value = mieScale; // SWING
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, dt: number): void {

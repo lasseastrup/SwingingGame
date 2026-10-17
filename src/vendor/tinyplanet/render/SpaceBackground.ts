@@ -8,6 +8,7 @@ attribute vec3 aColor;
 attribute float aPhase;
 uniform float uTime;
 uniform float uPixelRatio;
+uniform float uBrightness; // SWING: stars fade out in daylight
 varying vec3 vColor;
 
 void main() {
@@ -15,7 +16,7 @@ void main() {
   gl_Position = projectionMatrix * mv;
   gl_PointSize = aSize * uPixelRatio;
   float tw = 0.78 + 0.22 * sin(uTime * (0.7 + aPhase * 2.3) + aPhase * 37.0);
-  vColor = aColor * tw;
+  vColor = aColor * tw * uBrightness;
 }
 `;
 
@@ -91,6 +92,9 @@ void main() {
 `;
 
 const STAR_RADIUS = 900;
+/** SWING: the sun billboard's distance and size at scale 1 (follow() scales both). */
+const SUN_DISTANCE = 800;
+const SUN_SIZE = 260;
 
 /** Starfield, nebula sky (baked into a cube map), and a glowing sun billboard. */
 export class SpaceBackground {
@@ -104,7 +108,7 @@ export class SpaceBackground {
 
   constructor(timeUniform: THREE.IUniform<number>) {
     this.starMaterial = new THREE.ShaderMaterial({
-      uniforms: { uTime: timeUniform, uPixelRatio: { value: 1 } },
+      uniforms: { uTime: timeUniform, uPixelRatio: { value: 1 }, uBrightness: { value: 1 } },
       vertexShader: STAR_VERT,
       fragmentShader: STAR_FRAG,
       blending: THREE.AdditiveBlending,
@@ -118,8 +122,8 @@ export class SpaceBackground {
 
     this.sunMaterial = new THREE.ShaderMaterial({
       uniforms: {
-        uSunPos: { value: new THREE.Vector3(0, 0, 800) },
-        uSize: { value: 260 },
+        uSunPos: { value: new THREE.Vector3(0, 0, SUN_DISTANCE) },
+        uSize: { value: SUN_SIZE },
         uSunColor: { value: new THREE.Color(1, 0.96, 0.9) },
       },
       vertexShader: SUN_VERT,
@@ -147,8 +151,31 @@ export class SpaceBackground {
   }
 
   setSun(dir: THREE.Vector3, color: THREE.Color, intensity: number): void {
-    (this.sunMaterial.uniforms.uSunPos.value as THREE.Vector3).copy(dir).multiplyScalar(800);
+    this.sunDir.copy(dir).normalize(); // SWING: kept for follow()
+    (this.sunMaterial.uniforms.uSunPos.value as THREE.Vector3).copy(dir).multiplyScalar(SUN_DISTANCE);
     (this.sunMaterial.uniforms.uSunColor.value as THREE.Color).copy(color).multiplyScalar(intensity);
+  }
+
+  private readonly sunDir = new THREE.Vector3(0, 0, 1);
+  private scene: THREE.Scene | null = null;
+
+  /**
+   * SWING: keep the sky round the camera and inside its far plane. Stars sat at radius 900 and the
+   * sun at 800 world units, beyond a street-level camera's far plane; they don't write depth, so
+   * the atmosphere pass still sees sky behind them.
+   * @param brightness 0..1, how much starlight shows (0 in daylight under the atmosphere)
+   */
+  follow(camera: THREE.PerspectiveCamera, brightness = 1): void {
+    const scale = (camera.far * 0.8) / STAR_RADIUS;
+    this.group.position.copy(camera.position);
+    this.group.scale.setScalar(scale);
+    this.group.updateMatrixWorld();
+    const u = this.sunMaterial.uniforms;
+    (u.uSunPos.value as THREE.Vector3).copy(this.sunDir).multiplyScalar(SUN_DISTANCE * scale).add(camera.position);
+    u.uSize.value = SUN_SIZE * scale;
+    this.starMaterial.uniforms.uBrightness.value = brightness;
+    this.stars.visible = brightness > 0.002;
+    if (this.scene) this.scene.backgroundIntensity = brightness;
   }
 
   /** Regenerate stars + nebula for a seed (cheap; nebula is rendered once into a cube map). */
@@ -232,6 +259,7 @@ export class SpaceBackground {
     nebulaMat.dispose();
 
     scene.background = this.cubeTarget.texture;
+    this.scene = scene; // SWING: follow() dims the nebula with the stars
   }
 }
 

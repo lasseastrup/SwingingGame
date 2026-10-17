@@ -2,6 +2,8 @@ import * as THREE from 'three';
 
 /** Objects on this layer cast sun shadows (terrain, props, puffy clouds). */
 export const SHADOW_LAYER = 2;
+/** SWING: objects on this layer also cast into the near cascade round the hero (drawn every frame). */
+export const CASCADE_LAYER = 3;
 
 /**
  * A directional shadow map for the sun: an orthographic depth render of the shadow casters,
@@ -21,10 +23,10 @@ export class SunShadow {
   });
   private size: number;
 
-  constructor(size: number) {
+  constructor(size: number, layer = SHADOW_LAYER) {
     this.size = size;
     this.target = SunShadow.createTarget(size);
-    this.camera.layers.set(SHADOW_LAYER);
+    this.camera.layers.set(layer); // SWING: the near cascade draws its own layer
   }
 
   private static createTarget(size: number): THREE.WebGLRenderTarget {
@@ -64,6 +66,45 @@ export class SunShadow {
     return (this.camera.right - this.camera.left) / this.size;
   }
 
+  /** SWING: world units between the near and far planes (to turn a world bias into a depth bias). */
+  get depthRange(): number {
+    return this.camera.far - this.camera.near;
+  }
+
+  private readonly tmpRight = new THREE.Vector3();
+  private readonly tmpUp = new THREE.Vector3();
+  private readonly tmpCenter = new THREE.Vector3();
+
+  /**
+   * SWING: render the casters in a square column round `focus` (half-size `halfSize` across the
+   * sun, reaching `back` towards the sun and `halfSize` past the focus). The column snaps to whole
+   * texels across the sun, so shadow edges hold still while the focus moves.
+   */
+  renderFocused(renderer: THREE.WebGLRenderer, scene: THREE.Scene, focus: THREE.Vector3, sunDir: THREE.Vector3, halfSize: number, back: number): void {
+    const cam = this.camera;
+    cam.left = -halfSize;
+    cam.right = halfSize;
+    cam.top = halfSize;
+    cam.bottom = -halfSize;
+    cam.near = 0;
+    cam.far = back + halfSize * 2;
+    // Basis across the sun: the same for every focus while the sun holds still.
+    cam.up.set(0, 1, 0);
+    if (Math.abs(sunDir.y) > 0.99) cam.up.set(1, 0, 0);
+    const right = this.tmpRight.crossVectors(cam.up, sunDir).normalize();
+    const up = this.tmpUp.crossVectors(sunDir, right);
+    const texel = (2 * halfSize) / this.size;
+    const u = Math.round(focus.dot(right) / texel) * texel;
+    const v = Math.round(focus.dot(up) / texel) * texel;
+    const c = this.tmpCenter.copy(sunDir).multiplyScalar(focus.dot(sunDir)).addScaledVector(right, u).addScaledVector(up, v);
+    cam.position.copy(c).addScaledVector(sunDir, back);
+    cam.lookAt(c);
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    this.matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.draw(renderer, scene);
+  }
+
   /**
    * Render the casters as seen from the sun.
    * @param radius radius around `center` that holds every caster
@@ -83,7 +124,11 @@ export class SunShadow {
     cam.updateMatrixWorld();
     cam.updateProjectionMatrix();
     this.matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this.draw(renderer, scene);
+  }
 
+  private draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
+    const cam = this.camera;
     const prevTarget = renderer.getRenderTarget();
     const prevOverride = scene.overrideMaterial;
     const prevAutoClear = renderer.autoClear;

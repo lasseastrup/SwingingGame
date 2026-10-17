@@ -54,6 +54,18 @@ uniform sampler2D uRingTex;
 uniform int uMoonCount;
 uniform vec4 uMoons[4];
 
+// SWING: a cool fill on the night side, so the city stays readable by moonlight.
+uniform vec3 uNightLight;
+// SWING: extra warmth in sunlight near the horizon (white = none). A thick atmosphere over a tiny
+// planet reddens the low sun only a little; the game wants a golden hour.
+uniform vec3 uSunsetTint;
+vec3 sunsetTint(vec3 p) {
+  return mix(uSunsetTint, vec3(1.0), smoothstep(0.0, 0.4, dot(normalize(p - uPlanetCenter), uSunDir)));
+}
+vec3 nightLight(float sunDot) {
+  return uNightLight * (1.0 - smoothstep(-0.2, 0.08, sunDot));
+}
+
 vec2 raySphere(vec3 ro, vec3 rd, vec3 c, float r) {
   vec3 oc = ro - c;
   float b = dot(oc, rd);
@@ -80,7 +92,7 @@ vec3 sunTransmittance(vec3 p) {
     odR += exp(-h / uScaleR);
     odM += exp(-h / uScaleM);
   }
-  return exp(-(uBetaR * odR + uBetaM * 1.1 * odM) * stepLen);
+  return exp(-(uBetaR * odR + uBetaM * 1.1 * odM) * stepLen) * sunsetTint(p); // SWING: sunset tint
 }
 
 // Sun shadow map (terrain, props and puffy clouds), sampled with hardware PCF.
@@ -90,25 +102,59 @@ uniform sampler2DShadow uShadowMap;
 uniform mat4 uShadowMatrix;
 // x: one texel in uv, y: one texel in world units
 uniform vec2 uShadowTexel;
+// SWING: a near cascade round a focus point (the hero), drawn every frame, used where it covers
+// the receiver; the planet-wide map is drawn once. Depth biases per map (x: planet, y: near).
+uniform sampler2DShadow uShadowMapNear;
+uniform mat4 uShadowMatrixNear;
+uniform vec2 uShadowTexelNear;
+uniform float uShadowNearOn;
+uniform vec2 uShadowBias;
+
+// SWING: percentage-closer filter, 4×4 bilinear comparisons (2×2 when SHADOW_TAPS is 4).
+float shadowPCF(sampler2DShadow map, vec3 c, float o) {
+#if defined(SHADOW_TAPS) && SHADOW_TAPS == 4
+  float s = 0.0;
+  for (int i = 0; i < 2; i++) {
+    for (int j = 0; j < 2; j++) s += texture(map, vec3(c.xy + (vec2(float(i), float(j)) - 0.5) * o, c.z));
+  }
+  return s / 4.0;
+#else
+  // 4×4 bilinear comparisons: a soft edge that stays steady while the planet turns.
+  float s = 0.0;
+  for (int i = 0; i < 4; i++) {
+    for (int j = 0; j < 4; j++) s += texture(map, vec3(c.xy + (vec2(float(i), float(j)) - 1.5) * o, c.z));
+  }
+  return s / 16.0;
+#endif
+}
+
 float sunShadowMap(vec3 p, vec3 n) {
   float ndl = dot(n, uSunDir);
   // Surfaces turned (almost) away from the sun get no direct light anyway, and there the depth
   // comparisons are unreliable: they would sparkle as the planet turns. Fade the map out.
   float use = smoothstep(0.0, 0.15, ndl);
   if (use <= 0.0) return 1.0;
-  // Push the lookup off the surface, further at grazing angles.
-  float offset = uShadowTexel.y * (1.0 + 2.5 * (1.0 - ndl));
-  vec4 sc = uShadowMatrix * vec4(p + n * offset, 1.0);
-  vec3 c = sc.xyz * 0.5 + 0.5;
-  if (c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z >= 1.0) return 1.0;
-  float z = c.z - 0.0004;
-  float o = uShadowTexel.x;
-  // 4×4 bilinear comparisons: a soft edge that stays steady while the planet turns.
-  float s = 0.0;
-  for (int i = 0; i < 4; i++) {
-    for (int j = 0; j < 4; j++) s += texture(uShadowMap, vec3(c.xy + (vec2(float(i), float(j)) - 1.5) * o, z));
+  float slope = 1.0 + 2.5 * (1.0 - ndl);
+  // SWING: the near cascade where it covers p, fading to the planet map over its outer tenth.
+  float s = 1.0;
+  float wNear = 0.0;
+  if (uShadowNearOn > 0.5) {
+    vec3 cn = (uShadowMatrixNear * vec4(p + n * (uShadowTexelNear.y * slope), 1.0)).xyz * 0.5 + 0.5;
+    vec2 edge = min(cn.xy, 1.0 - cn.xy);
+    wNear = cn.z < 1.0 ? smoothstep(0.0, 0.1, min(edge.x, edge.y)) : 0.0;
+    if (wNear > 0.0) s = shadowPCF(uShadowMapNear, vec3(cn.xy, cn.z - uShadowBias.y), uShadowTexelNear.x);
   }
-  return mix(1.0, s / 16.0, use);
+  if (wNear < 1.0) {
+    // Push the lookup off the surface, further at grazing angles.
+    vec4 sc = uShadowMatrix * vec4(p + n * (uShadowTexel.y * slope), 1.0);
+    vec3 c = sc.xyz * 0.5 + 0.5;
+    float sf = 1.0;
+    if (!(c.x <= 0.0 || c.x >= 1.0 || c.y <= 0.0 || c.y >= 1.0 || c.z >= 1.0)) {
+      sf = shadowPCF(uShadowMap, vec3(c.xy, c.z - uShadowBias.x), uShadowTexel.x);
+    }
+    s = mix(sf, s, wNear);
+  }
+  return mix(1.0, s, use);
 }
 #else
 float sunShadowMap(vec3 p, vec3 n) {

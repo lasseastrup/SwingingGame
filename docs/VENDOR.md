@@ -39,6 +39,37 @@ Rules:
   - **Worker** (`planet/protocol.ts`, `planet/worker.ts`). A `GenRequest` may carry `props`
     (params, budget, options): the worker places them on the mesh it just generated and returns
     them with their time (`propsMs`), as transferables. `GeneratorClient` is unchanged.
+  - **Sun control** (`render/PlanetView.ts`). `setSunDirection(dir)` holds the sun in a world
+    direction instead of `sunAzimuth`/`sunElevation` (the game's planet does not spin; time of day
+    is where you are). `moonSpeed` (0 holds the moons still) and `pointMoonAt(i, dir)` place the
+    moon in the night sky, out of the planet's shadow.
+  - **Static sun shadows and a near cascade** (`render/SunShadow.ts`, `render/PlanetView.ts`,
+    `render/shaders/common.ts`). `setShadowOptions()` picks the planet-wide map's size, makes it
+    static (drawn only when the sun, terrain, props or `invalidateShadows()` change it; upstream
+    redraws it every frame because the planet turns), and adds a near cascade: `SunShadow.
+    renderFocused()` draws a texel-snapped column round `setShadowFocus()` every frame, from objects
+    on the new `CASCADE_LAYER` (terrain, puffs, the game's meshes; props via
+    `setPropsInCascade()`). `sunShadowMap()` uses the cascade where it covers the receiver and fades
+    to the planet map over its outer tenth; depth biases are per map (`uShadowBias`), and
+    `SHADOW_TAPS` 4 gives a 2×2 filter instead of 4×4. Without a cascade the planet map is bound to
+    its sampler (three's empty shadow texture is never uploaded and the draw fails).
+    `casterRadius` widens the planet map for the city's towers.
+  - **Ground-level rendering.** Terrain material gets a polygon offset, so ground-level geometry
+    5 cm above the flattened terrain never z-fights with it. `SpaceBackground.follow(camera,
+    brightness)` keeps the stars and the sun billboard round the camera and inside its far plane
+    (they sat at 900 and 800 world units) and fades stars and nebula under a daylit sky.
+    `PostFX`: inside the atmosphere the haze no longer depends on the camera's pitch; the ray march
+    is jittered per pixel (thick atmosphere, few steps: rings otherwise); `setLook()` takes the haze
+    (Mie) share of the intensity, so the sky can be brightened from the ground without blowing out
+    the glow round the sun. `PlanetView.atmoScaleRayleigh`/`atmoScaleMie` (scale heights as
+    fractions of the atmosphere, upstream 0.26/0.11) and `skyLightScale`. The terrain's
+    `uFineDetail` (`PlanetView.fineDetail`) adds metre-scale ground detail at street level.
+  - **Light at the ends of the day** (`render/shaders/common.ts` and the terrain, prop, ocean and
+    cloud materials). `uNightLight`/`nightLight()`: a cool fill on the night side, added to each
+    material's ambient. `uSunsetTint`/`sunsetTint()`: sunlight warms near the horizon
+    (sunTransmittance, and the haze's glow in the atmosphere pass); white leaves both as upstream.
+  - `PlanetView.update()` no longer forces a matrix update of the whole subtree, so a static scene
+    graph under the planet (the game's city, matrixAutoUpdate off) is not recomputed every frame.
 
 ## `src/vendor/roads`
 
