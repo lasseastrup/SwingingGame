@@ -1,0 +1,14 @@
+{
+  "name": "Pocket Swing",
+  "short_name": "Pocket Swing",
+  "description": "Swing through a city wrapped round a tiny planet.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#05060c",
+  "theme_color": "#05060c",
+  "categories": ["games"],
+  "icons": []
+}

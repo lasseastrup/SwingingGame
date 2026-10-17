@@ -1,0 +1,29 @@
+{
+  "name": "swinging-game",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pocket Swing: swing through a city wrapped round a tiny planet. TypeScript + Three.js, landscape iPhone first.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "shoot": "node tools/shoot.mjs"
+  },
+  "dependencies": {
+    "polygon-clipping": "^0.15.7",
+    "three": "^0.186.1",
+    "three-mesh-bvh": "^0.9.16"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/three": "^0.186.0",
+    "lil-gui": "^0.21.0",
+    "playwright-core": "1.56.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4",
+    "vitest": "^5.0.5"
+  }
+}

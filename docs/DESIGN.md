@@ -17,9 +17,9 @@ sub-agent workstreams and the order they run in.
    Release timing, line choice, dives, zips and slingshots separate a good run from a great one,
    and the difference is measurable: a skilled run is at least 1.8× as fast as a button-masher's
    (§6, and the bot test in PLAN.md).
-3. **A whole world in your pocket.** The planet is small enough to swing round in about ninety
-   seconds. The horizon curves away, streets disappear over it, and from high up you see the whole
-   globe.
+3. **A whole world in your pocket.** The planet is small enough to swing round in about two and a
+   half minutes. The horizon curves away, streets disappear over it, and from high up you see the
+   whole globe.
 4. **Built for a phone held sideways.** Two big touch zones, no virtual stick, no camera control,
    every anchor visible before you commit to it, 60 fps where the device can do it.
 
@@ -336,7 +336,136 @@ There is no camera input, so the camera has to be right on its own.
 
 ## 9. World
 
-*(Filled in after the generator research: see §9 in the next revision.)*
+The world is made by the three generators the game is built on: the planet by **Tiny Planet**,
+the street network by **Spline-road-mesh**, the buildings by **BuildingInterior** (Storey). The game
+adds the layout that ties them together: where the city goes, where the streets run and which
+building stands on which lot.
+
+### 9.1 The planet
+
+- Generated from Tiny Planet's **Pocket** preset: one or two continents, big soft hills, oceans,
+  forests and puffy clouds. New planets reuse the preset with a new seed.
+- **The city's ground sits 700 m from the centre.** That is the scale where the curvature is always
+  in view and a lap still takes a few minutes:
+
+  | | |
+  | --- | --- |
+  | Circumference | 4.4 km: a lap takes about 2.5 minutes at 30 m/s |
+  | Horizon, standing / 30 m up / 100 m up | 50 m / 205 m / 375 m |
+  | Ground drop | 7 m per 100 m |
+  | Tallest building against the radius | about a quarter |
+  | Orbital speed | 83 m/s, well beyond anything a swing reaches |
+
+- Pocket is a diorama: at human scale its trees would be 39 m tall and its clouds would sit among
+  the towers. The game overrides these from the outside, with no new art:
+  - props scaled to human size (trees about 10 m);
+  - clouds lifted above the tallest towers (250–300 m);
+  - the atmosphere thickened so you cannot swing out of the sky;
+  - villages kept to the countryside;
+  - the generator's procedural city-light speckles off, because the real city has lights.
+- The planet stops spinning: the game places the sun itself (§9.7).
+
+### 9.2 The city belt
+
+The city is a **belt round the planet's equator**, 26° of latitude either side: about 640 m wide
+and 4.4 km round. You can swing all the way round without leaving it.
+
+- The terrain under the belt is flattened to one level a little above the sea. An 8° ramp at each
+  edge blends it back into the natural terrain, as shore or as hillside.
+- Beyond the belt is countryside: hills, forests, villages, lakes and the sea, with snow at the
+  poles. From high up or from the menu, the planet reads as a green and blue world wearing a city
+  like a belt.
+- The city is **laid out flat and mapped onto the sphere**. In the flat layout (the *chart*), x runs
+  east along the equator and wraps after 4,398 m, z runs north–south, and y is up. The map is
+  Mercator, which is conformal: junctions and footprints keep their shapes, and scale shrinks only
+  to 0.9 at the belt's edges. Roads are bent onto the sphere vertex by vertex; buildings are placed
+  whole (§15.3).
+
+### 9.3 Street plan
+
+- **Five avenues** run all the way round, 150 m apart. The outer two follow the belt's edges.
+- **Streets** cross them north–south every 80–130 m depending on the district: about 40 round the
+  planet. They end on the outer avenues in tees, so there are no dead ends and no L-corners.
+- **One boulevard** weaves diagonally across the grid through two districts. Its sharp crossings
+  make the triangular blocks that flatiron buildings stand on.
+- Road classes: **avenue** (two lanes each way, wide sidewalks, signals), **street** (one lane each
+  way), **boulevard** (two each way, a planted median).
+- The road generator makes the junctions, kerbs, sidewalks, crossings and lane markings. Street
+  canyons are 16–30 m from facade to facade: wide enough to see down, narrow enough to swing across.
+
+### 9.4 Districts
+
+Six districts round the belt, each about 730 m long, so swinging round the planet changes the
+scenery about every 25 seconds:
+
+| District | Buildings | Height | Swinging |
+| --- | --- | --- | --- |
+| **Downtown** | glass and concrete towers with setbacks, round the Needle (the tallest tower, about 180 m to the tip of its spire) | 60–150 m | fast, high, long drops |
+| **Midtown** | office blocks, mixed facades | 25–80 m | the all-rounder |
+| **Old Town** | three- to seven-storey houses, pitched roofs, awnings and fire escapes, narrower streets | 9–25 m | low anchors: zips, rooftop runs, fire escapes |
+| **The Park** | a park two blocks by three, with trees and a lake, ringed by tall buildings | — | tree anchors, open space, a breather |
+| **Harbour** | warehouses with shed roofs, cranes and water towers, where the belt meets the sea | 8–20 m, cranes 40 m | sparse anchors: plan your line |
+| **Residential** | five- to fourteen-storey blocks | 15–45 m | steady rhythm |
+
+Heights fall off toward the belt's edges, so the city rises to a spine along the equator and the
+skyline has a shape from every angle.
+
+### 9.5 Buildings
+
+Every lot becomes a building from the Storey generator: an outline, storeys, setbacks, a facade
+style (Storey's five presets, recoloured per district), windows and storefronts, a flat, hip, gable
+or shed roof, and facade details (air-conditioning units, vents, fire escapes, awnings). The game
+uses exterior shells only; interiors are out of scope.
+
+- **Three levels of detail**, as Storey already makes them:
+  - *massing* far away: 20–170 triangles with windows drawn by a shader, merged into one mesh per
+    city cell;
+  - *shell* near: real window openings and details;
+  - *full detail* for the nearest few buildings on High quality.
+- **The massing doubles as the building's collision and anchor geometry.** It is the closed outer
+  envelope: walls, parapets, roof.
+- **Anchor features** are read off each building's data: roof and parapet corners, setback corners,
+  the tops of spires and of fire-escape stacks.
+
+### 9.6 Countryside and props
+
+- **Outside the belt**, Tiny Planet's own props: forests chosen by climate (conifers to palms),
+  rocks, villages of cottages round a chapel, puffy clouds. Trees are anchors, so the countryside is
+  swingable, just sparsely.
+- **In the city**: street lamps along every road (lit on the night side), trees along the
+  boulevard and in the park, harbour cranes and water towers as landmark anchors.
+- Ambient traffic and pedestrians from the road generator's own simulations are a later addition
+  (§18).
+
+### 9.7 Day and night are places
+
+The planet does not turn and the sun stays put, so time of day is a matter of **where** you are.
+One side of the belt is in afternoon light, the far side is in night, and sunrise and sunset lie
+between. Swing round the planet and you pass through all of them, with the terminator sweeping
+across the streets.
+
+- At night, windows and street lamps light up, the hero's suit trim glows, and a cool moonlight fill
+  keeps the streets readable.
+- The **time of day** setting moves the sun so that your starting district is at the chosen time.
+  Golden hour is the default.
+
+### 9.8 Finding your way
+
+- The belt is a loop and the planet is small, so you cannot get lost for long.
+- Landmarks visible from far off: the Needle, the harbour cranes, the park's open sky.
+- Each district has its own palette, and the light changes with the time of day as you go round.
+- In challenges, the next ring and an arrow toward it.
+
+### 9.9 Scale at a glance
+
+| | |
+| --- | --- |
+| Ground radius | 700 m |
+| City belt | ±26° latitude, about 640 m wide, about 2.7 km² |
+| Buildings | about 1,300 |
+| Street canyons | 16–30 m facade to facade |
+| Tallest | the Needle, about 180 m |
+| Hero | 1.8 m tall, runs 9–12 m/s, swings 20–45 m/s |
 
 ---
 
@@ -540,12 +669,197 @@ city looks best in it. At night the windows and street lamps come on.
 
 ## 15. Technical design
 
-*(Filled in after the generator research: stack, reuse of the three generators, runtime pipeline,
-simulation, collision, rendering, iOS, testing.)*
+### 15.1 Stack: TypeScript, Three.js and the web
+
+The game is TypeScript and Three.js, built with Vite, shipped as a home-screen web app (PWA) on
+GitHub Pages, with an optional native iOS wrapper later. Why not Unity:
+
+- **All three generators already run in the browser.** Tiny Planet exists only in TypeScript.
+  BuildingInterior and Spline-road-mesh each have a browser version as well as their Unity ports.
+- **It ships the way the three generators already do**: each is a GitHub Pages site you can add to
+  an iPhone's home screen.
+- **It can be built and checked where it is being built.** A browser game can be run, screenshotted
+  and playtested by bots inside a headless container. A Unity project cannot be run there at all.
+
+To keep a Unity port realistic, the simulation has no rendering imports (§15.5): a port would
+re-implement the world queries and the rendering, not the movement.
+
+### 15.2 Reusing the three generators
+
+Each generator is **vendored**: copied under `src/vendor/`, keeping its own file layout, pinned to
+the upstream commit it came from, and changed only by small patches. The patches are marked in the
+code and listed with their reasons in `docs/VENDOR.md`, so a newer upstream version can be copied
+in and patched again.
+
+| Vendored | From | What is used | Patches |
+| --- | --- | --- | --- |
+| `vendor/tinyplanet` | Tinyplanet `src/` (core, planet, render) @ `ca47de3` | terrain generator and worker, props, the planet renderer (terrain, ocean, clouds, atmosphere, post-processing, shadows, sky) | flatten mask for the city belt and a height query; prop exclusion zone and prop scale; ground-level rendering (sky objects that follow the camera, stars that fade in daylight, clouds above the towers, a cheaper game quality preset, a shadow cascade round the hero); sun control |
+| `vendor/roads` | Spline-road-mesh `src/` (core, model, graph, mesh; later lanenet, walknet, traffic) @ `49f60e7` | splines → junctions → road, kerb, sidewalk, crossing and marking meshes, per material | shorter maximum station spacing, so geometry bends smoothly; the editor and its renderer are not copied |
+| `vendor/storey` | BuildingInterior `prototype/index.html` @ `b4210b9` | the generation part of the prototype: data model, facades, roofs and their straight skeleton, details, the three LODs | lifted out of the page into modules, with the page's globals passed in; locked by golden tests against BuildingInterior's own fixtures |
+
+All three run on one Three.js version (0.186).
+
+### 15.3 Coordinates and units
+
+- **Rendering.** Tiny Planet's renderer measures everything in planet radii, so the planet stays
+  at radius 1. The game world (city, hero, lines, effects) is built in metres in one group scaled
+  by 1/M under the planet, where M (about 690) is metres per planet radius.
+- **Simulation.** Planet-local metres, with the origin at the planet's centre and +Y through the
+  north pole, in double precision.
+- **City layout.** Laid out in flat chart metres (x east, y up, z south) and mapped onto the sphere
+  through the Mercator belt map (§9.2), the one function every system shares.
+  - **Roads** are subdivided to 2.5 m or less while flat, then bent vertex by vertex. A 50 m chord
+    would otherwise sag 45 cm below the curved ground.
+  - **Buildings** are generated in their own local frame and placed whole at their lot's centre,
+    standing along the local up. Each gets a foundation skirt deep enough to meet the curved ground
+    at its corners. Rigid buildings keep their render mesh, their collision mesh and their anchors
+    exactly as the generator made them.
+- **The seam.** The chart wraps at x = 4,398 m. The street network is generated with a margin past
+  the seam on both sides, then each road piece and junction is kept once, by its centre. Pieces on
+  either side of the seam come from identical neighbourhoods, so they meet exactly.
+
+### 15.4 Runtime pipeline
+
+1. **Boot.** Pick a device tier, create the renderer, show the loader.
+2. **Generate**, in workers, from one world seed:
+   1. planet terrain (with the belt flattened);
+   2. city layout and road meshes;
+   3. building massings, collision geometry and anchor features;
+   4. countryside props;
+   5. the collision BVH.
+3. **Menu.** It appears as soon as the planet exists (about a second). The city fills in behind it.
+4. **Play.** The camera dives to the hero. Near-building shells stream in around the hero in a
+   worker, nearest first, within a per-frame upload budget.
+
+Targets: menu interactive in under 3 s, playable in under 8 s on an iPhone 12.
+
+### 15.5 Simulation
+
+- **No rendering imports** in `src/sim`. It runs the same in the browser, in Node tests and in the
+  bots.
+- **Fixed 120 Hz steps**, interpolated for rendering. Deterministic for a given seed and input
+  stream, so a ghost is just a recording of the input.
+- **Order per step:** input → player state → ropes → assists → collision → flow and scoring →
+  camera rig.
+- **It sees the world only through `WorldQuery`:** raycast, sphere collision, ground at a point,
+  water at a point, anchor features near a point.
+- **What it outputs:** a snapshot every step, for the character, camera and HUD, and a list of
+  events (line fired, attached, released with its quality, landed, collected and so on) for audio,
+  effects and UI.
+- Tuning profiles are data (§3.9).
+
+### 15.6 Collision and queries
+
+- **Static colliders:** a three-mesh-bvh BVH over building massings and their skirts, landmark
+  colliders, and the terrain outside the belt.
+- **Analytic surfaces:** the city ground (a sphere) and the sea (the ocean shell).
+- **Anchor features** live in a spatial hash.
+- **Budgets:**
+  - anchor search: at most 0.5 ms per hand per update;
+  - player collision: at most 0.3 ms per step.
+
+### 15.7 Rendering
+
+- **Tiny Planet's renderer** draws the planet, ocean, clouds and sky: `PlanetView`, plus `PostFX`
+  for the atmosphere, bloom and tone mapping.
+- **City materials** come from one factory that gives them the planet's lighting: sunlight filtered
+  through the atmosphere, sky light, and the shadow maps. City and planet are lit as one world.
+- **Levels of detail** are chosen by size on screen in device pixels (§9.5): massings merged per
+  128 m cell, shells per building, full detail only up close on High. Road paint is hidden beyond
+  about 250 m.
+- **Culling.**
+  - The horizon does most of it: from 30 m up, everything more than about 650 m away is behind the
+    planet.
+  - Each cell and chunk is horizon- and frustum-culled.
+- **Shadows.**
+  - The city and the planet are static and the sun is fixed, so the planet-wide shadow map is drawn
+    once.
+  - A small cascade round the hero is redrawn each frame, for the hero and the buildings next to
+    them.
+- **Quality tiers:** Low, Medium and High, plus Auto with dynamic resolution. The lessons measured
+  on iPhones in the BuildingInterior work are applied from the start:
+  - no `discard` in opaque shaders;
+  - closed shells with back faces culled;
+  - diffuse-only lighting on Low;
+  - compact vertex formats with 16-bit indices;
+  - no mesh building on the main thread.
+
+### 15.8 iOS
+
+- **Distribution.** Home-screen web app from GitHub Pages: full screen, works offline after the
+  first visit.
+- **Landscape.** Safari and home-screen web apps cannot lock orientation, so portrait shows a
+  "turn your phone" card and pauses. The manifest asks for landscape where that is honoured. A
+  native wrapper (Capacitor) locks landscape properly and adds haptics. It is planned as a later
+  milestone and needs a Mac to build.
+- **Lifecycle.**
+  - Audio unlocks on the first touch.
+  - Everything pauses and audio suspends when the app goes to the background.
+  - A lost WebGL context is rebuilt.
+- **Safe areas.** The HUD stays clear of the notch or Dynamic Island, which sits at the side in
+  landscape.
+- **Memory.** iOS drops the WebGL context under memory pressure, so GPU memory stays at or below
+  250 MB.
+
+### 15.9 Testing and verification
+
+- **Unit tests** (Node):
+  - chart round trips and scale;
+  - simulation invariants: a line never exceeds its length plus stretch, energy never rises with
+    the assists off, runs are deterministic;
+  - aim assist on synthetic scenes;
+  - layout invariants: no lot overlaps a road, every lot is a valid outline;
+  - building golden tests;
+  - the road generator's own regression tests.
+- **Bot playtests.** A masher and a skilled bot on fixed courses, with the targets in §6.
+- **Browser harness.** Playwright drives headless Chromium with software WebGL at iPhone landscape
+  sizes, with touch input. It screenshots every sandbox scene and the game flow, fails on any
+  console error, and records CPU timings.
+- **On a real iPhone.** GPU performance, audio and how the touch controls feel can only be judged on
+  the device, so each milestone ends with a build to try there.
 
 ---
 
-## 16. Out of scope for the first version
+## 16. Performance budgets
 
-Combat, enemies and missions with characters; multiplayer; a story; walking interiors (the building
-generator can make them, but the game is about the outside); traffic you can collide with.
+For an iPhone 12-class device at 60 fps, degrading to 30–60 fps on an iPhone XR or 11:
+
+| | Budget |
+| --- | --- |
+| Main thread per frame | ≤ 8 ms, including ≤ 1.5 ms of simulation |
+| Draw calls | ≤ 150 |
+| Triangles on screen | ≤ 800k, of which buildings ≤ 500k |
+| GPU memory | ≤ 250 MB |
+| Loading to playable | ≤ 8 s |
+| Download | ≤ 3 MB gzipped: there are no audio or texture files |
+
+---
+
+## 17. Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| Fill rate on phones: an atmosphere ray-march and a city on every pixel | game quality preset, dynamic resolution, cheaper sky at street level, per-tier shader variants |
+| World generation too slow on a phone | workers; the planet first, then massings, then shells streamed in; measure early |
+| Lifting the building generator out of its page changes what it makes | golden tests against BuildingInterior's fixtures before any refactor |
+| Cracks at the seam, or paint z-fighting after bending | halo generation, subdivision, a seam audit test, paint hidden at distance |
+| Swinging that is easy but shallow, or deep but hard | bot metrics (§6), a live tuning panel, playtests on a phone |
+| iOS web limits: no orientation lock, audio unlock, memory | rotate card, unlock on first touch, memory budget; the native wrapper as a fallback |
+| **Source visibility** | SwingingGame is public. Spline-road-mesh is private, so vendoring its source here would publish it. BuildingInterior's Unity packages are marked Triband-internal, though the repository itself is public. Needs a decision before road code is pushed (PLAN.md). |
+
+---
+
+## 18. Out of scope for the first version, and later
+
+**Out of scope:** combat, enemies and characters to talk to; multiplayer; a story; walk-in
+interiors (the building generator can make them, but this game is about the outside); traffic you
+can collide with.
+
+**Later, roughly in order:**
+
+1. Ghost replays of your best challenge runs.
+2. Ambient traffic and pedestrians from the road generator's simulations.
+3. The native iOS wrapper with haptics.
+4. A daily planet.
+5. More presets from the planet generator (Isle, Snowglobe).
+6. Bridges across the harbour.
