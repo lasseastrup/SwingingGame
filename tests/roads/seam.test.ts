@@ -21,7 +21,13 @@ const PAVING: MaterialKey[] = ['asphalt', 'concrete', 'grass'];
 
 describe('the seam', () => {
   it('builds every piece near the seam identically to its copy a period away', () => {
+    // Identical means the same corners and the same outline, so the piece meets its neighbours
+    // exactly where its twin does. The triangles inside are usually the same too, but a flat
+    // junction may be tiled from a different first corner (a tee's arms sort by angle, and a
+    // heading along -x is ±π by a rounding): the same flat ground, so that is allowed.
     let compared = 0;
+    let identical = 0;
+    let retiled = 0;
     for (const piece of all.pieces) {
       if (!piece.kept) continue;
       const near0 = piece.cx < 260;
@@ -32,20 +38,23 @@ describe('the seam', () => {
         (p) => !p.kept && p.kind === piece.kind && Math.abs(p.cx - (piece.cx + shift)) < 1e-3 && Math.abs(p.cz - piece.cz) < 1e-3,
       );
       expect(twin, `no copy of ${piece.kind} ${piece.id} at x ${piece.cx.toFixed(1)}`).toBeDefined();
-      // Compared as sets of triangles: the same surface may be laid in a different vertex order
-      // (a tee's arms sort by angle, and a heading along −x is ±π by a rounding).
       for (const m of PAVING) {
         const a = piece.buckets.get(m);
         const b = twin!.buckets.get(m);
         expect(a?.triangles.length ?? 0).toBe(b?.triangles.length ?? 0);
         if (!a || !b) continue;
-        const ta = triangleSet(a.positions, a.triangles, shift);
-        const tb = triangleSet(b.positions, b.triangles, 0);
-        expect(ta, `${piece.kind} ${piece.id} ${m}`).toEqual(tb);
+        const d = compareMeshes(a.positions, a.triangles, shift, b.positions, b.triangles);
+        const what = `${piece.kind} ${piece.id} ${m}`;
+        expect(d.missingVertices, `${what}: corners with no twin`).toBe(0);
+        expect(d.outline, `${what}: outline edges with no twin`).toBe(0);
+        expect(Math.abs(d.areaA - d.areaB), `${what}: area`).toBeLessThan(1e-6 * Math.max(1, Math.abs(d.areaB)));
+        if (d.sameTriangles) identical++;
+        else retiled++;
       }
       compared++;
     }
     expect(compared).toBeGreaterThan(20);
+    expect(identical).toBeGreaterThan(10 * retiled);
   });
 
   it('paves across x = 0 exactly as the continuous network paves across x = C', () => {
@@ -139,17 +148,82 @@ function coverage(pieces: readonly FlatPiece[], centre: number, half: number, wr
   return grid;
 }
 
-/** Every triangle as its corners rounded to a tenth of a millimetre, sorted, then the list sorted. */
-function triangleSet(p: readonly number[], t: readonly number[], dx: number): string[] {
-  const out: string[] = [];
-  const r = (v: number) => (Math.round(v * 1e4) / 1e4).toFixed(4);
-  for (let k = 0; k < t.length; k += 3) {
-    const corners = [t[k], t[k + 1], t[k + 2]].map((i) => `${r(p[i * 3] + dx)},${r(p[i * 3 + 1])},${r(p[i * 3 + 2])}`);
-    // Rotated to start at the smallest corner, keeping the winding.
-    const s = corners.indexOf([...corners].sort()[0]);
-    out.push([corners[s], corners[(s + 1) % 3], corners[(s + 2) % 3]].join(' '));
+/**
+ * Compares mesh A, moved by dx, with mesh B. Corners are matched within a tenth of a millimetre
+ * (the twins are built from coordinates a period apart, so their last bits differ), then the
+ * triangles and the outline (edges used once, with their direction) are compared by matched corner.
+ */
+function compareMeshes(pa: readonly number[], ta: readonly number[], dx: number, pb: readonly number[], tb: readonly number[]) {
+  const tol = 1e-4;
+  const cell = 0.01;
+  const grid = new Map<string, number[]>();
+  // Corner classes of B: every vertex of B at the same place gets the same class.
+  const classB: number[] = [];
+  const find = (x: number, y: number, z: number): number => {
+    // The neighbours are found from whole cell numbers: x ± cell can round past one.
+    const ci = Math.floor(x / cell), cj = Math.floor(y / cell), ck = Math.floor(z / cell);
+    for (let i = ci - 1; i <= ci + 1; i++)
+      for (let j = cj - 1; j <= cj + 1; j++)
+        for (let k = ck - 1; k <= ck + 1; k++) {
+          for (const v of grid.get(`${i},${j},${k}`) ?? []) {
+            if (Math.abs(pb[v * 3] - x) < tol && Math.abs(pb[v * 3 + 1] - y) < tol && Math.abs(pb[v * 3 + 2] - z) < tol) return classB[v];
+          }
+        }
+    return -1;
+  };
+  for (let v = 0; v < pb.length / 3; v++) {
+    const x = pb[v * 3], y = pb[v * 3 + 1], z = pb[v * 3 + 2];
+    const c = find(x, y, z);
+    classB.push(c >= 0 ? c : v);
+    const k = `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    grid.set(k, [...(grid.get(k) ?? []), v]);
   }
-  return out.sort();
+  let missingVertices = 0;
+  const classA: number[] = [];
+  for (let v = 0; v < pa.length / 3; v++) {
+    const c = find(pa[v * 3] + dx, pa[v * 3 + 1], pa[v * 3 + 2]);
+    if (c < 0) missingVertices++;
+    classA.push(c);
+  }
+  const triangles = (t: readonly number[], cls: readonly number[]) => {
+    const out: string[] = [];
+    for (let k = 0; k < t.length; k += 3) {
+      const c = [cls[t[k]], cls[t[k + 1]], cls[t[k + 2]]];
+      const r = c.indexOf(Math.min(...c));
+      out.push(`${c[r]},${c[(r + 1) % 3]},${c[(r + 2) % 3]}`);
+    }
+    return out.sort().join(' ');
+  };
+  const outline = (t: readonly number[], cls: readonly number[]) => {
+    const count = new Map<string, number>();
+    for (let k = 0; k < t.length; k += 3) {
+      for (let e = 0; e < 3; e++) {
+        const u = cls[t[k + e]], v = cls[t[k + ((e + 1) % 3)]];
+        count.set(`${u},${v}`, (count.get(`${u},${v}`) ?? 0) + 1);
+      }
+    }
+    return new Set([...count.keys()].filter((e) => !count.has(e.split(',').reverse().join(','))));
+  };
+  const area = (p: readonly number[], t: readonly number[]) => {
+    let s = 0;
+    for (let k = 0; k < t.length; k += 3) {
+      const ax = p[t[k] * 3], az = p[t[k] * 3 + 2];
+      s += (p[t[k + 1] * 3] - ax) * (p[t[k + 2] * 3 + 2] - az) - (p[t[k + 1] * 3 + 2] - az) * (p[t[k + 2] * 3] - ax);
+    }
+    return s / 2;
+  };
+  const oa = outline(ta, classA);
+  const ob = outline(tb, classB);
+  let outlineDiff = 0;
+  for (const e of oa) if (!ob.has(e)) outlineDiff++;
+  for (const e of ob) if (!oa.has(e)) outlineDiff++;
+  return {
+    missingVertices,
+    outline: outlineDiff,
+    sameTriangles: triangles(ta, classA) === triangles(tb, classB),
+    areaA: area(pa, ta),
+    areaB: area(pb, tb),
+  };
 }
 
 function inside(px: number, pz: number, ax: number, az: number, bx: number, bz: number, cx: number, cz: number): boolean {
