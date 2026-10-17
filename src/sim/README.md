@@ -141,7 +141,6 @@ Every other number in DESIGN's table is as given, on all three profiles.
 - `PlayerSnapshot`: `altitude`, `gaitPhase` (footstep phase for the legs), `perfectStreak`,
   `supported`: currently in `sim.extras` (`SimExtras`).
 - `GameEvent`: a `leap` event (roof-edge leap and perch leap) for audio/animation.
-- `StaticWorldQuery` (world/physics): it allocates per query — about 1.3 KB per raycast
-  (three-mesh-bvh's intersection objects) and about 1 KB per `anchorFeaturesNear` (string cell keys).
-  At 120 Hz with the aim's ~13 rays per step that is ~3 MB/s of garbage and periodic GC pauses
-  (the benchmark's p99 frame). Numeric cell keys and a reused-result raycast would remove it.
+- `StaticWorldQuery` (world/physics): it allocated per query at M2 — about 1.3 KB per raycast
+  (three-mesh-bvh's intersection objects) and about 1 KB per `anchorFeaturesNear`. The anchor hash
+  has numeric cell keys now; whether raycasts still allocate is the performance work's to measure.

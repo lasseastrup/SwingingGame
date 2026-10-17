@@ -36,7 +36,12 @@ export interface AimState {
 export const AIM_RAYS = 25;
 /** Candidates checked carefully after the first scoring pass. */
 const REFINE = 4;
-const MAX_FEATURES = 128;
+/**
+ * Anchor features taken from one query. The world hands them over in grid order, not nearest first,
+ * so the cap must hold every feature in reach: the real city has up to about 200 within the query's
+ * 73 m (M5 review; at 128, one street point in twelve lost features, a corner among them).
+ */
+const MAX_FEATURES = 256;
 /** The anchor-feature query is reused while the hero stays this close to where it was made (m). */
 const FEATURE_REUSE = 3;
 const MAX_CANDIDATES = AIM_RAYS + MAX_FEATURES + 1;
