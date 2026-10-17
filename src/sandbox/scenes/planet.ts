@@ -1,7 +1,7 @@
 /**
  * `?scene=planet`: the game's planet (workstream A) with the stand-in city on its belt.
  *
- *   view=orbit|300|50|street|edge|edge50
+ *   view=orbit|300|50|street|edge|edge50|shadows
  *                                  camera (default street: 1.8 m up, looking east along an avenue;
  *                                  edge: at the belt's northern edge looking into the countryside)
  *   tod=morning|day|golden|night   time of day at the start district (default golden)
@@ -169,6 +169,9 @@ function viewPose(view: string, x: number): { pose: CameraPose; mode: CameraMode
         mode: 'orbit',
       };
     }
+    case 'shadows':
+      // Looking down at about 45° on the avenue round the would-be hero, to judge the near cascade.
+      return { pose: { position: at(x - 30, 30, 18), target: at(x, 0, 0), up: upAt(x - 30, 18), fov: 62 }, mode: 'street' };
     case 'edge':
       // At the northern edge of the belt, looking north over the ramp into the countryside.
       return { pose: { position: at(x, 1.8, -330), target: at(x + 10, 0, -420), up: upAt(x, -330), fov: 62 }, mode: 'street' };
