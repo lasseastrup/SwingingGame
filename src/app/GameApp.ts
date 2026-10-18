@@ -714,7 +714,8 @@ export class GameApp {
       return;
     }
     const p = sim.current.position;
-    t.distance = Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z);
+    const dx = o.x - p.x, dy = o.y - p.y, dz = o.z - p.z;
+    t.distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
     const v = this.objective.set(o.x, o.y, o.z).applyMatrix4(this.world.gameGroup.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
     // In front of the camera it looks down −z; a point behind projects mirrored (the HUD flips it back).
     t.behind = v.z > 0;

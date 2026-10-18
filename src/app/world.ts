@@ -28,8 +28,9 @@ import { newGroundSample } from '../contracts/world';
 import { mergeBySector } from '../render/farMerge';
 import type { GameQuality } from '../render/quality';
 import { BELT_HALF_LATITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
-import { generateCityBuildings, hiddenByHorizon, type CityBuildings } from '../world/buildings/index';
+import { generateCityBuildings, type CityBuildings } from '../world/buildings/index';
 import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
+import { behindHorizon } from '../world/planet/patches';
 import { FurnitureView, RoadsView, chunkGeometry, treeAnchors, treeColliders, type RoadChunkData } from '../world/roads/index';
 import { generateContent } from '../world/content/index';
 import { generateCity, type CityGeneration } from './city';
@@ -456,8 +457,9 @@ export class GameWorld implements WorldRuntime {
     let culled = 0;
     const farRoads = this.farRoads;
     for (const c of this.cullables) {
-      let hidden = hiddenByHorizon(eye.x, eye.y, eye.z, c.x, c.y, c.z, c.r, R);
-      const d = hidden ? 0 : Math.hypot(c.x - eye.x, c.y - eye.y, c.z - eye.z) - c.r;
+      let hidden = behindHorizon(eye.x, eye.y, eye.z, c.x, c.y, c.z, c.r, R);
+      const dx = c.x - eye.x, dy = c.y - eye.y, dz = c.z - eye.z;
+      const d = hidden ? 0 : Math.sqrt(dx * dx + dy * dy + dz * dz) - c.r;
       if (c.kind === 'road') {
         // A far road chunk is drawn as its far twin, where there is one.
         const twin = farRoads?.get(c.chunk);
@@ -509,7 +511,7 @@ export class GameWorld implements WorldRuntime {
   private updateFarCity(eye: THREE.Vector3, R: number): void {
     let shown = 0;
     for (const f of this.farCells ?? []) {
-      const hidden = hiddenByHorizon(eye.x, eye.y, eye.z, f.x, f.y, f.z, f.r, R);
+      const hidden = behindHorizon(eye.x, eye.y, eye.z, f.x, f.y, f.z, f.r, R);
       if (hidden !== f.hidden) {
         f.hidden = hidden;
         if (hidden) f.mesh.layers.disable(0);
@@ -538,7 +540,7 @@ export class GameWorld implements WorldRuntime {
       const along = dx * s.x + dy * s.y + dz * s.z;
       if (along < -CASCADE_ACROSS - sp.radius || along > CASCADE_REACH + sp.radius) continue;
       const ax = dx - s.x * along, ay = dy - s.y * along, az = dz - s.z * along;
-      if (Math.hypot(ax, ay, az) > CASCADE_ACROSS + sp.radius) continue;
+      if (Math.sqrt(ax * ax + ay * ay + az * az) > CASCADE_ACROSS + sp.radius) continue;
       mesh.visible = true;
       n++;
     }

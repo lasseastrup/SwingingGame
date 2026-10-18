@@ -387,7 +387,7 @@ export class PlanetWorld {
 
   /** −1 (deep night) … 0 (sunrise, sunset) … 1 (the sun 30° or more up), at a point. */
   daylightAt(p: Vec3): number {
-    const r = Math.hypot(p.x, p.y, p.z) || 1;
+    const r = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1;
     const s = (p.x * this.sun.x + p.y * this.sun.y + p.z * this.sun.z) / r;
     return Math.max(-1, Math.min(1, 2 * s));
   }
@@ -409,7 +409,8 @@ export class PlanetWorld {
     camera.up.set(pose.up.x, pose.up.y, pose.up.z).normalize();
     camera.lookAt(pose.target.x * k, pose.target.y * k, pose.target.z * k);
     camera.fov = pose.fov;
-    const dist = Math.hypot(pose.position.x, pose.position.y, pose.position.z);
+    const q = pose.position;
+    const dist = Math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z);
     const altitude = Math.max(0, dist - GROUND_RADIUS);
     if (mode === 'street') {
       // 10 cm at the ground (the chase camera can pass close to walls); a little more higher up,
@@ -439,7 +440,7 @@ export class PlanetWorld {
     this.view.setShadowFocus(this.focus);
     // The countryside casts into the cascade only when the cascade can reach it: hills from
     // within about 130 m of the belt's edge, props (beyond the ramp) from a little further out.
-    const lat = Math.asin(Math.min(1, Math.abs(p.y) / (Math.hypot(p.x, p.y, p.z) || 1)));
+    const lat = Math.asin(Math.min(1, Math.abs(p.y) / (Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1)));
     const props = lat > 20 * DEG;
     const terrain = lat > 15 * DEG;
     if (props !== this.propsInCascade) {

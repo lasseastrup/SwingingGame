@@ -186,7 +186,8 @@ export function behindHorizon(ex: number, ey: number, ez: number, cx: number, cy
   // In front of the horizon plane (the plane through the horizon circle, normal to the eye).
   if ((cx * ex + cy * ey + cz * ez) / d + r >= (R * R) / d) return false;
   const wx = cx - ex, wy = cy - ey, wz = cz - ez;
-  const L = Math.hypot(wx, wy, wz);
+  // (Math.hypot allocates in V8; this runs for every patch every frame.)
+  const L = Math.sqrt(wx * wx + wy * wy + wz * wz);
   if (L <= r) return false;
   const cosT = -(wx * ex + wy * ey + wz * ez) / (L * d);
   const theta = Math.acos(Math.max(-1, Math.min(1, cosT)));
