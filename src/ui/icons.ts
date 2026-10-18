@@ -36,6 +36,8 @@ const ICONS = {
   speaker: `<path ${S} d="M4 9.4h3.4L12 5.6v12.8l-4.6-3.8H4z"/><path ${S} d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.7 7.7 0 0 1 0 10.8"/>`,
   mute: `<path ${S} d="M4 9.4h3.4L12 5.6v12.8l-4.6-3.8H4z"/><path ${S} d="M16 9.6l4.8 4.8M20.8 9.6L16 14.4"/>`,
   swing: `<path ${S} d="M4 3.5h7M7.5 3.5l7.2 10.6"/><circle ${S} cx="16.4" cy="16.6" r="3.2"/>`,
+  // An open cartoon glove, fingers up: the action button that sends an arm out (stick controls).
+  grab: `<path ${S} d="M7 12.6V7.4a1.4 1.4 0 0 1 2.8 0V11M9.8 10.6V5.4a1.4 1.4 0 0 1 2.8 0v5.2M12.6 10.6V6a1.4 1.4 0 0 1 2.8 0v5M15.4 11.2V8.6a1.4 1.4 0 0 1 2.8 0v5.8a6.1 6.1 0 0 1-6.1 6.1h-.7a5.9 5.9 0 0 1-4.7-2.3L4.1 14.4a1.4 1.4 0 0 1 2.2-1.8L7 13.6"/>`,
   sparkle: `<path ${F} d="M10 3.5c.5 4 2.6 6.1 6.6 6.6v.8c-4 .5-6.1 2.6-6.6 6.6h-.8c-.5-4-2.6-6.1-6.6-6.6v-.8c4-.5 6.1-2.6 6.6-6.6z"/><path ${F} d="M18.2 13.6c.3 2 1.3 3 3.3 3.3v.6c-2 .3-3 1.3-3.3 3.3h-.6c-.3-2-1.3-3-3.3-3.3v-.6c2-.3 3-1.3 3.3-3.3z"/>`,
   marker: `<circle ${S} cx="12" cy="12" r="7.5"/><circle ${F} cx="12" cy="12" r="2.6"/><path ${S} d="M12 2v3M12 19v3M2 12h3M19 12h3"/>`,
   shake: `<rect ${S} x="6" y="6.5" width="12" height="11" rx="2.4"/><circle ${S} cx="12" cy="12" r="2.4"/><path ${S} d="M2.8 9v6M21.2 9v6"/>`,
