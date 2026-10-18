@@ -46,11 +46,12 @@ second finger on a side that is already held is ignored.
 That is the whole control scheme. It has to steer, so steering falls out of it:
 
 - **A swing carries you forward; holding it turns you.** A line swings you along your path,
-  whichever side its anchor is on, so alternating left and right goes straight. Hold one side a
-  little longer than a swing (about half a second) and you curve that way, keeping your speed; if a
-  wall is in the way, the curve waits for the next opening. Let go when you face where you want to
-  go. (From the owner's first playtest: lines that pulled toward their side made going straight a
-  zig-zag and corners a gamble.)
+  whichever side its anchor is on, and along the street you are in, so alternating left and right
+  follows the street. Hold one side past about two thirds of a second and you take the next street
+  on that side: the swing hangs from over the corner, you swing down into it, round it at the
+  bottom of the arc and up into the new street. Let go when you face down it. Away from the streets
+  you curve that way instead, wherever there is room. (From the owner's first playtest: lines that
+  pulled toward their side made going straight a zig-zag and corners a gamble.)
 - **On the ground or in the air with no anchor in reach**, holding a side turns you toward it
   (120°/s while running, a gentle lean in the air) and a tap on the ground side-steps 45°. You can
   always point yourself somewhere, even in a park with nothing to swing from.
@@ -116,13 +117,23 @@ A line is an anchor point `A` on solid geometry and a length `L`.
 These run on every swing and are what make a beginner's swings look like a superhero's:
 
 - **Straight swings.** A line swings you about its anchor moved sideways over your line of
-  travel: the swing runs along the street, not toward the facade the anchor is on. The line is
-  still drawn to the anchor.
-- **Hold to turn.** Held past `turnDelay` (0.45 s on Standard), a lone line curves the swing toward
-  its side over 0.3 s, on a 10 m circle (wider when fast: the sideways pull stays under 70 m/s²),
-  keeping the speed. The turn takes the tightest circle whose next quarter is clear of walls and
-  waits, running straight, while none is: hold early and you turn at the next opening, round the
-  corner rather than into it. A double swing does not turn.
+  travel: the swing runs along the street, not toward the facade the anchor is on. The pivot is
+  raised so the swing keeps the radius of the line drawn (moved sideways alone, an anchor beside
+  you became a pivot overhead, a short line that whipped you up and over). The line is still
+  drawn to the anchor.
+- **Street steering.** While you swing within 45° of the street you are in, the swing turns to run
+  along it (up to 40°/s) and a little toward its middle: alternating follows the street, round the
+  Ring's bends, and a turn let go a little early or late lines up with the new street. This is the
+  Spider-Man games' swing steering assist, which ships at full strength.
+- **Hold to turn.** Held past `turnDelay` (0.6 s on Standard), a lone line takes the next street on
+  its side within 48 m: the turn steers for a point down the corner (along your line to the
+  crossing, then down the new street's middle), so it comes out in the middle of the new street,
+  facing down it. Until the corner is close the swing is hung from over it (as far ahead as the line
+  and the ground allow), so you swing down into the corner, turn at the bottom of the arc at full
+  speed and swing on up into the new street, ready for a release on the upswing. Off the streets
+  (parks, plazas, the countryside) the turn takes the tightest circle whose next quarter is clear of
+  walls, with room past it, and settles to the bottom of the arc once it is a real turn: you orbit
+  like a tetherball instead of climbing to a stall. A double swing does not turn.
 
 - **Ground clearance.** The length is capped so the bottom of the arc stays above the ground:
   `L ≤ height of A above the ground − clearance` (2.5 m by default). Swings never scrape the
@@ -219,7 +230,8 @@ the debug panel (`?debug`). Starting values:
 | Ground clearance (m) | 4 | 2.5 | 1 |
 | Aim cone half-angle | 50° | 38° | 30° |
 | Air steering (m/s²) | 5 | 3 | 2 |
-| Hold to turn: delay, then ramp (s) | 0.42, 0.3 | 0.45, 0.3 | 0.45, 0.3 |
+| Hold to turn: delay, then ramp (s) | 0.6, 0.3 | 0.6, 0.3 | 0.6, 0.3 |
+| Street steering: rate, snap angle | 60°/s, 45° | 40°/s, 45° | 25°/s, 30° |
 | Head-on wall hit | run up | bounce | bounce |
 
 The values are a starting point. They are tuned with the bot playtests (PLAN.md) and then by hand
@@ -229,22 +241,25 @@ on a phone.
 
 ## 4. Turning, in practice
 
-Turning is holding a side; the city decides where there is room:
+Turning is holding a side; the streets decide where it takes you:
 
-- **Corners.** Coming up to a junction, hold the inside hand about a second before it: you swing
-  straight until the side street opens, then curve into it. Pressed right at the corner, the turn
-  comes too late and you overshoot (a skill to learn).
-- **Tetherball.** Keep holding and you keep turning: round a tree, round a plaza, back the way you
-  came. Let go facing where you want to go.
-- **S-line.** Alternating left and right goes straight down an avenue; holding one side a little
-  longer each time drifts you that way.
+- **Corners.** Coming up to a junction, press the inside hand about a second before it (25–40 m
+  at swinging speed) and hold: the swing hangs from over the corner, carries you down into it and
+  round, and you come out in the middle of the side street facing down it. Let go on the upswing for
+  the boost. Pressed right at the corner, the turn comes too late and you overshoot (a skill to
+  learn).
+- **Holding on** past a corner takes the next street on that side, and so on; away from the
+  streets you keep turning, tetherball fashion, round a tree or a plaza or back the way you came.
+- **Straight on.** Alternating left and right follows the street, round its bends. A hold that
+  ends before the corner, or a turn let go halfway, is lined up with whichever street it is nearer.
 - **No anchors** (park, plaza, shoreline): hold a side to turn, keep running, aim for the next
   building. When the nearest anchors are only beside you, the aim still offers them rather than
   nothing (§5).
 
-Measured with `node tools/bots/corners.mjs` on the real city (a casual rhythm of 0.8 s holds):
-alternating keeps to an avenue in 84% of runs (40% before), straying 9.5 m on average (26 m);
-holding the inside hand 30–40 m before a junction turns into the side street about half the time.
+Measured with `node tools/bots/corners.mjs` on the real city, with holds of 0.6, 0.8 and 1 s:
+alternating keeps to an avenue in 93% of runs (80% before this pass), straying 3.0 m on average
+(10.8 m) at 23.2 m/s along it (15.6 m/s); pressing the inside hand 30–40 m before a junction turns
+cleanly into the side street 73–85% of the time (53–60%), 59% over all press points (41%).
 
 ---
 
@@ -282,7 +297,10 @@ speed from 18 m to 45 m.
   points.
 
 Anchors on the wrong side of the hero (`dot(direction, side) < 0.1`) are never chosen: the left
-hand never fires to the right.
+hand never fires to the right. Nor are anchors more than 2 m behind the hero (low down the ideal line
+rises steeply, and its cone reached corners well behind: a line to one swung the hero back), or
+closer than the hero travels in 0.45 s (6 m at least): a 7 m line at 29 m/s whips the hero up and
+over in half a second and stalls them at the top.
 
 Trees in parks and in the countryside, rock outcrops and the rigging of landmarks are anchors too;
 the ground and other open surfaces are not.
@@ -796,7 +814,8 @@ Targets: menu interactive in under 3 s, playable in under 8 s on an iPhone 12.
 - **Order per step:** input → player state → ropes → assists → collision → flow and scoring →
   camera rig.
 - **It sees the world only through `WorldQuery`:** raycast, sphere collision, ground at a point,
-  water at a point, anchor features near a point.
+  water at a point, anchor features near a point, and the street near a point (its direction, how
+  far off its middle, its width), for street steering and turns.
 - **What it outputs:** a snapshot every step, for the character, camera and HUD, and a list of
   events (line fired, attached, released with its quality, landed, collected and so on) for audio,
   effects and UI.
@@ -807,7 +826,8 @@ Targets: menu interactive in under 3 s, playable in under 8 s on an iPhone 12.
 - **Static colliders:** a three-mesh-bvh BVH over building massings and their skirts, landmark
   colliders, and the terrain outside the city.
 - **Analytic surfaces:** the city ground (a sphere) and the sea (the ocean shell).
-- **Anchor features** live in a spatial hash.
+- **Anchor features** live in a spatial hash; the **street lines** (the layout's centrelines and
+  widths) in a grid of segments (src/world/streets.ts).
 - **Budgets:**
   - anchor search: at most 0.5 ms per hand per update;
   - player collision: at most 0.3 ms per step.

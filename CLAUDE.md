@@ -35,7 +35,7 @@ Read tool.
 | Path | What | Owner |
 | --- | --- | --- |
 | `src/contracts/` | shared types between workstreams | orchestrator |
-| `src/world/chart.ts`, `src/world/site.ts`, `src/world/placeholder.ts` | city map, city outline, stand-in world | orchestrator |
+| `src/world/chart.ts`, `src/world/site.ts`, `src/world/streets.ts`, `src/world/placeholder.ts` | city map, city outline, street query, stand-in world | orchestrator |
 | `src/input/` | touch zones, mouse, keys → `InputFrame` | orchestrator, then G |
 | `src/sandbox/` | `?scene=` router, `SandboxContext`, `scenes/<name>.ts` | each workstream its own scene |
 | `src/render/` | lit material factory, renderer, quality | A |

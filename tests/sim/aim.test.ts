@@ -163,3 +163,40 @@ describe('aim assist: trees', () => {
     expect(target.objectId).toBe(anchors[0].objectId);
   });
 });
+
+describe('aim assist: lines a fast swing can use', () => {
+  const single = (anchor: THREE.Vector3, normal: THREE.Vector3) =>
+    new StaticWorldQuery({ colliders: [], anchors: [{ position: anchor, normal, kind: 'roofCorner', objectId: 1 }], ground: sphereGround(GROUND_RADIUS), groundSphereRadius: GROUND_RADIUS });
+
+  it('never offers an anchor behind the hero, however steep the ideal line is low down', () => {
+    // Low over the street, the ideal line rises at 65° and its cone took in high corners well
+    // behind the hero; a line to one swung the hero back the way they came.
+    const p = at(0, 4, 0);
+    const { east, south, up } = axes(0, 0);
+    const behind = p.clone().addScaledVector(east, -8).addScaledVector(south, -15).addScaledVector(up, 40);
+    const aim = new AimAssist(single(behind, south.clone()), tuningFor('standard'));
+    const target = newPlayerSnapshot().targetLeft;
+    aim.update('left', state(p, east.clone().multiplyScalar(22), east.clone(), 4), target);
+    expect(target.valid).toBe(false);
+    // The same corner as far ahead is fine.
+    const ahead = p.clone().addScaledVector(east, 20).addScaledVector(south, -15).addScaledVector(up, 40);
+    const aim2 = new AimAssist(single(ahead, south.clone()), tuningFor('standard'));
+    aim2.update('left', state(p, east.clone().multiplyScalar(22), east.clone(), 4), target);
+    expect(target.valid).toBe(true);
+  });
+
+  it('does not offer an anchor a fast hero reaches in a fraction of a second', () => {
+    // 10 m away: a line that short at 29 m/s whips the hero up and over in half a second.
+    const p = at(0, 20, 0);
+    const { east, south, up } = axes(0, 0);
+    const near = p.clone().addScaledVector(east, 4).addScaledVector(south, -6).addScaledVector(up, 7);
+    const tuning = tuningFor('standard');
+    const aim = new AimAssist(single(near, south.clone()), tuning);
+    const target = newPlayerSnapshot().targetLeft;
+    aim.update('left', state(p, east.clone().multiplyScalar(29), east.clone(), 20), target);
+    expect(target.valid).toBe(false);
+    aim.update('left', state(p, east.clone().multiplyScalar(8), east.clone(), 20), target);
+    expect(target.valid).toBe(true);
+    expect(near.distanceTo(p)).toBeLessThan(29 * tuning.aimMinTime);
+  });
+});

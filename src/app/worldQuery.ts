@@ -6,8 +6,10 @@
  */
 import type * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
+import type { StreetLine } from '../contracts/city';
 import type { AnchorFeature } from '../contracts/world';
 import { GROUND_RADIUS } from '../world/chart';
+import { StreetIndex } from '../world/streets';
 import type { BVHRequest, BVHResponse } from '../world/physics/bvhWorker';
 import { StaticWorldQuery, cityGroundRay, colliderBVH, mergeColliders, type ColliderBVHData, type GroundFunction, type StaticWorldOptions } from '../world/physics/staticWorld';
 
@@ -22,6 +24,8 @@ export interface WorldParts {
     /** Whether a unit direction is inside the city's outline, on the analytic city ground. */
     inCity: (dx: number, dy: number, dz: number) => boolean;
   };
+  /** The layout's street lines, for the swing's street steering (`WorldQuery.streetAt`). */
+  streets: readonly StreetLine[];
 }
 
 export function buildWorldQuery(parts: WorldParts): StaticWorldQuery {
@@ -59,6 +63,7 @@ function queryOptions(parts: WorldParts): StaticWorldOptions {
     // terrain beyond the city is among the colliders.
     groundSphereRadius: 0,
     groundRay: cityGroundRay(GROUND_RADIUS, parts.planet.inCity, parts.planet.seaRadiusMetres),
+    streets: new StreetIndex(parts.streets),
   };
 }
 

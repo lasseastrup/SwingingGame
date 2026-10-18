@@ -47,7 +47,7 @@ const FEATURE_REUSE = 3;
 const MAX_CANDIDATES = AIM_RAYS + MAX_FEATURES + 1;
 /** Rays leave from the shoulders, not the centre of mass. */
 const SHOULDER = 0.5;
-/** Closer than this a line is pointless: a swing needs room (m). */
+/** Closer than this a line is pointless: a swing needs room (m). Further when fast (aimMinTime). */
 const MIN_ANCHOR_DISTANCE = 6;
 /** A feature counts as visible if the ray to it stops no more than this short of it (m). */
 const SIGHT_TOLERANCE = 0.75;
@@ -82,6 +82,8 @@ const W_HUG = 0.6;
  */
 const W_PAIR = 0.5;
 const PAIR_TOLERANCE = 15;
+/** Anchors further behind the hero than this, along its travel, are never offered (m). */
+const BEHIND = -2;
 /** The second, wider look when nothing in the cone will do (× the cone). */
 const WIDE_CONE = 1.8;
 /** Golden angle: spreads the fan's rays evenly over the cone (a Vogel spiral). */
@@ -131,6 +133,7 @@ export class AimAssist {
   private readonly tmp = v3();
   private cone = 0;
   private idealDistance = 0;
+  private minDistance = 0;
   private heroHeightRef = 0;
   private readonly heroPos = v3();
   private readonly up = v3();
@@ -184,6 +187,7 @@ export class AimAssist {
     const alpha = lerp(T.aimSideFast, T.aimSideSlow, slow) * DEG;
     const beta = lerp(T.aimElevationFast, T.aimElevationSlow, Math.max(slow, low)) * DEG;
     this.idealDistance = lerp(T.aimDistMin, T.aimDistMax, clamp(speed / T.aimDistSpeed, 0, 1));
+    this.minDistance = Math.max(MIN_ANCHOR_DISTANCE, speed * T.aimMinTime);
     const ca = Math.cos(alpha), sa = Math.sin(alpha), cb = Math.cos(beta), sb = Math.sin(beta);
     set(
       this.ideal,
@@ -249,8 +253,6 @@ export class AimAssist {
       this.cone = Math.min(T.aimCone * WIDE_CONE, 80) * DEG;
       for (let i = 0; i < n; i++) {
         const a = this.features[i];
-        // Beside or ahead only: a line to an anchor behind would swing the hero back.
-        if ((a.position.x - o.x) * f.x + (a.position.y - o.y) * f.y + (a.position.z - o.z) * f.z < -2) continue;
         this.consider(a.position, a.normal, a.kind, a.objectId, true, false);
       }
     }
@@ -288,10 +290,13 @@ export class AimAssist {
     const o = this.origin;
     const dx = point.x - o.x, dy = point.y - o.y, dz = point.z - o.z;
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (d < MIN_ANCHOR_DISTANCE || d > T.aimRange) return;
+    if (d < this.minDistance || d > T.aimRange) return;
     const ix = dx / d, iy = dy / d, iz = dz / d;
     // Never the wrong side: the left hand never fires to the right (§5).
     if (ix * this.side.x + iy * this.side.y + iz * this.side.z < T.aimWrongSide) return;
+    // Never behind: a line to an anchor behind swings the hero back the way they came. (Low down the
+    // ideal line rises steeply, and the cone round it reached high corners well behind the hero.)
+    if (dx * this.forward.x + dy * this.forward.y + dz * this.forward.z < BEHIND) return;
     // At least a little above the hero: a line from above everything finds nothing (§5).
     const h = point.x * this.up.x + point.y * this.up.y + point.z * this.up.z - this.heroHeightRef;
     if (h < T.aimMinHeight) return;

@@ -21,7 +21,7 @@
 import * as THREE from 'three';
 import { INTERSECTED, MeshBVH, NOT_INTERSECTED } from 'three-mesh-bvh';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
-import type { AnchorFeature, GroundSample, RayHit, SphereContact, SurfaceKind, Vec3, WorldQuery } from '../../contracts/world';
+import type { AnchorFeature, GroundSample, RayHit, SphereContact, StreetSample, SurfaceKind, Vec3, WorldQuery } from '../../contracts/world';
 
 export const SURFACE_KINDS: readonly SurfaceKind[] = ['ground', 'roof', 'wall', 'terrain', 'water', 'tree', 'prop'];
 /** A `surface` value meaning "roof if it faces up, wall otherwise". */
@@ -54,6 +54,8 @@ export interface StaticWorldOptions {
    * `colliders` is then not read.
    */
   prebuilt?: { geometry: THREE.BufferGeometry | null; bvh: MeshBVH | null };
+  /** The street plan, for `streetAt` (a `StreetIndex` from world/streets.ts); none: no streets. */
+  streets?: { streetAt(p: Vec3, along: Vec3, out: StreetSample): boolean } | null;
 }
 
 /** A collider BVH as plain buffers, as a worker hands it back: the reordered index and the nodes. */
@@ -82,6 +84,7 @@ export class StaticWorldQuery implements WorldQuery {
   private readonly anchors: AnchorHash;
   private readonly ground: GroundFunction;
   private readonly groundRay: GroundRayFunction | null;
+  private readonly streets: StaticWorldOptions['streets'];
 
   private readonly ray = new THREE.Ray();
   private readonly sphere = new THREE.Sphere();
@@ -124,6 +127,7 @@ export class StaticWorldQuery implements WorldQuery {
     this.anchors = new AnchorHash(o.anchors, 32);
     this.ground = o.ground;
     this.groundRay = o.groundRay ?? (o.groundSphereRadius > 0 ? sphereGroundRay(o.groundSphereRadius) : null);
+    this.streets = o.streets ?? null;
     // The direct walk reads three-mesh-bvh's node layout (0.9: 32 bytes a node, the root at 0) and
     // a plain position array; anything else takes the shapecast path.
     const roots = (this.bvh as unknown as { _roots?: ArrayBuffer[] } | null)?._roots;
@@ -237,6 +241,10 @@ export class StaticWorldQuery implements WorldQuery {
 
   anchorFeaturesNear(center: Vec3, radius: number, out: AnchorFeature[]): number {
     return this.anchors.near(center, radius, out);
+  }
+
+  streetAt(p: Vec3, along: Vec3, out: StreetSample): boolean {
+    return this.streets ? this.streets.streetAt(p, along, out) : false;
   }
 
   private surfaceAt(vertex: number, normal: Vec3, at: Vec3): SurfaceKind {

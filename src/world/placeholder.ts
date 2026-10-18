@@ -14,6 +14,7 @@ import { Rng, mixSeed } from '../core/rng';
 import { createLitMaterial } from '../render/litMaterial';
 import { CHART_K, CITY_CENTRE, CITY_EAST, CITY_SOUTH, GROUND_RADIUS, chartToLocal, chartToTangent, placementMatrix, sagitta } from './chart';
 import { StaticWorldQuery, sphereGround } from './physics/staticWorld';
+import { StreetIndex } from './streets';
 
 // ---------------------------------------------------------------------------------------------
 // The stand-in layout
@@ -210,7 +211,7 @@ export function buildPlaceholderWorld(seed = 1): PlaceholderWorld {
   return {
     group,
     // The query builds its BVH over a copy of the boxes, so the drawn geometry's index stays as made.
-    query: new StaticWorldQuery({ colliders: [geometry.clone()], anchors, ground: sphereGround(GROUND_RADIUS), groundSphereRadius: GROUND_RADIUS }),
+    query: new StaticWorldQuery({ colliders: [geometry.clone()], anchors, ground: sphereGround(GROUND_RADIUS), groundSphereRadius: GROUND_RADIUS, streets: new StreetIndex(layout.streets) }),
     layout,
     spawn: { position: spawnLocal, heading },
     stats: { buildings: boxes.length, triangles: geometry.index!.count / 3, anchors: anchors.length },

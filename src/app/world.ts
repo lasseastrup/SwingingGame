@@ -326,6 +326,7 @@ export class GameWorld implements WorldRuntime {
         seaRadiusMetres: this.planet.scale.seaRadiusMetres,
         inCity: this.inCity,
       },
+      streets: layout.streets,
     });
     if (this.disposed) throw new Error('world disposed');
     t.bvh = performance.now() - b0;
