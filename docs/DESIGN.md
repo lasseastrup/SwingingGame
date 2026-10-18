@@ -588,43 +588,46 @@ sunset, then night on the far side of the planet.
 
 ---
 
-## 10. Character: procedural animation
+## 10. Character: the car with arms
 
-There are no animation clips. The hero's pose is computed every frame from the simulation's state,
-so whatever the physics does, the body follows.
+There are no animation clips. The car's pose is computed every frame from the simulation's state,
+so whatever the physics does, the car follows. (The first hero was a stylised person in a suit and
+scarf; its code is still in `src/character/` but nothing uses it.)
 
-**Model.** A stylised hero, about 1.8 m, built in code from rounded primitives: capsule limbs,
-a sculpted torso, a head with goggles, hands and feet, plus a scarf. Parts are rigid and parented to
-a skeleton of plain transforms (pelvis, two spine joints, neck, head, shoulders, elbows, wrists,
-hips, knees, ankles); joint spheres hide the seams. The look is a vinyl toy, which suits the planet.
-The suit is an original design (coral and teal, with a long scarf), readable against any district.
+**Model.** A chunky cartoon car like a Mini, about 2.6 m long, 1.5 m wide and 1.4 m to the roof,
+built in code from rounded boxes: an orange two-tone body, teal windows, a cream roof slab that
+overhangs a little, orange mirrors, maroon bumpers, sills and arch lips, black tyres with teal-grey
+hubs. The front is a face: the headlights are big cream eyes, the maroon grille an open mouth with
+cream teeth, and a bump on top of it the nose. Black rubber-hose arms in white gloves come out of
+the side windows; each cuff carries its hand's colour (cyan left, magenta right), as the anchor
+markers and the HUD do.
 
-**Pose layers**, blended by state and speed:
+**Pose**, by state:
 
-| State | Body | Arms | Legs |
-| --- | --- | --- | --- |
-| Swinging | long axis along the line, lagging it slightly | line hand grips the line (two-bone IK to a point on it); free arm out for balance | tucked on the upswing, extended at the top, trailing at the bottom: driven by swing angle θ |
-| Double swing / slingshot | centred between the two lines | both hands on lines | together, knees bent, then straight on launch |
-| Zip | stretched toward the anchor | line arm forward, other back | trailing |
-| Falling slow | upright, arms out | flailing (phase noise) | bicycling |
-| Diving | belly down along velocity | arms swept back | straight together |
-| Running | leaning with acceleration | counter-swing to legs | procedural gait: stride length and cadence from speed, foot IK onto the ground |
-| Wall-run | feet on the wall, body perpendicular to it | arms pumping | gait on the wall plane |
-| Landing / roll | crouch absorbs impact by depth; roll is a full tuck rotation | | |
-| Perched | crouched on the edge, one hand down | | |
+| State | The car |
+| --- | --- |
+| Driving | tyres on the road; the wheels spin with the distance and the front ones steer; the body rolls out of turns, squats and dives with the throttle and bobs on its suspension |
+| Drifting | the nose turned into the turn against the travel, rolled further; sparks from the rear wheels (§14) |
+| Hop, landing | the suspension extends, then squashes and bounces by the impact; a hard landing is a barrel roll |
+| Swinging | hangs from its arm, rolled about 78% of the way so that window faces the anchor, nose along the travel; on two arms the roof turns to the anchors |
+| Zip | nose to the anchor, stretched along the travel |
+| Falling, diving | the nose follows the travel; nose down in a dive |
+| Wall-run | drives along the wall, its tyres on it |
+| Perched | sat on the roof edge |
+| Head-on crash | crumples and bounces, the eyes go dizzy |
+| On water | skims across it with spray |
 
-**Anticipation.** The hand that will fire reaches toward its marked anchor a little before the press
-completes; the line leaves from that hand. Releasing at speed throws in a **flip** (forward when
-released rising steeply, a corkscrew when released out of a hard turn), timed to land upright before
-the next line.
+**The arms.** At rest they lean on the doors and flap in the wind with speed, and wave in the air.
+When a line fires, its arm stretches after the line's tip, super long, thinning as it goes (never
+thinner than a few pixels, so it reads at 100 m), and the glove closes into a fist on the anchor.
+Slack it sags and wobbles; taut it is straight. Let go, it snaps back into the window in under half
+a second, overshooting and wobbling. A press that finds nothing is a quick punch out and back. A
+perfect release throws a corkscrew, or a front flip when it sends the car up steeply.
 
-**Secondary motion.** Joints follow their targets through critically damped springs (8–15 Hz), so
-the body overshoots and settles instead of snapping. The head looks along the travel direction,
-then at the next anchor. The scarf is a verlet chain of about ten links blown by the airflow: it is
-the clearest speed indicator on screen.
-
-**The line** is a thin glowing ribbon from the hand to the anchor that shoots out in about 0.1 s,
-sags and wobbles when slack, and pulls straight when taut, with a small splat where it lands.
+**Face and springs.** The pupils look along the travel or at the offered anchor, the eyes blink,
+and the mouth opens wider with speed, boosts and falls; at night the eyes are lit headlights. The
+body follows its targets through springs, stiff on the ground and loose in the air, so it
+overshoots and settles instead of snapping.
 
 ---
 
@@ -779,7 +782,10 @@ Effects, all scaled by the reduce-motion setting:
 - **Trail** behind the hero at flow level 2+.
 - **Release ring**: a brief ring of light on a perfect release.
 - **Wind streaks** and drifting particles that show airflow.
-- **Dust** on landings and wall-runs, **spray** on water.
+- **Dust** on landings and wall-runs, **spray** on water, **dirt** thrown up off grass.
+- **Drift sparks** from the rear wheels, white-gold, then blue, orange and purple as the drift
+  charges (§3.10), with a burst at each new colour, and **tyre smoke** while it slides.
+- **Boost flames** from the exhaust while a mini-turbo lasts, with a burst and a ring as it fires.
 - **Sparks** glow and bob; **rings** are glowing hoops with an arrow to the next one.
 
 Time of day is a setting (Morning, Day, Golden hour, Night); golden hour is the default because the
