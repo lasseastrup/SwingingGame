@@ -17,7 +17,7 @@
  * so `node tools/shoot.mjs game` works): `ready` once the menu is up, `playable` once Play can dive.
  */
 import * as THREE from 'three';
-import type { GameEvent, Hand, Settings } from '../contracts/game';
+import type { ControlScheme, GameEvent, Hand, Settings } from '../contracts/game';
 import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
 import { InputController } from '../input';
 import type { GameQuality } from '../render/quality';
@@ -93,6 +93,8 @@ export class GameApp {
   private content: CityContent | null = null;
   private freeSwing: FreeSwingMode | null = null;
   mode: Mode | null = null;
+  /** The controls in play: Free Swing's setting, two hands in a challenge (`updateControls`). */
+  private controls: ControlScheme = 'hands';
   private modesView: ModesView | null = null;
   private readonly modeEvents: GameEvent[] = [];
   /** A cut in progress: when the screen is dark, and what to do then. */
@@ -297,6 +299,7 @@ export class GameApp {
     this.modesView?.dispose();
     this.modesView = null;
     this.mode = this.freeSwing = null;
+    this.updateControls();
     this.content = null;
     this.ui.challenges.set([]);
     old?.dispose();
@@ -357,7 +360,8 @@ export class GameApp {
         this.showPlayViews(true);
         if (this.ui.screen !== 'play') this.ui.show('play');
         audio?.setScene(this.mode instanceof ChallengeMode ? 'challenge' : 'play');
-        if (from === 'dive' && !this.settings.tutorialDone && this.sim && this.mode instanceof FreeSwingMode) {
+        // The tutorial teaches the two hands: with the stick there is nothing of it to do.
+        if (from === 'dive' && !this.settings.tutorialDone && this.sim && this.mode instanceof FreeSwingMode && this.controls === 'hands') {
           const sim = this.sim;
           this.ui.tutorial.start(standardTutorial({ snapshot: () => sim.current, held: (h) => this.input.isDown(h) }));
         }
@@ -411,6 +415,7 @@ export class GameApp {
   /** Run `mode`: its view and its start (the hero is put there). */
   private setMode(mode: Mode): void {
     this.mode = mode;
+    this.updateControls();
     this.modesView?.setMode(mode);
     this.hudInfo.mode = mode.status.mode;
     const start = mode.start();
@@ -478,6 +483,7 @@ export class GameApp {
     if (running) {
       this.mode = this.freeSwing;
       this.modesView?.setMode(this.freeSwing);
+      this.updateControls();
     }
   }
 
@@ -487,8 +493,22 @@ export class GameApp {
     if (this.modesView) this.modesView.root.visible = on;
   }
 
+  /**
+   * The controls in play (DESIGN §2.4): Free Swing takes the setting, the stick or two hands; a
+   * challenge, whose courses, medal times and tutorial are made for them, always two hands. The
+   * input, the simulation and the HUD all switch together.
+   */
+  private updateControls(): void {
+    const c: ControlScheme = this.mode !== null && this.mode === this.freeSwing && this.settings.controls === 'stick' ? 'stick' : 'hands';
+    this.controls = c;
+    this.input.setScheme(c);
+    this.sim?.setControls(c);
+    this.ui.hud.setControls(c);
+  }
+
   private applySettings(s: Settings): void {
     this.settings = s;
+    this.updateControls();
     if (s.quality !== this.quality.level) {
       if (this.quality.set(s.quality)) this.world?.setQuality(this.quality.quality);
       this.applyPixelRatio();
@@ -565,6 +585,7 @@ export class GameApp {
         this.pause();
       } else {
         for (const e of input.events) if (e.kind === 'press') this.ui.hud.press(e.hand);
+        if (this.controls === 'stick') this.ui.hud.setStick(this.input.stickView, input.action.down);
         sim.advance(input, dt, now);
         this.dispatch(sim.events);
         this.runMode(sim, dt);
@@ -804,6 +825,10 @@ export class GameApp {
     h.quit = () => this.quit();
     h.press = (hand: Hand) => this.input.press(hand);
     h.release = (hand: Hand) => this.input.release(hand);
+    /** The stick scheme from the harness: the action button, the stick (x right, y up, 0..1), and which controls are in play. */
+    h.action = (down: boolean) => (down ? this.input.pressAction() : this.input.releaseAction());
+    h.stick = (x: number, y: number) => this.input.holdStick(x, y);
+    h.controls = () => this.controls;
     h.snapshot = () => (this.sim ? structuredClone(this.sim.current) : null);
     h.gameTime = () => this.sim?.time ?? 0;
     h.challenge = (id: string) => this.startChallenge(id);

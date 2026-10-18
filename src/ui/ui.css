@@ -1809,6 +1809,156 @@
   }
 }
 
+/*
+ * The stick scheme (DESIGN §2.4): the stick bottom left, under the thumb while it is held, and the
+ * action button bottom right. The hands' indicators are hidden then, and the stick and the button in
+ * the hands scheme.
+ */
+
+.ps-hud[data-controls='stick'] .ps-hand,
+.ps-hud:not([data-controls='stick']) .ps-stick,
+.ps-hud:not([data-controls='stick']) .ps-action {
+  display: none;
+}
+
+.ps-stick {
+  position: absolute;
+  left: calc(var(--sa-l) + 18px);
+  bottom: calc(var(--sa-b) + 14px);
+  width: 112px;
+  height: 112px;
+  pointer-events: none;
+}
+
+/* Held, it is centred on where the thumb landed (its transform, set from the input). */
+.ps-stick.is-active {
+  left: -56px;
+  top: -56px;
+  bottom: auto;
+}
+
+.ps-stick__base {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(6, 10, 26, 0.18), rgba(6, 10, 26, 0.42));
+  box-shadow:
+    inset 0 0 0 2px rgba(63, 226, 255, 0.55),
+    0 0 18px rgba(63, 226, 255, 0.18);
+  opacity: 0.55;
+  transition: opacity 140ms;
+}
+
+.ps-stick__knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  background: var(--left);
+  box-shadow:
+    0 0 0 3px rgba(255, 255, 255, 0.25),
+    0 0 16px var(--left-glow);
+  opacity: 0.55;
+  transition: opacity 140ms;
+}
+
+.ps-stick.is-active .ps-stick__base,
+.ps-stick.is-active .ps-stick__knob {
+  opacity: 1;
+}
+
+.ps-action {
+  --c: var(--right);
+  position: absolute;
+  right: calc(var(--sa-r) + 20px);
+  bottom: calc(var(--sa-b) + 18px);
+  width: 86px;
+  height: 86px;
+  pointer-events: none;
+}
+
+.ps-action__glow {
+  position: absolute;
+  inset: -16px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--right-glow), rgba(0, 0, 0, 0));
+  opacity: 0;
+  transition: opacity 160ms;
+}
+
+.ps-action__shape {
+  position: absolute;
+  inset: 6px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: rgba(6, 10, 26, 0.45);
+  box-shadow: inset 0 0 0 3px var(--c);
+  opacity: 0.5;
+  transition:
+    opacity 160ms,
+    transform 120ms var(--ease-spring);
+}
+
+.ps-action__fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--c);
+  opacity: 0;
+  transform: scale(0.35);
+  transition:
+    opacity 110ms,
+    transform 170ms var(--ease-spring);
+}
+
+.ps-action__glyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--c);
+  opacity: 0.6;
+  transition:
+    color 140ms,
+    opacity 140ms;
+}
+
+.ps-action__glyph .ps-icon {
+  width: 34px;
+  height: 34px;
+}
+
+.ps-action.is-anchor .ps-action__glow {
+  opacity: 0.9;
+}
+
+.ps-action.is-anchor .ps-action__shape,
+.ps-action.is-anchor .ps-action__glyph {
+  opacity: 1;
+}
+
+.ps-action.is-anchor .ps-action__glyph {
+  color: #fff;
+}
+
+.ps-action.is-held .ps-action__shape {
+  opacity: 1;
+  transform: scale(0.9);
+}
+
+.ps-action.is-line .ps-action__fill {
+  opacity: 1;
+  transform: none;
+}
+
+.ps-action.is-line .ps-action__glyph {
+  color: var(--ink-900);
+  opacity: 1;
+}
+
 /* The off-screen arrow toward the next ring. */
 
 .ps-arrow {

@@ -31,6 +31,8 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
   if (q && QUALITIES.includes(q)) overrides.quality = q;
   const tod = params.get('tod') as TimeOfDay | null;
   if (tod && TIMES.includes(tod)) overrides.timeOfDay = tod;
+  const controls = params.get('controls');
+  if (controls === 'stick' || controls === 'hands') overrides.controls = controls;
 
   const app = new GameApp(container, {
     seed,

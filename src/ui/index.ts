@@ -3,10 +3,10 @@
  * prompt, as plain DOM and CSS over the canvas. It receives data and emits callbacks; it knows
  * nothing about the simulation or the renderer. See README.md in this directory for the API.
  */
-import type { GameEvent, Hand, PlayerSnapshot, Progress, Settings } from '../contracts/game';
+import type { ControlScheme, GameEvent, Hand, PlayerSnapshot, Progress, Settings } from '../contracts/game';
 import css from './ui.css?inline';
 import { h } from './dom';
-import { Hud } from './hud';
+import { Hud, type HudStick } from './hud';
 import { Dialog, Loader, RotateCard, Toast } from './overlays';
 import { isChallengeUnlocked, medalCounts, nextChallenge, recordChallengeResult } from './progress';
 import { applyInsets, insetsFromSearch, measureInsets, type Insets } from './safeArea';
@@ -25,6 +25,7 @@ import type { ChallengeDescriptor, HudInfo, ResultsData, ScreenName, UICallbacks
 
 export * from './types';
 export { isUiTarget, UI_ATTR, UI_SELECTOR } from './target';
+export type { HudStick } from './hud';
 export { Preferences, MemoryStore, browserStore, loadSettings, saveSettings, loadProgress, saveProgress, newProgress, STORAGE_KEYS } from './storage';
 export type { KeyValueStore } from './storage';
 export { formatTime, formatTimeShort, formatKmh, kmh, formatDistance, parseSeed, randomSeed } from './format';
@@ -60,6 +61,10 @@ export interface UI {
     onEvent(e: GameEvent): void;
     /** Flash a hand straight from raw input (optional; events flash it too). */
     press(hand: Hand): void;
+    /** Two hands' indicators, or the stick and the action button (DESIGN §2.4). */
+    setControls(c: ControlScheme): void;
+    /** The stick scheme, every frame: the stick as the input layer has it, and the action button. */
+    setStick(stick: HudStick, actionHeld: boolean): void;
     readonly visible: boolean;
   };
   readonly pause: { open(o?: PauseOptions): void };
@@ -255,6 +260,8 @@ class UIShell implements UI {
       update: (s, info) => hud.update(s, info),
       onEvent: (e) => hud.onEvent(e),
       press: (hand) => hud.press(hand),
+      setControls: (c) => hud.setControls(c),
+      setStick: (stick, held) => hud.setStick(stick, held),
       get visible() {
         return hud.isVisible;
       },

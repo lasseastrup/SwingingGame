@@ -3,7 +3,7 @@
  * replay tutorial and reset progress. Every control is at least 44 pt tall, and a whole row is the
  * touch target for a switch.
  */
-import type { AssistLevel, QualityLevel, Settings, TimeOfDay } from '../../contracts/game';
+import type { AssistLevel, ControlScheme, QualityLevel, Settings, TimeOfDay } from '../../contracts/game';
 import { blocking, button, h, text } from '../dom';
 import { formatPercent } from '../format';
 import { icon, type IconName } from '../icons';
@@ -38,7 +38,12 @@ const TIME_OPTIONS: readonly Option<TimeOfDay>[] = [
   { value: 'night', label: 'Night', icon: 'moon', note: 'Night where you start: the windows and street lamps are lit.' },
 ];
 
-type SegKey = 'assist' | 'quality' | 'timeOfDay';
+const CONTROL_OPTIONS: readonly Option<ControlScheme>[] = [
+  { value: 'stick', label: 'Stick', note: 'Free Swing: a stick on the left to run and steer, a button on the right to jump and swing. Challenges keep two hands.' },
+  { value: 'hands', label: 'Two hands', note: 'Each side of the screen fires that hand’s line: hold to swing, hold longer to turn.' },
+];
+
+type SegKey = 'assist' | 'quality' | 'timeOfDay' | 'controls';
 type ToggleKey = 'anchorMarkers' | 'cameraShake' | 'reduceMotion';
 type SliderKey = 'musicVolume' | 'sfxVolume';
 
@@ -64,6 +69,7 @@ export class SettingsScreen {
       this.slider('musicVolume', 'Music', 'music'),
       this.slider('sfxVolume', 'Effects', 'speaker'),
     );
+    const controls = card('Controls', this.segment('controls', 'Controls', CONTROL_OPTIONS, true));
     const assist = card('Swing Assist', this.segment('assist', 'Swing Assist', ASSIST_OPTIONS, true));
     const time = card('Time of day', this.segment('timeOfDay', 'Time of day', TIME_OPTIONS, true, true));
     const quality = card('Graphics', this.segment('quality', 'Graphics quality', QUALITY_OPTIONS, true));
@@ -84,7 +90,7 @@ export class SettingsScreen {
       h(
         'div',
         { class: 'ps-settings ps-enter' },
-        h('div', { class: 'ps-settings__col' }, sound, assist, time),
+        h('div', { class: 'ps-settings__col' }, controls, sound, assist, time),
         h(
           'div',
           { class: 'ps-settings__col' },

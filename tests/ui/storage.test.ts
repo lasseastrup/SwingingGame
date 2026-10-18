@@ -88,6 +88,13 @@ describe('settings persistence', () => {
     expect(saveSettings(null, { ...DEFAULT_SETTINGS })).toBe(false);
   });
 
+  it('keeps the controls chosen, and falls back to the stick for anything else', () => {
+    expect(sanitizeSettings({ controls: 'hands' }).controls).toBe('hands');
+    expect(sanitizeSettings({ controls: 'stick' }).controls).toBe('stick');
+    expect(sanitizeSettings({ controls: 'joystick' }).controls).toBe('stick');
+    expect(sanitizeSettings({}).controls).toBe(DEFAULT_SETTINGS.controls);
+  });
+
   it('sanitizes anything at all', () => {
     for (const v of [undefined, null, 3, 'x', [], [1, 2], { musicVolume: Number.NaN }]) {
       const s = sanitizeSettings(v);
