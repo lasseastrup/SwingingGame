@@ -32,15 +32,15 @@ const QUALITY_OPTIONS: readonly Option<QualityLevel>[] = [
 ];
 
 const TIME_OPTIONS: readonly Option<TimeOfDay>[] = [
-  { value: 'morning', label: 'Morning', icon: 'sunrise', note: 'Sunrise where you start. Swing round the planet for the rest of the day.' },
-  { value: 'day', label: 'Day', icon: 'sun', note: 'Midday where you start. Swing round the planet for the rest of the day.' },
+  { value: 'morning', label: 'Morning', icon: 'sunrise', note: 'Sunrise where you start. Drive round the planet for the rest of the day.' },
+  { value: 'day', label: 'Day', icon: 'sun', note: 'Midday where you start. Drive round the planet for the rest of the day.' },
   { value: 'golden', label: 'Golden', icon: 'sunset', note: 'Golden hour where you start: the city looks its best.' },
   { value: 'night', label: 'Night', icon: 'moon', note: 'Night where you start: the windows and street lamps are lit.' },
 ];
 
 const CONTROL_OPTIONS: readonly Option<ControlScheme>[] = [
-  { value: 'stick', label: 'Stick', note: 'Free Swing: a stick on the left to run and steer, a button on the right to jump and swing. Challenges keep two hands.' },
-  { value: 'hands', label: 'Two hands', note: 'Each side of the screen fires that hand’s line: hold to swing, hold longer to turn.' },
+  { value: 'stick', label: 'Stick', note: 'Free roam: a stick on the left to drive and drift, a button on the right to hop and grab with an arm. Challenges keep two hands.' },
+  { value: 'hands', label: 'Two hands', note: 'Each side of the screen shoots out that side’s arm: hold to swing, hold longer to turn.' },
 ];
 
 type SegKey = 'assist' | 'quality' | 'timeOfDay' | 'controls';

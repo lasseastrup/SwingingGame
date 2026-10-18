@@ -145,7 +145,7 @@ class StickControls {
       { class: 'ps-action', 'aria-hidden': 'true' },
       h('div', { class: 'ps-action__glow' }),
       h('div', { class: 'ps-action__shape' }, h('div', { class: 'ps-action__fill' })),
-      h('div', { class: 'ps-action__glyph' }, icon('swing')),
+      h('div', { class: 'ps-action__glyph' }, icon('grab')),
     );
   }
 
