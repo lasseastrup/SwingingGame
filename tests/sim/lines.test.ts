@@ -150,4 +150,43 @@ describe('energy (DESIGN §15.9)', () => {
     expect(r.rises).toBe(0);
     expect(r.lost).toBeGreaterThan(0);
   });
+
+  /** Swing energy (measured from the bottom of the arc) kept after `seconds`, drag off too. */
+  function kept(seconds: number, speed: number): number {
+    const { player, targets, tuning } = makePlayer(openWorld(), {
+      pump: 0,
+      attachCarry: 0,
+      pivotShift: 0,
+      releaseBoost: 0,
+      catchMinSpeed: 1e9,
+      airSteer: 0,
+      terminalSpeed: 1e12,
+    });
+    const { east } = axes(0, 0);
+    player.spawn(at(0, 40, 0), east);
+    player.standing = false;
+    setVelocity(player, east.clone().multiplyScalar(speed));
+    targets.set('right', at(20, 70, 6));
+    player.press('right', 0);
+    let first = NaN;
+    let last = NaN;
+    for (let i = 0; i < seconds * 120; i++) {
+      player.step(DT);
+      const r = player.right;
+      if (!r.attached || r.length > r.targetLength) continue;
+      last = energy(player.p, player.v, tuning.gravity);
+      if (Number.isNaN(first)) first = last;
+    }
+    const r = player.right;
+    const bottom = tuning.gravity * (Math.hypot(r.pivot.x, r.pivot.y, r.pivot.z) - r.length);
+    return (last - bottom) / (first - bottom);
+  }
+
+  // M5 review: the guard used to charge for the height the projection gives back, which the free
+  // step had just lost drifting outward along the line, and doubled the damping (89% kept over 5 s,
+  // 26% over a minute from 25 m/s).
+  it('loses only the integrator’s own few percent: a plain swing keeps 95% over 5 s, half over a minute', () => {
+    expect(kept(5, 0)).toBeGreaterThan(0.95);
+    expect(kept(60, 25)).toBeGreaterThan(0.5);
+  });
 });

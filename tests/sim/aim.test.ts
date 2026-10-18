@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { newPlayerSnapshot } from '../../src/contracts/game';
+import type { AnchorFeature } from '../../src/contracts/world';
 import { AIM_RAYS, AimAssist, type AimState } from '../../src/sim/aim';
 import { tuningFor } from '../../src/sim/tuning';
-import { placementMatrix } from '../../src/world/chart';
+import { GROUND_RADIUS, placementMatrix } from '../../src/world/chart';
+import { StaticWorldQuery, sphereGround } from '../../src/world/physics/staticWorld';
+import { treeAnchors, treeColliders } from '../../src/world/roads/furniture';
 import { Rng } from '../../src/core/rng';
 import { at, axes, openWorld, standIn } from './helpers';
 
@@ -110,5 +113,53 @@ describe('aim assist (DESIGN §5)', () => {
     expect(target.point).toEqual(first);
     // Fan rays, the feature query and a few careful checks: well inside 0.5 ms (§15.6).
     expect(aim.lastRayCount).toBeLessThanOrEqual(AIM_RAYS + 1 + 2 * 4);
+  });
+});
+
+describe('aim assist: anchor features', () => {
+  // M5 review: the world fills the feature query in grid order (planet-local x, y, z cells) and stops
+  // when the buffer is full, so a cap below the features in reach dropped whole cells, good corners
+  // among them. The real city has up to about 200 features within the query's reach.
+  it('sees a corner past 200 nearer features that the grid hands over first', () => {
+    const p = at(0, 30, 0);
+    const { east, south, up } = axes(0, 0);
+    // A roof corner ahead and up on the left: what the left hand should pick.
+    const corner = p.clone().addScaledVector(east, 22).addScaledVector(south, -15).addScaledVector(up, 26);
+    const anchors: AnchorFeature[] = [{ position: corner, normal: south.clone(), kind: 'roofCorner', objectId: 1 }];
+    // 200 features low down round the hero (below it, so no use to it), in grid cells that come first.
+    const rng = new Rng(3);
+    for (let i = 0; i < 200; i++) {
+      const q = at(rng.range(-50, 50), rng.range(2, 8), rng.range(-40, 40));
+      anchors.push({ position: q, normal: up.clone(), kind: 'ledge', objectId: 2 + i });
+    }
+    const world = new StaticWorldQuery({ colliders: [], anchors, ground: sphereGround(GROUND_RADIUS), groundSphereRadius: GROUND_RADIUS });
+    const aim = new AimAssist(world, tuningFor('standard'));
+    const target = newPlayerSnapshot().targetLeft;
+    aim.update('left', state(p, east.clone().multiplyScalar(25), east.clone(), 30), target);
+    expect(target.valid).toBe(true);
+    expect(target.objectId).toBe(1);
+  });
+});
+
+describe('aim assist: trees', () => {
+  // M5: a tree's anchor sits inside its crown, so the line-of-sight check stopped at the crown and no
+  // tree was ever chosen as a feature (DESIGN §5: trees in parks are anchors too).
+  it('offers a tree ahead on its side, though the anchor sits inside the crown', () => {
+    const tree = { x: 8, z: -6, scale: 1.1, rotation: 0.3, tint: 0.5 };
+    const anchors = treeAnchors([tree]);
+    const world = new StaticWorldQuery({
+      colliders: [treeColliders([tree])],
+      anchors,
+      ground: sphereGround(GROUND_RADIUS),
+      groundSphereRadius: GROUND_RADIUS,
+    });
+    const aim = new AimAssist(world, tuningFor('standard'));
+    const { east } = axes(0, 0);
+    const target = newPlayerSnapshot().targetLeft;
+    // Running east at street level, the tree ahead on the left.
+    aim.update('left', state(at(0, 1, 0), east.clone().multiplyScalar(9), east.clone(), 1), target);
+    expect(target.valid).toBe(true);
+    expect(target.kind).toBe('tree');
+    expect(target.objectId).toBe(anchors[0].objectId);
   });
 });

@@ -36,7 +36,12 @@ export interface AimState {
 export const AIM_RAYS = 25;
 /** Candidates checked carefully after the first scoring pass. */
 const REFINE = 4;
-const MAX_FEATURES = 128;
+/**
+ * Anchor features taken from one query. The world hands them over in grid order, not nearest first,
+ * so the cap must hold every feature in reach: the real city has up to about 200 within the query's
+ * 73 m (M5 review; at 128, one street point in twelve lost features, a corner among them).
+ */
+const MAX_FEATURES = 256;
 /** The anchor-feature query is reused while the hero stays this close to where it was made (m). */
 const FEATURE_REUSE = 3;
 const MAX_CANDIDATES = AIM_RAYS + MAX_FEATURES + 1;
@@ -341,13 +346,17 @@ export class AimAssist {
     return this.featureCount;
   }
 
-  /** Line of sight from the shoulders to a candidate: nothing in the way short of it. */
+  /**
+   * Line of sight from the shoulders to a candidate: nothing in the way short of it. A tree's anchor
+   * sits inside its own crown, so the crown it belongs to does not hide it (M5: every tree failed
+   * this check, and only rays that happened to hit a crown offered one).
+   */
   private visible(c: Candidate): boolean {
     const d = this.dir;
     set(d, (c.point.x - this.origin.x) / c.distance, (c.point.y - this.origin.y) / c.distance, (c.point.z - this.origin.z) / c.distance);
     this.lastRayCount++;
     if (!this.world.raycast(this.origin, d, c.distance, this.hit)) return true;
-    return this.hit.distance >= c.distance - SIGHT_TOLERANCE;
+    return this.hit.distance >= c.distance - SIGHT_TOLERANCE || (c.kind === 'tree' && this.hit.objectId === c.objectId);
   }
 
   /**

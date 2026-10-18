@@ -60,4 +60,38 @@ describe('input (DESIGN §2.2)', () => {
     expect(firedAtStep).toBe(16);
     expect(sim.player.right.firedAt).toBeCloseTo((pressMs - 5000) / 1000, 9);
   });
+
+  // M5 review: the catch-up clamp used to move the clock after the frame's input had been stamped on
+  // the old one, so after a 1 s hitch a press made 10 ms before its end was applied 760 ms late.
+  it('after a hitch, applies a press made just before it ended in this frame, at its place on the moved clock', () => {
+    const sim = new Simulation(standIn().query, { spawn: chartSpawn(CITY_LOOP_START[0], CITY_LOOP_START[1]) });
+    sim.syncClock(5000);
+    const frame = newInputFrame();
+    sim.update(frame, 5100);
+    const before = sim.time;
+    expect(sim.snapshot.targetRight.valid).toBe(true);
+    frame.events = [{ hand: 'right', kind: 'press', time: 6090 }];
+    sim.update(frame, 6100); // a 1 s hitch: the clock makes up only 0.25 s of it
+    expect(sim.time).toBeCloseTo(before + 0.25, 1);
+    expect(sim.player.right.active).toBe(true);
+    // 10 ms before the end of the frame, on the moved clock.
+    expect(sim.player.right.firedAt).toBeCloseTo(sim.time - 0.01, 2);
+  });
+
+  it('survives a broken clock reading: no NaN, and it carries on with the next good one', () => {
+    const sim = new Simulation(standIn().query, { spawn: chartSpawn(CITY_LOOP_START[0], CITY_LOOP_START[1]) });
+    const frame = newInputFrame();
+    sim.update(frame, 1000);
+    sim.update(frame, 1050);
+    const t = sim.time;
+    frame.events = [{ hand: 'left', kind: 'press', time: Number.NaN }];
+    expect(sim.update(frame, Number.NaN)).toBe(0);
+    expect(Number.isFinite(sim.alpha)).toBe(true);
+    frame.events = [];
+    sim.update(frame, 1100);
+    expect(sim.time).toBeGreaterThan(t + 0.04);
+    expect(Number.isFinite(sim.snapshot.position.x)).toBe(true);
+    // The press with no usable time happened when it was delivered.
+    expect(sim.player.handDown('left')).toBe(true);
+  });
 });
