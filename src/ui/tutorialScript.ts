@@ -1,6 +1,6 @@
 /**
  * The standard first-run tutorial (DESIGN §12.5): hold right → let go → hold left → alternate →
- * release on the upswing → tap to zip → hold a side on the ground to turn.
+ * release on the upswing → tap to zip → hold one side longer to turn.
  *
  * Its conditions read only the contracts (`PlayerSnapshot`, `GameEvent`) and which hands are held,
  * so it runs against the real simulation and against the sandbox's stand-in alike. The modes
@@ -8,6 +8,9 @@
  */
 import type { Hand, PlayerSnapshot } from '../contracts/game';
 import type { TutorialStep } from './tutorial';
+
+/** The turn step is done once the hero has turned this far (rad) toward the side held. */
+const TURN_DONE = Math.PI / 3;
 
 export interface TutorialSource {
   /** The latest simulation snapshot. */
@@ -25,6 +28,10 @@ export function standardTutorial(src: TutorialSource): TutorialStep[] {
   let lastHand: Hand | null = null;
   let alternations = 0;
   let perfect = false;
+  // The turn step: how far the hero has turned toward the side held, since it was pressed.
+  let turnHand: Hand | null = null;
+  let turned = 0;
+  const lastHeading = { x: 0, y: 0, z: 0 };
 
   return [
     {
@@ -93,15 +100,30 @@ export function standardTutorial(src: TutorialSource): TutorialStep[] {
       id: 'turn',
       side: 'both',
       icon: 'turn',
-      text: 'On the ground, hold a side to turn',
-      hint: 'With nothing to swing from, holding a side steers',
+      text: 'Hold one side longer to turn',
+      hint: 'You curve that way: let go when you face where you want to go',
       check: () => {
         const s = src.snapshot();
-        return s.mode === 'running' && (src.held('left') || src.held('right'));
+        const l = src.held('left');
+        const r = src.held('right');
+        const hand: Hand | null = l === r ? null : l ? 'left' : 'right';
+        const h = s.heading;
+        if (hand !== turnHand) {
+          turnHand = hand;
+          turned = 0;
+        } else if (hand) {
+          // The signed turn since the last frame, about the hero's up (+ to the left).
+          const u = s.up;
+          const sin = (lastHeading.y * h.z - lastHeading.z * h.y) * u.x + (lastHeading.z * h.x - lastHeading.x * h.z) * u.y + (lastHeading.x * h.y - lastHeading.y * h.x) * u.z;
+          const cos = lastHeading.x * h.x + lastHeading.y * h.y + lastHeading.z * h.z;
+          turned += Math.atan2(sin, cos);
+        }
+        lastHeading.x = h.x;
+        lastHeading.y = h.y;
+        lastHeading.z = h.z;
+        return hand !== null && (hand === 'left' ? turned : -turned) >= TURN_DONE;
       },
-      hold: 0.5,
-      // In the middle of the city a press lifts off on a line instead, so do not wait for ever.
-      timeout: 15,
+      timeout: 20,
       praise: "You're ready!",
       celebrate: true,
     },

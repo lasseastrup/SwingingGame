@@ -177,9 +177,32 @@ describe('standard tutorial', () => {
     m.event({ type: 'zip', hand: 'right' });
     settle();
     expect(ids()).toBe('turn');
-    snap.mode = 'running';
+    // Up is +y, so the heading turns to the left from east (+x) toward −z.
+    const face = (deg: number) => {
+      const a = (deg * Math.PI) / 180;
+      snap.heading.x = Math.cos(a);
+      snap.heading.y = 0;
+      snap.heading.z = -Math.sin(a);
+    };
+    face(0);
+    // Turning left while holding right does not count; holding left from there does.
+    held.right = true;
+    for (let d = 0; d <= 80; d += 10) {
+      face(d);
+      m.update(0.05);
+    }
+    expect(m.phase).toBe('prompt');
+    held.right = false;
     held.left = true;
-    run(m, 0.8);
+    for (let d = 80; d <= 130; d += 10) {
+      face(d);
+      m.update(0.05);
+    }
+    expect(m.phase).toBe('prompt'); // 50° since the left hand went down: not yet
+    for (let d = 130; d <= 150; d += 10) {
+      face(d);
+      m.update(0.05);
+    }
     expect(m.phase).toBe('praise');
     run(m, 2);
     expect(m.phase).toBe('done');

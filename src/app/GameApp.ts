@@ -55,9 +55,6 @@ export interface GameAppOptions {
 }
 
 const DIVE_SECONDS = 2.8;
-/** The tutorial's cut to its turning spot: fade out, move, fade in (s). */
-const CUT_OUT = 0.2;
-const CUT_IN = 0.3;
 /** A frame longer than this (s) is played as this long: the game slows down rather than skips. */
 const MAX_DT = 0.1;
 
@@ -94,11 +91,7 @@ export class GameApp {
   mode: Mode | null = null;
   private modesView: ModesView | null = null;
   private readonly modeEvents: GameEvent[] = [];
-  /** The tutorial's last step wants a spot with nothing to swing from: move there when it comes. */
-  private tutorialTurn = false;
   /** A cut in progress: when the screen is dark, and what to do then. */
-  private cutAt = 0;
-  private cutThen: (() => void) | null = null;
   private readonly input: InputController;
   private settings: Settings;
   /** The URL's settings for this session (`?quality=`, `?tod=`), kept over the saved ones. */
@@ -348,7 +341,6 @@ export class GameApp {
         if (from === 'dive' && !this.settings.tutorialDone && this.sim && this.mode instanceof FreeSwingMode) {
           const sim = this.sim;
           this.ui.tutorial.start(standardTutorial({ snapshot: () => sim.current, held: (h) => this.input.isDown(h) }));
-          this.tutorialTurn = this.content?.tutorial.turnSpot != null;
         }
         break;
       case 'pause':
@@ -402,7 +394,6 @@ export class GameApp {
     this.mode = mode;
     this.modesView?.setMode(mode);
     this.hudInfo.mode = mode.status.mode;
-    this.tutorialTurn = false;
     const start = mode.start();
     this.sim?.teleport(start.position, start.heading);
     this.world?.setStart(start.position);
@@ -435,8 +426,6 @@ export class GameApp {
   quit(uiDone = false): void {
     if (!this.sim || (this.state !== 'pause' && this.state !== 'play' && this.state !== 'dive' && this.state !== 'results')) return;
     this.ui.tutorial.stop();
-    this.cutThen = null;
-    this.renderer.domElement.style.opacity = '';
     // Free Swing carries on from where the hero is: the menu offers Continue. After a challenge (or
     // a quit during the dive) the next Play starts Free Swing at its start.
     const carryOn = this.mode !== null && this.mode === this.freeSwing && this.state !== 'dive';
@@ -515,7 +504,6 @@ export class GameApp {
     const { world, sim } = this;
     if (!world || this.contextLost) return;
     // A cut's move happens once the picture is dark, whatever the state is by then.
-    if (this.cutThen && this.time >= this.cutAt) this.finishCut();
     const prof = this.profile;
     this.renderer.info.reset();
     let t1 = t0;
@@ -647,30 +635,6 @@ export class GameApp {
         this.enter('results');
       }
     }
-    // The tutorial's last step (hold a side to turn) works only where nothing is in reach: cut there.
-    if (this.tutorialTurn && this.ui.tutorial.step === 'turn' && this.ui.tutorial.phase === 'prompt') {
-      this.tutorialTurn = false;
-      const spot = this.content?.tutorial.turnSpot;
-      if (spot) this.cut(() => this.sim?.teleport(spot.position, spot.heading));
-    }
-  }
-
-  /** Fade the picture out, do `then` (a move), fade back in. */
-  private cut(then: () => void): void {
-    const style = this.renderer.domElement.style;
-    style.transition = `opacity ${CUT_OUT}s ease-in`;
-    style.opacity = '0';
-    this.cutAt = this.time + CUT_OUT;
-    this.cutThen = then;
-  }
-
-  private finishCut(): void {
-    const then = this.cutThen;
-    this.cutThen = null;
-    then?.();
-    const style = this.renderer.domElement.style;
-    style.transition = `opacity ${CUT_IN}s ease-out`;
-    style.opacity = '1';
   }
 
   /** The HUD's mode read-outs from the running mode, and the objective's place on the screen. */
