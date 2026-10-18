@@ -9,6 +9,22 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CITY_CENTRE, CITY_SOUTH } from '../world/chart';
+
+/**
+ * A camera position `distance` metres from the planet's centre that looks down on the city from a
+ * little south of overhead, so the planet's limb shows (for scenes' orbit views; look at the origin).
+ */
+export function orbitEye(distance: number): [number, number, number] {
+  const tilt = (25 * Math.PI) / 180;
+  const c = Math.cos(tilt);
+  const s = Math.sin(tilt);
+  return [
+    (CITY_CENTRE.x * c + CITY_SOUTH.x * s) * distance,
+    (CITY_CENTRE.y * c + CITY_SOUTH.y * s) * distance,
+    (CITY_CENTRE.z * c + CITY_SOUTH.z * s) * distance,
+  ];
+}
 
 export type FrameCallback = (dt: number, time: number) => void;
 export type RenderFunction = (renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) => void;

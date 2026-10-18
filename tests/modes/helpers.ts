@@ -9,11 +9,15 @@ import type { Vec3 } from '../../src/contracts/world';
 import { chartToLocal, frameAt, newFrame } from '../../src/world/chart';
 import { buildHeadlessCity, type HeadlessCity } from '../../src/modes/bot/world';
 import type { Placement } from '../../src/world/content/types';
+import { DEFAULT_PLANET_SEED } from '../../src/world/planet/config';
+
+/** The game's own city: the default planet's seed, as the layout seed too. */
+export const CITY_SEED = DEFAULT_PLANET_SEED;
 
 let city: HeadlessCity | null = null;
-/** The real city of seed 1 (built on first use, then kept for the file). */
+/** The real city the game plays in (built on first use, then kept for the file). */
 export function realCity(): HeadlessCity {
-  city ??= buildHeadlessCity(1);
+  city ??= buildHeadlessCity(CITY_SEED);
   return city;
 }
 

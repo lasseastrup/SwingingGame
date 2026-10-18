@@ -43,7 +43,7 @@ export function buildWorldSync(seed: number): SyncWorld {
   const terrain = terrainCollider(res.terrain.mesh, scale, outline);
   const countryside = res.props ? countrysideTrees(res.props.sets, scale) : [];
   const planet = lap();
-  const plan = generateCityPlan(seed);
+  const plan = generateCityPlan(seed, outline);
   const layout = lap();
   const roads = buildCityRoads(plan);
   const roadsMs = lap();

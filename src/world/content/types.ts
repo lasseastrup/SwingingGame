@@ -35,13 +35,16 @@ export interface Ring {
 }
 
 /**
- * A checkpoint of the Lap: the half-plane of a meridian across the city belt. It counts when the hero
- * crosses it eastward (toward increasing chart x) anywhere within the belt.
+ * A checkpoint of the City Circuit: a line out from the city's centre at `angle` (chart radians,
+ * from +x toward +z), from `minRadius` to `maxRadius` chart metres out. It counts when the hero
+ * crosses it the way the circuit runs (toward increasing angle) within that stretch, so a short cut
+ * across downtown misses it.
  */
 export interface Gate {
   index: number;
-  /** Longitude of the meridian (rad, chart x / GROUND_RADIUS). */
-  longitude: number;
+  angle: number;
+  minRadius: number;
+  maxRadius: number;
   /** A point on the gate where the course path crosses it, on the ground, for the objective arrow. */
   marker: Vec3;
 }

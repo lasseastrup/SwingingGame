@@ -1,12 +1,12 @@
 /**
  * Routes through the city: polylines in chart metres along street centrelines, and the helpers that
- * turn them into planet-local points, directions and placements. Chart x may run past CIRCUMFERENCE
- * (a route that crosses the seam stays continuous): the chart map is periodic in x.
+ * turn them into planet-local points, directions and placements, and the street graph routes are
+ * found on (the layout's street lines split at every junction).
  */
-import type { CityLayout, DistrictId, Point2, StreetLine } from '../../contracts/city';
+import type { CityLayout, DistrictId, Point2, RoadRole, StreetLine } from '../../contracts/city';
 import { STAND_HEIGHT } from '../../contracts/game';
 import type { Vec3 } from '../../contracts/world';
-import { chartToLocal, frameAt, newFrame, wrapX } from '../chart';
+import { chartToLocal, frameAt, newFrame } from '../chart';
 import type { Placement } from './types';
 
 /** Corners of a route in chart metres, joined by straight legs. */
@@ -66,6 +66,21 @@ export function pointAlong(route: readonly Point2[], s: number): { x: number; z:
   return { x, z, dx: 1, dz: 0 };
 }
 
+/** The part of a chart polyline from chart distance a to b along it. */
+export function subRoute(route: readonly Point2[], a: number, b: number): Point2[] {
+  const out: Point2[] = [];
+  const pa = pointAlong(route, a);
+  out.push([pa.x, pa.z]);
+  let s = 0;
+  for (let i = 0; i + 1 < route.length; i++) {
+    s += Math.hypot(route[i + 1][0] - route[i][0], route[i + 1][1] - route[i][1]);
+    if (s > a && s < b) out.push([route[i + 1][0], route[i + 1][1]]);
+  }
+  const pb = pointAlong(route, b);
+  out.push([pb.x, pb.z]);
+  return out;
+}
+
 /** The planet-local unit vector for the chart direction (dx, dz) at chart (x, z). */
 export function chartDirection(x: number, z: number, dx: number, dz: number, out: Vec3 = { x: 0, y: 0, z: 0 }): Vec3 {
   const f = frameAt(x, z, frame);
@@ -85,38 +100,164 @@ export function groundPlacement(x: number, z: number, dx: number, dz: number): P
   return { position: chartToLocal(x, STAND_HEIGHT, z, { x: 0, y: 0, z: 0 }), heading: chartDirection(x, z, dx, dz) };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Reading the street plan from the layout
-
-/** Every street's centreline x (north–south streets), sorted, once each. */
-export function streetXs(layout: CityLayout): number[] {
-  const xs = new Set<number>();
-  for (const s of layout.streets) if (s.kind === 'street') xs.add(Math.round(s.points[0][0] * 100) / 100);
-  return [...xs].sort((a, b) => a - b);
-}
-
-/** The avenues' centreline z, north to south. */
-export function avenueZs(layout: CityLayout): number[] {
-  return layout.streets
-    .filter((s) => s.kind === 'avenue')
-    .map((s) => s.points[0][1])
-    .sort((a, b) => a - b);
-}
-
-/** The streets inside a district, west to east, as their centreline x. */
-export function districtStreets(layout: CityLayout, id: DistrictId): number[] {
-  const d = layout.districts.find((s) => s.id === id);
-  if (!d) return [];
-  // Half a metre of slack: the district's first street lies on its western boundary.
-  return streetXs(layout).filter((x) => wrapX(x - d.x0 + 0.5) < d.x1 - d.x0);
-}
-
-export function districtSpan(layout: CityLayout, id: DistrictId): { x0: number; x1: number } {
-  const d = layout.districts.find((s) => s.id === id);
-  return d ? { x0: d.x0, x1: d.x1 } : { x0: 0, x1: 0 };
-}
-
 /** The width of the road at a street line, kerb to kerb (m); the avenue's when unknown. */
-export function kerbWidth(layout: CityLayout, kind: StreetLine['kind']): number {
-  return layout.streets.find((s) => s.kind === kind)?.width ?? 14.8;
+export function kerbWidth(layout: CityLayout, role: RoadRole): number {
+  return layout.streets.find((s) => s.role === role)?.width ?? 14.8;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The street graph
+
+export interface StreetNode {
+  x: number;
+  z: number;
+  /** Edges meeting here. */
+  edges: number[];
+}
+
+export interface StreetEdge {
+  a: number;
+  b: number;
+  /** Centreline from node a to node b, chart metres. */
+  points: Point2[];
+  length: number;
+  role: RoadRole;
+  /** The street's district (neighbourhood streets only). */
+  district?: DistrictId;
+  line: StreetLine;
+}
+
+export interface StreetGraph {
+  nodes: StreetNode[];
+  edges: StreetEdge[];
+}
+
+/** Junctions of street lines closer than this are one node (m). */
+const NODE_MERGE = 3;
+
+/**
+ * The layout's streets as a graph: every street line split wherever another one ends on it or it
+ * ends itself; nodes are the junctions, edges the stretches of road between them.
+ */
+export function streetGraph(layout: CityLayout): StreetGraph {
+  const nodes: StreetNode[] = [];
+  const nodeAt = (x: number, z: number): number => {
+    for (let i = 0; i < nodes.length; i++) if (Math.hypot(nodes[i].x - x, nodes[i].z - z) < NODE_MERGE) return i;
+    nodes.push({ x, z, edges: [] });
+    return nodes.length - 1;
+  };
+  const ends: Point2[] = [];
+  for (const s of layout.streets) if (!s.closed) ends.push(s.points[0], s.points[s.points.length - 1]);
+  const edges: StreetEdge[] = [];
+  for (const line of layout.streets) {
+    const pts = line.closed ? [...line.points, line.points[0]] : line.points;
+    // Where along the line each junction is: its own ends, and every road end that lies on it.
+    const cuts: { s: number; p: Point2 }[] = [];
+    let s = 0;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (const e of ends) {
+        if (l < 1e-9) continue;
+        const t = ((e[0] - a[0]) * (b[0] - a[0]) + (e[1] - a[1]) * (b[1] - a[1])) / (l * l);
+        if (t < -1e-6 || t > 1 + 1e-6) continue;
+        const px = a[0] + (b[0] - a[0]) * t;
+        const pz = a[1] + (b[1] - a[1]) * t;
+        if (Math.hypot(px - e[0], pz - e[1]) < 2) cuts.push({ s: s + t * l, p: [px, pz] });
+      }
+      s += l;
+    }
+    cuts.sort((p, q) => p.s - q.s);
+    // One cut per junction along the line.
+    const kept: { s: number; p: Point2 }[] = [];
+    for (const c of cuts) if (kept.length === 0 || c.s - kept[kept.length - 1].s > NODE_MERGE) kept.push(c);
+    if (line.closed && kept.length > 1 && s - kept[kept.length - 1].s + kept[0].s < NODE_MERGE) kept.pop();
+    const pieces: [number, number][] = [];
+    if (line.closed) {
+      for (let k = 0; k < kept.length; k++) pieces.push([kept[k].s, k + 1 < kept.length ? kept[k + 1].s : kept[0].s + s]);
+    } else {
+      for (let k = 0; k + 1 < kept.length; k++) pieces.push([kept[k].s, kept[k + 1].s]);
+    }
+    const looped = line.closed ? [...pts, ...pts.slice(1)] : pts;
+    for (const [s0, s1] of pieces) {
+      if (s1 - s0 < 1) continue;
+      const points = subRoute(looped, s0, s1);
+      const a = nodeAt(points[0][0], points[0][1]);
+      const b = nodeAt(points[points.length - 1][0], points[points.length - 1][1]);
+      if (a === b) continue;
+      const index = edges.length;
+      edges.push({ a, b, points, length: s1 - s0, role: line.role, district: line.district, line });
+      nodes[a].edges.push(index);
+      nodes[b].edges.push(index);
+    }
+  }
+  return { nodes, edges };
+}
+
+/** The edge's centreline leaving node n. */
+export function edgeFrom(graph: StreetGraph, edge: number, n: number): Point2[] {
+  const e = graph.edges[edge];
+  return e.a === n ? e.points : e.points.slice().reverse();
+}
+
+/** The direction an edge leaves node n, as a unit chart vector (from its first 15 m). */
+export function leaveDirection(graph: StreetGraph, edge: number, n: number): Point2 {
+  const pts = edgeFrom(graph, edge, n);
+  const p = pointAlong(pts, Math.min(15, graph.edges[edge].length / 2));
+  const [x0, z0] = pts[0];
+  const dx = p.x - x0;
+  const dz = p.z - z0;
+  const l = Math.hypot(dx, dz) || 1;
+  return [dx / l, dz / l];
+}
+
+/**
+ * A walk along the streets: leave `start` along `first`, then at each junction take the turn asked
+ * for (radians, positive to the left of travel in the chart; 0 straight on) to within `slack`, on
+ * an edge `ok` accepts. Returns the route's corners, the nodes it passes and the edges it takes, or null.
+ */
+export function walkStreets(
+  graph: StreetGraph,
+  start: number,
+  first: number,
+  turns: readonly number[],
+  ok: (e: StreetEdge) => boolean,
+  slack = (35 * Math.PI) / 180,
+): { route: Point2[]; nodes: number[]; edges: number[] } | null {
+  if (!ok(graph.edges[first])) return null;
+  const route: Point2[] = [...edgeFrom(graph, first, start)];
+  const nodes = [start];
+  const edges = [first];
+  let at = graph.edges[first].a === start ? graph.edges[first].b : graph.edges[first].a;
+  let edge = first;
+  for (const turn of turns) {
+    nodes.push(at);
+    // The direction we arrive in: the last 15 m of the edge, reversed from leaving the far end.
+    const [bx, bz] = leaveDirection(graph, edge, at);
+    const inx = -bx;
+    const inz = -bz;
+    // Left of travel in the chart (x east, z south) is (dz, −dx): turning left is turning toward it.
+    const want = Math.atan2(inz, inx) - turn;
+    let best = -1;
+    let bestErr = slack;
+    for (const e of graph.nodes[at].edges) {
+      if (e === edge || !ok(graph.edges[e])) continue;
+      const [dx, dz] = leaveDirection(graph, e, at);
+      let err = Math.abs(Math.atan2(dz, dx) - want) % (2 * Math.PI);
+      if (err > Math.PI) err = 2 * Math.PI - err;
+      if (err < bestErr) {
+        bestErr = err;
+        best = e;
+      }
+    }
+    if (best < 0) return null;
+    const pts = edgeFrom(graph, best, at);
+    route.push(...pts.slice(1));
+    edges.push(best);
+    edge = best;
+    at = graph.edges[best].a === at ? graph.edges[best].b : graph.edges[best].a;
+  }
+  nodes.push(at);
+  return { route, nodes, edges };
 }

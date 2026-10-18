@@ -28,10 +28,10 @@ import { newGroundSample } from '../contracts/world';
 import { mergeBySector } from '../render/farMerge';
 import type { GameQuality } from '../render/quality';
 import { CITY_LONGITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
-import { beyondOutlineAt } from '../world/site';
+import { beyondOutlineAt, type CityOutline } from '../world/site';
 import { generateCityBuildings, type CityBuildings } from '../world/buildings/index';
 import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
-import { defaultCityOutline } from '../world/planet/config';
+import { cityOutlineFor } from '../world/planet/config';
 import { behindHorizon } from '../world/planet/patches';
 import { FurnitureView, RoadsView, chunkGeometry, treeAnchors, treeColliders, type RoadChunkData } from '../world/roads/index';
 import { generateContent } from '../world/content/index';
@@ -105,13 +105,15 @@ type Stage = (typeof STAGES)[number][0];
 /** Metres from the planet's centre that the menu fits beside its column: the ground and the towers. */
 const ORBIT_FIT_RADIUS = 760;
 /**
- * The menu's orbit: the camera's latitude; where it starts, west of the start district (toward the
- * afternoon sun, so the planet shows its day side with the evening coming in from the east); and
- * how fast it moves west (rad/s), which makes the planet turn the way it would.
+ * The menu's orbit: the camera's latitude (about the city's), how far west of the city it looks
+ * from on average (toward the afternoon sun, so the city stands in daylight with the evening coming
+ * in from the east), and how far and how fast it sways either way (rad, rad/s): slowly, so the
+ * planet seems to turn, and never so far that the city leaves the view.
  */
 const ORBIT_LATITUDE = (20 * Math.PI) / 180;
-const ORBIT_LEAD = -0.75;
-const ORBIT_RATE = -0.025;
+const ORBIT_LEAD = -0.4;
+const ORBIT_SWING = 0.35;
+const ORBIT_RATE = 0.05;
 const ORBIT_FOV = 35;
 /** The near cascade's reach toward the sun and half-width across it (PlanetWorld's), plus a margin (m). */
 const CASCADE_REACH = 700;
@@ -142,7 +144,7 @@ const ROAD_FAR = 300;
  * draws, so from high up (the menu, the dive) the furniture alone was nearly ninety.
  */
 const FURNITURE_FAR = { poles: 320, heads: 650, trees: 700 } as const;
-const FURNITURE_GRID = { countX: 16, splitsZ: [0] };
+const FURNITURE_GRID = { size: 280 };
 /**
  * The main view and the near cascade draw the buildings' massings merged into sectors
  * (`render/farMerge.ts`: 16 of longitude in two bands, north and south) rather than cell by cell:
@@ -195,7 +197,7 @@ export class GameWorld implements WorldRuntime {
   private parkBoxes: [number, number, number, number][] = [];
   /** Whether a unit direction is inside the city's outline (the analytic city ground). */
   private readonly inCity = (dx: number, dy: number, dz: number): boolean => beyondOutlineAt(this.outline, dx, dy, dz) <= 0;
-  private readonly outline = defaultCityOutline();
+  private readonly outline: CityOutline;
   private timeOfDay: TimeOfDay;
   private quality: GameQuality;
   /** The camera of the last frame (shaders are compiled ahead with it; a stand-in before the first). */
@@ -203,9 +205,8 @@ export class GameWorld implements WorldRuntime {
   private standInCamera: THREE.PerspectiveCamera | null = null;
   private staticShadowsPending = true;
   private disposed = false;
-  /** The longitude the time-of-day setting is about: the start district's, then the spawn's. */
-  /** The time-of-day setting is about the city's centre (DESIGN §9.7). */
-  private readonly startLongitude = CITY_LONGITUDE;
+  /** The city centre's longitude: the time-of-day setting is about it (DESIGN §9.7), and the menu's orbit sways round it. */
+  private readonly cityLongitude = CITY_LONGITUDE;
   private readonly drawSize = new THREE.Vector2();
   private readonly ground = newGroundSample();
   private readonly chart = { x: 0, y: 0, z: 0 };
@@ -218,6 +219,7 @@ export class GameWorld implements WorldRuntime {
 
   constructor(o: GameWorldOptions) {
     this.seed = o.seed;
+    this.outline = cityOutlineFor(o.seed);
     this.quality = o.quality;
     this.timeOfDay = o.timeOfDay;
     this.renderer = o.renderer;
@@ -346,9 +348,10 @@ export class GameWorld implements WorldRuntime {
     setTimeout(() => this.makeFarCells(), 0);
     return {
       query,
+      layout,
       spawn: { position: spawn.position, heading: spawn.heading },
       content,
-      spawnNear: (x) => findSpawn(query, layout, x, true),
+      spawnNear: (x, z) => findSpawn(query, layout, [x, z], true),
     };
   }
 
@@ -361,8 +364,8 @@ export class GameWorld implements WorldRuntime {
     const roads = new RoadsView(data.chunks);
     // Flat on the ground, roads shadow nothing: keep them out of both shadow passes.
     roads.group.traverse((o) => void (o.userData.castShadow = false));
-    // Furniture in half as many chunks as the roads (16 round the planet, north and south): three
-    // draws a chunk, so about ten fewer draws at street level; lamps light up per 275 m of street.
+    // Furniture in chunks twice the roads' side (280 m): three draws a chunk, so fewer draws at
+    // street level; lamps light up per chunk.
     const furniture = new FurnitureView(data.furniture, FURNITURE_GRID);
     // A lamp head's shadow is a smudge under a pole that casts one already: one draw per chunk saved
     // in the near cascade, every frame.
@@ -446,7 +449,7 @@ export class GameWorld implements WorldRuntime {
     const halfFov = THREE.MathUtils.degToRad(ORBIT_FOV / 2);
     const theta = Math.atan((radiusPx / (frame.height / 2)) * Math.tan(halfFov));
     const distance = ORBIT_FIT_RADIUS / Math.sin(theta);
-    const lon = this.startLongitude + ORBIT_LEAD + time * ORBIT_RATE;
+    const lon = this.cityLongitude + ORBIT_LEAD + ORBIT_SWING * Math.sin(time * ORBIT_RATE);
     const c = Math.cos(ORBIT_LATITUDE);
     out.position.set(c * Math.cos(lon), Math.sin(ORBIT_LATITUDE), -c * Math.sin(lon)).multiplyScalar(distance);
     out.target.set(0, 0, 0);
@@ -627,7 +630,7 @@ export class GameWorld implements WorldRuntime {
   /** The sun for the time-of-day setting at the city's centre; lamps and shadows follow it. */
   private placeSun(): void {
     if (!this.planet.ready) return;
-    this.planet.setTimeOfDay(this.timeOfDay, this.startLongitude);
+    this.planet.setTimeOfDay(this.timeOfDay, this.cityLongitude);
     this.planet.invalidateShadows();
     this.staticShadowsPending = true;
     this.furniture?.updateLighting(this.planet.sunDirection);

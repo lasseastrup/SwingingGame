@@ -308,7 +308,8 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
 
 /** Everything saved on the device besides settings. */
 export interface Progress {
-  version: 1;
+  /** 2 since the city was rebuilt as one city on the coast (ui/storage.ts migrates older progress). */
+  version: 2;
   /** Best time per challenge id (s). */
   bestTimes: Record<string, number>;
   medals: Record<string, Medal>;

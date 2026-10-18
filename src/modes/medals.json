@@ -1,87 +1,87 @@
 {
-  "note": "Written by `node tools/modes/medals.mjs --write`: the planner bot's time per course on seed 1 (Standard assist). Medal times are gold = ceil(time), silver = ceil(1.25 × time), bronze = ceil(1.6 × time). Entries with \"estimate\": true were not finished by a bot and come from the course length at an assumed speed.",
-  "seed": 1,
+  "note": "Written by `node tools/modes/medals.mjs --write`: the planner bot's time per course on the city of seed 5150 (standard assist). Medal times are gold = ceil(time), silver = ceil(1.25 × time), bronze = ceil(1.6 × time). Entries with \"estimate\": true were not finished by a bot and come from the course length at an assumed speed.",
+  "seed": 5150,
   "assist": "standard",
   "courses": {
     "rings-avenue": {
-      "seconds": 27.31,
+      "seconds": 14.05,
       "estimate": false,
       "reference": {
-        "lengthM": 640,
-        "skilledBot": "1 of 8 in 120 s",
-        "masher": "0 of 8 in 120 s"
+        "lengthM": 319,
+        "skilledBot": "0 of 6 in 120 s",
+        "masher": "0 of 6 in 120 s"
       }
     },
     "flow-level3": {
-      "seconds": 12.61,
+      "seconds": 13.31,
       "estimate": false,
       "reference": {
-        "lengthM": 2750,
+        "lengthM": 1303,
         "skilledBot": "0 of 1 in 120 s",
         "masher": "0 of 1 in 120 s"
       }
     },
     "rings-corners": {
-      "seconds": 43.31,
+      "seconds": 22.95,
       "estimate": false,
       "reference": {
-        "lengthM": 863,
-        "skilledBot": "0 of 12 in 130 s",
-        "masher": "0 of 12 in 130 s"
+        "lengthM": 432,
+        "skilledBot": "4 of 6 in 120 s",
+        "masher": "0 of 6 in 120 s"
       }
     },
     "rings-oldtown": {
-      "seconds": 50.34,
+      "seconds": 13.7,
       "estimate": false,
       "reference": {
-        "lengthM": 802,
-        "skilledBot": "1 of 12 in 151 s",
-        "masher": "0 of 12 in 151 s"
+        "lengthM": 325,
+        "skilledBot": "1 of 6 in 120 s",
+        "masher": "0 of 6 in 120 s"
       }
     },
     "flow-perfect10": {
-      "seconds": 17.24,
+      "seconds": 13.07,
       "estimate": false,
       "reference": {
-        "lengthM": 2750,
+        "lengthM": 1303,
         "skilledBot": "0 of 1 in 120 s",
         "masher": "0 of 1 in 120 s"
       }
     },
-    "rings-boulevard": {
-      "seconds": 49.77,
-      "estimate": false,
-      "reference": {
-        "lengthM": 1049,
-        "skilledBot": "0 of 12 in 149 s",
-        "masher": "0 of 12 in 149 s"
-      }
-    },
     "rings-slalom": {
-      "seconds": 42.41,
+      "seconds": 27.03,
       "estimate": false,
       "reference": {
-        "lengthM": 966,
-        "skilledBot": "0 of 13 in 127 s",
-        "masher": "0 of 13 in 127 s"
+        "lengthM": 495,
+        "skilledBot": "0 of 8 in 120 s",
+        "masher": "0 of 8 in 120 s"
       }
     },
     "summit": {
-      "seconds": 66.29,
+      "seconds": 42.03,
       "estimate": false,
       "reference": {
-        "lengthM": 203,
-        "skilledBot": "0 of 1 in 199 s",
-        "masher": "0 of 1 in 199 s"
+        "lengthM": 196,
+        "skilledBot": "0 of 1 in 126 s",
+        "masher": "0 of 1 in 126 s"
       }
     },
-    "lap": {
-      "seconds": 131.79,
+    "rings-ring": {
+      "seconds": 29.24,
       "estimate": false,
       "reference": {
-        "lengthM": 4340,
-        "skilledBot": "8 of 9 in 395 s",
-        "masher": "2 of 9 in 395 s"
+        "lengthM": 621,
+        "skilledBot": "0 of 7 in 120 s",
+        "masher": "0 of 7 in 120 s"
+      }
+    },
+    "circuit": {
+      "seconds": 38.55,
+      "estimate": false,
+      "reference": {
+        "lengthM": 1285,
+        "skilledBot": "finished in 74.05 s",
+        "masher": "1 of 9 in 120 s"
       }
     }
   }

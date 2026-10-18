@@ -1,58 +1,58 @@
 /**
- * When the hero has gone through a ring, a Lap gate or the Summit's goal (src/modes/crossing.ts).
+ * When the hero has gone through a ring, a City Circuit gate or the Summit's goal (src/modes/crossing.ts).
  */
 import { describe, expect, it } from 'vitest';
 import { crossGate, crossRing, crossingAt, reachSphere, segmentDistanceSq } from '../../src/modes/crossing';
-import { GATE_LATITUDE } from '../../src/modes/challenge';
-import { GROUND_RADIUS } from '../../src/world/chart';
 import { at, east } from './helpers';
 
-// A ring 15 m over the central avenue at x = 1000, facing east, radius 6.
-const ring = { center: at(1000, 15, 0), normal: east(1000, 0), radius: 6 };
+// A ring 15 m over the street at x = 300, facing east, radius 6.
+const ring = { center: at(300, 15, 0), normal: east(300, 0), radius: 6 };
 
 describe('crossRing', () => {
   it('counts a crossing through the hoop along its normal, and says where on the segment it was', () => {
-    expect(crossRing(ring, at(998, 15, 0), at(1003, 15, 0))).toBe('pass');
+    expect(crossRing(ring, at(298, 15, 0), at(303, 15, 0))).toBe('pass');
     expect(crossingAt.fraction).toBeCloseTo(0.4, 2);
     // Off-centre but inside: 5 m up and 2 m to the side.
-    expect(crossRing(ring, at(999, 20, 2), at(1001, 20, 2))).toBe('pass');
+    expect(crossRing(ring, at(299, 20, 2), at(301, 20, 2))).toBe('pass');
     expect(crossingAt.offset).toBeLessThan(6);
   });
 
   it('does not count a graze outside the radius (a near one is a miss)', () => {
-    expect(crossRing(ring, at(999, 22, 0), at(1001, 22, 0))).toBe('miss');
-    expect(crossRing(ring, at(999, 15, 6.5), at(1001, 15, 6.5))).toBe('miss');
-    expect(crossRing(ring, at(999, 15, 40), at(1001, 15, 40))).toBe('none');
+    expect(crossRing(ring, at(299, 22, 0), at(301, 22, 0))).toBe('miss');
+    expect(crossRing(ring, at(299, 15, 6.5), at(301, 15, 6.5))).toBe('miss');
+    expect(crossRing(ring, at(299, 15, 40), at(301, 15, 40))).toBe('none');
   });
 
   it('does not count a crossing the wrong way', () => {
-    expect(crossRing(ring, at(1002, 15, 0), at(998, 15, 0))).toBe('back');
+    expect(crossRing(ring, at(302, 15, 0), at(298, 15, 0))).toBe('back');
   });
 
   it('needs the plane crossed: moving alongside it, stopping short or starting past it is nothing', () => {
-    expect(crossRing(ring, at(995, 15, -2), at(995, 15, 2))).toBe('none');
-    expect(crossRing(ring, at(990, 15, 0), at(999.5, 15, 0))).toBe('none');
-    expect(crossRing(ring, at(1000.5, 15, 0), at(1004, 15, 0))).toBe('none');
+    expect(crossRing(ring, at(295, 15, -2), at(295, 15, 2))).toBe('none');
+    expect(crossRing(ring, at(290, 15, 0), at(299.5, 15, 0))).toBe('none');
+    expect(crossRing(ring, at(300.5, 15, 0), at(304, 15, 0))).toBe('none');
   });
 
   it('counts a crossing that starts exactly on the plane once, from behind', () => {
-    expect(crossRing(ring, at(999, 15, 0), ring.center)).toBe('pass');
-    expect(crossRing(ring, ring.center, at(1001, 15, 0))).toBe('none');
+    expect(crossRing(ring, at(299, 15, 0), ring.center)).toBe('pass');
+    expect(crossRing(ring, ring.center, at(301, 15, 0))).toBe('none');
   });
 });
 
 describe('crossGate', () => {
-  const lon = 1000 / GROUND_RADIUS;
-  it('counts crossing the meridian eastward anywhere across the belt', () => {
-    for (const z of [-300, -150, 0, 150, 300]) expect(crossGate(lon, GATE_LATITUDE, at(995, 20, z), at(1005, 20, z))).toBeGreaterThanOrEqual(0);
-    expect(crossGate(lon, GATE_LATITUDE, at(995, 20, 0), at(1005, 20, 0))).toBeCloseTo(0.5, 2);
+  // The gate out along the chart's +x axis from the city's centre, between 120 and 340 m out.
+  const gate = { angle: 0, minRadius: 120, maxRadius: 340 };
+  it('counts crossing it the way the circuit runs (toward increasing angle), within its stretch', () => {
+    for (const x of [130, 200, 330]) expect(crossGate(gate, at(x, 20, -5), at(x, 20, 5))).toBeGreaterThanOrEqual(0);
+    expect(crossGate(gate, at(200, 20, -5), at(200, 20, 5))).toBeCloseTo(0.5, 2);
   });
 
-  it('does not count crossing westward, beyond the belt, or at the opposite meridian', () => {
-    expect(crossGate(lon, GATE_LATITUDE, at(1005, 20, 0), at(995, 20, 0))).toBe(-1);
-    expect(crossGate(lon, GATE_LATITUDE, at(995, 20, 420), at(1005, 20, 420))).toBe(-1);
-    const opposite = 1000 + Math.PI * GROUND_RADIUS;
-    expect(crossGate(lon, GATE_LATITUDE, at(opposite - 5, 20, 0), at(opposite + 5, 20, 0))).toBe(-1);
+  it('does not count crossing it the other way, too near the centre, beyond it, or on the opposite side', () => {
+    expect(crossGate(gate, at(200, 20, 5), at(200, 20, -5))).toBe(-1);
+    // A short cut across downtown.
+    expect(crossGate(gate, at(60, 20, -5), at(60, 20, 5))).toBe(-1);
+    expect(crossGate(gate, at(420, 20, -5), at(420, 20, 5))).toBe(-1);
+    expect(crossGate(gate, at(-200, 20, -5), at(-200, 20, 5))).toBe(-1);
   });
 });
 

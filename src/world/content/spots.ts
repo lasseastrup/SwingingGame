@@ -5,14 +5,14 @@
  * Both are checked with the movement's own aim assist (`sim/aim.ts`), so "a press fires a line here"
  * and "a press finds nothing here" mean what the hero will actually do.
  */
-import type { CityLayout, Point2 } from '../../contracts/city';
+import type { CityLayout, DistrictId, Point2 } from '../../contracts/city';
 import { STAND_HEIGHT, newPlayerSnapshot, type Hand, type TargetSnapshot } from '../../contracts/game';
 import type { Vec3, WorldQuery } from '../../contracts/world';
 import { newRayHit } from '../../contracts/world';
 import { AimAssist, type AimState } from '../../sim/aim';
 import { tuningFor } from '../../sim/tuning';
 import { localToChart } from '../chart';
-import { avenueZs, chartDirection, districtSpan, groundPlacement } from './route';
+import { chartDirection, chartLength, groundPlacement, pointAlong } from './route';
 import { roofAt } from './sparks';
 import type { Placement } from './types';
 
@@ -21,6 +21,7 @@ interface Candidate {
   z: number;
   height: number;
   point: Vec3;
+  district: DistrictId;
 }
 
 /** Roofs of the lots near chart (x, z), nearest first, between `lo` and `hi` metres up. */
@@ -31,9 +32,9 @@ function roofsNear(layout: CityLayout, query: WorldQuery, x: number, z: number, 
     .filter(({ c }) => Math.hypot(c[0] - x, c[1] - z) < radius)
     .sort((a, b) => Math.hypot(a.c[0] - x, a.c[1] - z) - Math.hypot(b.c[0] - x, b.c[1] - z));
   const out: Candidate[] = [];
-  for (const { c } of lots) {
+  for (const { l, c } of lots) {
     const roof = roofAt(query, c[0], c[1]);
-    if (roof && roof.height >= lo && roof.height <= hi) out.push({ x: c[0], z: c[1], height: roof.height, point: roof.point });
+    if (roof && roof.height >= lo && roof.height <= hi) out.push({ x: c[0], z: c[1], height: roof.height, point: roof.point, district: l.district });
   }
   return out;
 }
@@ -80,18 +81,18 @@ class AnchorProbe {
 }
 
 /**
- * Free Swing's spawn: on a downtown roof west of the Needle, facing east along the avenues, with an
- * anchor in reach for both hands so the first press swings.
+ * Free Swing's spawn: on a downtown roof near the Needle, facing toward the centre of the city or
+ * along a street, with an anchor in reach for both hands so the first press swings.
  */
 export function findFreeSpawn(layout: CityLayout, query: WorldQuery): Placement {
   const probe = new AnchorProbe(query);
   const needle = layout.lots.find((l) => l.landmark === 'needle');
-  const dt = districtSpan(layout, 'downtown');
-  const [nx, nz] = needle ? centroid(needle.outline) : [(dt.x0 + dt.x1) / 2, 0];
-  // East first (along the avenues, toward the Needle from the west), then the other ways round.
-  const headings = [0, 1, 7, 2, 6, 4].map((k) => (k * Math.PI) / 4);
+  const [nx, nz] = needle ? centroid(needle.outline) : [0, 0];
   let tries = 0;
-  for (const c of roofsNear(layout, query, nx - 150, nz - 60, 420, 15, 135)) {
+  for (const c of roofsNear(layout, query, nx, nz, 260, 15, 135)) {
+    // Toward the Needle first, then the other ways round.
+    const toward = Math.atan2(nz - c.z, nx - c.x);
+    const headings = [0, 1, -1, 2, -2, 4].map((k) => toward + (k * Math.PI) / 4);
     for (const a of headings) {
       const spot = standingOn(c.point, Math.cos(a), Math.sin(a));
       // Open air ahead (the first view of the game is not a wall), and an anchor for each hand.
@@ -100,26 +101,31 @@ export function findFreeSpawn(layout: CityLayout, query: WorldQuery): Placement 
     }
     if (++tries >= 40) break;
   }
-  // No roof fits (an unusual seed): the street west of the Needle.
-  return groundPlacement(nx - 150, avenueZs(layout)[2], 1, 0);
+  // No roof fits (an unusual seed): out along the longest radial avenue, facing in.
+  const radial = longestRadial(layout);
+  const p = pointAlong(radial, 60);
+  return groundPlacement(p.x, p.z, -p.dx, -p.dz);
+}
+
+/** The longest radial avenue's centreline, from the Ring out to the Edge Road. */
+function longestRadial(layout: CityLayout): Point2[] {
+  const radials = layout.streets.filter((s) => s.role === 'radial').sort((a, b) => chartLength(b.points) - chartLength(a.points));
+  return radials[0].points.map((p) => [p[0], p[1]] as Point2);
 }
 
 /**
- * The tutorial's spots. `start` is the middle of midtown's central avenue, facing east: both hands
- * find anchors from the street. `turnSpot` is a roof with nothing to swing from in any direction, the
- * only kind of place where holding a side turns the hero (a press with an anchor in reach always
- * fires, DESIGN §2.1): the tallest roof in midtown or downtown with no anchor for either hand facing
- * any of eight ways.
+ * The tutorial's spots. `start` is on the longest radial avenue just out from the Ring, facing out:
+ * both hands find anchors from the street. `turnSpot` is a roof with nothing to swing from in any
+ * direction, the only kind of place where holding a side turns the hero (a press with an anchor in
+ * reach always fires, DESIGN §2.1): the tallest roof downtown or in midtown with no anchor for
+ * either hand facing any of eight ways.
  */
 export function findTutorialSpots(layout: CityLayout, query: WorldQuery): { start: Placement; turnSpot: Placement | null } {
-  const md = districtSpan(layout, 'midtown');
-  const start = groundPlacement(md.x0 + 247, avenueZs(layout)[2], 1, 0);
+  const radial = longestRadial(layout);
+  const at = pointAlong(radial, 70);
+  const start = groundPlacement(at.x, at.z, at.dx, at.dz);
   const probe = new AnchorProbe(query);
-  const tall: Candidate[] = [];
-  for (const id of ['midtown', 'downtown'] as const) {
-    const span = districtSpan(layout, id);
-    tall.push(...roofsNear(layout, query, (span.x0 + span.x1) / 2, 0, (span.x1 - span.x0) / 2 + 40, 30, 200));
-  }
+  const tall = roofsNear(layout, query, 0, 0, 330, 30, 200).filter((c) => c.district === 'downtown' || c.district === 'midtown');
   tall.sort((a, b) => b.height - a.height);
   for (const c of tall.slice(0, 12)) {
     const spot = standingOn(c.point, 1, 0);

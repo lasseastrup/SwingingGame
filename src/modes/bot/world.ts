@@ -1,8 +1,8 @@
 /**
  * The real city as the simulation sees it, built headless (tools and tests): the layout, every
  * building's collider and anchors, the street trees, and the city ground as a sphere. The planet's
- * terrain and countryside are left out: inside the belt the ground is the sphere, and no course
- * leaves the belt.
+ * terrain and countryside are left out: inside the city the ground is the sphere, and no course
+ * leaves the city.
  */
 import type { CityLayout } from '../../contracts/city';
 import type { WorldQuery } from '../../contracts/world';

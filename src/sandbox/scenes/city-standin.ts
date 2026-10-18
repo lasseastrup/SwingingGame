@@ -13,13 +13,13 @@
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
+import { orbitEye } from '../context';
 import { StandInLights } from '../../render/litMaterial';
-import { CIRCUMFERENCE } from '../../world/chart';
-import { STANDIN_STREET_COUNT, buildPlaceholderWorld } from '../../world/placeholder';
+import { STANDIN_STREET_SPACING, buildPlaceholderWorld } from '../../world/placeholder';
 import { generateCityBuildings } from '../../world/buildings/city';
 import { chartPoint, densify, standInWithLandmarks, sunAt, upAt } from '../../world/buildings/sandbox';
 
-const SPACING = CIRCUMFERENCE / STANDIN_STREET_COUNT;
+const SPACING = STANDIN_STREET_SPACING;
 
 export default async function cityStandin(ctx: SandboxContext): Promise<void> {
   const base = standInWithLandmarks(Number(ctx.params.get('seed') ?? 1));
@@ -52,7 +52,7 @@ export default async function cityStandin(ctx: SandboxContext): Promise<void> {
   };
   const views: Record<string, () => void> = {
     orbit: () => {
-      ctx.lookAt([1500, 700, 1250], [0, 0, 0], [0, 1, 0]);
+      ctx.lookAt(orbitEye(2000), [0, 0, 0], [0, 1, 0]);
       lights.setSun(new THREE.Vector3(0.75, 0.5, 0.45));
     },
     100: () => look([xs - 120, 100, 2], [xs + 300, 40, 0]),

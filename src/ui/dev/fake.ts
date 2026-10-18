@@ -16,7 +16,7 @@ export const FAKE_CHALLENGES: ChallengeDescriptor[] = [
   { id: 'ring-oldtown', name: 'Old Town Hop', description: 'Low roofs and tight corners: zip and hop.', kind: 'rings', medalTimes: { gold: 62, silver: 75, bronze: 95 } },
   { id: 'ring-harbour', name: 'Harbour Line', description: 'Sparse anchors over the docks. Plan your line.', kind: 'rings', medalTimes: { gold: 58, silver: 72, bronze: 90 } },
   { id: 'ring-downtown', name: 'Downtown Slalom', description: 'Weave between the towers at full speed.', kind: 'rings', medalTimes: { gold: 66, silver: 80, bronze: 100 } },
-  { id: 'lap', name: 'The Lap', description: 'Once round the planet, start line to start line.', kind: 'lap', medalTimes: { gold: 140, silver: 165, bronze: 200 } },
+  { id: 'circuit', name: 'City Circuit', description: 'Once round downtown on the Ring, start line to start line.', kind: 'lap', medalTimes: { gold: 50, silver: 63, bronze: 80 } },
   { id: 'summit', name: 'The Summit', description: 'From the street to the tip of the Needle.', kind: 'summit', medalTimes: { gold: 32, silver: 42, bronze: 58 } },
   { id: 'flow-3', name: 'Flow State', description: 'Reach flow level 3.', kind: 'flow', medalTimes: { gold: 25, silver: 35, bronze: 50 } },
   { id: 'perfect-10', name: 'Perfect Ten', description: 'Chain ten perfect releases.', kind: 'flow', medalTimes: { gold: 40, silver: 55, bronze: 75 } },

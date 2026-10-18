@@ -11,9 +11,12 @@
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
+import { orbitEye } from '../context';
 import type { CityLayout, DistrictId } from '../../contracts/city';
 import { StandInLights, createLitMaterial } from '../../render/litMaterial';
-import { BELT_HALF_WIDTH_Z, GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../world/chart';
+import { GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../world/chart';
+import { defaultCityOutline } from '../../world/planet/config';
+import { beyondOutlineAt } from '../../world/site';
 import { generateCityPlan } from '../../world/layout/index';
 import { buildCityRoads, FurnitureView, RoadsView } from '../../world/roads/index';
 import type { MedianStrip } from '../../world/roads/extras';
@@ -42,20 +45,20 @@ export default function roads(ctx: SandboxContext): void {
   ctx.camera.updateProjectionMatrix();
 
   // A few places worth looking at, in chart metres: [x, height, z] for the eye and the target.
-  const b = city.plan.boulevard;
-  const mid = b[Math.floor(b.length / 2)];
-  const firstStreet = city.plan.streets[0].x;
-  const parkWest = city.plan.streets[city.plan.park.westStreet].x;
+  const [r0, r1] = [city.plan.ring[0], city.plan.ring[1]];
+  const ringMid: [number, number] = [(r0[0] + r1[0]) / 2, (r0[1] + r1[1]) / 2];
+  const radial = city.plan.roads.find((r) => r.role === 'radial')!.points;
+  const out = (k: number): [number, number] => [radial[0][0] + (radial[1][0] - radial[0][0]) * k, radial[0][1] + (radial[1][1] - radial[0][1]) * k];
+  const park = city.plan.park !== null ? city.plan.pieces[city.plan.park].polygon : null;
+  const parkC = park ? park.reduce((a, p) => [a[0] + p[0] / park.length, a[1] + p[1] / park.length], [0, 0]) : [0, 0];
   const views: Record<string, View> = {
     orbit: 'orbit',
-    '100': { eye: [900, 100, 60], target: [1150, 0, -40] },
-    street: { eye: [1300, 1.8, 13.2], target: [1360, 1.4, 11] },
-    seam: { eye: [-30, 1.8, 13.4], target: [30, 1.4, 11] },
-    seam30: { eye: [-60, 30, 40], target: [20, 0, 0] },
-    boulevard: { eye: [mid.x - 90, 45, mid.z - 70], target: [mid.x, 0, mid.z] },
+    '100': { eye: [-150, 100, -150], target: [60, 0, 60] },
+    street: { eye: [...withH(out(0.4), 1.8)], target: [...withH(out(0.6), 1.4)] },
+    ring: { eye: [ringMid[0] * 1.15, 30, ringMid[1] * 1.15], target: [r1[0], 0, r1[1]] },
+    radial: { eye: [...withH(out(0.15), 25)], target: [...withH(out(0.7), 0)] },
     median: medianView(roadsData.medians),
-    tee: { eye: [firstStreet + 40, 20, 255], target: [firstStreet, 0, 300] },
-    park: { eye: [parkWest - 40, 60, -170], target: [parkWest + 140, 0, -60] },
+    park: { eye: [parkC[0] * 0.6, 60, parkC[1] * 0.6], target: [parkC[0], 0, parkC[1]] },
   };
 
   // The stand-in sun follows the view: a golden-hour light from the south-west of wherever we are,
@@ -81,7 +84,7 @@ export default function roads(ctx: SandboxContext): void {
   const go = (name: string) => {
     const v = views[name] ?? views.street;
     if (v === 'orbit') {
-      ctx.lookAt([1150, 950, 1450], [0, 0, 0], [0, 1, 0]);
+      ctx.lookAt(orbitEye(2100), [0, 0, 0], [0, 1, 0]);
       const sun = new THREE.Vector3(1500, 1600, 1500);
       lights.setSun(sun);
       furniture.updateLighting(sun);
@@ -177,17 +180,21 @@ function lotSlabs(layout: CityLayout): THREE.Mesh {
   return mesh;
 }
 
-/** The city ground a little below the roads, pavement-coloured in the belt and green outside it. */
+/** The city ground a little below the roads, pavement-coloured inside the city's outline and green outside it. */
+function withH([x, z]: [number, number], h: number): [number, number, number] {
+  return [x, h, z];
+}
+
 function groundSphere(): THREE.Mesh {
   const geometry = new THREE.SphereGeometry(GROUND_RADIUS - 0.05, 720, 360);
   const pos = geometry.getAttribute('position');
   const colors = new Float32Array(pos.count * 3);
-  const belt = new THREE.Color(0x8d8a84);
+  const city = new THREE.Color(0x8d8a84);
   const land = new THREE.Color(0x6f9a58);
+  const outline = defaultCityOutline();
   for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i) / (GROUND_RADIUS - 0.05);
-    const z = -GROUND_RADIUS * Math.atanh(Math.max(-0.999999, Math.min(0.999999, y)));
-    const c = Math.abs(z) <= BELT_HALF_WIDTH_Z ? belt : land;
+    const r = GROUND_RADIUS - 0.05;
+    const c = beyondOutlineAt(outline, pos.getX(i) / r, pos.getY(i) / r, pos.getZ(i) / r) <= 0 ? city : land;
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;

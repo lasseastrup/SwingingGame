@@ -25,8 +25,11 @@ export const STORAGE_KEYS = {
 
 /** Version of the saved settings envelope. Bump it and add a migration when the meaning of a field changes. */
 export const SETTINGS_VERSION = 1;
-/** `Progress.version` (contracts/game.ts). */
-export const PROGRESS_VERSION = 1;
+/**
+ * `Progress.version` (contracts/game.ts). 2: the city was rebuilt as one city on the coast (its
+ * courses and sparks are new); see `migrateProgress`.
+ */
+export const PROGRESS_VERSION = 2;
 
 export class MemoryStore implements KeyValueStore {
   private readonly map = new Map<string, string>();
@@ -140,9 +143,20 @@ export function sanitizeProgress(raw: unknown): Progress {
 }
 
 export function loadProgress(store: KeyValueStore | null): Progress {
-  const raw = readJson(store, STORAGE_KEYS.progress);
-  // Version 1 is the first; older or unversioned data is read field by field all the same.
-  return sanitizeProgress(raw);
+  return sanitizeProgress(migrateProgress(readJson(store, STORAGE_KEYS.progress)));
+}
+
+/**
+ * Upgrades saved progress, read field by field after. Before version 2 the city was a belt round
+ * the planet's equator, with other courses and sparks: their best times, medals and collected
+ * sparks mean nothing in the new city and are dropped. What they unlocked, and the suit worn, are
+ * kept. A newer build's progress is read as it is.
+ */
+function migrateProgress(raw: unknown): unknown {
+  if (!isRecord(raw)) return raw;
+  const version = typeof raw.version === 'number' ? raw.version : 0;
+  if (version < 2) return { unlocked: raw.unlocked, suit: raw.suit };
+  return raw;
 }
 
 export function saveProgress(store: KeyValueStore | null, progress: Progress): boolean {

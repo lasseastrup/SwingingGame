@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
+import { orbitEye } from '../context';
 import { StandInLights } from '../../render/litMaterial';
 import { buildPlaceholderWorld, groundPoint } from '../../world/placeholder';
 import { newRayHit } from '../../contracts/world';
@@ -22,7 +23,7 @@ export default function placeholder(ctx: SandboxContext): void {
   if (view === 'orbit') {
     ctx.camera.far = 20000;
     ctx.camera.updateProjectionMatrix();
-    ctx.lookAt([2600, 1400, 1800], [0, 0, 0], [0, 1, 0]);
+    ctx.lookAt(orbitEye(3400), [0, 0, 0], [0, 1, 0]);
   } else if (view === 'street') {
     const at = groundPoint(1200, 0, 1.8);
     const ahead = groundPoint(1260, 0, 6);

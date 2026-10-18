@@ -4,6 +4,7 @@
  * on it while this one bends the roads; the road chunks' typed arrays are transferred, not copied.
  */
 import { generateCityPlan } from '../world/layout/index';
+import { cityOutlineFor } from '../world/planet/config';
 import { buildCityRoads } from '../world/roads/index';
 import { buildFarRoads } from '../world/roads/far';
 import type { CityWorkerReply, CityWorkerRequest } from './cityData';
@@ -17,7 +18,7 @@ const scope = self as unknown as {
 scope.onmessage = (e) => {
   try {
     const t0 = performance.now();
-    const plan = generateCityPlan(e.data.seed);
+    const plan = generateCityPlan(e.data.seed, cityOutlineFor(e.data.seed));
     const t1 = performance.now();
     scope.postMessage({ type: 'layout', layout: plan.layout, ms: t1 - t0 });
     const roads = buildCityRoads(plan);

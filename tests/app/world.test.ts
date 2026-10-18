@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { START_X } from '../../src/app/spawn';
+import { START_NEAR } from '../../src/app/spawn';
 import { buildWorldSync, type SyncWorld } from '../../src/app/worldSync';
 import { MasherBot, Simulation, runBot } from '../../src/sim';
-import { BELT_HALF_WIDTH_Z, GROUND_RADIUS, frameAt, localToChart, newFrame } from '../../src/world/chart';
+import { GROUND_RADIUS, localToChart } from '../../src/world/chart';
+import { chartDirection } from '../../src/world/content/route';
+import { contains } from '../../src/world/layout/polygon';
 import { OBJECT_IDS, type AnchorFeature } from '../../src/contracts/world';
 import { DEFAULT_SETTINGS, newInputFrame, type GameEvent, type Hand, type InputFrame } from '../../src/contracts/game';
 import { SimAdapter } from '../../src/app/sim';
@@ -44,18 +46,19 @@ function frame(sim: SimAdapter, mode: ChallengeMode | FreeSwingMode, wall: { ms:
 }
 
 describe('the real world', () => {
-  it('starts on a flat downtown roof near the start district, with an anchor for each hand, facing east', () => {
+  it('starts on a flat downtown roof near the start spot, with an anchor for each hand, facing the centre', () => {
     const { spawn } = world;
     expect(spawn.district).toBe('downtown');
     expect(spawn.anchored).toBe(true);
     expect(spawn.roofHeight).toBeGreaterThan(30);
     expect(spawn.roofHeight).toBeLessThan(110);
-    expect(Math.abs(spawn.x - START_X)).toBeLessThan(120);
+    expect(Math.hypot(spawn.x - START_NEAR[0], spawn.z - START_NEAR[1])).toBeLessThan(240);
     const c = localToChart(spawn.position.x, spawn.position.y, spawn.position.z, { x: 0, y: 0, z: 0 });
-    expect(Math.abs(c.z)).toBeLessThan(140);
-    const east = frameAt(c.x, c.z, newFrame()).east;
+    expect(Math.hypot(c.x - spawn.x, c.z - spawn.z)).toBeLessThan(1);
+    const l = Math.hypot(c.x, c.z);
+    const toCentre = chartDirection(c.x, c.z, -c.x / l, -c.z / l);
     const h = spawn.heading;
-    expect(h.x * east.x + h.y * east.y + h.z * east.z).toBeGreaterThan(0.999);
+    expect(h.x * toCentre.x + h.y * toCentre.y + h.z * toCentre.z).toBeGreaterThan(0.999);
   });
 
   it('stands the hero on that roof, and the first press is a swing', () => {
@@ -149,12 +152,21 @@ describe('the real world', () => {
   });
 
   it('lets a button-masher swing through it for 20 s, staying in the city', () => {
-    const m = runBot(world.query, new MasherBot({ seed: 3 }), { seconds: 20, spawn: world.spawn });
+    const c = { x: 0, y: 0, z: 0 };
+    let outside = 0;
+    const m = runBot(world.query, new MasherBot({ seed: 3 }), {
+      seconds: 20,
+      spawn: world.spawn,
+      onStep: (sim) => {
+        localToChart(sim.player.p.x, sim.player.p.y, sim.player.p.z, c);
+        if (!contains(world.layout.outline, c.x, c.z)) outside++;
+      },
+    });
     expect(Number.isFinite(m.meanSpeed)).toBe(true);
     expect(m.meanSpeed).toBeGreaterThan(8);
     expect(m.releases).toBeGreaterThan(5);
     expect(m.respawns).toBe(0);
     expect(m.distance).toBeGreaterThan(100);
-    expect(BELT_HALF_WIDTH_Z).toBeGreaterThan(300);
+    expect(outside).toBe(0);
   });
 });

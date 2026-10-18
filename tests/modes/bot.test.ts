@@ -11,18 +11,19 @@ import { goalFor } from '../../src/modes/bot/goals';
 import { PlannerBot } from '../../src/modes/bot/planner';
 import { runCourse, type CourseRun } from '../../src/modes/bot/run';
 import { SkilledBot, courseFromChart } from '../../src/sim/bots';
-import { SIM_DT, Simulation } from '../../src/sim/simulation';
+import { Simulation } from '../../src/sim/simulation';
 import { generateContent } from '../../src/world/content/generate';
-import { realCity } from './helpers';
+import { CITY_SEED, realCity } from './helpers';
 
 const city = realCity();
-const content = generateContent({ seed: 1, layout: city.layout, query: city.query });
+const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query });
 
 describe('copying a simulation', () => {
   it('gives a copy that steps exactly like the original', () => {
     const start = content.courses['rings-avenue'].start;
     const a = new Simulation(city.query, { spawn: start });
-    const bot = new SkilledBot({ course: courseFromChart('avenue', [[1560, 0], [2200, 0], [2200, 150], [1560, 150]]), doubles: false });
+    const ring = city.layout.streets.find((l) => l.role === 'ring')!;
+    const bot = new SkilledBot({ course: courseFromChart('ring', ring.points.map(([x, z]) => [x, z])), doubles: false });
     for (let i = 0; i < 600; i++) {
       bot.act(a);
       a.step();
@@ -80,15 +81,18 @@ describe('scripted runs', () => {
     const run = runs[id];
     expect(run?.finished).toBe(true);
     const queue = [...run.inputs];
+    let step = 0;
     const ghost = {
       name: 'ghost',
       act(sim: Simulation) {
-        // Queue each press and release before the step it falls in (by the simulation's own test), as
-        // the bot did: a release due a hair before a step boundary belongs to the step before it.
-        while (queue.length > 0 && queue[0].ms / 1000 < sim.time + SIM_DT) {
+        // Queue each press and release with its own time before the step the bot queued it before,
+        // in the order it did: the planner queues a release when it presses (so the recording is not
+        // in time order), and a time on the input clock does not always round back to its step.
+        while (queue.length > 0 && queue[0].step <= step) {
           const e = queue.shift()!;
           sim.pushInput({ hand: e.hand, kind: e.kind, time: e.ms });
         }
+        step++;
       },
     };
     const replay = runCourse(city.query, challengeById(id)!, content.courses[id], ghost, { seconds: 60 });

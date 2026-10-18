@@ -88,9 +88,14 @@ export function gameCityOutline(p: PlanetParams): CityOutline {
   return o;
 }
 
-/** The default planet's city outline: the one the layout and the world queries use. */
+/** The city's outline on the game's planet of a seed: the one its layout and world queries use. */
+export function cityOutlineFor(seed: number): CityOutline {
+  return gameCityOutline(gamePlanetParams(seed));
+}
+
+/** The default planet's city outline: the layout's default, and the headless city's (tests, tools). */
 export function defaultCityOutline(): CityOutline {
-  return gameCityOutline(gamePlanetParams(DEFAULT_PLANET_SEED));
+  return cityOutlineFor(DEFAULT_PLANET_SEED);
 }
 
 /** The flatten mask for the terrain generator: the city's outline at the city's height. */
@@ -108,7 +113,7 @@ export function cityFlattenMask(p: PlanetParams): FlattenMask {
   };
 }
 
-/** Terrain height of the flattened belt (terrain units, rounded like the generator's Float32Array). */
+/** Terrain height of the flattened city (terrain units, rounded like the generator's Float32Array). */
 export function cityHeight(p: PlanetParams): number {
   return Math.fround(p.seaLevel + CITY_ABOVE_SEA);
 }
@@ -119,7 +124,7 @@ export interface PlanetScale {
   metresPerUnit: number;
   /** Planet radii per terrain unit (Tiny Planet's effective height scale). */
   heightScale: number;
-  /** Radius of the flattened terrain in the belt (planet radii). */
+  /** Radius of the flattened terrain under the city (planet radii). */
   terrainCityRadius: number;
   /** Radius of the city ground, GROUND_RADIUS in planet radii. */
   cityRadius: number;
@@ -131,7 +136,7 @@ export interface PlanetScale {
 export function planetScale(p: PlanetParams): PlanetScale {
   const heightScale = effectiveHeightScale(p);
   const terrainCityRadius = 1 + cityHeight(p) * heightScale;
-  // The mesh in the belt is TERRAIN_BELOW_CITY under the city ground, which is GROUND_RADIUS.
+  // The mesh under the city is TERRAIN_BELOW_CITY under the city ground, which is GROUND_RADIUS.
   const metresPerUnit = (GROUND_RADIUS - TERRAIN_BELOW_CITY) / terrainCityRadius;
   const seaRadius = 1 + p.seaLevel * heightScale;
   return {
