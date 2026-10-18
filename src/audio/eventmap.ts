@@ -51,6 +51,10 @@ export const SILENT_EVENTS: Readonly<Partial<Record<GameEventType, string>>> = {
   diveEnd: 'the wind falls with the speed and the music reopens its filter',
   respawned: 'the views snap to the new place; nothing happened that makes a sound',
   ringMissed: 'the interface shows the miss; a sound for failing would nag on every pass',
+  driftStart: 'not yet voiced: the car’s sounds come with its engine',
+  driftLevel: 'not yet voiced: the car’s sounds come with its engine',
+  driftEnd: 'not yet voiced: the car’s sounds come with its engine',
+  boost: 'not yet voiced: the car’s sounds come with its engine',
 };
 
 /** Hand → pan for the lines (DESIGN §13.1: a line is panned to its hand's side). */
@@ -202,6 +206,10 @@ export function cuesForEvent(e: GameEvent, out: Cue[]): number {
       sfx('wallJump', -5);
       break;
     case 'respawned':
+    case 'driftStart':
+    case 'driftLevel':
+    case 'driftEnd':
+    case 'boost':
       break;
     case 'ringMissed':
       break;

@@ -32,6 +32,11 @@ export function listenerState(over: Partial<AudioListenerState> = {}): AudioList
     wallProximity: 0,
     daylight: 0.6,
     surroundings: 'street',
+    grounded: false,
+    throttle: 0,
+    drift: 0,
+    driftLevel: 0,
+    boost: 0,
     ...over,
   };
 }

@@ -131,6 +131,11 @@ export class GameApp {
     wallProximity: 0,
     daylight: 1,
     surroundings: 'street',
+    grounded: false,
+    throttle: 0,
+    drift: 0,
+    driftLevel: 0,
+    boost: 0,
   };
   private readonly hudInfo = newHudInfo();
   private readonly objective = new THREE.Vector3();
@@ -737,6 +742,11 @@ export class GameApp {
     l.wallProximity = this.wallProximity;
     l.daylight = world.daylightAt(s.position);
     l.surroundings = world.surroundingsAt(s.position);
+    l.grounded = s.supported;
+    l.throttle = s.throttle;
+    l.drift = s.drift;
+    l.driftLevel = s.driftLevel;
+    l.boost = s.boost;
   }
 
   /** The space right of the menu's column, measured now and then (reading layout every frame is not free). */

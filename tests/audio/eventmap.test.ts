@@ -33,6 +33,10 @@ const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
   challengeEnd: { type: 'challengeEnd', id: 'ring-1', time: 61.2, medal: 'gold', best: true },
   ui: { type: 'ui', action: 'tap' },
   leap: { type: 'leap' },
+  driftStart: { type: 'driftStart', side: 'left' },
+  driftLevel: { type: 'driftLevel', level: 2 },
+  driftEnd: { type: 'driftEnd', level: 1 },
+  boost: { type: 'boost', level: 1, duration: 0.6 },
   respawned: { type: 'respawned' },
   ringMissed: { type: 'ringMissed', index: 3 },
 };

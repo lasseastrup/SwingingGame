@@ -14,6 +14,11 @@ const state = (over: Partial<AudioListenerState> = {}): AudioListenerState => ({
   wallProximity: 0,
   daylight: 0.5,
   surroundings: 'street',
+  grounded: false,
+  throttle: 0,
+  drift: 0,
+  driftLevel: 0,
+  boost: 0,
   ...over,
 });
 

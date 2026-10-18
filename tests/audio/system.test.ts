@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 function listener(over: Partial<AudioListenerState> = {}): AudioListenerState {
-  return { speed: 25, altitude: 10, flow: 50, flowLevel: 1, swinging: true, falling: false, diving: false, wallProximity: 0, daylight: 0.5, surroundings: 'street', ...over };
+  return { speed: 25, altitude: 10, flow: 50, flowLevel: 1, swinging: true, falling: false, diving: false, wallProximity: 0, daylight: 0.5, surroundings: 'street', grounded: false, throttle: 0, drift: 0, driftLevel: 0, boost: 0, ...over };
 }
 
 async function running(seed = 1): Promise<{ audio: GameAudio; ctx: FakeAudioContext }> {
