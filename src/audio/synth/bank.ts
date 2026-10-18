@@ -359,6 +359,7 @@ export class SoundBank {
       { name: 'ui', jobs: sfx(ui) },
       { name: 'lines', jobs: sfx(['thwip', 'attach', 'attachWood', 'release', 'fizzle', 'zip']) },
       { name: 'arp', jobs: notes('pluck', (k, m) => pluckNote(k, m), 0.4) },
+      { name: 'car', jobs: sfx(['hop', 'driftChirp', 'driftCharge', 'driftRelease', 'boostFire', 'horn']) },
       {
         name: 'feet',
         jobs: sfx(['stepGround', 'stepRoof', 'stepTerrain', 'stepWater', 'stepWall', 'stepWood', 'landLight', 'landHeavy', 'roll', 'perch']),

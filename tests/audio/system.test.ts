@@ -308,6 +308,23 @@ describe('audio system', () => {
     expect(ctx.nodes.length).toBe(before);
   });
 
+  it('honks at a near miss, but not again within its gap', async () => {
+    const { audio, ctx } = await running();
+    audio.setScene('play');
+    const horns = new Set<unknown>(audio.bank.sfx.get('horn'));
+    const count = (): number => ctx.nodes.filter((n) => horns.has((n as unknown as { buffer?: unknown }).buffer)).length;
+    audio.onEvent({ type: 'nearMiss', distance: 0.5, speed: 30 });
+    expect(count()).toBe(1);
+    for (let i = 0; i < 5; i++) {
+      ctx.currentTime += 1.5;
+      audio.onEvent({ type: 'nearMiss', distance: 0.5, speed: 30 });
+    }
+    expect(count()).toBe(1);
+    ctx.currentTime += SFX_MIX.horn.minGap;
+    audio.onEvent({ type: 'nearMiss', distance: 0.5, speed: 30 });
+    expect(count()).toBe(2);
+  });
+
   it('never throws from onEvent for any event, even before the bank is ready', async () => {
     const audio = createAudioSystem({
       contextClass: FakeAudioContext as unknown as AudioContextClass,

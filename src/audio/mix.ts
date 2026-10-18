@@ -15,14 +15,23 @@ export const SFX_IDS = [
   'uiClose',
   'uiBack',
   'uiToggle',
-  // Lines.
+  // The arms (DESIGN §3.10: a line is now a stretchy arm; the ids keep the lines' names, which
+  // tools/audio/check.mjs balances by): shooting out, the glove grabbing, snapping back, a floppy
+  // miss, the pull.
   'thwip',
   'attach',
   'attachWood',
   'release',
   'fizzle',
   'zip',
-  // Feet and landings.
+  // The car: the hop, a drift's chirp, its charge, the grip coming back, the mini-turbo, the horn.
+  'hop',
+  'driftChirp',
+  'driftCharge',
+  'driftRelease',
+  'boostFire',
+  'horn',
+  // The tyres on each surface (they were footsteps: the ids stay for the same reason), landings.
   'stepGround',
   'stepRoof',
   'stepTerrain',
@@ -74,42 +83,55 @@ export interface SoundMix {
   /** Random playback-rate spread, ± this fraction, so repeats never sound identical. */
   jitter: number;
   group: VoiceGroup;
+  /** At most one every this many seconds; more are dropped (0: no limit). For sounds that would nag. */
+  minGap: number;
 }
 
-const m = (gainDb: number, maxVoices: number, priority: number, verb: number, jitter = 0.04, group: VoiceGroup = 'world'): SoundMix => ({
+const m = (gainDb: number, maxVoices: number, priority: number, verb: number, jitter = 0.04, group: VoiceGroup = 'world', minGap = 0): SoundMix => ({
   gainDb,
   maxVoices,
   priority,
   verb,
   jitter,
   group,
+  minGap,
 });
 
 export const SFX_MIX: Readonly<Record<SfxId | MusicCueId, SoundMix>> = {
   // Levels set from measurement (tools/audio/check.mjs): each effect's loudest 100 ms through the
   // whole chain at the default settings, against the soundtrack at about −16 LUFS. Targets: the
   // lines and impacts −18…−14 LUFS, the snap and the fizzle −27…−24, feet −27, UI −25, the
-  // fanfares −13 over a music duck. Gains above 0 dB are fine: the pipeline is floating point and
-  // the master limiter keeps the output under −1 dBTP.
+  // fanfares −13 over a music duck; the car's: the arm out about −17, the hop and the boost −20,
+  // the arm's snap and the drift's chirp −26…−23, the tyres' texture −33. Gains above 0 dB are
+  // fine: the pipeline is floating point and the master limiter keeps the output under −1 dBTP.
   uiTap: m(-7.5, 3, 9, 0, 0.02, 'ui'),
   uiOpen: m(-12.5, 2, 9, 0, 0.02, 'ui'),
   uiClose: m(-11.5, 2, 9, 0, 0.02, 'ui'),
   uiBack: m(-8, 2, 9, 0, 0.02, 'ui'),
   uiToggle: m(-10.5, 2, 9, 0, 0.02, 'ui'),
 
-  thwip: m(0, 4, 6, 0.12),
-  attach: m(-5.5, 3, 6, 0.1),
-  attachWood: m(-5.5, 3, 6, 0.1),
-  release: m(-5.5, 3, 4, 0.08),
-  fizzle: m(-6.5, 2, 5, 0),
-  zip: m(-6, 3, 6, 0.12),
+  thwip: m(-5, 4, 6, 0.12),
+  attach: m(-3.5, 3, 6, 0.1),
+  attachWood: m(-3, 3, 6, 0.1),
+  release: m(-13.5, 3, 4, 0.08),
+  fizzle: m(-12.5, 2, 5, 0),
+  zip: m(-3, 3, 6, 0.12),
 
-  stepGround: m(-8.5, 3, 2, 0.05, 0.05),
-  stepRoof: m(-10.5, 3, 2, 0.05, 0.05),
-  stepTerrain: m(-7.5, 3, 2, 0.03, 0.05),
-  stepWater: m(-9, 3, 2, 0.05, 0.05),
-  stepWall: m(-10, 3, 2, 0.06, 0.05),
-  stepWood: m(-9.5, 3, 2, 0.06, 0.05),
+  hop: m(-3, 2, 6, 0.08),
+  driftChirp: m(-10, 2, 5, 0.06),
+  driftCharge: m(-6, 2, 7, 0.15, 0),
+  driftRelease: m(-10, 2, 4, 0.05),
+  boostFire: m(-3, 2, 7, 0.1, 0.03),
+  // A near miss honks, but never twice in ten seconds: a joke told once.
+  horn: m(-8, 1, 5, 0.12, 0.01, 'world', 10),
+
+  // The tyres come four to six times a second and overlap: each sits a little under the old feet.
+  stepGround: m(-11, 3, 2, 0.05, 0.05),
+  stepRoof: m(-9, 3, 2, 0.05, 0.05),
+  stepTerrain: m(-9, 3, 2, 0.03, 0.05),
+  stepWater: m(-14, 3, 2, 0.05, 0.05),
+  stepWall: m(-12, 3, 2, 0.06, 0.05),
+  stepWood: m(-12, 3, 2, 0.06, 0.05),
   landLight: m(-7.5, 2, 5, 0.08),
   landHeavy: m(-1.5, 2, 7, 0.1, 0.03),
   roll: m(-3.5, 1, 6, 0.06, 0.03),

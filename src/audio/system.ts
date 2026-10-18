@@ -153,6 +153,8 @@ class AudioSystemImpl implements GameAudio {
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly cues: Cue[] = Array.from({ length: MAX_CUES }, newCue);
   private readonly lastVariant = new Int8Array(SFX_IDS.length).fill(-1);
+  /** When each sound last played (audio clock), for the ones with a minimum gap. */
+  private readonly lastPlayed = new Float64Array(SFX_IDS.length).fill(-Infinity);
   private readonly rng: Rng;
   private lastChime = -1;
   private readonly tmp = { buffer: null as AudioBuffer | null, rate: 1 };
@@ -542,6 +544,11 @@ class AudioSystemImpl implements GameAudio {
     const bufs = this.bank.sfx.get(id);
     if (!bufs || bufs.length === 0) return;
     const idx = SOUND_INDEX[id];
+    const mix = SFX_MIX[id];
+    if (mix.minGap > 0) {
+      if (now - this.lastPlayed[idx] < mix.minGap) return;
+      this.lastPlayed[idx] = now;
+    }
     const n = bufs.length;
     // A different variation from last time.
     let v = 0;
@@ -551,7 +558,6 @@ class AudioSystemImpl implements GameAudio {
       if (v >= n) v = 0;
     }
     this.lastVariant[idx] = v;
-    const mix = SFX_MIX[id];
     const r = rate * (1 + (this.rng.next() * 2 - 1) * mix.jitter);
     const player = mix.group === 'ui' ? this.ui : this.world;
     player?.play(idx, bufs[v], now, now + delay, dbToGain(mix.gainDb + gainDb), pan, r, mix.verb, mix.priority, mix.maxVoices);

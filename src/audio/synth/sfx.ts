@@ -2,7 +2,10 @@
  * Every one-shot effect (DESIGN §13.1) as a synthesis recipe: filtered noise, swept oscillators and
  * envelopes, with a few random variations each. Rendered once at start-up (see `bank.ts`) and
  * normalised, so levels live in the mix table, not here. Musical effects use the key: UI blips sit
- * on A and E, the fanfares are in D major.
+ * on A and E, the drift's charge pings on A and E, the horn on A and C♯, the fanfares in D major.
+ *
+ * The hero is a cartoon car with rubber-hose arms (DESIGN §3.10), so the sounds are a cartoon's:
+ * springs that boing, rubber that stretches and squeaks, panels that clank and bonk.
  */
 import type { SfxId } from '../mix';
 import { midiToFreq } from '../theory';
@@ -11,16 +14,6 @@ import type { Kit, SoundRecipe } from './kit';
 
 // ---------------------------------------------------------------------------------------------
 // Shared pieces
-
-/** A short burst of cloth: a few quick puffs of bright noise. */
-function rustle(k: Kit, t: number, count: number, spread: number, level: number): void {
-  const g = k.gain(0, k.out);
-  for (let i = 0; i < count; i++) {
-    const at = t + (i / count) * spread + k.r(0, spread / count / 2);
-    k.perc(g.gain, at, level * k.r(0.6, 1), 0.002, k.r(0.008, 0.016));
-  }
-  k.noise('white', t, spread + 0.1, k.bp(3200 * k.r(0.85, 1.15), 0.7, g));
-}
 
 /** A thud: a sine dropping in pitch, soft-clipped so it has harmonics a phone can play. */
 function thud(k: Kit, t: number, from: number, to: number, sweep: number, level: number, decay: number, drive: number): void {
@@ -105,40 +98,117 @@ function uiToggle(k: Kit): void {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Lines
+// The car's cartoon pieces
 
-/** "Thwip": a burst of air through a falling band-pass, a quick falling tone, a little body. */
-function thwip(k: Kit): void {
-  const r = k.r(0.88, 1.12);
+/**
+ * A cartoon spring, "boi-oi-oing": a buzzy note through a resonance that leaps up and rings back
+ * down with the spring's wobble, and a pure tone an octave up wobbling with it.
+ */
+function boing(k: Kit, t: number, f0: number, level: number, dur: number, wobble: number): void {
   const g = k.gain(0, k.out);
-  k.perc(g.gain, 0, 1, 0.004, 0.035 * k.r(0.9, 1.15));
-  const bp = k.bp(5200 * r, 1.6, k.hp(500, 0.7, g));
-  k.sweep(bp.frequency, 0, 5200 * r, 1300 * r, 0.1);
-  k.noise('white', 0, 0.24, bp);
+  k.perc(g.gain, t, level, 0.004, dur / 4);
+  const bp = k.bp(f0 * 2.5, 6, g);
+  bp.frequency.setValueAtTime(f0 * 2.5, k.at(t));
+  bp.frequency.exponentialRampToValueAtTime(f0 * 9, k.at(t + 0.04));
+  bp.frequency.setTargetAtTime(f0 * 4.5, k.at(t + 0.04), dur / 3);
+  const depth = k.gain(0, bp.frequency);
+  depth.gain.setValueAtTime(f0 * 2.5, k.at(t));
+  depth.gain.setTargetAtTime(0, k.at(t + 0.03), dur / 2);
+  const spring = k.osc('sine', wobble, t, dur + 0.05, depth);
+  const o = k.osc('sawtooth', f0, t, dur + 0.05, bp);
+  k.sweep(o.frequency, t, f0 * 0.9, f0 * 1.06, 0.06);
+  // The "toing": its pitch swings with the spring, wide at first ("boi-oi-oi-"), then settles.
   const tg = k.gain(0, k.out);
-  k.perc(tg.gain, 0.002, 0.3, 0.003, 0.025);
-  const o = k.osc('triangle', 2400 * r, 0.002, 0.15, tg);
-  k.sweep(o.frequency, 0.002, 2400 * r, 520 * r, 0.075);
-  const lg = k.gain(0, k.out);
-  k.perc(lg.gain, 0, 0.18, 0.003, 0.02);
-  const lo = k.osc('sine', 260, 0, 0.12, lg);
-  k.sweep(lo.frequency, 0, 260, 120, 0.06);
+  k.perc(tg.gain, t, level * 0.7, 0.003, dur / 4);
+  const s = k.osc('sine', f0 * 2, t, dur + 0.05, tg);
+  const vib = k.gain(0, s.frequency);
+  vib.gain.setValueAtTime(f0 * 0.5, k.at(t));
+  vib.gain.setTargetAtTime(0, k.at(t + 0.02), dur / 2);
+  spring.connect(vib);
 }
 
-/** A tight thunk, a click and a knock: the line biting. */
-function attachHit(k: Kit, r: number, wood: boolean): void {
-  thud(k, 0, 170 * r, 62 * r, 0.07, 1, 0.045, 1.8);
-  const cg = k.gain(0, k.out);
-  k.perc(cg.gain, 0, 0.35, 0.0005, 0.004);
-  k.noise('white', 0, 0.03, k.lp(3500, 0.7, cg));
-  const kg = k.gain(0, k.out);
-  k.perc(kg.gain, 0, wood ? 0.6 : 0.3, 0.001, wood ? 0.03 : 0.02);
-  k.noise('white', 0, 0.12, k.bp((wood ? 720 : 900) * r, wood ? 5 : 3, kg));
-  if (wood) {
-    const tg = k.gain(0, k.out);
-    k.perc(tg.gain, 0, 0.3, 0.001, 0.025);
-    k.osc('sine', 330 * r, 0, 0.15, tg);
+/** A rubber squeak (a glove, a spring's bush): a high tone bending up with a fast stutter. */
+function squeak(k: Kit, t: number, f: number, level: number, dur: number): void {
+  const g = k.gain(0, k.out);
+  g.gain.setValueAtTime(0, k.at(t));
+  g.gain.linearRampToValueAtTime(level, k.at(t + 0.01));
+  g.gain.setTargetAtTime(0, k.at(t + dur * 0.6), dur * 0.2);
+  const o = k.osc('triangle', f, t, dur + 0.1, k.lp(f * 3, 0.7, g));
+  k.sweep(o.frequency, t, f, f * 1.18, dur);
+  k.osc('sine', 31, t, dur + 0.1, k.gain(f * 0.05, o.frequency));
+}
+
+/** A dull metal clank: a struck panel's inharmonic partials, the lower ones ringing longer. */
+function clank(k: Kit, t: number, f: number, level: number, ring = 1): void {
+  const parts = [
+    [1, 1, 0.09],
+    [2.32, 0.6, 0.06],
+    [4.25, 0.35, 0.04],
+  ] as const;
+  for (const [ratio, a, d] of parts) {
+    const g = k.gain(0, k.out);
+    k.perc(g.gain, t, level * a, 0.001, d * ring);
+    k.osc('sine', f * ratio * k.r(0.99, 1.01), t, d * ring * 8, g);
   }
+  const c = k.gain(0, k.out);
+  k.perc(c.gain, t, level * 0.3, 0.0005, 0.003);
+  k.noise('white', t, 0.03, k.hp(2000, 0.7, c));
+}
+
+/** A tyre chirp: a short rubbery screech that bends up as the tyre bites, over a scrub of noise. */
+function chirp(k: Kit, t: number, f: number, level: number, dur: number): void {
+  const env = (g: GainNode, l: number): void => {
+    g.gain.setValueAtTime(0, k.at(t));
+    g.gain.linearRampToValueAtTime(l, k.at(t + 0.012));
+    g.gain.setTargetAtTime(0, k.at(t + dur * 0.5), dur * 0.25);
+  };
+  const g = k.gain(0, k.out);
+  env(g, level);
+  const o = k.osc('triangle', f, t, dur + 0.1, k.lp(f * 4, 0.7, g));
+  k.sweep(o.frequency, t, f * 0.92, f * 1.12, dur * 0.6);
+  k.osc('sine', 37, t, dur + 0.1, k.gain(f * 0.025, o.frequency));
+  const n = k.gain(0, k.out);
+  env(n, level * 0.5);
+  k.noise('white', t, dur + 0.1, k.bp(900, 0.9, n));
+}
+
+/** The rubbery note of a stretching arm: a saw through a resonant low-pass, both swept. */
+function stretch(k: Kit, t: number, f0: number, f1: number, cut0: number, cut1: number, q: number, sweep: number, dest: AudioNode, len: number): OscillatorNode {
+  const lp = k.lp(cut0, q, dest);
+  k.sweep(lp.frequency, t, cut0, cut1, sweep);
+  const o = k.osc('sawtooth', f0, t, len, lp);
+  k.sweep(o.frequency, t, f0, f1, sweep);
+  return o;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The arms (DESIGN §3.10: each line is a rubber-hose arm shooting out of a side window)
+
+/** The arm shooting out, "byoing!": a rubbery note leaping up with a flutter, the air it pushes, a pop. */
+function thwip(k: Kit): void {
+  const r = k.r(0.9, 1.1);
+  const g = k.gain(0, k.out);
+  g.gain.setValueAtTime(0, k.at(0));
+  g.gain.linearRampToValueAtTime(0.8, k.at(0.012));
+  g.gain.setTargetAtTime(0, k.at(0.09), 0.045);
+  const o = stretch(k, 0, 150 * r, 520 * r, 500 * r, 2600 * r, 7, 0.12, g, 0.3);
+  const fl = k.gain(0, o.frequency);
+  fl.gain.setValueAtTime(30 * r, k.at(0));
+  fl.gain.setTargetAtTime(0, k.at(0.03), 0.05);
+  k.osc('sine', 24, 0, 0.3, fl);
+  swish(k, 0, 700 * r, 3200 * r, 0.12, 1.4, 0.35, 0.02, 'white');
+  thud(k, 0, 220 * r, 110 * r, 0.03, 0.35, 0.02, 1.3);
+}
+
+/** The glove slapping a wall: a crack of bright noise with a hollow body and a knock. */
+function slap(k: Kit, r: number, level: number): void {
+  const g = k.gain(0, k.out);
+  k.perc(g.gain, 0, level, 0.0008, 0.012);
+  k.noise('white', 0, 0.1, k.bp(1900 * r, 0.9, g));
+  const b = k.gain(0, k.out);
+  k.perc(b.gain, 0, level * 0.6, 0.001, 0.02);
+  k.noise('white', 0, 0.1, k.bp(650 * r, 2.5, b));
+  thud(k, 0, 190 * r, 85 * r, 0.04, 0.7 * level, 0.03, 1.6);
 }
 
 /** The rubbery twang: a low saw bending down onto its note, with a wobble that dies away. */
@@ -155,91 +225,181 @@ function twang(k: Kit, t: number, f0: number, level: number, decay: number): voi
   k.osc('sine', 19 * k.r(0.9, 1.1), t, decay * 4, depth);
 }
 
+/** The glove grabbing a building: a slap, the glove's squeak as it grips, the arm going taut. */
 function attach(k: Kit): void {
   const r = k.r(0.92, 1.08);
-  attachHit(k, r, false);
-  twang(k, 0.008, 118 * r, 0.32, 0.11);
+  slap(k, r, 1);
+  squeak(k, 0.025, 1500 * r, 0.16, 0.09);
+  twang(k, 0.01, 118 * r, 0.22, 0.09);
 }
 
+/** The glove grabbing a tree or a prop: a softer slap on a woody knock, the arm going taut. */
 function attachWood(k: Kit): void {
   const r = k.r(0.92, 1.08);
-  attachHit(k, r, true);
-  twang(k, 0.01, 125 * r, 0.16, 0.08);
+  slap(k, r, 0.7);
+  const kg = k.gain(0, k.out);
+  k.perc(kg.gain, 0, 0.6, 0.001, 0.03);
+  k.noise('white', 0, 0.12, k.bp(720 * r, 5, kg));
+  const tg = k.gain(0, k.out);
+  k.perc(tg.gain, 0, 0.3, 0.001, 0.025);
+  k.osc('sine', 330 * r, 0, 0.15, tg);
+  twang(k, 0.01, 125 * r, 0.14, 0.08);
 }
 
-/** A soft snap. */
+/** The arm snapping back: a quick rubbery zip down, and a pop as the glove reaches the window. */
 function release(k: Kit): void {
   const r = k.r(0.9, 1.1);
   const g = k.gain(0, k.out);
-  k.perc(g.gain, 0, 0.8, 0.001, 0.009);
-  k.noise('white', 0, 0.06, k.bp(2800 * r, 1.2, g));
-  const tg = k.gain(0, k.out);
-  k.perc(tg.gain, 0, 0.18, 0.001, 0.01);
-  const o = k.osc('sine', 1400 * r, 0, 0.05, tg);
-  k.sweep(o.frequency, 0, 1400 * r, 900 * r, 0.02);
-  const lg = k.gain(0, k.out);
-  k.perc(lg.gain, 0, 0.2, 0.002, 0.012);
-  k.osc('sine', 190, 0, 0.06, lg);
+  g.gain.setValueAtTime(0, k.at(0));
+  g.gain.linearRampToValueAtTime(0.7, k.at(0.005));
+  g.gain.setTargetAtTime(0, k.at(0.05), 0.02);
+  stretch(k, 0, 700 * r, 180 * r, 2400 * r, 500 * r, 5, 0.07, g, 0.14);
+  thud(k, 0.075, 260 * r, 140 * r, 0.02, 0.5, 0.012, 1.2);
 }
 
-/** A dry puff: nothing to hold on to. */
+/** A floppy miss: the arm flops out and droops, a rubbery note sagging with a wobble, a flump. */
 function fizzle(k: Kit): void {
   const r = k.r(0.9, 1.1);
-  // A high-pass under it: low-passed noise this short would carry a little DC.
-  const g = k.gain(0, k.hp(90, 0.7, k.out));
-  k.perc(g.gain, 0, 0.85, 0.006, 0.04);
-  const f = k.lp(1400 * r, 0.8, g);
-  k.sweep(f.frequency, 0, 1400 * r, 320, 0.13);
-  k.noise('pink', 0, 0.22, f);
-  const pg = k.gain(0, k.out);
-  k.perc(pg.gain, 0, 0.12, 0.002, 0.015);
-  k.noise('white', 0, 0.06, k.bp(3200, 0.8, pg));
+  const g = k.gain(0, k.out);
+  g.gain.setValueAtTime(0, k.at(0));
+  g.gain.linearRampToValueAtTime(0.8, k.at(0.02));
+  g.gain.setValueAtTime(0.8, k.at(0.2));
+  g.gain.setTargetAtTime(0, k.at(0.22), 0.04);
+  const o = stretch(k, 0, 170 * r, 80 * r, 1100 * r, 350 * r, 4, 0.3, g, 0.42);
+  k.osc('sine', 9, 0, 0.42, k.gain(12 * r, o.frequency));
+  thud(k, 0.24, 120 * r, 70 * r, 0.04, 0.35, 0.03, 1.3);
 }
 
-/** A rising zing: a resonant saw and a band of noise sweeping up together. */
+/** The arm hauling the car in: a rubber band stretching up in pitch, creaking, then a "pwip". */
 function zip(k: Kit): void {
   const r = k.r(0.92, 1.08);
   const env = (g: GainNode, level: number): void => {
     g.gain.setValueAtTime(0, k.at(0));
-    g.gain.linearRampToValueAtTime(level, k.at(0.015));
-    g.gain.setValueAtTime(level, k.at(0.19));
-    g.gain.setTargetAtTime(0, k.at(0.2), 0.04);
+    g.gain.linearRampToValueAtTime(level, k.at(0.03));
+    g.gain.setValueAtTime(level, k.at(0.24));
+    g.gain.setTargetAtTime(0, k.at(0.25), 0.03);
   };
   const g = k.gain(0, k.out);
-  env(g, 0.45);
-  const f = k.bp(560 * r, 4, g);
-  k.sweep(f.frequency, 0, 560 * r, 3200 * r, 0.2);
-  const o = k.osc('sawtooth', 280 * r, 0, 0.38, f);
-  k.sweep(o.frequency, 0, 280 * r, 1600 * r, 0.2);
-  const ng = k.gain(0, k.out);
-  env(ng, 0.35);
-  const nf = k.bp(900, 2, ng);
-  k.sweep(nf.frequency, 0, 900, 5200, 0.22);
-  k.noise('white', 0, 0.38, nf);
-  const sg = k.gain(0, k.out);
-  env(sg, 0.25);
-  const so = k.osc('sine', 140 * r, 0, 0.38, sg);
-  k.sweep(so.frequency, 0, 140 * r, 500 * r, 0.2);
+  env(g, 0.5);
+  const bp = k.bp(500 * r, 5, g);
+  k.sweep(bp.frequency, 0, 500 * r, 2200 * r, 0.26);
+  const o = k.osc('sawtooth', 130 * r, 0, 0.4, bp);
+  k.sweep(o.frequency, 0, 130 * r, 420 * r, 0.26);
+  // The creak: grainy noise chopped by a fast square.
+  const cg = k.gain(0, k.out);
+  env(cg, 0.25);
+  const chop = k.gain(0.5, cg);
+  k.osc('square', 28 * r, 0, 0.4, k.gain(0.5, chop.gain));
+  k.noise('white', 0, 0.4, k.bp(420 * r, 8, chop));
+  const pg = k.gain(0, k.out);
+  k.perc(pg.gain, 0.25, 0.3, 0.002, 0.02);
+  const p = k.osc('sine', 600 * r, 0.25, 0.12, pg);
+  k.sweep(p.frequency, 0.25, 600 * r, 1500 * r, 0.04);
 }
 
 // ---------------------------------------------------------------------------------------------
-// Feet, landings, walls
+// The car
 
-function stepGround(k: Kit): void {
+/** The hop: the suspension squats with a thunk and springs, "boi-oing". */
+function hop(k: Kit): void {
+  const r = k.r(0.93, 1.07);
+  thud(k, 0, 140 * r, 70 * r, 0.04, 0.45, 0.025, 1.4);
+  boing(k, 0.01, 110 * r, 1, 0.42, 13 * k.r(0.95, 1.05));
+  squeak(k, 0.02, 1650 * r, 0.06, 0.06);
+}
+
+/** A drift starts: the tyres let go with a chirp. */
+function driftChirp(k: Kit): void {
   const r = k.r(0.92, 1.08);
-  const out = k.lp(6500, 0.7, k.out);
-  const heel = k.gain(0, k.shaper(1.3, out));
-  k.perc(heel.gain, 0, 0.6, 0.001, 0.018);
-  const o = k.osc('sine', 95 * r, 0, 0.1, heel);
-  k.sweep(o.frequency, 0, 95 * r, 60 * r, 0.03);
-  const tr = k.gain(0, out);
-  k.perc(tr.gain, 0, 0.75, 0.001, 0.011);
-  k.noise('white', 0, 0.06, k.bp(1700 * r, 1.1, tr));
-  const sc = k.gain(0, out);
-  sc.gain.setValueAtTime(0, k.at(0.01));
-  sc.gain.linearRampToValueAtTime(0.14 * k.r(0.6, 1.2), k.at(0.02));
-  sc.gain.setTargetAtTime(0, k.at(0.02), 0.03);
-  k.noise('white', 0.01, 0.17, k.lp(2600, 0.7, sc));
+  chirp(k, 0, 1050 * r, 0.8, 0.24);
+}
+
+/**
+ * A drift's sparks change colour: a quick rising "fwip" into a bright ping on A6 and E7, with a
+ * crackle. The event plays it higher per level (B, then D: always in the music's key).
+ */
+function driftCharge(k: Kit): void {
+  const g = k.gain(0, k.out);
+  k.perc(g.gain, 0, 0.35, 0.002, 0.03);
+  const o = k.osc('sine', 700, 0, 0.3, g);
+  k.sweep(o.frequency, 0, 700, midiToFreq(93), 0.06);
+  const notes = [
+    [midiToFreq(93), 0.8, 0.12],
+    [midiToFreq(100), 0.4, 0.09],
+    [midiToFreq(105) * 1.003, 0.18, 0.05],
+  ] as const;
+  for (const [f, a, d] of notes) {
+    const ng = k.gain(0, k.out);
+    k.perc(ng.gain, 0.05, a, 0.002, d);
+    k.osc('sine', f, 0.05, d * 8, ng);
+  }
+  const cg = k.gain(0, k.out);
+  k.perc(cg.gain, 0.04, 0.22, 0.001, 0.04);
+  k.noise('white', 0.04, 0.3, k.hp(4500, 0.7, cg));
+  grains(k, 0.05, 0.15, 8, 3000, 8000, 0.25);
+}
+
+/** A drift ends: the tyres bite again with a soft thup, the scrub dies, the sparks fizz out. */
+function driftRelease(k: Kit): void {
+  const r = k.r(0.92, 1.08);
+  thud(k, 0, 150 * r, 90 * r, 0.03, 0.5, 0.02, 1.3);
+  const sg = k.gain(0, k.out);
+  sg.gain.setValueAtTime(0.4, k.at(0));
+  sg.gain.setTargetAtTime(0, k.at(0), 0.05);
+  k.noise('white', 0, 0.3, k.bp(900 * r, 1, sg));
+  const fg = k.gain(0, k.out);
+  k.perc(fg.gain, 0, 0.12, 0.002, 0.06);
+  k.noise('white', 0, 0.3, k.bp(5000, 0.8, fg));
+}
+
+/** The mini-turbo: a backfire pop, then a flame's whoosh and the engine's roar bursting up. */
+function boostFire(k: Kit): void {
+  const r = k.r(0.94, 1.06);
+  thud(k, 0, 170 * r, 60 * r, 0.06, 0.9, 0.05, 2.2);
+  const crack = k.gain(0, k.out);
+  k.perc(crack.gain, 0, 0.6, 0.0008, 0.015);
+  k.noise('white', 0, 0.1, k.bp(1300 * r, 0.8, crack));
+  const ng = k.gain(0, k.out);
+  ng.gain.setValueAtTime(0, k.at(0));
+  ng.gain.linearRampToValueAtTime(0.9, k.at(0.05));
+  ng.gain.setTargetAtTime(0, k.at(0.12), 0.17);
+  const nf = k.bp(300, 1.1, ng);
+  nf.frequency.setValueAtTime(300, k.at(0));
+  nf.frequency.exponentialRampToValueAtTime(2600 * r, k.at(0.1));
+  nf.frequency.exponentialRampToValueAtTime(800 * r, k.at(0.8));
+  k.noise('pink', 0, 1, nf);
+  // The roar: a growling saw climbing, chopped by a fast flutter so it burbles.
+  const rg = k.gain(0, k.shaper(1.6, k.gain(1, k.out)));
+  rg.gain.setValueAtTime(0, k.at(0));
+  rg.gain.linearRampToValueAtTime(0.5, k.at(0.04));
+  rg.gain.setTargetAtTime(0, k.at(0.15), 0.14);
+  const chop = k.gain(0.7, rg);
+  k.osc('square', 30 * r, 0, 1, k.gain(0.3, chop.gain));
+  stretch(k, 0, 85 * r, 150 * r, 900, 2200, 1.5, 0.25, chop, 1);
+}
+
+/**
+ * A tiny horn, "meep": two reedy notes a major third apart (A4 and C♯5, in the music's key) through
+ * a nasal resonance, dipping a little as it lets go. The second variation honks twice.
+ */
+function horn(k: Kit, v: number): void {
+  const meep = (t: number, len: number, level: number): void => {
+    const g = k.gain(0, k.lp(2600, 0.8, k.out));
+    g.gain.setValueAtTime(0, k.at(t));
+    g.gain.linearRampToValueAtTime(level, k.at(t + 0.008));
+    g.gain.setValueAtTime(level, k.at(t + len));
+    g.gain.setTargetAtTime(0, k.at(t + len), 0.02);
+    const bp = k.bp(1500, 1.6, g);
+    for (const f of [midiToFreq(69), midiToFreq(73)]) {
+      const o = k.osc('square', f, t, len + 0.1, bp);
+      o.frequency.setTargetAtTime(f * 0.97, k.at(t + len - 0.01), 0.02);
+    }
+  };
+  if (v % 2 === 0) meep(0, 0.13, 0.8);
+  else {
+    meep(0, 0.08, 0.7);
+    meep(0.13, 0.11, 0.8);
+  }
 }
 
 /** Grit: tiny bursts of band-passed noise, each at its own pitch, from one source and one filter. */
@@ -256,128 +416,150 @@ function grains(k: Kit, t: number, spread: number, count: number, lo: number, hi
   k.noise('white', t, spread + 0.05, bp);
 }
 
-function stepRoof(k: Kit): void {
-  const r = k.r(0.92, 1.08);
-  const th = k.gain(0, k.out);
-  k.perc(th.gain, 0, 0.45, 0.001, 0.02);
-  const o = k.osc('sine', 110 * r, 0, 0.1, th);
-  k.sweep(o.frequency, 0, 110 * r, 70 * r, 0.03);
-  grains(k, 0, 0.06, 6 + Math.floor(k.r(0, 4)), 2500, 6000, 0.55);
+// ---------------------------------------------------------------------------------------------
+// The tyres on each surface (the simulation's footsteps: about four to six a second at speed, so
+// each is a soft swell that blends with the next into a texture rather than a beat)
+
+/** Asphalt: a soft roll of road noise; every other variation catches a seam. */
+function stepGround(k: Kit, v: number): void {
+  const r = k.r(0.9, 1.1);
+  const g = k.gain(0, k.out);
+  g.gain.setValueAtTime(0, k.at(0));
+  g.gain.linearRampToValueAtTime(0.6, k.at(0.04));
+  g.gain.setTargetAtTime(0, k.at(0.06), 0.04);
+  k.noise('pink', 0, 0.22, k.lp(900 * r, 0.7, k.hp(120, 0.7, g)));
+  if (v % 2 === 0) {
+    const s = k.gain(0, k.out);
+    k.perc(s.gain, 0.02, 0.25, 0.001, 0.004);
+    k.noise('white', 0.02, 0.05, k.bp(1200 * r, 1.2, s));
+  }
 }
 
+/** Gravel on a roof: a crunch of grit under the tyre. */
+function stepRoof(k: Kit): void {
+  const r = k.r(0.92, 1.08);
+  const b = k.gain(0, k.out);
+  b.gain.setValueAtTime(0, k.at(0));
+  b.gain.linearRampToValueAtTime(0.3, k.at(0.02));
+  b.gain.setTargetAtTime(0, k.at(0.03), 0.035);
+  k.noise('white', 0, 0.2, k.bp(900 * r, 1, b));
+  // The crunch as the tyre lands on the stones, then the grit settling.
+  const c = k.gain(0, k.out);
+  k.perc(c.gain, 0.012, 0.55, 0.0005, 0.006);
+  k.noise('white', 0.012, 0.05, k.bp(3200 * r, 1.2, c));
+  grains(k, 0, 0.12, 10 + Math.floor(k.r(0, 5)), 1800, 5500, 0.4);
+}
+
+/** Dirt and grass: a softer crunch with a brush of blades. */
 function stepTerrain(k: Kit): void {
   const r = k.r(0.92, 1.08);
   const c = k.gain(0, k.out);
-  k.perc(c.gain, 0, 0.55, 0.004, 0.028);
-  k.noise('white', 0, 0.2, k.lp(2400 * r, 0.7, c));
-  grains(k, 0.002, 0.05, 4, 1500, 3500, 0.3);
-  const th = k.gain(0, k.out);
-  k.perc(th.gain, 0, 0.35, 0.002, 0.02);
-  k.osc('sine', 85 * r, 0, 0.1, th);
+  c.gain.setValueAtTime(0, k.at(0));
+  c.gain.linearRampToValueAtTime(0.5, k.at(0.03));
+  c.gain.setTargetAtTime(0, k.at(0.04), 0.035);
+  k.noise('pink', 0, 0.2, k.lp(1600 * r, 0.7, k.hp(100, 0.7, c)));
+  grains(k, 0.01, 0.1, 5, 1200, 3000, 0.25);
+  const s = k.gain(0, k.out);
+  s.gain.setValueAtTime(0, k.at(0));
+  s.gain.linearRampToValueAtTime(0.06, k.at(0.04));
+  s.gain.setTargetAtTime(0, k.at(0.05), 0.04);
+  k.noise('white', 0, 0.2, k.bp(3500, 0.8, s));
 }
 
+/** Shallow water: spray off the tyre and a few drops. */
 function stepWater(k: Kit): void {
   const r = k.r(0.9, 1.1);
   const s = k.gain(0, k.out);
-  k.perc(s.gain, 0, 0.75, 0.005, 0.05);
-  k.noise('white', 0, 0.3, k.bp(1400 * r, 0.9, s));
-  const sp = k.gain(0, k.out);
-  k.perc(sp.gain, 0, 0.08, 0.003, 0.07);
-  k.noise('white', 0, 0.3, k.bp(6000, 0.7, sp));
-  droplets(k, 0.015, 0.05, 2, 650 * r, 900 * r, 0.16);
-  const pl = k.gain(0, k.out);
-  k.perc(pl.gain, 0, 0.25, 0.002, 0.025);
-  const o = k.osc('sine', 240 * r, 0, 0.12, pl);
-  k.sweep(o.frequency, 0, 240 * r, 120 * r, 0.04);
+  s.gain.setValueAtTime(0, k.at(0));
+  s.gain.linearRampToValueAtTime(0.6, k.at(0.03));
+  s.gain.setTargetAtTime(0, k.at(0.04), 0.06);
+  k.noise('white', 0, 0.32, k.bp(2400 * r, 0.7, s));
+  droplets(k, 0.03, 0.15, 3, 650 * r, 1100 * r, 0.15);
 }
 
+/** Driving up a wall: rubber scrubbing concrete, with a faint squeak. */
 function stepWall(k: Kit): void {
   const r = k.r(0.92, 1.08);
-  thud(k, 0, 135 * r, 80 * r, 0.025, 0.6, 0.02, 1.3);
-  const c = k.gain(0, k.out);
-  k.perc(c.gain, 0, 0.45, 0.0005, 0.006);
-  k.noise('white', 0, 0.04, k.bp(2400 * r, 1.5, c));
+  const g = k.gain(0, k.out);
+  g.gain.setValueAtTime(0, k.at(0));
+  g.gain.linearRampToValueAtTime(0.55, k.at(0.03));
+  g.gain.setTargetAtTime(0, k.at(0.05), 0.035);
+  k.noise('white', 0, 0.2, k.bp(800 * r, 1.2, g));
+  squeak(k, 0.02, 1100 * r, 0.12, 0.06);
 }
 
+/** Planks (a deck, a bridge): a soft hollow "dunk" with a woody knock. */
 function stepWood(k: Kit): void {
   const r = k.r(0.92, 1.08);
+  thud(k, 0, 170 * r, 120 * r, 0.03, 0.6, 0.025, 1.3);
   const kn = k.gain(0, k.out);
-  k.perc(kn.gain, 0, 0.85, 0.0005, 0.016);
-  k.noise('white', 0, 0.08, k.bp(650 * r, 5, kn));
-  const t1 = k.gain(0, k.out);
-  k.perc(t1.gain, 0, 0.45, 0.001, 0.022);
-  k.osc('sine', 235 * r, 0, 0.15, t1);
-  const t2 = k.gain(0, k.out);
-  k.perc(t2.gain, 0, 0.15, 0.001, 0.012);
-  k.osc('sine', 470 * r, 0, 0.1, t2);
+  k.perc(kn.gain, 0, 0.35, 0.002, 0.018);
+  k.noise('white', 0, 0.1, k.bp(520 * r, 4, kn));
 }
 
+// ---------------------------------------------------------------------------------------------
+// Landings, walls, knocks
+
+/** A light landing: a bump, a short wobble of the springs, a squeak. */
 function landLight(k: Kit): void {
   const r = k.r(0.92, 1.08);
-  thud(k, 0, 125 * r, 55 * r, 0.08, 0.85, 0.045, 1.4);
+  thud(k, 0, 120 * r, 55 * r, 0.08, 0.9, 0.045, 1.5);
   const b = k.gain(0, k.out);
-  k.perc(b.gain, 0, 0.45, 0.002, 0.03);
+  k.perc(b.gain, 0, 0.4, 0.002, 0.03);
   k.noise('brown', 0, 0.2, k.lp(600, 0.7, b));
-  rustle(k, 0, 3, 0.09, 0.12);
+  boing(k, 0.01, 150 * r, 0.3, 0.22, 16);
+  squeak(k, 0.03, 1700 * r, 0.1, 0.07);
 }
 
+/** A heavy landing: a deep thud, the chassis clanking, the springs going "boyoyoing". */
 function landHeavy(k: Kit): void {
   const r = k.r(0.92, 1.08);
   thud(k, 0, 105 * r, 40 * r, 0.15, 1, 0.085, 2);
   const body = k.gain(0, k.out);
   k.perc(body.gain, 0, 0.5, 0.002, 0.12);
   k.osc('sine', 70 * r, 0, 0.6, body);
-  const n = k.gain(0, k.out);
-  k.perc(n.gain, 0, 0.6, 0.002, 0.06);
-  k.noise('white', 0, 0.4, k.lp(900, 0.7, n));
-  const d = k.gain(0, k.out);
-  k.perc(d.gain, 0.01, 0.22, 0.003, 0.1);
-  k.noise('white', 0.01, 0.5, k.bp(1800, 1, d));
-  rustle(k, 0.02, 4, 0.25, 0.1);
+  clank(k, 0.005, 380 * r, 0.35);
+  boing(k, 0.02, 95 * r, 0.55, 0.4, 11);
+  squeak(k, 0.06, 1500 * r, 0.12, 0.1);
 }
 
+/** The grind of metal dragged along: noise chopped by a fast wobble. */
+function scrape(k: Kit, t: number, dur: number, f: number, level: number, r: number): void {
+  const sg = k.gain(0, k.out);
+  sg.gain.setValueAtTime(0, k.at(t));
+  sg.gain.linearRampToValueAtTime(level, k.at(t + 0.04));
+  sg.gain.setTargetAtTime(0, k.at(t + dur * 0.6), dur * 0.15);
+  const chop = k.gain(0.5, sg);
+  k.osc('square', 23 * r, t, dur, k.gain(0.5, chop.gain));
+  k.noise('white', t, dur, k.bp(f * r, 1.5, chop));
+}
+
+/** A hard landing turned into a tumble: the car bonks over three times and skids. */
 function roll(k: Kit): void {
   const r = k.r(0.92, 1.08);
-  const levels = [0.75, 0.55, 0.38];
+  const levels = [0.8, 0.6, 0.42];
   const times = [0, 0.17, 0.35];
-  for (let i = 0; i < 3; i++) thud(k, times[i] * k.r(0.95, 1.05), 115 * r, 55 * r, 0.06, levels[i], 0.04, 1.5);
-  // Cloth: a sustained rustle with a wobble.
-  const rg = k.gain(0, k.out);
-  rg.gain.setValueAtTime(0, k.at(0));
-  rg.gain.linearRampToValueAtTime(0.18, k.at(0.06));
-  rg.gain.setValueAtTime(0.18, k.at(0.45));
-  rg.gain.setTargetAtTime(0, k.at(0.5), 0.1);
-  const wob = k.gain(0.1, rg.gain);
-  k.osc('sine', 11, 0, 0.85, wob);
-  k.noise('white', 0, 0.85, k.bp(2500, 0.6, rg));
-  const sc = k.gain(0, k.out);
-  sc.gain.setValueAtTime(0, k.at(0.1));
-  sc.gain.linearRampToValueAtTime(0.2, k.at(0.15));
-  sc.gain.setTargetAtTime(0, k.at(0.45), 0.06);
-  const f = k.lp(2200, 0.7, sc);
-  k.sweep(f.frequency, 0.1, 2200, 600, 0.35);
-  k.noise('white', 0.1, 0.75, f);
+  for (let i = 0; i < 3; i++) {
+    const t = times[i] * k.r(0.95, 1.05);
+    thud(k, t, 115 * r, 55 * r, 0.06, levels[i], 0.04, 1.6);
+    clank(k, t, 330 * r * k.r(0.95, 1.05), levels[i] * 0.4);
+  }
+  scrape(k, 0.1, 0.65, 1500, 0.22, r);
 }
 
+/** The car settles on a roof edge: a small bounce on its springs and a squeak. */
 function perch(k: Kit): void {
   const r = k.r(0.92, 1.08);
   thud(k, 0, 140 * r, 70 * r, 0.05, 0.7, 0.03, 1.3);
-  rustle(k, 0.005, 2, 0.06, 0.1);
-  const sc = k.gain(0, k.out);
-  k.perc(sc.gain, 0.01, 0.12, 0.004, 0.03);
-  k.noise('white', 0.01, 0.2, k.bp(1600, 1, sc));
+  boing(k, 0.01, 180 * r, 0.22, 0.18, 17);
+  squeak(k, 0.02, 1800 * r, 0.08, 0.06);
 }
 
+/** The tyres catching on a wall: a thump, a chirp as they bite, a scrub. */
 function wallrunStart(k: Kit): void {
   const r = k.r(0.92, 1.08);
-  const g = k.gain(0, k.out);
-  g.gain.setValueAtTime(0, k.at(0));
-  g.gain.linearRampToValueAtTime(0.55, k.at(0.03));
-  g.gain.setTargetAtTime(0, k.at(0.05), 0.07);
-  const f = k.bp(700 * r, 1.2, g);
-  k.sweep(f.frequency, 0, 700 * r, 2600 * r, 0.18);
-  k.noise('white', 0, 0.42, f);
   thud(k, 0, 130 * r, 75 * r, 0.03, 0.6, 0.025, 1.3);
+  chirp(k, 0.01, 980 * r, 0.6, 0.2);
   swish(k, 0.02, 700, 1100, 0.2, 1, 0.25, 0.1);
 }
 
@@ -392,30 +574,30 @@ function wallrunEnd(k: Kit): void {
   swish(k, 0.02, 900, 600, 0.18, 1, 0.18, 0.06);
 }
 
+/** Pushing off a wall: a spring's boing, a chirp, the air. */
 function wallJump(k: Kit): void {
   const r = k.r(0.92, 1.08);
-  thud(k, 0, 145 * r, 60 * r, 0.05, 0.85, 0.035, 1.6);
-  const sc = k.gain(0, k.out);
-  k.perc(sc.gain, 0, 0.3, 0.001, 0.02);
-  k.noise('white', 0, 0.1, k.bp(1500 * r, 1.5, sc));
-  swish(k, 0, 500 * r, 2200 * r, 0.28, 1.4, 0.55, 0.12);
+  thud(k, 0, 145 * r, 60 * r, 0.05, 0.7, 0.035, 1.6);
+  boing(k, 0.005, 125 * r, 0.6, 0.3, 14);
+  chirp(k, 0, 1100 * r, 0.3, 0.12);
+  swish(k, 0, 500 * r, 2200 * r, 0.28, 1.4, 0.45, 0.12);
 }
 
+/** A head-on knock, cartoon style: a hollow "BONK", bits of the car tinkling, a grind. */
 function stumble(k: Kit): void {
   const r = k.r(0.92, 1.08);
-  thud(k, 0, 88 * r, 42 * r, 0.1, 1, 0.07, 1.8);
+  thud(k, 0, 300 * r, 150 * r, 0.08, 0.9, 0.09, 1.8);
+  clank(k, 0, 340 * r, 0.6, 1.6);
   const b = k.gain(0, k.out);
-  k.perc(b.gain, 0, 0.5, 0.002, 0.05);
+  k.perc(b.gain, 0, 0.45, 0.002, 0.05);
   k.noise('brown', 0, 0.3, k.lp(700, 0.7, b));
-  // A scrape, chopped by a fast wobble so it grinds.
-  const sg = k.gain(0, k.out);
-  sg.gain.setValueAtTime(0, k.at(0.02));
-  sg.gain.linearRampToValueAtTime(0.35, k.at(0.06));
-  sg.gain.setTargetAtTime(0, k.at(0.3), 0.08);
-  const chop = k.gain(0.5, sg);
-  k.osc('square', 23 * r, 0.02, 0.58, k.gain(0.5, chop.gain));
-  k.noise('white', 0.02, 0.58, k.bp(1300 * r, 1.5, chop));
-  rustle(k, 0.01, 3, 0.2, 0.12);
+  for (let i = 0; i < 6; i++) {
+    const t = k.r(0.06, 0.42);
+    const g = k.gain(0, k.out);
+    k.perc(g.gain, t, k.r(0.08, 0.2), 0.0005, k.r(0.01, 0.03));
+    k.osc('sine', k.r(2500, 5000), t, 0.25, g);
+  }
+  scrape(k, 0.02, 0.5, 1300, 0.3, r);
 }
 
 function diveStart(k: Kit): void {
@@ -619,28 +801,35 @@ export const SFX_RECIPES: Readonly<Record<SfxId, SoundRecipe>> = {
   uiBack: R(0.1, 1, uiBack),
   uiToggle: R(0.14, 1, uiToggle),
 
-  thwip: R(0.24, 4, thwip),
-  attach: R(0.48, 3, attach),
-  attachWood: R(0.42, 2, attachWood),
-  release: R(0.12, 3, release),
-  fizzle: R(0.24, 3, fizzle),
+  thwip: R(0.3, 4, thwip),
+  attach: R(0.42, 3, attach),
+  attachWood: R(0.4, 2, attachWood),
+  release: R(0.16, 3, release),
+  fizzle: R(0.36, 3, fizzle),
   zip: R(0.4, 3, zip),
 
-  stepGround: R(0.2, 4, stepGround),
-  stepRoof: R(0.2, 4, stepRoof),
-  stepTerrain: R(0.2, 4, stepTerrain),
+  hop: R(0.55, 2, hop),
+  driftChirp: R(0.34, 2, driftChirp),
+  driftCharge: R(0.45, 1, driftCharge),
+  driftRelease: R(0.3, 2, driftRelease),
+  boostFire: R(0.9, 2, boostFire),
+  horn: R(0.34, 2, horn),
+
+  stepGround: R(0.22, 4, stepGround),
+  stepRoof: R(0.22, 4, stepRoof),
+  stepTerrain: R(0.22, 4, stepTerrain),
   stepWater: R(0.32, 4, stepWater),
-  stepWall: R(0.16, 4, stepWall),
-  stepWood: R(0.18, 4, stepWood),
-  landLight: R(0.4, 3, landLight),
-  landHeavy: R(0.62, 3, landHeavy),
-  roll: R(0.8, 2, roll),
+  stepWall: R(0.22, 4, stepWall),
+  stepWood: R(0.2, 4, stepWood),
+  landLight: R(0.42, 3, landLight),
+  landHeavy: R(0.65, 3, landHeavy),
+  roll: R(0.85, 2, roll),
   perch: R(0.32, 2, perch),
 
   wallrunStart: R(0.45, 2, wallrunStart),
   wallrunEnd: R(0.34, 2, wallrunEnd),
-  wallJump: R(0.65, 2, wallJump),
-  stumble: R(0.65, 2, stumble),
+  wallJump: R(0.6, 2, wallJump),
+  stumble: R(0.7, 2, stumble),
   diveStart: R(0.92, 2, diveStart),
   whoosh: R(0.82, 4, whoosh, 2),
   slingFire: R(0.78, 2, slingFire),
