@@ -432,15 +432,16 @@ Like a real city that grew outward from its old centre, a few long roads tie it 
 neighbourhoods between them each have their own grid.
 
 - **The Ring**, a boulevard with a planted median, circles downtown about 180 m from the centre.
-- **Radial avenues** run from the Ring out to the edge: six, about 60° apart, none quite regular.
-  A second ring avenue crosses them about 330 m out, and six more radials start from it, halfway
-  between the first six.
+- **Radial avenues** run from the Ring's eight corners out to the edge, none quite regular.
 - **The Shore Road and the Edge Road** close the city: along the quays on the sea side, along the
   city's limit inland. Every street ends on another road in a tee: no dead ends.
-- **Neighbourhood grids.** Each cell between those roads is filled with a grid of streets, 80–120 m
-  apart depending on the district and turned to suit the cell. So the street direction changes from
-  one neighbourhood to the next, and where a grid meets a ring or a radial at an angle, its
-  triangular blocks hold flatiron buildings.
+- **Neighbourhood grids.** Each cell between those roads is cut into blocks by streets on a grid of
+  its own, 76–120 m apart depending on the district and turned to suit the cell: the biggest piece
+  first, across its longer side, then the pieces that leaves, until every piece is about a block.
+  So the street direction changes from one neighbourhood to the next; where a grid meets the Ring
+  or a radial at an angle, its triangular blocks hold flatiron buildings; and where streets from two
+  neighbourhoods meet a radial at nearly the same place, they join into one crossing. No street
+  meets another road at less than 38°.
 - Road classes: **avenue** (two lanes each way, wide sidewalks), **street** (one lane each way), the
   **Ring** (two each way, a planted median) and the old town's narrow **lane**.
 - The road generator makes the junctions, kerbs, sidewalks, crossings and lane markings. Street
@@ -453,11 +454,11 @@ The districts follow the rings and the shore:
 | District | Where | Buildings | Height | Swinging |
 | --- | --- | --- | --- | --- |
 | **Downtown** | inside the Ring | glass and concrete towers with setbacks, round the Needle (about 180 m to the tip of its spire) | 60–150 m | fast, high, long drops |
-| **Midtown** | between the rings, inland | office blocks, mixed facades | 25–80 m | the all-rounder |
-| **Old Town** | between the rings, toward the harbour | three- to seven-storey houses, pitched roofs, awnings and fire escapes, narrow lanes | 9–25 m | low anchors: zips, rooftop runs, fire escapes |
-| **The Park** | one cell between the rings | lawns, trees and a lake, ringed by tall buildings | — | tree anchors, open space, a breather |
+| **Midtown** | round the Ring, inland | office blocks, mixed facades | 25–80 m | the all-rounder |
+| **Old Town** | the two neighbourhoods most on the shore | three- to seven-storey houses, pitched roofs, awnings and fire escapes, narrow lanes | 9–25 m | low anchors: zips, rooftop runs, fire escapes |
+| **The Park** | the inner part of an inland neighbourhood | lawns, paths and trees, ringed by tall buildings | — | tree anchors, open space, a breather |
 | **Harbour** | along the shore | warehouses with shed roofs, cranes and water towers on the quays | 8–20 m, cranes 40 m | sparse anchors: plan your line |
-| **Residential** | the outer cells inland | five- to fourteen-storey blocks, lower toward the edge | 15–45 m | steady rhythm |
+| **Residential** | beyond about 330 m inland | five- to fourteen-storey blocks, lower toward the edge | 15–45 m | steady rhythm |
 
 Heights fall off from the centre outward, so the skyline is a peak: downtown's towers can be seen
 from anywhere in the city, and its edge is low where it meets the forest.
@@ -515,7 +516,7 @@ sunset, then night on the far side of the planet.
 | --- | --- |
 | Ground radius | 700 m |
 | City | about 1 km across, about 0.65 km², a tenth of the planet |
-| Buildings | about 700 |
+| Buildings | about 350 |
 | Street canyons | 16–30 m facade to facade |
 | Tallest | the Needle, about 180 m |
 | Hero | 1.8 m tall, runs 9–12 m/s, swings 20–45 m/s |
@@ -573,8 +574,8 @@ style points (flow-multiplied), top speed, longest chain and circuits of the cit
 
 - **Ring runs**: fly through a chain of rings laid along a route through the city. Five to start,
   from a gentle avenue run to a downtown slalom.
-- **The City Circuit**: once round the city along its second ring avenue, start line to start line,
-  through a hidden gate every eighth of the way (cutting across the middle does not count).
+- **The City Circuit**: once round downtown along the Ring, start line to start line, through a
+  hidden gate on every side (cutting across downtown does not count).
 - **The Summit**: from the street to the top of the tallest tower.
 - **Flow trials**: reach flow level 3 / chain ten perfect releases.
 
@@ -895,7 +896,7 @@ For an iPhone 12-class device at 60 fps, degrading to 30–60 fps on an iPhone X
 | Fill rate on phones: an atmosphere ray-march and a city on every pixel | game quality preset, dynamic resolution, cheaper sky at street level, per-tier shader variants |
 | World generation too slow on a phone | workers; the planet first, then massings, then shells streamed in; measure early |
 | Lifting the building generator out of its page changes what it makes | golden tests against BuildingInterior's fixtures before any refactor |
-| Cracks at the seam, or paint z-fighting after bending | halo generation, subdivision, a seam audit test, paint hidden at distance |
+| Cracks between road pieces, or paint z-fighting after bending | subdivision before bending, tests that every piece meets its neighbours, paint hidden at distance |
 | Swinging that is easy but shallow, or deep but hard | bot metrics (§6), a live tuning panel, playtests on a phone |
 | iOS web limits: no orientation lock, audio unlock, memory | rotate card, unlock on first touch, memory budget; the native wrapper as a fallback |
 | Source visibility | Resolved: SwingingGame is private like Spline-road-mesh, so its vendored source can live here. BuildingInterior's Unity packages are marked Triband-internal; this is a Triband project. |

@@ -75,7 +75,7 @@ These are written first so the workstreams can start in parallel without waiting
 
 | File | Contents |
 | --- | --- |
-| `src/world/chart.ts` | The belt map (DESIGN §9.2): chart metres ↔ planet-local metres, scale, local frame, seam wrapping. Pure maths, with unit tests. |
+| `src/world/chart.ts` | The city map (DESIGN §9.2): chart metres ↔ planet-local metres, scale, local frame. Pure maths, with unit tests. (At M1 it was the belt's map, with a seam; the city rework after M6's playtest made it a stereographic map centred on one city.) |
 | `src/contracts/world.ts` | `WorldQuery` (raycast, sphere collision, ground and water at a point, anchor features near a point), `RayHit`, `SphereContact`, `GroundSample`, `AnchorFeature`, `SurfaceKind`. |
 | `src/contracts/city.ts` | `DistrictId`, `Lot` (an outline in chart metres, its district, a storey range, a seed, a street-facing edge), `CityLayout` (lots, parks, street centrelines for gameplay). |
 | `src/contracts/game.ts` | `InputFrame`, `PlayerSnapshot`, `RopeSnapshot`, `AnchorTarget`, `GameEvent`, `Settings` and its defaults, `AssistLevel`, `QualityLevel`, `Medal`. |
@@ -83,7 +83,7 @@ These are written first so the workstreams can start in parallel without waiting
 | `src/render/litMaterial.ts` | A stand-in material factory with simple sun and ambient light. Workstream A replaces its insides with the planet's lighting without changing its signature. |
 | `src/input/` | Touch zones, mouse and keyboard → `InputFrame` (DESIGN §2). |
 | `src/sandbox/` | The scene router (`?scene=`), a shared sandbox context (renderer, loop, inspection camera, ready flag), and the `window.__sandbox` hooks the harness drives. |
-| `src/world/placeholder.ts` | A stand-in world: the 700 m sphere with box buildings on the belt's street grid, implementing `WorldQuery` over a BVH. Movement, character and UI work start against it. |
+| `src/world/placeholder.ts` | A stand-in world: the 700 m sphere with box buildings on a plain street grid round the city's centre, implementing `WorldQuery` over a BVH. Movement, character and UI work start against it; the bots' tests still run on it. |
 | `tools/shoot.mjs` | The browser harness: headless Chromium with software WebGL at iPhone landscape sizes, touch input, screenshots and console-error checks. |
 
 Contracts change only through the orchestrator. A workstream that needs a change asks for it in

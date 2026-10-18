@@ -59,7 +59,7 @@ the game became playable. A screenshot of it is the most useful thing to send ba
 - [ ] The first minute: can you swing without knowing anything? Does the tutorial teach it?
 - [ ] After ten minutes: are you getting faster? Do perfect releases feel rewarding?
 - [ ] The camera: any discomfort, disorientation, or clipping into buildings?
-- [ ] Anything that looks broken: buildings, streets, the seam of the city, the edge of the belt.
+- [ ] Anything that looks broken: buildings, streets, the city's edge where the streets meet the countryside and the shore.
 
 ## What to send back
 
