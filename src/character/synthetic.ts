@@ -16,7 +16,7 @@
  * The `tour` runs through every state in one continuous take.
  */
 import { Vector3 } from 'three';
-import type { FlowLevel, GameEvent, Hand, PlayerMode, PlayerSnapshot, RopeSnapshot, TargetSnapshot } from '../contracts/game';
+import type { DriftLevel, FlowLevel, GameEvent, Hand, PlayerMode, PlayerSnapshot, RopeSnapshot, TargetSnapshot } from '../contracts/game';
 import { newPlayerSnapshot } from '../contracts/game';
 import type { AnchorFeature, RayHit, SphereContact, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
 import { newAnchorFeature, newRayHit, newSphereContact } from '../contracts/world';
@@ -46,6 +46,7 @@ export const SCENARIO_NAMES = [
   'rolling',
   'stumbling',
   'waterRun',
+  'drifting',
 ] as const;
 export type ScenarioName = (typeof SCENARIO_NAMES)[number];
 
@@ -120,6 +121,12 @@ const aimBestN = new Vector3();
 
 export interface SyntheticOptions {
   standHeight?: number;
+  /**
+   * How far the centre of mass stays off a wall during a wall-run: the real simulation keeps its
+   * collision sphere against it (0.45 m, what the car's tests use); the biped's default is its
+   * standing height.
+   */
+  wallDistance?: number;
   /** Force the flow level (for effects scenes). */
   flowLevel?: FlowLevel;
 }
@@ -129,6 +136,7 @@ export class SyntheticSim {
   /** Events emitted by the last `step`. */
   readonly events: GameEvent[] = [];
   readonly standHeight: number;
+  readonly wallDistance: number;
   time = 0;
   mode: PlayerMode = 'airborne';
   modeTime = 0;
@@ -158,6 +166,17 @@ export class SyntheticSim {
   laneZ: number | null = null;
   /** Where a zip should deliver the hero, if not to its anchor (a perch on a roof edge). */
   zipTarget: Vector3 | null = null;
+  /**
+   * Driving (DESIGN §3.10), a plausible stand-in for the real simulation's: a drift's side (+1 left,
+   * −1 right, 0 none), how long it has charged, its mini-turbo level, the slide (rad, + nose left of
+   * the travel) and the boost left (s).
+   */
+  driftSide = 0;
+  driftTime = 0;
+  driftLevel: DriftLevel = 0;
+  slide = 0;
+  boost = 0;
+  private readonly travel = new Vector3();
   /** Gravity scale during a wall-run. */
   private wallTime = 0;
   private readonly wallNormal = new Vector3();
@@ -186,6 +205,7 @@ export class SyntheticSim {
     options: SyntheticOptions = {},
   ) {
     this.standHeight = options.standHeight ?? DEFAULT_STAND_HEIGHT;
+    this.wallDistance = options.wallDistance ?? this.standHeight;
     this.forcedFlow = options.flowLevel ?? null;
     this.scenario = scenario;
     this.steps = buildScenario(scenario);
@@ -239,6 +259,11 @@ export class SyntheticSim {
       this.ropes[h].active = false;
       this.targets[h].valid = false;
     }
+    this.driftSide = 0;
+    this.driftTime = 0;
+    this.driftLevel = 0;
+    this.slide = 0;
+    this.boost = 0;
     this.setMode(mode);
     this.contactNormal.set(0, 0, 0);
     if (mode === 'running' || mode === 'perched' || mode === 'waterRun') {
@@ -334,12 +359,46 @@ export class SyntheticSim {
     this.setMode('airborne');
   }
 
+  /** Start a drift turning to `side` (+1 left, −1 right). */
+  startDrift(side: number): void {
+    this.driftSide = side > 0 ? 1 : -1;
+    this.driftTime = 0;
+    this.driftLevel = 0;
+    this.emit({ type: 'driftStart', side: side > 0 ? 'left' : 'right' });
+  }
+
+  /** End the drift: a mini-turbo for what it charged (the real simulation's 0.5, 0.9, 1.4 s). */
+  endDrift(): void {
+    if (this.driftSide === 0) return;
+    const level = this.driftLevel;
+    this.driftSide = 0;
+    this.driftTime = 0;
+    this.driftLevel = 0;
+    this.emit({ type: 'driftEnd', level });
+    if (level > 0) {
+      const duration = [0.5, 0.9, 1.4][level - 1];
+      this.boost = Math.max(this.boost, duration);
+      this.emit({ type: 'boost', level, duration });
+    }
+  }
+
   // -------------------------------------------------------------------------------------------
   // Physics
 
   private physics(h: number): void {
     const up = tmp3.copy(this.p).normalize();
     this.slingshotCooldown = Math.max(0, this.slingshotCooldown - h);
+    this.boost = Math.max(0, this.boost - h);
+    if (this.driftSide !== 0) {
+      if (this.mode !== 'running') this.endDrift();
+      else {
+        this.driftTime += h;
+        while (this.driftLevel < 3 && this.driftTime >= [0.55, 1.2, 2][this.driftLevel]) {
+          this.driftLevel = (this.driftLevel + 1) as DriftLevel;
+          this.emit({ type: 'driftLevel', level: this.driftLevel });
+        }
+      }
+    }
     this.sincePerfect += h;
     this.updateRopesFlying(h);
     switch (this.mode) {
@@ -614,14 +673,23 @@ export class SyntheticSim {
 
   private groundStep(h: number, up: Vector3): void {
     const n = this.contactNormal.lengthSq() > 0.5 ? this.contactNormal : up;
-    // Turn, then accelerate toward the wanted speed along the heading.
-    if (this.turn !== 0) this.rotateAboutUp(this.heading, this.turn * h, up);
+    // Turn, then accelerate toward the wanted speed along the heading. Drifting, the travel turns at
+    // the pilot's rate and the nose swings ahead of it by the slide, so the velocity never jumps.
+    const slideTarget = this.driftSide * 0.5;
+    if (this.driftSide !== 0 || this.slide !== 0) {
+      this.travel.copy(this.heading).applyAxisAngle(up, -this.slide);
+      this.travel.applyAxisAngle(up, this.turn * h);
+      this.slide += (slideTarget - this.slide) * (1 - Math.exp(-(this.driftSide !== 0 ? 7 : 5) * h));
+      if (this.driftSide === 0 && Math.abs(this.slide) < 0.004) this.slide = 0;
+      this.heading.copy(this.travel).applyAxisAngle(up, this.slide);
+    } else if (this.turn !== 0) this.rotateAboutUp(this.heading, this.turn * h, up);
     let want = this.runSpeed;
+    if (this.boost > 0) want += 8;
     if (this.mode === 'rolling') want = this.v.length();
     if (this.mode === 'stumbling') want = 0;
     const hv = tmp.copy(this.v).addScaledVector(n, -this.v.dot(n));
     const speed = hv.length();
-    const accel = this.mode === 'stumbling' ? 9 : 8;
+    const accel = this.mode === 'stumbling' ? 9 : this.boost > 0 ? 14 : 8;
     let next = speed + Math.max(-accel * 1.6 * h, Math.min(accel * h, want - speed));
     if (this.mode === 'waterRun') next = Math.max(6, speed - 2.2 * h);
     if (this.mode === 'stumbling') {
@@ -630,8 +698,10 @@ export class SyntheticSim {
     } else if (this.mode === 'rolling') {
       this.v.copy(hv);
     } else {
-      // Steer the velocity onto the heading.
-      tmp2.copy(this.heading).addScaledVector(n, -this.heading.dot(n)).normalize();
+      // Steer the velocity onto the heading (turned back by a drift's slide).
+      tmp2.copy(this.heading);
+      if (this.slide !== 0) tmp2.applyAxisAngle(up, -this.slide);
+      tmp2.addScaledVector(n, -tmp2.dot(n)).normalize();
       this.v.copy(tmp2).multiplyScalar(next);
     }
     this.p.addScaledVector(this.v, h);
@@ -681,9 +751,9 @@ export class SyntheticSim {
     tmp.copy(this.v).addScaledVector(up, -this.v.dot(up));
     if (tmp.lengthSq() > 1) this.heading.copy(tmp.normalize());
     // Stay on the wall: find it again along −normal.
-    const ok = this.world.raycast(this.p, tmp.copy(this.wallNormal).negate(), this.standHeight + 1.0, hit);
+    const ok = this.world.raycast(this.p, tmp.copy(this.wallNormal).negate(), this.wallDistance + 1.0, hit);
     if (ok && hit.surface !== 'ground') {
-      this.p.set(hit.point.x, hit.point.y, hit.point.z).addScaledVector(this.wallNormal, this.standHeight);
+      this.p.set(hit.point.x, hit.point.y, hit.point.z).addScaledVector(this.wallNormal, this.wallDistance);
       this.contactNormal.copy(this.wallNormal);
     }
     const g = this.surfaceBelow(this.p, up, this.standHeight + 0.2);
@@ -860,6 +930,22 @@ export class SyntheticSim {
 
   private write(): void {
     const s = this.snapshot;
+    const grounded = this.contactNormal.lengthSq() > 0.25 && this.mode !== 'wallrun';
+    s.supported = grounded;
+    if (grounded) s.altitude = 0;
+    else {
+      const g = this.surfaceBelow(this.p, tmp3.copy(this.p).normalize(), 400);
+      s.altitude = g ? g.distance + this.standHeight : 0;
+    }
+    // Driving: the throttle follows the pilot's wanted speed, the steer its turn.
+    const driving = grounded && (this.mode === 'running' || this.mode === 'waterRun');
+    const hv = this.v.length();
+    s.throttle = driving && this.runSpeed > 0.1 && (this.runSpeed >= hv - 0.5 || this.boost > 0) ? Math.min(1, 0.3 + this.runSpeed / 16) : 0;
+    s.steer = driving ? Math.max(-1, Math.min(1, this.turn / (this.driftSide !== 0 ? 0.4 : 1.0))) : 0;
+    s.drift = this.slide === 0 ? 0 : Math.max(-1, Math.min(1, this.slide / 0.5));
+    if (this.driftSide !== 0 && Math.abs(s.drift) < 0.3) s.drift = 0.3 * this.driftSide;
+    s.driftLevel = this.driftLevel;
+    s.boost = this.boost;
     s.time = this.time;
     s.mode = this.mode;
     s.modeTime = this.modeTime;
@@ -1061,6 +1147,21 @@ const turn = (rate: number) =>
     s.turn = rate;
   });
 
+/** Drift to `side` (+1 left) for `seconds`, the travel turning at `rate` (rad/s); a mini-turbo after. */
+const drift = (side: number, seconds: number, rate: number): Step => ({
+  name: 'drift',
+  enter: (s) => {
+    s.turn = rate;
+    s.startDrift(side);
+  },
+  tick: (s) => {
+    if (s.stepTime < seconds) return false;
+    s.endDrift();
+    s.turn = 0;
+    return true;
+  },
+});
+
 const water = (seconds: number) => ({
   name: 'water',
   enter: (s: SyntheticSim) => {
@@ -1143,6 +1244,26 @@ function buildScenario(name: ScenarioName): Step[] {
       return [at(-70, 0, -6, 'running', 0, 0, 0, 0.12, 1), setRun(10), wait(3.2), setRun(9), turn(1.6), wait(1.0), turn(0), wait(1)];
     case 'waterRun':
       return [at(-110, 0, -3, 'running', 12), setRun(12), wait(0.4), water(3.5), setRun(6), wait(1)];
+    case 'drifting':
+      // Down the avenue from its south side: a long drift left that charges all three colours (a
+      // purple mini-turbo), straighten up, a short drift right (blue), on, and stop.
+      return [
+        at(-135, 0, 10, 'running'),
+        setRun(15),
+        wait(1.4),
+        drift(1, 2.3, 0.32),
+        turn(-0.8),
+        wait(0.9),
+        turn(0),
+        wait(0.4),
+        drift(-1, 1.0, -0.35),
+        turn(0.3),
+        wait(0.6),
+        turn(0),
+        wait(0.6),
+        setRun(0),
+        wait(1.8),
+      ];
     case 'tour':
       return [
         // Zip up to a roof edge and perch, leap off into a swing chain down the avenue.
