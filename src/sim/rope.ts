@@ -17,8 +17,8 @@ export class Rope {
   phase: 'flying' | 'attached' = 'flying';
   readonly anchor = v3();
   /**
-   * The point the hero swings about. The anchor itself, except for a line on a wall alongside the
-   * hero's path, whose pivot is moved part of the way toward the path (tuning: pivotShift).
+   * The point the hero swings about: the anchor moved sideways over the hero's line of travel
+   * (tuning: pivotShift), so a swing runs straight, and moved again as a held line turns the hero.
    */
   readonly pivot = v3();
   /** Surface normal at the anchor (out of the solid). */
@@ -33,6 +33,13 @@ export class Rope {
   /** Current constraint length (m): starts at the distance on attach and reels in to `targetLength`. */
   length = 0;
   targetLength = 0;
+  /** The longest this line may be: the anchor's height above the ground, less the clearance (m). */
+  maxLength = 0;
+  /** The reel's speed now (m/s): it builds up rather than starting at full speed. */
+  reelRate = 0;
+  /** Seconds left of turning the hero's approach into the arc (tuning: carryTime), and since it began. */
+  carryLeft = 0;
+  carryAge = 0;
   /** Stretch left over after a soft catch (m), taken back up at `stretchTakeUp`. */
   takeUp = 0;
   /** Slingshot line: a spring toward `restLength` instead of an inextensible constraint. */
@@ -75,6 +82,10 @@ export class Rope {
     this.flightLeft = 0;
     this.length = 0;
     this.targetLength = 0;
+    this.maxLength = 0;
+    this.reelRate = 0;
+    this.carryLeft = 0;
+    this.carryAge = 0;
     this.takeUp = 0;
     this.elastic = false;
     this.restLength = 0;

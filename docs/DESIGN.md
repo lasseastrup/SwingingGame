@@ -45,9 +45,12 @@ second finger on a side that is already held is ignored.
 
 That is the whole control scheme. It has to steer, so steering falls out of it:
 
-- **A line pulls you toward its side.** Swinging from a left anchor curves your path left. Hold it
-  longer and you swing round the anchor (a tetherball turn); let go when you face where you want to
-  go. Alternate left and right to go straight; hold one side to turn.
+- **A swing carries you forward; holding it turns you.** A line swings you along your path,
+  whichever side its anchor is on, so alternating left and right goes straight. Hold one side a
+  little longer than a swing (about half a second) and you curve that way, keeping your speed; if a
+  wall is in the way, the curve waits for the next opening. Let go when you face where you want to
+  go. (From the owner's first playtest: lines that pulled toward their side made going straight a
+  zig-zag and corners a gamble.)
 - **On the ground or in the air with no anchor in reach**, holding a side turns you toward it
   (120°/s while running, a gentle lean in the air) and a tap on the ground side-steps 45°. You can
   always point yourself somewhere, even in a park with nothing to swing from.
@@ -91,15 +94,19 @@ ledges), simulated at a fixed **120 Hz** with render interpolation.
 
 A line is an anchor point `A` on solid geometry and a length `L`.
 
-- **Inextensible with a soft catch.** While `|p − A| > L` the hero is pulled back onto the sphere
-  of radius `L` and the outward part of the velocity is removed, as a position-based constraint.
-  The first 0.15 s after a line goes taut it is a stiff spring instead (up to 8% stretch), so a
-  catch at speed has a little give rather than a jolt.
-- **Slack is allowed.** Moving toward the anchor slackens the line; it is drawn with sag and a
-  damped wobble.
+- **Inextensible.** While `|p − A| > L` the hero is pulled back onto the sphere of radius `L` and
+  the outward part of the velocity is removed, as a position-based constraint.
+- **No slack, no snap.** Moving toward the anchor, the line takes up its own slack, so it never
+  hangs loose and then snaps taut. A line the hero is moving away from fast (a fall or a dive
+  caught) pays out while that speed is turned along the arc, so a catch keeps your speed instead of
+  stopping you short. Only at the line's clearance limit (§3.3) does a short, stiff spring catch
+  the rest.
+- **The carry.** When a line lands, the speed along it is turned into speed along the arc over a
+  few tenths of a second, keeping the total, so the swing starts at once and smoothly. (Done in one
+  step it jolted by up to 9 m/s: the owner's "yanks".)
 - **Reel-in on attach.** The length is chosen when the line lands (§3.3). If that is shorter than
-  the current distance, the line reels in at 25 m/s: the yank you feel when you web from far away
-  or from the ground.
+  the current distance, the line reels in, building up to 20 m/s over a third of a second: a pull
+  when you web from far away or from the ground, not a yank.
 - **A line holds through corners.** Swinging round a building can carry the line through its
   corner. It neither breaks nor wraps: the anchor was valid when the line fired, and dropping it
   would punish the very turn that caused it. (Measured on the real city: 1–4% of attached time.)
@@ -107,6 +114,15 @@ A line is an anchor point `A` on solid geometry and a length `L`.
 ### 3.3 Swing assists (the "easy" half)
 
 These run on every swing and are what make a beginner's swings look like a superhero's:
+
+- **Straight swings.** A line swings you about its anchor moved sideways over your line of
+  travel: the swing runs along the street, not toward the facade the anchor is on. The line is
+  still drawn to the anchor.
+- **Hold to turn.** Held past `turnDelay` (0.45 s on Standard), a lone line curves the swing toward
+  its side over 0.3 s, on a 10 m circle (wider when fast: the sideways pull stays under 70 m/s²),
+  keeping the speed. The turn takes the tightest circle whose next quarter is clear of walls and
+  waits, running straight, while none is: hold early and you turn at the next opening, round the
+  corner rather than into it. A double swing does not turn.
 
 - **Ground clearance.** The length is capped so the bottom of the arc stays above the ground:
   `L ≤ height of A above the ground − clearance` (2.5 m by default). Swings never scrape the
@@ -125,7 +141,7 @@ Letting go keeps all your momentum. Letting go at the right moment adds to it.
 - The **swing angle** θ is the angle of the line from straight down, measured in the swing plane,
   positive once you are past the bottom and rising.
 - Releasing while rising with θ in the **sweet spot** (25°–55° on Standard) adds a boost along
-  your velocity of up to 6 m/s, peaking at 40°.
+  your velocity of up to 6 m/s, peaking at 40°, pushed in over 0.15 s rather than in one step.
 - Inside the inner part of the window it is a **perfect release**: a flash, a chime pitched to the
   music, and a big step on the flow meter (§3.8). Perfect releases in a row raise the chime up the
   scale.
@@ -196,13 +212,14 @@ the debug panel (`?debug`). Starting values:
 | --- | --- | --- | --- |
 | Gravity (m/s²) | 18 | 20 | 22 |
 | Terminal speed, free fall (m/s) | 50 | 55 | 60 |
-| Pump at the bottom of a swing (m/s²) | 9 | 6 | 3 |
+| Pump at the bottom of a swing (m/s²) | 9 | 6 | 4 |
 | Swing speed soft cap (m/s) | 38 | 45 | 55 |
 | Release boost, max (m/s) | 5 | 6 | 9 |
 | Release window, θ (perfect zone) | 15°–65° (30°–50°) | 25°–55° (34°–46°) | 32°–48° (38°–42°) |
 | Ground clearance (m) | 4 | 2.5 | 1 |
 | Aim cone half-angle | 50° | 38° | 30° |
 | Air steering (m/s²) | 5 | 3 | 2 |
+| Hold to turn: delay, then ramp (s) | 0.42, 0.3 | 0.45, 0.3 | 0.45, 0.3 |
 | Head-on wall hit | run up | bounce | bounce |
 
 The values are a starting point. They are tuned with the bot playtests (PLAN.md) and then by hand
@@ -212,15 +229,22 @@ on a phone.
 
 ## 4. Turning, in practice
 
-Because turning is done with lines, the city's shape is the steering wheel:
+Turning is holding a side; the city decides where there is room:
 
-- **Corner whip.** At a junction, a line on a building corner on the inside of the turn swings you
-  round it. The aim assist prefers corners when your heading points past them (§5).
-- **Tetherball.** Hold one line and you orbit its anchor. Let go facing the new street.
-- **S-line.** Alternating left and right down an avenue with a slight bias steers you down its
-  middle; holding a side 20% longer each time drifts you that way.
+- **Corners.** Coming up to a junction, hold the inside hand about a second before it: you swing
+  straight until the side street opens, then curve into it. Pressed right at the corner, the turn
+  comes too late and you overshoot (a skill to learn).
+- **Tetherball.** Keep holding and you keep turning: round a tree, round a plaza, back the way you
+  came. Let go facing where you want to go.
+- **S-line.** Alternating left and right goes straight down an avenue; holding one side a little
+  longer each time drifts you that way.
 - **No anchors** (park, plaza, shoreline): hold a side to turn, keep running, aim for the next
-  building.
+  building. When the nearest anchors are only beside you, the aim still offers them rather than
+  nothing (§5).
+
+Measured with `node tools/bots/corners.mjs` on the real city (a casual rhythm of 0.8 s holds):
+alternating keeps to an avenue in 84% of runs (40% before), straying 9.5 m on average (26 m);
+holding the inside hand 30–40 m before a junction turns into the side street about half the time.
 
 ---
 
@@ -594,7 +618,7 @@ hour / Night), reset progress. Stored on the device.
 
 The first time Play is pressed, short prompts teach one thing at a time and advance when the player
 does it: hold right → let go → hold left → alternate → release on the upswing (the first perfect
-release is celebrated) → tap to zip → hold a side on the ground to turn. Skippable; replayable
+release is celebrated) → tap to zip → hold one side longer to turn. Skippable; replayable
 from Settings.
 
 ### 12.6 Pause and results

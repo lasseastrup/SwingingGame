@@ -9,16 +9,18 @@ import { DT, at, axes, energy, makePlayer, openWorld, setVelocity } from '../sim
 const BARE = { pump: 0, attachCarry: 0, pivotShift: 0, releaseBoost: 0, airSteer: 0, terminalSpeed: 1e12 };
 
 /**
- * A hero flying at 25 m/s past an anchor ahead and above: the slack line goes taut at about 13 m/s
- * outward, which starts the soft catch. Records per-step energy and the soft-catch starts.
+ * A hero diving past an anchor above at 20 m/s, a little ahead: the line lands with the hero moving
+ * away from it fast, which (with the carry off) starts the soft catch. Records per-step energy and
+ * the soft-catch starts. (The review's first scenario was a fly-by at 25 m/s; since lines take up
+ * their own slack, a fly-by is no catch at all, so the catch is now provoked by a dive.)
  */
 function fastCatch(seconds: number, tune: Record<string, number> = {}) {
   const { player, targets, tuning } = makePlayer(openWorld(), { ...BARE, ...tune });
   const { east } = axes(0, 0);
   player.spawn(at(0, 40, 0), east);
   player.standing = false;
-  setVelocity(player, east.clone().multiplyScalar(25));
-  targets.set('right', at(20, 70, 6));
+  setVelocity(player, east.clone().multiplyScalar(5).addScaledVector(axes(0, 0).up, -20));
+  targets.set('right', at(8, 60, 0));
   player.press('right', 0);
   const catches: number[] = [];
   let worstRise = 0;

@@ -174,6 +174,16 @@ const HAND_UP = 0.45;
 const DOUBLE_PAIR_WINDOW = 0.35;
 /** Slingshot: lines this close to straight across the hero count as passed through the gap. */
 const SLING_MIN_STRETCH = 0.5;
+/** How often a held turn looks for room again (s), the circles it tries (× the tightest), the arc's
+ * segments, and how far past each segment's end a wall still counts (m, about the body's size). */
+const TURN_CHECK = 1 / 30;
+const TURN_TRIES = [1, 1.4, 2, 3] as const;
+const TURN_ARC_STEPS = 3;
+const TURN_MARGIN = 0.8;
+/** A line pays out in a catch only while the hero moves away from it faster than this (m/s). */
+const PAY_OUT_SPEED = 1;
+/** Time constant of the turn rate's easing (s). */
+const TURN_EASE = 0.06;
 
 export class Player {
   // --- Physical state -------------------------------------------------------------------------
@@ -243,6 +253,22 @@ export class Player {
   flow = 0;
   flowLevel: FlowLevel = 0;
 
+  // The turning circle (steerSwing, turnRoom): the last radius found clear (0: none), when to look
+  // again, and for which side.
+  private turnRadius = 0;
+  private turnCheckAt = -1;
+  private turnSide = 0;
+  /** The turn's rate now (rad/s, + to the left), easing toward what the room allows. */
+  private turnRate = 0;
+  private readonly turnIn = v3();
+  private readonly arcFrom = v3();
+  private readonly arcTo = v3();
+  private readonly arcDir = v3();
+
+  /** The release boost being pushed in (m/s in all), and how long it has been going (s). */
+  private boostTotal = 0;
+  private boostAge = 0;
+
   /** Diagnostics: set one to see where the energy goes (`EnergyLedger`); null in the game. */
   ledger: EnergyLedger | null = null;
   // Work done by the forces this step, booked to the ledger after integrating.
@@ -307,6 +333,11 @@ export class Player {
     this.perfectStreak = 0;
     this.slingCooldown = 0;
     this.lastZipTime = -1e9;
+    this.boostTotal = 0;
+    this.boostAge = 0;
+    this.turnRate = 0;
+    this.turnRadius = 0;
+    this.turnCheckAt = -1;
     // Settle onto whatever is underneath so a spawn on a roof starts running, not falling.
     this.supportCheck(1 / 120, false);
     this.setMode(this.supported ? (this.supportWater ? 'waterRun' : 'running') : 'airborne', false);
@@ -461,6 +492,11 @@ export class Player {
       return;
     }
 
+    this.steerSwing(dt);
+    this.carryStep(dt);
+    this.mark('other');
+    this.boostStep(dt);
+    this.mark('boost');
     copy(this.prevP, this.p);
     this.forces(dt);
     // What the energy should be after this step, for the guard in `solveLines`: now, plus the work of
@@ -640,8 +676,12 @@ export class Player {
     }
     const L = this.chooseLength(rope, d);
     // Moving toward the anchor would leave the line slack until well past the bottom of the arc:
-    // carry that speed into the swing instead, so the arc starts now (tuning: attachCarry).
-    if (L >= d - 1e-3) this.carryIntoSwing(rope);
+    // carry that speed into the swing instead, so the arc starts now (tuning: attachCarry), over a
+    // few tenths of a second rather than in one jolt (carryTime).
+    if (L >= d - 1e-3) {
+      rope.carryLeft = 4 * T.carryTime + T.carryOnset;
+      rope.carryAge = 0;
+    }
 
     // A line caught out of a dive starts the swing with a bonus (DESIGN §3.7).
     if (rope.diveTime > 0) {
@@ -662,6 +702,7 @@ export class Player {
     const T = this.tuning;
     this.world.groundAt(rope.pivot, this.ground);
     const anchorHeight = len(rope.pivot) - this.ground.radius;
+    rope.maxLength = Math.max(T.minLength, anchorHeight - T.clearance);
     let L = Math.min(d, anchorHeight - T.clearance);
     if (rope.liftOff) L = Math.min(L, d * T.liftOffReel);
     L = Math.max(L, Math.min(d, T.minLength));
@@ -728,10 +769,10 @@ export class Player {
     const perfect = earned && theta >= T.perfectMin && theta <= T.perfectMax;
     const boost = T.releaseBoost * (1 + this.flowLevel * T.flowLevelBonus) * quality;
     if (boost > 0) {
-      const s = len(this.v);
-      this.mark('other');
-      if (s > 0.5) addScaled(this.v, this.v, this.v, boost / s);
-      this.mark('boost');
+      // Pushed in over `boostTime` (boostStep), with whatever of the last one is still to come.
+      const done = this.boostTotal * smoothstep(0, T.boostTime, this.boostAge);
+      this.boostTotal = this.boostTotal - done + boost;
+      this.boostAge = 0;
     }
     this.perfectStreak = perfect ? this.perfectStreak + 1 : 0;
     if (earned && !rope.touchedGround) this.addFlow(T.flowSwing);
@@ -1115,6 +1156,32 @@ export class Player {
     const hardL = rl.attached && !rl.elastic;
     const hardR = rr.attached && !rr.elastic;
     if (!hardL && !hardR) return;
+    // Lines take up their own slack (DESIGN §3.2): moving toward the pivot shortens the line with
+    // the hero, so a line never hangs loose and then snaps taut at speed (the owner's playtest:
+    // yanks). It does no work: it only follows. And a line the hero moves away from fast (a fall
+    // caught, a dive, a fly-by past the anchor) pays out while the carry turns that speed along the
+    // arc, up to the line's clearance limit, instead of stopping the hero short: a catch keeps the
+    // speed (DESIGN §3.7: catch the dive, come out faster).
+    for (const rope of this.ropes()) {
+      if (!rope.attached || rope.elastic || rope.catchTimer >= 0) continue;
+      sub(this.t0, this.p, rope.pivot);
+      const d = normalize(this.t0, this.t0);
+      if (d < rope.length) {
+        rope.length = Math.max(T.minLength, d);
+        continue;
+      }
+      if (T.attachCarry <= 0 || rope.length > rope.targetLength || d <= rope.length || rope.length >= rope.maxLength) continue;
+      // Only a real fall away pays out (and only with the carry on to turn it): a plain swing drifts outward a few tenths of a m/s a step,
+      // which the projection takes, as it takes what is left once the carry has turned the rest.
+      const vr = dot(this.v, this.t0);
+      if (vr <= PAY_OUT_SPEED) continue;
+      if (rope.carryLeft <= 0) {
+        if (vr <= T.catchMinSpeed) continue;
+        rope.carryLeft = 4 * T.carryTime + T.carryOnset;
+        rope.carryAge = 0;
+      }
+      rope.length = Math.min(d, rope.maxLength);
+    }
     // A reel-in shrinks the line: remember how fast, for the velocity rule. (The stretch take-up
     // shrinks it too, but by position alone: see `shrink`.)
     this.shrinkLeft = hardL ? this.shrink(rl, dt) : 0;
@@ -1146,7 +1213,10 @@ export class Player {
     for (const rope of this.ropes()) {
       if (rope.reelDone) {
         rope.reelDone = false;
-        if (rope.attached && !rope.elastic) this.carryIntoSwing(rope);
+        if (rope.attached && !rope.elastic) {
+          rope.carryLeft = 4 * T.carryTime + T.carryOnset;
+          rope.carryAge = 0;
+        }
       }
     }
     if (!motor) {
@@ -1171,11 +1241,16 @@ export class Player {
     const T = this.tuning;
     let rate = 0;
     if (rope.length > rope.targetLength) {
-      const next = Math.max(rope.targetLength, rope.length - T.reelSpeed * dt);
+      // The reel builds up to speed (reelAccel): starting at full speed it was a yank.
+      rope.reelRate = Math.min(T.reelSpeed, rope.reelRate + T.reelAccel * dt);
+      const next = Math.max(rope.targetLength, rope.length - rope.reelRate * dt);
       rate += (rope.length - next) / dt;
       rope.length = next;
-      if (next <= rope.targetLength) rope.reelDone = true;
-    }
+      if (next <= rope.targetLength) {
+        rope.reelDone = true;
+        rope.reelRate = 0;
+      }
+    } else rope.reelRate = 0;
     if (rope.catchTimer < 0 && rope.takeUp > 0) {
       // Position only: the limit comes in, the projection draws the hero in with it and the energy
       // guard pays for any height that gains. Taken up as a motor (a set speed toward the anchor),
@@ -1196,55 +1271,190 @@ export class Player {
   }
 
   /**
-   * Where a landing line swings about (tuning: pivotShift). The pivot moves part of the way from the
-   * anchor toward the hero's line of travel: horizontally, square to the travel direction, so the
-   * swing still runs along the street and the hero is not swung straight into the facade. Held
-   * long, the hero still swings round it (a tetherball or a corner whip), on a tighter circle.
+   * Where a landing line swings about (tuning: pivotShift): the anchor moved sideways over the hero's
+   * line of travel, so the swing runs along the street whichever side its anchor is on and the hero
+   * is not swung into the facade. (The line is still drawn to the anchor.)
    */
   private placePivot(rope: Rope): void {
     copy(rope.pivot, rope.anchor);
-    const k = this.tuning.pivotShift;
-    if (rope.elastic || k <= 0) return;
-    const up = this.up;
+    if (rope.elastic || this.tuning.pivotShift <= 0) return;
     const f = this.t1;
-    projectOnPlane(f, this.v, up);
-    if (normalize(f, f) < 2) {
-      copy(f, this.heading);
-    }
+    projectOnPlane(f, this.v, this.up);
+    if (normalize(f, f) < 2) copy(f, this.heading);
+    this.placePivotAlong(rope, f);
+  }
+
+  /** The pivot: the anchor less `pivotShift` of its sideways offset from travel direction `f` (unit). */
+  private placePivotAlong(rope: Rope, f: Vec3): void {
     const d = this.t2;
     sub(d, rope.anchor, this.p);
-    projectOnPlane(d, d, up);
-    // The sideways part of the offset to the anchor, square to the travel direction.
+    projectOnPlane(d, d, this.up);
     const along = dot(d, f);
-    d.x -= f.x * along;
-    d.y -= f.y * along;
-    d.z -= f.z * along;
-    addScaled(rope.pivot, rope.anchor, d, -k);
+    const k = this.tuning.pivotShift;
+    rope.pivot.x = rope.anchor.x - (d.x - f.x * along) * k;
+    rope.pivot.y = rope.anchor.y - (d.y - f.y * along) * k;
+    rope.pivot.z = rope.anchor.z - (d.z - f.z * along) * k;
   }
 
   /**
-   * Turn velocity toward the anchor into velocity along the arc, keeping the speed (attachCarry).
-   * The arc direction is the velocity's own sideways part, or the heading's when that is tiny.
+   * Hold to turn (DESIGN §2.1, §4): a lone line held past `turnDelay` curves the swing toward its own
+   * side, harder over `turnRamp`, on a circle `turnRadius` wide (wider when fast, so the sideways
+   * pull stays under `turnAccel`). The speed is kept: the horizontal velocity turns. The swing stays
+   * upright in the new direction of travel (the pivot is placed over it again, and the line's length
+   * follows it). Alternating hands goes straight; holding one side turns that way,
+   * round a corner or a tree or anywhere, whichever anchor the line found. A double swing runs
+   * straight through its gap and does not turn.
+   *
+   * The turn takes the tightest circle whose next quarter is clear (`turnRoom`), and waits, running
+   * straight, while none is: holding a side early turns at the next opening, round the corner rather
+   * than into the building before it or the one across the cross street.
    */
-  private carryIntoSwing(rope: Rope): void {
+  private steerSwing(dt: number): void {
+    const T = this.tuning;
+    const l = this.left;
+    const r = this.right;
+    if (l.attached === r.attached || (l.attached ? l : r).elastic || T.pivotShift <= 0) {
+      this.turnRate = 0; // no line, a double swing or a slingshot: no turn
+      return;
+    }
+    const rope = l.attached ? l : r;
+    const k = smoothstep(T.turnDelay, T.turnDelay + T.turnRamp, this.time - rope.attachedAt);
+    if (k <= 0) {
+      this.turnRate = 0;
+      return;
+    }
+    const up = this.up;
+    const vh = this.t1;
+    projectOnPlane(vh, this.v, up);
+    const speed = len(vh);
+    if (speed < 3) return;
+    const side = rope.hand === 'left' ? 1 : -1;
+    const radius = this.turnRoom(vh, side, Math.max(T.turnRadius, (speed * speed) / T.turnAccel));
+    // The turn rate eases toward what the room allows (a few hundredths of a second), so finding
+    // room, or losing it, does not jolt the hero sideways.
+    const want = radius > 0 ? side * k * (speed / radius) : 0;
+    this.turnRate += (want - this.turnRate) * (1 - Math.exp(-dt / TURN_EASE));
+    if (Math.abs(this.turnRate) < 1e-4) return;
+    const angle = this.turnRate * dt;
+    rotateAround(this.v, this.v, up, angle);
+    // The swing stays upright in the new direction of travel (the pivot is placed over it again,
+    // and the line's length follows it).
+    rotateAround(vh, vh, up, angle);
+    normalize(vh, vh);
+    this.placePivotAlong(rope, vh);
+    const d = Math.max(T.minLength, this.distanceTo(rope.pivot));
+    if (rope.length > rope.targetLength) {
+      // Reeling in: carry on toward the target from wherever the new pivot leaves the hero.
+      rope.length = Math.max(d, rope.targetLength);
+    } else {
+      rope.length = d;
+      rope.targetLength = Math.min(d, rope.maxLength);
+    }
+  }
+
+  /**
+   * The tightest turning circle, from `tightest` up to three times it, whose next quarter is clear of
+   * walls at the hero's height; 0 when none is (keep straight for now). `vh` is the horizontal
+   * velocity, `side` +1 for a turn to the left, −1 to the right. Re-checked a few times a second.
+   */
+  private turnRoom(vh: Vec3, side: number, tightest: number): number {
+    if (this.time < this.turnCheckAt && this.turnSide === side) return this.turnRadius > 0 ? Math.max(this.turnRadius, tightest) : 0;
+    this.turnCheckAt = this.time + TURN_CHECK;
+    this.turnSide = side;
+    const up = this.up;
+    const f = this.t3;
+    normalize(f, vh);
+    // Toward the inside of the turn.
+    cross(this.turnIn, up, f);
+    if (side < 0) set(this.turnIn, -this.turnIn.x, -this.turnIn.y, -this.turnIn.z);
+    for (let i = 0; i < TURN_TRIES.length; i++) {
+      const r = tightest * TURN_TRIES[i];
+      if (this.arcClear(f, r)) {
+        this.turnRadius = r;
+        return r;
+      }
+    }
+    this.turnRadius = 0;
+    return 0;
+  }
+
+  /** Whether a quarter circle of radius `r`, leaving along `f` toward `turnIn`, runs clear of walls. */
+  private arcClear(f: Vec3, r: number): boolean {
+    const a = this.arcFrom;
+    const b = this.arcTo;
+    const dir = this.arcDir;
+    copy(a, this.p);
+    for (let k = 1; k <= TURN_ARC_STEPS; k++) {
+      const phi = (k / TURN_ARC_STEPS) * (Math.PI / 2);
+      const s = Math.sin(phi) * r;
+      const c = (1 - Math.cos(phi)) * r;
+      set(b, this.p.x + f.x * s + this.turnIn.x * c, this.p.y + f.y * s + this.turnIn.y * c, this.p.z + f.z * s + this.turnIn.z * c);
+      sub(dir, b, a);
+      const d = normalize(dir, dir);
+      if (d > 1e-3 && this.world.raycast(a, dir, d + TURN_MARGIN, this.hit)) {
+        if (this.hit.surface !== 'ground' && this.hit.surface !== 'water') return false;
+      }
+      copy(a, b);
+    }
+    return true;
+  }
+
+  /** The release boost (DESIGN §3.4), pushed along the velocity over `boostTime` on a smooth curve. */
+  private boostStep(dt: number): void {
+    if (this.boostTotal <= 0) return;
+    const T = this.tuning;
+    const before = smoothstep(0, T.boostTime, this.boostAge);
+    this.boostAge += dt;
+    const after = smoothstep(0, T.boostTime, this.boostAge);
+    const s = len(this.v);
+    if (s > 0.5) addScaled(this.v, this.v, this.v, (this.boostTotal * (after - before)) / s);
+    if (after >= 1) this.boostTotal = 0;
+  }
+
+  /**
+   * The gradual carry (attachCarry, carryTime): the approach turns onto the arc over a few steps,
+   * building up over `carryOnset` rather than starting at full strength.
+   */
+  private carryStep(dt: number): void {
+    const T = this.tuning;
+    const k = 1 - Math.exp(-dt / Math.max(1e-3, T.carryTime));
+    for (const rope of this.ropes()) {
+      if (rope.carryLeft <= 0) continue;
+      rope.carryLeft -= dt;
+      rope.carryAge += dt;
+      if (!rope.attached || rope.elastic) {
+        rope.carryLeft = 0;
+        continue;
+      }
+      this.carryIntoSwing(rope, k * smoothstep(0, T.carryOnset, rope.carryAge));
+    }
+  }
+
+  /**
+   * Turn `fraction` of the velocity along the line (toward the anchor, or away from it in a catch)
+   * into velocity along the arc, keeping the speed (attachCarry). The arc direction is the
+   * velocity's own sideways part, or the heading's when that is tiny.
+   */
+  private carryIntoSwing(rope: Rope, fraction: number): void {
     const T = this.tuning;
     // Full carry for a line that catches a fall; less for one fired while still climbing.
     const rising = clamp(dot(this.v, this.up) / T.carryRiseSpeed, 0, 1);
-    const carry = T.attachCarry * (1 - rising * (1 - T.carryWhenRising));
+    const carry = T.attachCarry * (1 - rising * (1 - T.carryWhenRising)) * fraction;
     if (carry <= 0) return;
     const n = this.t0;
     sub(n, this.p, rope.pivot);
     if (normalize(n, n) < 1e-6) return;
     const vr = dot(this.v, n);
-    if (vr >= 0) return; // moving away: the soft catch takes it
+    if (Math.abs(vr) < 1e-3) return;
     // The arc direction: the velocity's own sideways part, plus the heading (on the arc's tangent
     // plane) weighted by the speed being converted. A lift-off or a long reel is almost all pull
-    // toward the anchor, and its small sideways part is noise; the heading is where the hero meant
-    // to go, so the swing starts forward rather than up and back.
+    // toward the anchor (and a dive almost all fall away from it), and its small sideways part is
+    // noise; the heading is where the hero meant to go, so the swing starts forward rather than up
+    // and back.
     const t = this.t1;
     projectOnPlane(t, this.v, n);
     projectOnPlane(this.t2, this.heading, n);
-    addScaled(t, t, this.t2, -vr);
+    addScaled(t, t, this.t2, Math.abs(vr));
     if (normalize(t, t) < 0.1) return;
     // Keep |v|: the inward part shrinks by `carry`, the arc part grows to make up the speed.
     const keep = vr * (1 - carry);
@@ -1841,3 +2051,4 @@ export class Player {
 }
 
 const HANDS: readonly Hand[] = ['left', 'right'];
+

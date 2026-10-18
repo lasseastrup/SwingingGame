@@ -36,6 +36,11 @@ export interface Tuning {
   catchMinSpeed: number;
   /** Reel-in speed when the chosen length is shorter than the distance on attach (m/s). */
   reelSpeed: number;
+  /**
+   * How fast the reel gets up to speed (m/s²): a reel that starts at full speed is a yank (the
+   * owner's playtest), one that builds up over a few tenths of a second is a pull.
+   */
+  reelAccel: number;
   /** How fast the stretch left over after a soft catch is taken back up (m/s). */
   stretchTakeUp: number;
   /** Shortest line (m). */
@@ -68,17 +73,39 @@ export interface Tuning {
   carryWhenRising: number;
   carryRiseSpeed: number;
   /**
-   * Swing pivot shift: a line swings about a point moved this share of the way from its anchor
-   * toward the hero's line of travel (horizontally, fixed when the line lands; the line is still
-   * drawn to the anchor). An anchor on a facade beside a 30 m avenue otherwise turns the path 35–50°
-   * by the sweet spot and the hero meets the facade right after letting go. Held long, a line still
-   * swings the hero round (tetherball, corner whip), on a tighter circle.
+   * Time constant of the carry (s): the approach turns onto the arc over a few of these rather than
+   * in one step, which jolted the velocity by up to 9 m/s and read as a yank.
+   */
+  carryTime: number;
+  /** The carry builds up over this long (s) instead of starting at full strength. */
+  carryOnset: number;
+  /**
+   * Swing pivot shift: a line lands swinging about a point moved this share of the way from its
+   * anchor toward the hero's line of travel (horizontally; the line is still drawn to the anchor).
+   * At 1 a plain swing runs straight down the street whichever side its anchor is on, so
+   * alternating hands goes straight (DESIGN §2.1, §4). An anchor beside the path otherwise pulls the
+   * swing toward its facade and the hero meets it soon after letting go.
    */
   pivotShift: number;
+  /**
+   * Hold to turn (DESIGN §2.1, §4): a lone line held this long (s) starts curving the swing toward
+   * its side, reaching full turn over `turnRamp` (s), on a circle `turnRadius` wide (m), wider when
+   * fast so the sideways pull stays under `turnAccel` (m/s²). A plain swing is released before
+   * `turnDelay` and runs straight.
+   */
+  turnDelay: number;
+  turnRamp: number;
+  turnRadius: number;
+  turnAccel: number;
 
   // --- Release (§3.4) -------------------------------------------------------------------------
   /** Largest release boost (m/s) along the velocity, at the window's centre. */
   releaseBoost: number;
+  /**
+   * The boost is a push spread over this long (s), not a step in speed: added all at once it was a
+   * jolt of 5 m/s in one step (the owner's playtest: "the speed changes suddenly").
+   */
+  boostTime: number;
   /** Release window: θ from straight down, rising (degrees). */
   windowMin: number;
   windowMax: number;
@@ -236,7 +263,8 @@ const STANDARD: Tuning = {
   catchStiffness: 150,
   catchDamping: 18,
   catchMinSpeed: 2,
-  reelSpeed: 25,
+  reelSpeed: 20,
+  reelAccel: 60,
   stretchTakeUp: 6,
   minLength: 5,
 
@@ -249,9 +277,16 @@ const STANDARD: Tuning = {
   attachCarry: 1,
   carryWhenRising: 0.3,
   carryRiseSpeed: 8,
-  pivotShift: 0.65,
+  carryTime: 0.15,
+  carryOnset: 0.06,
+  pivotShift: 1,
+  turnDelay: 0.45,
+  turnRamp: 0.3,
+  turnRadius: 10,
+  turnAccel: 70,
 
   releaseBoost: 6,
+  boostTime: 0.15,
   windowMin: 25,
   windowMax: 55,
   perfectMin: 34,
@@ -339,7 +374,8 @@ const STANDARD: Tuning = {
 /** Relaxed: first-time and younger players (DESIGN §7). */
 const RELAXED: Tuning = {
   ...STANDARD,
-  pivotShift: 0.75,
+  turnDelay: 0.42,
+  turnRamp: 0.3,
   carryWhenRising: 0.6,
   flowDecayPerPoint: 0.06,
   gravity: 18,
@@ -365,11 +401,10 @@ const RELAXED: Tuning = {
 /** Pro: players chasing times (DESIGN §7). */
 const PRO: Tuning = {
   ...STANDARD,
-  pivotShift: 0.5,
   carryWhenRising: 0,
   gravity: 22,
   terminalSpeed: 60,
-  pump: 3,
+  pump: 4,
   swingSoftCap: 55,
   releaseBoost: 9,
   windowMin: 32,

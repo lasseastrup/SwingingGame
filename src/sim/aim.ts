@@ -82,6 +82,8 @@ const W_HUG = 0.6;
  */
 const W_PAIR = 0.5;
 const PAIR_TOLERANCE = 15;
+/** The second, wider look when nothing in the cone will do (× the cone). */
+const WIDE_CONE = 1.8;
 /** Golden angle: spreads the fan's rays evenly over the cone (a Vogel spiral). */
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 
@@ -239,7 +241,19 @@ export class AimAssist {
       this.consider(a.position, a.normal, a.kind, a.objectId, true, false);
     }
 
-    // 4. Check the best few carefully, then take the best that survives.
+    // 4. Check the best few carefully, then take the best that survives. Nothing in the cone: look
+    //    again with a wider one (anchor features only, cheap), so a press near a junction, where the
+    //    side street opens up, still finds the corner beside the hero (DESIGN §2.1: a press always
+    //    fires when an anchor exists).
+    if (this.count === 0) {
+      this.cone = Math.min(T.aimCone * WIDE_CONE, 80) * DEG;
+      for (let i = 0; i < n; i++) {
+        const a = this.features[i];
+        // Beside or ahead only: a line to an anchor behind would swing the hero back.
+        if ((a.position.x - o.x) * f.x + (a.position.y - o.y) * f.y + (a.position.z - o.z) * f.z < -2) continue;
+        this.consider(a.position, a.normal, a.kind, a.objectId, true, false);
+      }
+    }
     let best: Candidate | null = null;
     for (let k = 0; k < REFINE && k < this.count; k++) {
       // Selection: move the k-th best to slot k.

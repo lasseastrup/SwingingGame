@@ -3,10 +3,9 @@
  * machine and step script (src/ui/tutorial.ts, tutorialScript.ts) fed by the real simulation, with a
  * scripted player doing what each prompt asks, from the content's tutorial start.
  *
- * Every swinging step can be done from the start on midtown's avenue. The last step ("on the ground,
- * hold a side to turn") cannot be done there: with an anchor in reach a press fires a line, so the
- * hero lifts off instead of turning, and the step times out. From `tutorial.turnSpot` (a roof with
- * nothing to swing from) it is done at once.
+ * Every step can be done from the start on midtown's avenue, the last ("hold one side longer to
+ * turn") by swinging on one side until the hero has curved round. On `tutorial.turnSpot` (a roof with
+ * nothing to swing from) holding a side turns the hero on the spot, and that does it too.
  */
 import { describe, expect, it } from 'vitest';
 import type { Hand } from '../../src/contracts/game';
@@ -133,15 +132,15 @@ function play(start: Placement, turnSpot: Placement | null): Played {
 }
 
 describe('the tutorial on the real city', () => {
-  it('does every swinging step from the tutorial start; the turn step times out there', () => {
+  it('does every step from the tutorial start, turning by holding one side of a swing', () => {
     const r = play(content.tutorial.start, null);
     console.info(`tutorial from the start: done ${r.done.join(', ')}; timed out ${r.skippedByTimeout.join(', ')}; ${r.seconds.toFixed(1)} s`);
     expect(r.finished).toBe(true);
-    expect(r.done).toEqual(['hold-right', 'let-go', 'hold-left', 'alternate', 'upswing', 'zip']);
-    expect(r.skippedByTimeout).toEqual(['turn']);
+    expect(r.done).toEqual(['hold-right', 'let-go', 'hold-left', 'alternate', 'upswing', 'zip', 'turn']);
+    expect(r.skippedByTimeout).toEqual([]);
   }, 60000);
 
-  it('does the turn step at once on the turn spot', () => {
+  it('does the turn step on the ground too, where there is nothing to swing from', () => {
     const r = play(content.tutorial.start, content.tutorial.turnSpot);
     console.info(`tutorial with the turn spot: done ${r.done.join(', ')}; ${r.seconds.toFixed(1)} s`);
     expect(r.finished).toBe(true);

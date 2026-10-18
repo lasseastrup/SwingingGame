@@ -90,8 +90,9 @@ pop; trees and furniture are passed through), trauma shake. It frames the hero, 
 ## The step (DESIGN §15.5 order)
 
 input due this step → timers and buffered presses → lines in flight (attach: length, carry, zip)
-→ forces (gravity, quadratic drag, soft catch, slingshot elastic, pump, steering, running,
-wall-run) → integrate → line constraints (position projection, radial velocity, energy guard) →
+→ hold to turn, the carry, the release boost → forces (gravity, quadratic drag, soft catch,
+slingshot elastic, pump, steering, running, wall-run) → integrate → line constraints (slack
+take-up and pay-out, reel, position projection, radial velocity, energy guard) →
 collision (sweep ray, sphere push-out, low-ledge vault, legs on ground/roofs) → contacts become
 modes (landing/roll, wall-run, head-on bounce or run-up, water, roof-edge leap, slingshot release)
 → heading and mode → flow, near misses, footsteps → swing-angle history → aim (30 Hz per hand,
@@ -105,17 +106,28 @@ bottom of the arc. A double swing reports the angle about the bar between its tw
 
 All are named values in `tuning.ts`, so they can be tuned or switched off:
 
-- **Swing carry** (`attachCarry`, `carryWhenRising`). A line fired at an anchor ahead lands with the
-  hero moving toward it: honest rope physics leaves it slack until well past the bottom of the arc.
-  The speed along the line is turned into speed along the arc (total speed kept), fully when the
-  line catches a fall, partly when the hero is still climbing (firing on the way down is a skill).
-  The same happens when a reel-in finishes, so a lift-off becomes a swing rather than a fling at
-  the wall.
-- **Swing pivot shift** (`pivotShift`). Anchors sit on the facades, 15–17 m to the side of a hero in
-  a 30 m avenue: as a pendulum that turns the path 35–50° by the sweet spot and the hero meets the
-  facade right after letting go. The swing's pivot moves part of the way (Standard 0.65) from the
-  anchor toward the hero's line of travel; the line is still drawn to the anchor. Held long, it
-  still swings the hero round (tetherball, corner whip), on a tighter circle.
+- **Swing carry** (`attachCarry`, `carryWhenRising`, `carryTime`, `carryOnset`). A line fired at an
+  anchor ahead lands with the hero moving toward it: honest rope physics leaves it slack until well
+  past the bottom of the arc. The speed along the line is turned into speed along the arc (total
+  speed kept) over a few tenths of a second, building up over `carryOnset`; less of it when the hero
+  is still climbing. The same happens when a reel-in finishes, and in a catch (below). In one step,
+  as it was, it jolted by up to 9 m/s (the owner's "yanks").
+- **No slack, no snap.** Lines take up their own slack as the hero moves toward the pivot, and pay
+  out while the carry turns a fast fall away from it along the arc (only above `PAY_OUT_SPEED`, and
+  never past the clearance limit, where the soft catch's spring takes over). A catch keeps the
+  speed; the spring is left for the rare catch at the limit.
+- **Gentle reel and boost** (`reelAccel`, `boostTime`). The reel builds up to its speed, and the
+  release boost is pushed in over 0.15 s: neither changes the speed in one step.
+- **Straight swings** (`pivotShift` = 1). Anchors sit on the facades, 15–17 m to the side of a hero
+  in a 30 m avenue: as a pendulum that turns the path 35–50° by the sweet spot and the hero meets the
+  facade right after letting go. The swing's pivot is the anchor moved sideways over the hero's line
+  of travel; the line is still drawn to the anchor.
+- **Hold to turn** (`turnDelay`, `turnRamp`, `turnRadius`, `turnAccel`). A lone line held past
+  `turnDelay` curves the swing toward its side, keeping the speed; the pivot is placed over the new
+  direction of travel as it turns. The turn takes the tightest circle whose next quarter is clear
+  (rays along the arc, a few times a second) and waits, straight, while none is. `node
+  tools/bots/corners.mjs` measures it on the real city: going straight down avenues, and turning
+  into side streets from several press points.
 - **Double swings run straight.** The second line of a double swing balances the two pivots (same
   distance ahead, same height), and the aim pairs it with the first anchor, so "hold both" is a
   straight swing through the gap (DESIGN §3.6) even when the anchors are lopsided.
@@ -139,11 +151,8 @@ All are named values in `tuning.ts`, so they can be tuned or switched off:
 
 Every other number in DESIGN's table is as given, on all three profiles.
 
-## Contract requests (none applied)
+## Contract requests
 
-- `PlayerSnapshot`: `altitude`, `gaitPhase` (footstep phase for the legs), `perfectStreak`,
-  `supported`: currently in `sim.extras` (`SimExtras`).
-- `GameEvent`: a `leap` event (roof-edge leap and perch leap) for audio/animation.
-- `StaticWorldQuery` (world/physics): it allocated per query at M2 — about 1.3 KB per raycast
-  (three-mesh-bvh's intersection objects) and about 1 KB per `anchorFeaturesNear`. The anchor hash
-  has numeric cell keys now; whether raycasts still allocate is the performance work's to measure.
+None open. The M2 requests (`PlayerSnapshot.altitude`, `gaitPhase`, `perfectStreak`, `supported`;
+a `leap` event) were applied in M3. The world queries' per-call garbage (M5 review) is the
+performance work's to remove.

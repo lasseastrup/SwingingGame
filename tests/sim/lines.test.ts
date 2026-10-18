@@ -27,23 +27,26 @@ describe('lines (DESIGN §3.2)', () => {
     expect(worst).toBeLessThan(0.05);
   }, 60_000);
 
-  it('reel in at the reel speed when the chosen length is shorter than the distance', () => {
-    const { player, targets, tuning } = makePlayer(openWorld(), { pivotShift: 0 });
-    // Hero on the ground, anchor 40 m up and 10 m ahead: lift-off reels to at most 0.8 of the distance.
+  it('reel in when the chosen length is shorter than the distance, building up to the reel speed', () => {
+    const { player, targets, tuning } = makePlayer(openWorld(), { pivotShift: 0, liftOffReel: 0.5 });
+    // Hero on the ground, anchor 40 m up and 10 m ahead: lift-off reels to half the distance.
     const { east } = axes(0, 0);
     player.spawn(at(0, 1, 0), east);
     targets.set('right', at(10, 40, 0));
     player.press('right', 0);
-    const lengths: number[] = [];
-    for (let i = 0; i < 60; i++) {
+    const rates: number[] = [];
+    let first = 0;
+    for (let i = 0; i < 90; i++) {
       player.step(DT);
-      if (player.right.attached) lengths.push(player.right.length);
+      if (!player.right.attached) continue;
+      if (rates.length === 0) first = player.right.length;
+      rates.push(player.right.reelRate);
     }
-    expect(lengths.length).toBeGreaterThan(20);
-    const rate = (lengths[0] - lengths[10]) / (10 * DT);
-    expect(rate).toBeCloseTo(tuning.reelSpeed, 3);
-    // The first length seen is already one step of reeling short of the distance on attach.
-    expect(player.right.targetLength).toBeLessThan((lengths[0] + tuning.reelSpeed * DT) * tuning.liftOffReel + 1e-6);
+    expect(rates.length).toBeGreaterThan(30);
+    // The reel builds up at reelAccel (no yank), and runs at the reel speed once built up.
+    expect(rates[0]).toBeLessThan(tuning.reelAccel * DT * 1.5);
+    expect(Math.max(...rates)).toBeCloseTo(tuning.reelSpeed, 6);
+    expect(player.right.targetLength).toBeLessThan(first * 0.5 + 1);
   });
 
   it('cap the length so the bottom of the arc clears the ground (§3.3)', () => {
@@ -60,9 +63,13 @@ describe('lines (DESIGN §3.2)', () => {
 });
 
 describe('swing carry', () => {
-  /** Speed toward the anchor right after a line lands on a hero moving at it, rising or falling. */
-  function towardAfterAttach(verticalSpeed: number): { before: number; after: number; speed: [number, number] } {
-    const { player, targets } = makePlayer(openWorld(), { pivotShift: 0 });
+  /**
+   * A line lands on a hero moving at its anchor, rising or falling (gravity off, so the speed should
+   * not change at all): the speed toward the anchor before, half way through the carry, and after
+   * it; the speed before and after; and the largest change of velocity in one step.
+   */
+  function carry(verticalSpeed: number) {
+    const { player, targets, tuning } = makePlayer(openWorld(), { pivotShift: 0, gravity: 0, terminalSpeed: 1e9, pump: 0 });
     const { east, up } = axes(0, 0);
     player.spawn(at(0, 40, 0), east);
     player.standing = false;
@@ -75,27 +82,44 @@ describe('swing carry', () => {
       const l = Math.hypot(dx, dy, dz);
       return (player.v.x * dx + player.v.y * dy + player.v.z * dz) / l;
     };
+    const speed = () => Math.hypot(player.v.x, player.v.y, player.v.z);
     player.press('right', 0);
     let before = 0;
-    let speedBefore = 0;
     while (!player.right.attached) {
       before = toward();
-      speedBefore = Math.hypot(player.v.x, player.v.y, player.v.z);
       player.step(DT);
     }
-    return { before, after: toward(), speed: [speedBefore, Math.hypot(player.v.x, player.v.y, player.v.z)] };
+    const speedBefore = speed();
+    const steps = Math.round((4 * tuning.carryTime + tuning.carryOnset) / DT);
+    let half = 0;
+    let jolt = 0;
+    for (let i = 0; i < steps; i++) {
+      const vx = player.v.x, vy = player.v.y, vz = player.v.z;
+      player.step(DT);
+      jolt = Math.max(jolt, Math.hypot(player.v.x - vx, player.v.y - vy, player.v.z - vz));
+      if (i === Math.round(steps / 4)) half = toward();
+    }
+    return { before, half, after: toward(), speed: [speedBefore, speed()], jolt };
   }
 
-  it('turns the approach into swing speed when the line catches a fall, less when fired rising', () => {
-    const falling = towardAfterAttach(-6);
-    const rising = towardAfterAttach(10);
+  it('turns the approach into swing speed over a few tenths of a second, keeping the speed', () => {
+    const falling = carry(-6);
     expect(falling.before).toBeGreaterThan(5);
+    // Gradually: a quarter of the way through, much of the approach is still there; at the end,
+    // nearly none, and the speed is what it was.
+    expect(falling.half).toBeGreaterThan(falling.before * 0.2);
+    expect(Math.abs(falling.after)).toBeLessThan(1);
+    expect(falling.speed[1]).toBeCloseTo(falling.speed[0], 1);
+    // No step changes the velocity by more than a small fraction of it: a pull, not a yank.
+    expect(falling.jolt).toBeLessThan(1.5);
+  });
+
+  it('carries less of the approach when the line catches the hero still rising toward it', () => {
+    const falling = carry(-6);
+    const rising = carry(10);
     expect(rising.before).toBeGreaterThan(5);
-    // Falling: all of it carried into the arc, at the same speed (give or take one step of gravity).
-    expect(Math.abs(falling.after)).toBeLessThan(0.5);
-    expect(falling.speed[1]).toBeCloseTo(falling.speed[0], 0);
-    // Rising: most of the approach is kept, so the line is slack and catches later.
-    expect(rising.after).toBeGreaterThan(rising.before * 0.5);
+    expect(rising.after / rising.before).toBeGreaterThan(falling.after / falling.before);
+    expect(rising.speed[1]).toBeCloseTo(rising.speed[0], 1);
   });
 });
 
