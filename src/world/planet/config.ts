@@ -21,8 +21,17 @@ export const CITY_ABOVE_SEA = 0.07;
 export const TERRAIN_BELOW_CITY = 0.05;
 /** Height of a typical tree (m): Pocket's props at human size. */
 export const TREE_HEIGHT = 10;
-/** Countryside props (trees, rocks, bushes, houses): one budget on every device. */
-export const PROP_BUDGET = 3000;
+/**
+ * Countryside props (trees, rocks, bushes, houses): one budget on every device. About 2,000 of them
+ * are the forest round the city, the rest spread over the planet as Pocket spreads them.
+ */
+export const PROP_BUDGET = 5000;
+/**
+ * The forest round the city (DESIGN §9.6): wherever trees can grow within this many chart metres
+ * beyond the city's outline, nearly every candidate spot is a tree, fading to the climate's own
+ * density over the outer half of the band.
+ */
+export const EDGE_FOREST = { width: 220, density: 0.85 };
 /**
  * Props keep this far beyond the city's outline (chart metres): the forest comes down the ramp to
  * the city's edge, but not onto the Edge Road.
@@ -154,5 +163,6 @@ export function gamePropOptions(p: PlanetParams, scale: PlanetScale): PropOption
   return {
     scale: TREE_HEIGHT / scale.metresPerUnit,
     exclusion: { mask: cityFlattenMask(p), margin: PROP_MARGIN, metresPerRadius: scale.metresPerUnit },
+    edgeForest: EDGE_FOREST,
   };
 }

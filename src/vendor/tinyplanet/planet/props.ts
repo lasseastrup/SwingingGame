@@ -77,6 +77,12 @@ export interface PropOptions {
    * `margin` chart metres (inside counts as nearer), and no village whose fields reach that far.
    */
   exclusion?: { mask: FlattenMask; margin: number; metresPerRadius: number };
+  /**
+   * A forest round the city (needs `exclusion`): within `width` chart metres beyond the margin, a
+   * tree grows wherever one could with at least `density` chance, fading to the climate's own chance
+   * over the band's outer half.
+   */
+  edgeForest?: { width: number; density: number };
 }
 
 // SWING: exported for surface queries by direction (the game's ground function).
@@ -674,8 +680,11 @@ export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: num
   const nearVillage = (s: Sample, k: number) => villages.some((v) => dist2(v, s) < (villageR * k) ** 2);
 
   // --- Trees ---------------------------------------------------------------------------------
+  // SWING: the forest round the city is planted first, so the budget runs out elsewhere, not there.
+  const edge = ex ? opts.edgeForest : undefined;
+  const treeOrder = edge ? [...pool.filter((s) => beyond(s) < edge.width), ...pool.filter((s) => beyond(s) >= edge.width)] : pool;
   if (p.trees > 0.001) {
-    for (const s of pool) {
+    for (const s of treeOrder) {
       if (budget <= 0) break;
       if (!isLand(s, 0.012)) continue;
       // The village itself is clear; its fields keep only the odd tree.
@@ -716,6 +725,11 @@ export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: num
           const birch = s.temp < 0.52 ? 0.4 : 0.18;
           variant = pick < birch ? 1 : pick < 0.86 ? 0 : 2;
         }
+      }
+      // SWING: the forest is thickest round the city, so the streets lead out into the trees.
+      if (edge && kind !== 'cactus') {
+        const fade = 1 - smoothstep(edge.width * 0.5, edge.width, beyond(s));
+        if (fade > 0) prob = Math.max(prob, edge.density * fade * (1 - smoothstep(0.2, 0.36, s.slope)) * (1 - smoothstep(0.45, 0.85, s.rock)));
       }
       if (rng.next() > prob) continue;
 

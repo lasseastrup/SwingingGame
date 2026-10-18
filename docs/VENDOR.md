@@ -35,7 +35,11 @@ Rules:
     `scale` overrides `propScale(size)` (human-sized trees at the game's scale) and `exclusion`
     (the city's mask and a margin) keeps every prop out of the city: the candidate pool is filtered
     (a copy, the cached pool is shared), village sites whose fields would reach the city are
-    rejected, and so are house candidates in it. Without options the placement is unchanged.
+    rejected, and so are house candidates in it. `edgeForest` (`width`, `density`) grows a forest
+    round the city: within `width` chart metres beyond the margin a tree grows wherever one could
+    with at least `density` chance (fading to the climate's own chance over the outer half), and
+    those candidates are planted first, so the budget runs out elsewhere. Without options the
+    placement is unchanged.
     `TriangleLocator`, `locatorFor`, `sampleAt` and `Sample` are exported for surface queries by
     direction (the game's ground function).
   - **Worker** (`planet/protocol.ts`, `planet/worker.ts`). A `GenRequest` may carry `props`

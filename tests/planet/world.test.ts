@@ -132,7 +132,9 @@ describe('countryside', () => {
     const sample = newGroundSample();
     for (const a of world.anchors) {
       const r = Math.hypot(a.position.x, a.position.y, a.position.z);
-      expect(beyond(a.position.x, a.position.y, a.position.z)).toBeGreaterThanOrEqual(PROP_MARGIN - 1e-3);
+      // The trunk keeps the margin; the crown leans a little with the ground it stands on (on the
+      // ramp up to the city, toward it), up to about a metre and a half for the tallest trees.
+      expect(beyond(a.position.x, a.position.y, a.position.z)).toBeGreaterThanOrEqual(PROP_MARGIN - 2);
       expect(a.kind).toBe('tree');
       // Crowns stand 4–14 m over the ground under them.
       world.ground(a.position, sample);

@@ -45,6 +45,49 @@ describe('prop placement', () => {
     }
   });
 
+  it('grows the forest thickest round the city, planted before the rest', () => {
+    const edgeForest = { width: 220, density: 0.85 };
+    const options = { scale: 0.0145, exclusion: { mask, margin: MARGIN, metresPerRadius: M }, edgeForest };
+    const forest = placeProps(mesh, p, 5000, options);
+    // Trees per unit of the sphere's area in two bands beyond the outline: the forest, and the
+    // countryside a few hundred metres out.
+    const bands: [number, number][] = [
+      [MARGIN, 110],
+      [300, 600],
+    ];
+    const area = [0, 0];
+    let seed = 11;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
+    for (let i = 0; i < 200000; i++) {
+      const y = rnd() * 2 - 1;
+      const a = rnd() * Math.PI * 2;
+      const c = Math.sqrt(1 - y * y);
+      const d = outlineDistance(c * Math.cos(a), y, c * Math.sin(a), mask);
+      bands.forEach(([lo, hi], k) => d >= lo && d < hi && area[k]++);
+    }
+    const density = (pl: PropPlacement) => {
+      const n = [0, 0];
+      for (const set of pl.sets) {
+        if (set.kind === 'house' || set.kind === 'tower' || set.kind === 'rock' || set.kind === 'bush') continue;
+        for (let i = 0; i < set.count; i++) {
+          const x = set.positions[i * 3], y = set.positions[i * 3 + 1], z = set.positions[i * 3 + 2];
+          const r = Math.hypot(x, y, z);
+          const d = outlineDistance(x / r, y / r, z / r, mask);
+          bands.forEach(([lo, hi], k) => d >= lo && d < hi && n[k]++);
+        }
+      }
+      return n.map((v, k) => v / area[k]);
+    };
+    const [near, far] = density(forest);
+    expect(near).toBeGreaterThan(2 * far);
+    // Without the forest, the same budget spreads evenly: no such band.
+    const [plainNear, plainFar] = density(placeProps(mesh, p, 5000, { ...options, edgeForest: undefined }));
+    expect(plainNear).toBeLessThan(1.5 * plainFar);
+    expect(near).toBeGreaterThan(1.4 * plainNear);
+    // Still nothing in the city.
+    for (const x of beyond(forest)) expect(x).toBeGreaterThanOrEqual(MARGIN - 1e-3);
+  });
+
   it('scales props by the override', () => {
     for (const set of game.sets) {
       for (let i = 0; i < set.count; i++) expect(set.scales[i]).toBeLessThan(0.0145 * 1.6);
