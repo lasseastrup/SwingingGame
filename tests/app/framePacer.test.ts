@@ -69,6 +69,24 @@ describe('frame pacing', () => {
     for (const dt of slow.dts.slice(20)) expect(dt).toBeCloseTo(1 / 30, 4);
   });
 
+  it('settles on a display that is no multiple of 60 Hz, after a slow first frame', () => {
+    for (const [hz, first] of [
+      [75, 0],
+      [90, 2],
+      [144, 7],
+    ]) {
+      const { dts } = run(hz, 300, 0.3, (i) => (i === 0 ? first : 0));
+      for (const dt of dts.slice(60)) expect(Math.abs(dt - 1 / hz)).toBeLessThan(1e-4);
+    }
+  });
+
+  it('keeps counting through a hitch in play, and starts over after a long stall', () => {
+    const { dts } = run(60, 300, 0.3, (i) => (i === 150 ? 4 : i === 220 ? 11 : 0));
+    expect(dts[150]).toBeCloseTo(5 / 60, 4); // a 83 ms hitch: five intervals
+    expect(dts[220]).toBe(MAX_DT); // 200 ms: the longest frame
+    for (let i = 30; i < 300; i++) if (i !== 150 && i !== 220) expect(dts[i]).toBeCloseTo(1 / 60, 4);
+  });
+
   it('plays a long stall as the longest frame, and carries nothing from it', () => {
     const pacer = new FramePacer(0, MAX_DT);
     let t = 0;
