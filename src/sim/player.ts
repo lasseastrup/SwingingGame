@@ -167,9 +167,9 @@ const GAIT_PER_MS = 0.1;
 /** Near misses are looked for at 30 Hz, at most once a second. */
 const NEAR_MISS_EVERY = 4;
 const NEAR_MISS_COOLDOWN = 1;
-/** Hands sit this far to the side of and above the centre of mass (m). */
-const HAND_SIDE = 0.3;
-const HAND_UP = 0.45;
+/** The arms come out of the car's side windows, this far to the side of and above the centre of mass (m). */
+const HAND_SIDE = 0.6;
+const HAND_UP = 0.05;
 /** A second line landing this soon (s) after the first makes a double swing: pivots are balanced. */
 const DOUBLE_PAIR_WINDOW = 0.35;
 /** Slingshot: lines this close to straight across the hero count as passed through the gap. */
