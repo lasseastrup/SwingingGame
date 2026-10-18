@@ -479,7 +479,8 @@ export class CarArms {
         a.point.normalize();
         a.wrist.copy(rope.anchor).addScaledVector(a.point, -FIST_REACH);
         a.curlTarget = 1;
-        a.taut = Math.min(1, rope.tension * 3);
+        // A zip reels the car in along a taut arm, whatever the line's rest length says.
+        a.taut = f.mode === 'zipping' ? 1 : Math.min(1, rope.tension * 3);
         const slack = Math.max(0, rope.length - rope.anchor.distanceTo(f.position));
         const span = a.wrist.distanceTo(S);
         a.slack = Math.min(0.3 * span, Math.sqrt((3 / 8) * span * slack)) * (1 - a.taut);

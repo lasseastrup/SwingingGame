@@ -56,17 +56,19 @@
  *   (vertex or instance colours); the arms' material adds a vertex-shader chunk that keeps them a
  *   few pixels thick however far they stretch. Markers and effects are unlit `ShaderMaterial`s
  *   that output linear colour through `colorspace_fragment` and are not tone mapped.
- * - **Cost.** Five draw calls for the car (shell, wheels, eyes, face, arms) plus four for the
+ * - **Cost.** Five draw calls for the car (shell, wheels, lights, face, arms) plus four for the
  *   effects, each effect skipped when empty; the shell and the wheels cast shadows (two more per
- *   shadow pass). About 14k triangles. Car + effects updates take about 0.1 ms of CPU per frame
- *   (tests/character/car.test.ts, and the `perf` hook of `?scene=car`). The meshes are never
- *   frustum culled (they are always in view).
+ *   shadow pass). About 20k triangles (the shell 10k). Car + effects updates take well under
+ *   0.1 ms of CPU per frame in Node (tests/character/car.test.ts; the `perf` hook of `?scene=car`
+ *   in the browser), and make no three.js math objects. The meshes are never frustum culled
+ *   (they are always in view).
  *
  * ## Sandboxes and tests
  *
  * `?scene=car&view=model` is a closeup for comparing with shots/car-reference.png; `?scene=car&
  * state=<scenario>` drives the car with the synthetic snapshots of `synthetic.ts` (every movement
- * state, `drifting`, and a `tour` through them) with follow cameras; `?scene=fx` shows each effect.
+ * state, `drifting`, and a `tour` through them) with follow cameras; `?scene=fx` shows each effect
+ * (`show=drift` the drift's sparks, smoke and boost flames).
  * tests/character covers the car's pose continuity across mode switches, NaN fuzzing, the arms
  * reaching from the windows to the lines' tips, allocation and the CPU budget.
  *
