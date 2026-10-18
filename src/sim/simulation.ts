@@ -312,6 +312,11 @@ export class Simulation {
     s.gaitPhase = p.gaitCycle();
     s.perfectStreak = p.perfectStreak;
     s.supported = p.supported;
+    s.throttle = p.throttle;
+    s.steer = p.wheelSteer;
+    s.drift = p.driftAmount();
+    s.driftLevel = p.driftLevel;
+    s.boost = p.boost;
     const x = this.extras;
     x.altitude = p.altitude;
     x.gaitPhase = p.gaitPhase;

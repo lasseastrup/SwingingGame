@@ -256,6 +256,35 @@ export interface Tuning {
   stickStreet: number;
   stickCorner: number;
 
+  // --- Driving: the car on the ground with the stick (§3.10) -----------------------------------
+  /** Top speed with the stick pushed all the way (m/s), how fast it is reached and lost (m/s²). */
+  driveSpeed: number;
+  driveAccel: number;
+  driveBrake: number;
+  /** The fastest the car turns toward the stick (deg/s), reached from this speed (m/s) up. */
+  driveTurn: number;
+  driveTurnSpeed: number;
+  /** Sideways slip dies away at this rate (1/s): the tyres' grip; on water it is `driveWaterGrip`. */
+  driveGrip: number;
+  driveWaterGrip: number;
+  /**
+   * A drift: the stick this far off the car's nose (deg) at `driftMinSpeed` (m/s) or faster starts
+   * one. The car turns `driftTurn` times as fast and grips only `driftGrip` (1/s), so it slides
+   * round the turn nose first. It ends when the nose comes within `driftExit` (deg) of the stick.
+   */
+  driftAngle: number;
+  driftMinSpeed: number;
+  driftTurn: number;
+  driftGrip: number;
+  driftExit: number;
+  /** Drifting this long (s) charges the mini-turbo to blue, orange, purple. */
+  driftLevels: readonly [number, number, number];
+  /** The mini-turbo each charge gives at the drift's end (s of boost). */
+  miniTurbo: readonly [number, number, number];
+  /** A boost drives the car up to this speed (m/s), this hard (m/s²). */
+  boostSpeed: number;
+  boostAccel: number;
+
   // --- Aim assist (§5) ------------------------------------------------------------------------
   /** Half-angle of the aim cone round the ideal line (deg). */
   aimCone: number;
@@ -412,6 +441,23 @@ const STANDARD: Tuning = {
   stickSide: 15,
   stickStreet: 12,
   stickCorner: 40,
+
+  driveSpeed: 21,
+  driveAccel: 18,
+  driveBrake: 16,
+  driveTurn: 115,
+  driveTurnSpeed: 6,
+  driveGrip: 14,
+  driveWaterGrip: 3,
+  driftAngle: 55,
+  driftMinSpeed: 11,
+  driftTurn: 1.25,
+  driftGrip: 1.5,
+  driftExit: 15,
+  driftLevels: [0.55, 1.2, 2],
+  miniTurbo: [0.5, 0.9, 1.4],
+  boostSpeed: 29,
+  boostAccel: 40,
 
   aimCone: 38,
   aimRange: 70,
