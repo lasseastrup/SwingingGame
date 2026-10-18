@@ -116,6 +116,8 @@ export class GameApp {
   private time = 0;
   /** Game time per frame in whole display refreshes (framePacer.ts). */
   private readonly pacer = new FramePacer(performance.now(), MAX_DT);
+  /** The longest frame-to-frame time (ms) since the ?stats=1 read-out last took it. */
+  private longestFrameMs = 0;
   private stateTime = 0;
   private readonly pose: CameraPose = newPose();
   private readonly chase: CameraPose = newPose();
@@ -515,6 +517,7 @@ export class GameApp {
    */
   private frame(time = performance.now()): void {
     this.step(this.pacer.next(time), performance.now());
+    if (this.pacer.raw * 1000 > this.longestFrameMs) this.longestFrameMs = this.pacer.raw * 1000;
     if (this.state === 'menu' || this.state === 'dive' || this.state === 'play') {
       const r = this.quality.frame(this.pacer.raw);
       if (r === 'tier') this.world?.setQuality(this.quality.quality);
@@ -790,6 +793,18 @@ export class GameApp {
   /** The CPU time (ms) of the last frames, oldest first (up to 300). */
   get recentFrameMs(): readonly number[] {
     return this.frameMs;
+  }
+
+  /** The display's refresh interval (s), as the frame pacer measures it. */
+  get refreshInterval(): number {
+    return this.pacer.interval;
+  }
+
+  /** The longest frame-to-frame time (ms) since the last call. */
+  takeLongestFrame(): number {
+    const ms = this.longestFrameMs;
+    this.longestFrameMs = 0;
+    return ms;
   }
 
   /** Where the last frame's CPU time went, and its draws and triangles. */

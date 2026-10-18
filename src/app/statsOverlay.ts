@@ -2,15 +2,19 @@
  * `?stats=1`: a small read-out over the game for testing on a phone (PLAN M5, M6's device checklist).
  * Twice a second it shows, in plain text the owner can read off the screen and send back:
  *
- *   FPS 60
+ *   FPS 60 · 60 Hz · worst 18 ms   frames a second, the display's refresh (as measured), and the
+ *                                   longest frame-to-frame time since the last read-out
  *   CPU 4.2 ms avg · 6.8 p95        the shell's own time per frame over the last second
  *   MAIN 96 draws (131 all) · 512k tris   the main pass; "all" counts the shadow and post passes too
  *   TIER medium auto · PR 1.50 (1.00–1.50)   tier, Auto or fixed, pixel ratio and Auto's range
  *   AUTO from high · PR ↓2 ↑1 · min 1.25 · tier ↓1   only on Auto, once it has done something
- *   LOAD menu 2.6 s · play 5.9 s     for 10 s after the city is playable (s since navigation)
+ *   LOAD menu 2.6 s · play 5.9 s · shaders async   for 10 s after the city is playable (s since
+ *                                   navigation); "async" when the browser compiles shaders in the
+ *                                   background (KHR_parallel_shader_compile), else "sync"
  *
- * It reads counters the shell keeps anyway (`GameApp.recentFrameMs`, `lastFrame`, `frameCount`),
- * so it costs nothing per frame; without the option this module is never loaded.
+ * It reads counters the shell keeps anyway (`GameApp.recentFrameMs`, `lastFrame`, `frameCount`,
+ * `takeLongestFrame()`), so it costs nothing per frame; without the option this module is never
+ * loaded.
  */
 import type { GameApp } from './GameApp';
 
@@ -22,12 +26,12 @@ export function startStatsOverlay(app: GameApp, container: HTMLElement): () => v
   const el = document.createElement('div');
   el.setAttribute('aria-hidden', 'true');
   el.dataset.stats = '';
-  // Top left, just right of the HUD's pause button and inside the safe area; the HUD's own corners
-  // are the pause button, the speed panel and the two hand indicators.
+  // Top left, under the HUD's pause button and inside the safe area: the top bar's middle holds the
+  // mode's chips and the arrow, its right the speed panel, the bottom corners the hand indicators.
   Object.assign(el.style, {
     position: 'absolute',
-    top: 'calc(env(safe-area-inset-top, 0px) + 6px)',
-    left: 'calc(env(safe-area-inset-left, 0px) + 84px)',
+    top: 'calc(env(safe-area-inset-top, 0px) + 58px)',
+    left: 'calc(env(safe-area-inset-left, 0px) + 12px)',
     zIndex: '50',
     pointerEvents: 'none',
     userSelect: 'none',
@@ -41,6 +45,7 @@ export function startStatsOverlay(app: GameApp, container: HTMLElement): () => v
   } satisfies Partial<CSSStyleDeclaration>);
   container.appendChild(el);
 
+  const shaders = app.renderer.extensions.has('KHR_parallel_shader_compile') ? 'async' : 'sync';
   let lastFrames = app.frameCount;
   let lastTime = performance.now();
   const sample: number[] = [];
@@ -63,7 +68,7 @@ export function startStatsOverlay(app: GameApp, container: HTMLElement): () => v
     const range = q.range;
     const pr = app.renderer.getPixelRatio();
     const lines = [
-      `FPS ${fps.toFixed(0)}`,
+      `FPS ${fps.toFixed(0)} · ${(1 / app.refreshInterval).toFixed(0)} Hz · worst ${app.takeLongestFrame().toFixed(0)} ms`,
       `CPU ${mean.toFixed(1)} ms avg · ${p95.toFixed(1)} p95`,
       `MAIN ${f.mainCalls} draws (${f.calls} all) · ${(f.mainTriangles / 1000).toFixed(0)}k tris`,
       `TIER ${q.quality.tier} ${q.adaptive ? 'auto' : 'fixed'} · PR ${pr.toFixed(2)}${q.adaptive ? ` (${range.min.toFixed(2)}–${range.max.toFixed(2)})` : ''}`,
@@ -74,7 +79,7 @@ export function startStatsOverlay(app: GameApp, container: HTMLElement): () => v
     }
     const load = app.loadTimes;
     if (load.playableAt !== null && now - load.playableAt < LOAD_SHOWN_MS) {
-      lines.push(`LOAD menu ${((load.menuAt ?? 0) / 1000).toFixed(1)} s · play ${(load.playableAt / 1000).toFixed(1)} s`);
+      lines.push(`LOAD menu ${((load.menuAt ?? 0) / 1000).toFixed(1)} s · play ${(load.playableAt / 1000).toFixed(1)} s · shaders ${shaders}`);
     } else if (load.playableAt === null && load.menuAt !== null) {
       lines.push(`LOAD menu ${(load.menuAt / 1000).toFixed(1)} s · city loading`);
     }
