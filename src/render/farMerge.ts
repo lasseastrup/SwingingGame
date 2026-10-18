@@ -4,12 +4,12 @@
  * triangles each, every one paying the CPU cost of a draw. `mergeBySector` copies meshes that share
  * one material into one mesh per sector of longitude round the planet's axis (and per band north
  * and south), each mesh's offset baked into its positions (planet-local metres: float32 keeps them
- * to a tenth of a millimetre). The sources stay (the shadow passes cull them cell by cell); the
- * copies cost their memory once more.
+ * to a tenth of a millimetre). The sources stay (the planet-wide shadow map draws them); the copies
+ * cost their memory once more.
  *
  * Only translation is baked (the cells are placed by position alone); every attribute is copied
- * as it is, so a material that reads per-vertex data (the massing's facade and state slots) draws
- * the copies exactly as it draws the cells.
+ * as it is, so a material that reads per-vertex data (the massing's facade and state slots, its
+ * windows' seeds) draws the copies exactly as it draws the cells.
  */
 import * as THREE from 'three';
 
