@@ -623,6 +623,11 @@ export class PlanetView {
   get propMaterial(): THREE.ShaderMaterial {
     return this.propMat;
   }
+  /** SWING: the shadow maps' caster material (the same for both maps), or null without sun shadows. */
+  get shadowCasterMaterial(): THREE.Material | null {
+    return this.sunShadow?.casterMaterial ?? null;
+  }
+
   /** SWING: radius (world units) that holds every caster besides the planet's own (the city). */
   casterRadius = 0;
 

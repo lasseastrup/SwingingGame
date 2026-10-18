@@ -272,9 +272,12 @@ export class GameApp {
     this.freeSwing = createFreeSwing(content, this.ui.progress.get(), { spawn: playable.spawn });
     this.setMode(this.freeSwing);
     // Compile what play draws (the hero, effects, markers, sparks) while the menu keeps turning,
-    // then draw it once under the menu for the buffers.
+    // then draw it once under the menu for the buffers. The hero stays hidden till then: the menu's
+    // frames would draw it, a speck on the planet, and compile its shaders in one of them.
+    if (character) character.root.visible = false;
     await world.precompile(this.camera);
     if (token !== this.loadToken) return;
+    if (character) character.root.visible = true;
     this.warmUp();
     this.hooks.playable = true;
     this.hooks.info.playableAt ??= performance.now();

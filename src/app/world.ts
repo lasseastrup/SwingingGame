@@ -77,6 +77,8 @@ export interface LoadTimings {
   cityInWorker: boolean;
   /** The roads' far build, in the city worker after everything else (ms). */
   farRoads: number;
+  /** Main thread, after the city is playable: merging the buildings' massings by sector (ms). */
+  farCells: number;
 }
 
 /** Build the world for a seed; resolves when the planet can be drawn (the city follows). */
@@ -176,6 +178,7 @@ export class GameWorld implements WorldRuntime {
     playableAt: 0,
     cityInWorker: false,
     farRoads: 0,
+    farCells: 0,
   };
   layout: CityLayout | null = null;
   buildings: CityBuildings | null = null;
@@ -192,8 +195,9 @@ export class GameWorld implements WorldRuntime {
   private parkBoxes: [number, number, number, number][] = [];
   private timeOfDay: TimeOfDay;
   private quality: GameQuality;
-  /** The camera of the last frame (shaders are compiled ahead with it). */
+  /** The camera of the last frame (shaders are compiled ahead with it; a stand-in before the first). */
   private camera: THREE.PerspectiveCamera | null = null;
+  private standInCamera: THREE.PerspectiveCamera | null = null;
   private staticShadowsPending = true;
   private disposed = false;
   /** The longitude the time-of-day setting is about: the start district's, then the spawn's. */
@@ -407,7 +411,13 @@ export class GameWorld implements WorldRuntime {
       this.gameGroup.add(mesh);
       far.set(c.index, mesh);
     }
-    this.farRoads = far;
+    // In use once their program is compiled (they draw from altitude: the menu, the dive).
+    const first = far.values().next().value;
+    const use = () => {
+      if (!this.disposed) this.farRoads = far;
+    };
+    if (!first || !this.planet.ready) use();
+    else this.planet.precompile(this.renderer, this.compileCamera, first).then(use, use);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -493,6 +503,7 @@ export class GameWorld implements WorldRuntime {
   private makeFarCells(): void {
     const city = this.buildings;
     if (this.disposed || !city || this.farCells) return;
+    const t0 = performance.now();
     this.farCells = mergeBySector(city.cells, FAR_SECTORS, FAR_BANDS, 'far-cells').map((mesh) => {
       mesh.userData.castShadow = 'cascade';
       mesh.receiveShadow = true;
@@ -508,6 +519,7 @@ export class GameWorld implements WorldRuntime {
     // The cells' layers change with the flag (PlanetWorld.updateCasters).
     this.planet.invalidateShadows();
     this.staticShadowsPending = true;
+    this.timings.farCells = performance.now() - t0;
   }
 
   /**
@@ -653,15 +665,19 @@ export class GameWorld implements WorldRuntime {
   private reveal(object: THREE.Object3D): void {
     object.visible = false;
     this.gameGroup.add(object);
-    const camera = this.camera;
     const show = () => {
       if (this.disposed) return;
       object.visible = true;
       // The planet-wide shadow map was drawn without it.
       this.staticShadowsPending = true;
     };
-    if (!camera || !this.planet.ready) show();
-    else this.planet.precompile(this.renderer, camera, object).then(show, show);
+    if (!this.planet.ready) show();
+    else this.planet.precompile(this.renderer, this.compileCamera, object).then(show, show);
+  }
+
+  /** The camera programs are compiled with: the last frame's, or before any frame a stand-in. */
+  private get compileCamera(): THREE.Camera {
+    return this.camera ?? (this.standInCamera ??= new THREE.PerspectiveCamera());
   }
 
   onContextRestored(): void {

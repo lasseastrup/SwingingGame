@@ -49,6 +49,11 @@ export class SunShadow {
     return this.target.depthTexture!;
   }
 
+  /** SWING: the material every caster is drawn with (the game compiles its programs ahead). */
+  get casterMaterial(): THREE.Material {
+    return this.depthOnly;
+  }
+
   get mapSize(): number {
     return this.size;
   }

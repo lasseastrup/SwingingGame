@@ -632,6 +632,21 @@ export class PlanetWorld {
       if (!this.built) return;
       await step(this.compile(renderer, camera, o));
     }
+    // The shadow maps draw every caster with one depth-only material: a program for each kind of
+    // object (plain, instanced, skinned), compiled here too.
+    const caster = this.view.shadowCasterMaterial;
+    if (!caster) return;
+    for (const o of castersOnce(root)) {
+      if (!this.built) return;
+      const mesh = o as THREE.Mesh;
+      const own = mesh.material;
+      mesh.material = caster;
+      try {
+        await step(this.compile(renderer, camera, o));
+      } finally {
+        mesh.material = own;
+      }
+    }
   }
 
   /** Programs `precompile` has used once: their first use, a wait on the driver, is behind them. */
@@ -739,6 +754,24 @@ function drawnOnce(root: THREE.Object3D): THREE.Object3D[] {
     const ids = Array.isArray(material) ? material.map((m) => m.uuid).join(',') : material.uuid;
     const colors = geometry.getAttribute('color')?.itemSize ?? 0;
     const key = `${ids}:${o.type}:${(o as THREE.InstancedMesh).instanceColor ? 1 : 0}:${colors}:${geometry.morphAttributes.position ? 1 : 0}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(o);
+  });
+  return out;
+}
+
+/**
+ * One mesh for each kind of object under `root`, for the shadow maps' caster programs (a part of
+ * the city just added is not on a shadow layer yet: every kind, whether it casts or not).
+ */
+function castersOnce(root: THREE.Object3D): THREE.Object3D[] {
+  const seen = new Set<string>();
+  const out: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    const geometry = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!(o as THREE.Mesh).isMesh || !geometry) return;
+    const key = `${o.type}:${(o as THREE.InstancedMesh).instanceColor ? 1 : 0}:${geometry.morphAttributes.position ? 1 : 0}`;
     if (seen.has(key)) return;
     seen.add(key);
     out.push(o);

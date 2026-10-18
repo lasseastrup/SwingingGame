@@ -95,9 +95,11 @@ Rules:
   - **Compiling ahead; quality changes keep what they can** (`render/PostFX.ts`,
     `render/PlanetView.ts`). `PostFX.sceneTarget`, and `PostFX.precompile(camera)` compiles the
     full-screen passes (the atmosphere, the bloom's, off on the lowest quality, and the final pass)
-    ahead of their first use and returns their programs: the game compiles every program before its
-    first draw. `PlanetView.setQuality()` leaves a material whose defines do not change as it is, and
-    redraws a static planet map only when it is new or a new size.
+    ahead of their first use and returns their programs, and `SunShadow.casterMaterial` (through
+    `PlanetView.shadowCasterMaterial`) is the depth-only material both shadow maps draw casters with:
+    the game compiles every program before its first draw. `PlanetView.setQuality()` leaves a
+    material whose defines do not change as it is, and redraws a static planet map only when it is
+    new or a new size.
   - **Props by distance** (`render/propGeometry.ts`, `render/PlanetView.ts`). `propGeometryFar(kind,
     variant)`: a far level of detail from the same builder (each conifer tier a five-sided cone, a
     crown one low blob, a three-sided trunk; same parts, ambient occlusion and sway), null for
