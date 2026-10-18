@@ -1,5 +1,5 @@
 /**
- * The "POCKET SWING" title, drawn as monoline lettering: each letter is a centreline stroked with a
+ * The "CAR WITH ARMS?" title, drawn as monoline lettering: each letter is a centreline stroked with a
  * thick round pen, so the logo needs no font, looks the same on every device, and stays crisp at
  * any pixel ratio. The outline and the 3D extrusion are the same paths stroked wider and offset.
  */
@@ -27,13 +27,6 @@ function ellipseArc(cx: number, cy: number, rx: number, ry: number, deg: number)
 }
 
 const GLYPHS: Record<string, Glyph> = {
-  P: { w: 50, d: (x) => `M${x},100V0H${x + 22}A28 28 0 0 1 ${x + 22},56H${x}` },
-  O: {
-    w: 74,
-    left: -4,
-    right: -4,
-    d: (x) => `M${x + 37},0A37 50 0 1 1 ${x + 37},100A37 50 0 1 1 ${x + 37},0Z`,
-  },
   C: {
     w: 64,
     left: -4,
@@ -43,9 +36,13 @@ const GLYPHS: Record<string, Glyph> = {
       return `M${f(x0)},${f(y0)}A37 50 0 1 0 ${f(x1)},${f(y1)}`;
     },
   },
-  K: { w: 52, d: (x) => `M${x},0V100M${x + 50},0L${x + 6},52L${x + 52},100` },
-  E: { w: 46, d: (x) => `M${x + 46},0H${x}V100H${x + 46}M${x},50H${x + 38}` },
+  A: { w: 74, left: -6, right: -6, d: (x) => `M${x},100L${x + 37},0L${x + 74},100M${x + 15},66H${x + 59}` },
+  R: { w: 52, d: (x) => `M${x},100V0H${x + 22}A28 28 0 0 1 ${x + 22},56H${x}M${x + 22},56L${x + 52},100` },
+  W: { w: 96, left: -3, right: -3, d: (x) => `M${x},0L${x + 22},100L${x + 48},26L${x + 74},100L${x + 96},0` },
+  I: { w: 0, d: (x) => `M${x},0V100` },
   T: { w: 62, left: -3, right: -3, d: (x) => `M${x},0H${x + 62}M${x + 31},0V100` },
+  H: { w: 56, d: (x) => `M${x},0V100M${x + 56},0V100M${x},50H${x + 56}` },
+  M: { w: 76, d: (x) => `M${x},100V0L${x + 38},64L${x + 76},0V100` },
   S: {
     w: 56,
     d: (x) => {
@@ -54,17 +51,10 @@ const GLYPHS: Record<string, Glyph> = {
       return `M${f(sx)},${f(sy)}A28 25 0 1 0 ${x + 28},50A28 25 0 1 1 ${f(ex)},${f(ey)}`;
     },
   },
-  W: { w: 96, left: -3, right: -3, d: (x) => `M${x},0L${x + 22},100L${x + 48},26L${x + 74},100L${x + 96},0` },
-  I: { w: 0, d: (x) => `M${x},0V100` },
-  N: { w: 58, d: (x) => `M${x},100V0L${x + 58},100V0` },
-  G: {
-    w: 74,
-    left: -4,
-    d: (x) => {
-      const [x0, y0] = ellipseArc(x + 37, 50, 37, 50, -48);
-      return `M${f(x0)},${f(y0)}A37 50 0 1 0 ${x + 74},50H${x + 44}`;
-    },
-  },
+  // A hook over a short stem, and the dot: a stroke a hair long, which the round pen makes round.
+  '?': { w: 54, d: (x) => `M${x},26A27 26 0 1 1 ${x + 40},46Q${x + 27},52 ${x + 27},58M${x + 27},99.5V100` },
+  // A word space: the pen's width and a gap less than a letter's, so the words read as two.
+  ' ': { w: -8, d: () => '' },
 };
 
 /** Path data for a word set on the baseline at (0, 0)–(width, 100), and its width. */
@@ -83,8 +73,6 @@ export function wordPath(word: string): { d: string; width: number } {
 }
 
 export interface LogoOptions {
-  /** Two lines ("POCKET" over a bigger "SWING"), or one. Default true. */
-  stacked?: boolean;
   /** Accessible name. */
   title?: string;
 }
@@ -96,11 +84,11 @@ export interface LogoOptions {
 let logoCount = 0;
 export function logoSvg(o: LogoOptions = {}): string {
   const id = `pslogo${logoCount++}`;
-  const top = wordPath('POCKET');
-  const bottom = wordPath('SWING');
+  const top = wordPath('CAR WITH');
+  const bottom = wordPath('ARMS?');
   const pad = PEN / 2 + 14; // room for the outline
   const extrude = 13;
-  // "POCKET" sits small and wide above a big "SWING"; both start at the same left edge.
+  // "CAR WITH" sits small and wide above a big "ARMS?"; both start at the same left edge.
   const topScale = 0.5;
   const lineGap = 38;
   const topH = 100 * topScale;
@@ -127,14 +115,14 @@ export function logoSvg(o: LogoOptions = {}): string {
   };
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${f(width)} ${f(height)}" role="img" aria-label="${o.title ?? 'Pocket Swing'}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${f(width)} ${f(height)}" role="img" aria-label="${o.title ?? 'Car With Arms?'}">` +
     `<defs>` +
     `<linearGradient id="${id}a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ff2df"/><stop offset="1" stop-color="#16bfae"/></linearGradient>` +
-    `<linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a7c"/><stop offset="1" stop-color="#ff5a45"/></linearGradient>` +
+    `<linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc24a"/><stop offset="1" stop-color="#f48a1c"/></linearGradient>` +
     `</defs>` +
     `<g fill="none" stroke-linecap="round" stroke-linejoin="round">` +
     word(top, topScale, topY, `url(#${id}a)`, '#0b7f78') +
-    word(bottom, 1, bottomY, `url(#${id}b)`, '#b8321f') +
+    word(bottom, 1, bottomY, `url(#${id}b)`, '#a8401a') +
     `</g></svg>`
   );
 }

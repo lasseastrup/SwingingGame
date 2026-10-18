@@ -39,7 +39,7 @@ export function standardTutorial(src: TutorialSource): TutorialStep[] {
       side: 'right',
       icon: 'hold',
       text: 'Hold the right side',
-      hint: 'Your right hand fires a line',
+      hint: 'Your right arm grabs a building',
       check: () => attached('right'),
       hold: 0.35,
     },
