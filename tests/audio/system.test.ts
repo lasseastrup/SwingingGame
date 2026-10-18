@@ -222,6 +222,92 @@ describe('audio system', () => {
     expect(Object.values(CHORDS)).toContain(audio.music!.chordAt(ctx.currentTime));
   });
 
+  it('drives the engine from the listener: its pitch follows the speed, the drift adds the tyres', async () => {
+    const { audio, ctx } = await running();
+    audio.setScene('play');
+    const car = audio.bank.car!;
+    expect(car).toBeTruthy();
+    const sourceOf = (buf: AudioBuffer) => ctx.nodes.find((n) => (n as unknown as { buffer?: unknown }).buffer === buf) as unknown as { playbackRate: FakeParam; outputs: { gain: FakeParam }[]; loop: boolean };
+    const low = sourceOf(car.engineLow);
+    const high = sourceOf(car.engineHigh);
+    const squeal = sourceOf(car.squeal);
+    expect(low.loop && high.loop && squeal.loop).toBe(true);
+    // The engine's firing frequency, as the two loops play it.
+    const firing = (): number => low.playbackRate.last * car.engineLowHz;
+    const drive = (over: Partial<AudioListenerState>, seconds: number): void => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        ctx.currentTime += 1 / 60;
+        audio.update(1 / 60, listener({ swinging: false, grounded: true, ...over }));
+      }
+    };
+    drive({ speed: 0, throttle: 0 }, 2);
+    const idle = firing();
+    expect(high.playbackRate.last * car.engineHighHz).toBeCloseTo(idle, 6);
+    drive({ speed: 10, throttle: 1 }, 2);
+    const mid = firing();
+    drive({ speed: 21, throttle: 1 }, 2);
+    const top = firing();
+    expect(mid).toBeGreaterThan(idle * 1.5);
+    expect(top).toBeGreaterThan(mid * 1.3);
+    expect(audio.info().engine.hz).toBeCloseTo(top, 0);
+    // Gripping, the squeal is silent; sliding, it sings.
+    expect(squeal.outputs[0].gain.last).toBe(0);
+    drive({ speed: 18, throttle: 1, drift: 0.8, driftLevel: 1 }, 0.5);
+    expect(squeal.outputs[0].gain.last).toBeGreaterThan(0);
+  });
+
+  it('silences the car in pause and in the menu, and brings it back in play', async () => {
+    const { audio, ctx } = await running();
+    audio.setScene('play');
+    const car = audio.bank.car!;
+    // Each loop's last gain before the effects bus: its level in the mix.
+    const world = audio.graph!.world as unknown;
+    type Node = { outputs: unknown[]; gain?: FakeParam; frequency?: unknown };
+    const levelOf = (buf: AudioBuffer): FakeParam => {
+      let n = ctx.nodes.find((x) => (x as unknown as { buffer?: unknown }).buffer === buf) as unknown as Node | undefined;
+      let g: FakeParam | null = null;
+      for (let i = 0; i < 6 && n; i++) {
+        if (n.gain && !n.frequency) g = n.gain;
+        if (n.outputs.includes(world)) break;
+        n = n.outputs[0] as Node;
+      }
+      return g!;
+    };
+    const gains = [car.engineLow, car.roar, car.scrub, car.squeal, car.sparks].map(levelOf);
+    const loud = { swinging: false, grounded: true, speed: 20, throttle: 1, drift: 0.9, driftLevel: 3 as const, boost: 0.8 };
+    const run = (seconds: number): void => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        ctx.currentTime += 1 / 60;
+        audio.update(1 / 60, listener(loud));
+      }
+    };
+    run(0.3);
+    for (const g of gains) expect(g.last).toBeGreaterThan(0);
+    audio.setScene('pause');
+    run(0.5);
+    for (const g of gains) expect(g.last).toBe(0);
+    audio.setScene('play');
+    run(0.3);
+    expect(gains[0].last).toBeGreaterThan(0);
+    audio.setScene('menu');
+    run(0.5);
+    for (const g of gains) expect(g.last).toBe(0);
+  });
+
+  it('creates no nodes in update() while driving, drifting and boosting', async () => {
+    const { audio, ctx } = await running();
+    audio.setScene('play');
+    audio.update(1 / 60, listener({ daylight: -1 }));
+    const before = ctx.nodes.length;
+    for (let i = 0; i < 3000; i++) {
+      audio.update(
+        1 / 60,
+        listener({ daylight: -1, grounded: i % 400 < 300, speed: (i % 600) / 30, throttle: (i % 90) / 90, drift: i % 200 < 80 ? 0.6 : 0, driftLevel: ((i >> 5) % 4) as 0 | 1 | 2 | 3, boost: i % 500 < 40 ? 1 : 0 }),
+      );
+    }
+    expect(ctx.nodes.length).toBe(before);
+  });
+
   it('never throws from onEvent for any event, even before the bank is ready', async () => {
     const audio = createAudioSystem({
       contextClass: FakeAudioContext as unknown as AudioContextClass,

@@ -5,7 +5,9 @@
  * in one context and slicing them apart. A batch's sounds are usable as soon as it lands; the
  * system plays nothing for a sound that is not there yet.
  *
- * Renders run one batch at a time, so the wall time is what one core spends on it.
+ * Renders run one batch at a time, so the wall time is what one core spends on it. The sounds made in
+ * plain JavaScript (noise, wind, crickets, birds) come first, except the car's loops, which are
+ * made while a batch renders.
  */
 import { Rng, mixSeed } from '../../core/rng';
 import { SFX_IDS, type SfxId } from '../mix';
@@ -14,6 +16,7 @@ import { inKey } from '../theory';
 import { BIRD_PHRASES, CITY_HUM, TRAFFIC, birdPhrase, cricketsLoop, windLoop } from './beds';
 import { DRUM_RECIPES, bassNote, bellNote, keysNote, pluckNote } from './instruments';
 import { Kit, type NoiseSet, type SoundRecipe } from './kit';
+import { CAR_LOOP_PARTS, CAR_LOOP_RATE, carLoopPart, type CarLoops } from './motor';
 import { fillNoise, normalisePeak } from './noise';
 import { emptyBuffer, makeBuffer, offlineContextClass, renderContext, type OfflineContextClass } from './render';
 import { MUSIC_HALL, STREET, generateImpulse } from './reverb';
@@ -48,9 +51,24 @@ export interface BatchStats {
   sounds: number;
 }
 
+/** The car's loops (`motor.ts`) as buffers, with the engine loops' firing frequencies at rate 1. */
+export interface CarBuffers {
+  engineLow: AudioBuffer;
+  engineHigh: AudioBuffer;
+  engineLowHz: number;
+  engineHighHz: number;
+  roar: AudioBuffer;
+  scrub: AudioBuffer;
+  squeal: AudioBuffer;
+  sparks: AudioBuffer;
+}
+
 export interface BankStats {
   sampleRate: number;
-  /** Main-thread time for the JavaScript-generated sounds (noise, wind, crickets, birds) (ms). */
+  /**
+   * Main-thread time for the JavaScript-generated sounds (noise, wind, crickets, birds, the car's
+   * loops) (ms).
+   */
   jsMs: number;
   /** Main-thread time building offline graphs (ms). */
   buildMs: number;
@@ -131,6 +149,8 @@ export class SoundBank {
   traffic: AudioBuffer | null = null;
   crickets: AudioBuffer | null = null;
   readonly birds: AudioBuffer[] = [];
+  /** The car's loops: made while the first batches render, null until then (or if that failed). */
+  car: CarBuffers | null = null;
 
   /** Names of the batches that have landed. */
   readonly loaded = new Set<string>();
@@ -145,6 +165,7 @@ export class SoundBank {
   private readonly concurrency: number;
   private readonly impulses = new Map<string, AudioBuffer | null>();
   private factory: BaseAudioContext | null = null;
+  private carParts: Partial<CarLoops> | null = null;
   private noise: NoiseSet | null = null;
 
   constructor(opts: BankOptions = {}) {
@@ -221,10 +242,20 @@ export class SoundBank {
       this.makeJsSounds();
       this.stats.jsMs = now() - t0;
       this.stats.mainThreadMs += this.stats.jsMs;
-      if (!this.offline) throw new Error('no OfflineAudioContext');
+      if (!this.offline) {
+        for (let part = 0; part < CAR_LOOP_PARTS; part++) this.makeCarLoops(part);
+        throw new Error('no OfflineAudioContext');
+      }
+      let part = -1;
       for (const batch of this.batches()) {
         try {
-          await this.renderBatch(batch);
+          const rendering = this.renderBatch(batch);
+          // The car's loops are plain JavaScript: computed a part at a time while the batches after
+          // the menu's sounds render on the audio threads, they cost the start-up almost no wall
+          // time and the main thread no long stall.
+          if (batch.name === 'arp') part = 0;
+          if (part >= 0 && part < CAR_LOOP_PARTS) this.makeCarLoops(part++);
+          await rendering;
           this.loaded.add(batch.name);
           this.onBatch?.(batch.name);
         } catch (e) {
@@ -266,6 +297,35 @@ export class SoundBank {
         this.birds.push(b);
       }
     }
+  }
+
+  /** Part `part` of the car's loops; the last part assembles them. */
+  private makeCarLoops(part: number): void {
+    const t0 = now();
+    try {
+      const l = (this.carParts ??= {});
+      const seed = (salt: number): number => mixSeed(this.seed, salt);
+      carLoopPart(l, part, CAR_LOOP_RATE, seed);
+      if (part === CAR_LOOP_PARTS - 1) {
+        const buf = (d: Float32Array | undefined): AudioBuffer => makeBuffer([d!], CAR_LOOP_RATE, this.factory);
+        this.car = {
+          engineLow: buf(l.engineLow?.data),
+          engineHigh: buf(l.engineHigh?.data),
+          engineLowHz: l.engineLow!.baseHz,
+          engineHighHz: l.engineHigh!.baseHz,
+          roar: buf(l.roar),
+          scrub: buf(l.scrub),
+          squeal: buf(l.squeal),
+          sparks: buf(l.sparks),
+        };
+        this.carParts = null;
+      }
+    } catch (e) {
+      this.stats.error = `car loops: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    const ms = now() - t0;
+    this.stats.jsMs += ms;
+    this.stats.mainThreadMs += ms;
   }
 
   private batches(): Batch[] {
@@ -489,6 +549,8 @@ export class SoundBank {
     for (const list of this.drums.values()) list.forEach(add);
     for (const fam of Object.values(this.notes)) fam.forEach(add);
     [this.windL, this.windR, this.cityHum, this.traffic, this.crickets].forEach(add);
+    const c = this.car;
+    if (c) [c.engineLow, c.engineHigh, c.roar, c.scrub, c.squeal, c.sparks].forEach(add);
     this.birds.forEach(add);
     if (this.noise) Object.values(this.noise).forEach(add);
     this.stats.bytes = bytes;
