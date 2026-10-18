@@ -6,6 +6,7 @@
  */
 import { DEFAULT_SETTINGS, type GameEvent } from '../contracts/game';
 import type { AudioListenerState, AudioScene } from '../contracts/systems';
+import { CarLayers, type CarLayer } from './car';
 import type { MusicStyle } from './composer';
 import { buildMixGraph } from './graph';
 import { SFX_MIX, STEMS, dbToGain, volumeToGain, type SfxId, type Stem } from './mix';
@@ -92,6 +93,45 @@ export async function renderStem(bank: SoundBank, stem: Stem, seconds: number, s
   m.setTargets(targets, 0);
   m.start(0.05);
   for (let t = 0; t < seconds - 0.35; t += 0.05) m.pump(t);
+  return finish(ctx);
+}
+
+export interface CarRenderOptions {
+  seconds: number;
+  /** The listener (grounded by default). */
+  state?: Partial<AudioListenerState>;
+  /** Called every frame to vary the state. */
+  drive?: (t: number, s: AudioListenerState) => void;
+  /** The scene's car level over time (1: play, 0: menu, pause, results); 1 throughout by default. */
+  level?: (t: number) => number;
+  /** Only these layers (all by default). */
+  solo?: readonly CarLayer[];
+  sampleRate?: number;
+}
+
+/**
+ * The car's layers alone (engine, roar, tyres, sparks) through the effects bus and the master at
+ * the default settings, updated at 60 Hz like the game: for their levels, pitch and silences.
+ */
+export async function renderCar(bank: SoundBank, o: CarRenderOptions): Promise<Render> {
+  const C = offlineContextClass()!;
+  const sr = o.sampleRate ?? 44100;
+  const ctx = new C(2, Math.ceil(o.seconds * sr), sr);
+  const g = buildMixGraph(ctx, ctx.destination, {
+    musicIR: null,
+    streetIR: bank.impulse('street', sr),
+    musicVolume: 0,
+    sfxVolume: volumeToGain(DEFAULT_SETTINGS.sfxVolume),
+  });
+  const car = new CarLayers(ctx, g.world, bank, 0x5717c4);
+  if (o.solo) for (const k of Object.keys(car.model.levels) as CarLayer[]) if (!o.solo.includes(k)) car.model.levels[k] = 0;
+  const s = listenerState({ grounded: true, ...o.state });
+  const dt = 1 / 60;
+  for (let f = 0; f * dt < o.seconds - 0.05; f++) {
+    const t = f * dt;
+    o.drive?.(t, s);
+    car.update(dt, s, t, t, o.level ? o.level(t) : 1);
+  }
   return finish(ctx);
 }
 
@@ -187,9 +227,65 @@ export function renderMusic(bank: SoundBank, preset: string, seconds: number, sa
 }
 
 /**
- * About thirty seconds of play as it might go: the menu, Play, swinging with perfect releases and
- * rising flow, a near miss, a dive and its catch, a landing and a run, a spark, a challenge with
- * rings and a gold medal. For listening to the whole mix at once.
+ * About twenty-four seconds of driving: idling, pulling away, a drift charged to purple and its
+ * mini-turbo, a hop, an arm shot and a swing, a hard landing, a shorter drift the other way, a
+ * crash, and rolling to a stop. For listening to the car and for the bench's "drive" autoplay.
+ */
+export function driveScript(): { script: Scripted[]; drive: (t: number, s: AudioListenerState) => void; seconds: number } {
+  const v = { x: 0, y: 0, z: 0 };
+  const script: Scripted[] = [{ at: 0, scene: 'play' }];
+  const at = (t: number, event: GameEvent): void => void script.push({ at: t, event });
+  // A purple drift round a left turn and its boost, an orange one round a right turn and its boost.
+  at(4, { type: 'driftStart', side: 'left' });
+  at(4.55, { type: 'driftLevel', level: 1 });
+  at(5.2, { type: 'driftLevel', level: 2 });
+  at(6, { type: 'driftLevel', level: 3 });
+  at(6.4, { type: 'driftEnd', level: 3 });
+  at(6.4, { type: 'boost', level: 3, duration: 1.4 });
+  at(9, { type: 'leap' });
+  at(9.6, { type: 'landed', impact: 5, surface: 'ground', roll: false });
+  at(12, { type: 'lineFired', hand: 'right', target: v });
+  at(12.1, { type: 'lineAttached', hand: 'right', point: v, surface: 'wall' });
+  at(14.5, { type: 'lineReleased', hand: 'right', quality: 1, perfect: true, boost: 4, streak: 1 });
+  at(15.4, { type: 'landed', impact: 13, surface: 'ground', roll: false });
+  at(17, { type: 'driftStart', side: 'right' });
+  at(17.55, { type: 'driftLevel', level: 1 });
+  at(18.2, { type: 'driftLevel', level: 2 });
+  at(18.5, { type: 'driftEnd', level: 2 });
+  at(18.5, { type: 'boost', level: 2, duration: 0.9 });
+  at(20.5, { type: 'stumble' });
+  // The tyres' texture: a footstep per 1.2 + 0.1·v metres on the ground, as the simulation counts.
+  const speedAt = (t: number): number =>
+    t < 1 ? 0 : t < 2.2 ? (t - 1) * 17.5 : t < 6.4 ? 21 : t < 7.8 ? 21 + 8 * Math.min(1, (t - 6.4) * 4) : t < 9 ? 29 - (t - 7.8) * 6.6 : t < 12 ? 21 : t < 15.4 ? 30 : t < 16.6 ? 12 + (t - 15.4) * 7.5 : t < 18.5 ? 21 : t < 19.4 ? 27 : t < 20.5 ? 21 : Math.max(0, 6 - (t - 20.5) * 3);
+  const grounded = (t: number): boolean => !(t >= 9 && t < 9.6) && !(t >= 12.1 && t < 15.4);
+  for (let t = 1.2, foot = 0; t < 23; foot ^= 1) {
+    const sp = speedAt(t);
+    if (grounded(t) && sp > 0.5) at(t, { type: 'footstep', foot: foot ? 'right' : 'left', surface: t > 16 && t < 20.5 ? 'roof' : 'ground', speed: sp });
+    t += sp > 0.5 ? (1.2 + 0.1 * sp) / sp : 0.1;
+  }
+  script.sort((a, b) => a.at - b.at);
+  const drive = (t: number, s: AudioListenerState): void => {
+    s.speed = speedAt(t);
+    s.grounded = grounded(t);
+    s.swinging = t >= 12.1 && t < 14.5;
+    s.falling = t >= 14.5 && t < 15.4;
+    s.altitude = s.grounded ? 0 : t < 12 ? 1.2 : 8;
+    s.throttle = !s.grounded ? 0 : t < 1 || t >= 20.5 ? 0 : 1;
+    const leftDrift = t >= 4 && t < 6.4;
+    const rightDrift = t >= 17 && t < 18.5;
+    s.drift = leftDrift ? Math.min(0.9, 0.35 + (t - 4) * 0.5) : rightDrift ? -Math.min(0.8, 0.35 + (t - 17) * 0.6) : 0;
+    s.driftLevel = leftDrift ? (t < 4.55 ? 0 : t < 5.2 ? 1 : t < 6 ? 2 : 3) : rightDrift ? (t < 17.55 ? 0 : t < 18.2 ? 1 : 2) : 0;
+    s.boost = t >= 6.4 && t < 7.8 ? 7.8 - t : t >= 18.5 && t < 19.4 ? 19.4 - t : 0;
+    s.flowLevel = t < 10 ? 0 : 1;
+  };
+  return { script, drive, seconds: 24 };
+}
+
+/**
+ * About thirty-eight seconds of play as it might go: the menu, Play, pulling away, swinging with
+ * perfect releases and rising flow, a near miss, a dive and its catch, a landing and a drive over
+ * gravel with a drift and its boost, a spark, a challenge with rings and a gold medal. For
+ * listening to the whole mix at once.
  */
 export function demoScript(): { script: Scripted[]; drive: (t: number, s: AudioListenerState) => void } {
   const v = { x: 0, y: 0, z: 0 };
@@ -219,7 +315,11 @@ export function demoScript(): { script: Scripted[]; drive: (t: number, s: AudioL
   script.push({ at: 20.7, event: { type: 'lineAttached', hand: 'left', point: v, surface: 'roof' } });
   script.push({ at: 21.5, event: { type: 'lineReleased', hand: 'left', quality: 0.4, perfect: false, boost: 0, streak: 0 } });
   script.push({ at: 22.4, event: { type: 'landed', impact: 16, surface: 'roof', roll: true } });
-  for (let i = 0, t = 23.1; t < 25; i++, t += 0.31) script.push({ at: t, event: { type: 'footstep', foot: i % 2 ? 'right' : 'left', surface: 'roof', speed: 11 } });
+  for (let i = 0, t = 23.1; t < 25; i++, t += 0.21) script.push({ at: t, event: { type: 'footstep', foot: i % 2 ? 'right' : 'left', surface: 'roof', speed: 11 } });
+  script.push({ at: 23.2, event: { type: 'driftStart', side: 'left' } });
+  script.push({ at: 23.75, event: { type: 'driftLevel', level: 1 } });
+  script.push({ at: 24.6, event: { type: 'driftEnd', level: 1 } });
+  script.push({ at: 24.6, event: { type: 'boost', level: 1, duration: 0.5 } });
   script.push({ at: 25.2, event: { type: 'zip', hand: 'right' } });
   script.push({ at: 25.6, event: { type: 'perched' } });
   script.push({ at: 26.5, event: { type: 'challengeStart', id: 'demo' } });
@@ -228,8 +328,18 @@ export function demoScript(): { script: Scripted[]; drive: (t: number, s: AudioL
   script.push({ at: 33, event: { type: 'challengeEnd', id: 'demo', time: 6.5, medal: 'gold', best: true } });
   script.push({ at: 33.2, scene: 'results' });
   const drive = (t: number, s: AudioListenerState): void => {
+    // The car: on its wheels pulling away, then on the roof after the roll, perched, and off.
+    s.grounded = (t >= 3 && t < 4) || (t >= 22.4 && t < 26.5);
+    s.throttle = s.grounded && t < 25.2 ? 1 : 0;
+    s.drift = t >= 23.2 && t < 24.6 ? 0.6 : 0;
+    s.driftLevel = t >= 23.75 && t < 24.6 ? 1 : 0;
+    s.boost = t >= 24.6 && t < 25.1 ? 25.1 - t : 0;
     if (t < 3) {
       s.speed = 0;
+      return;
+    }
+    if (t < 4) {
+      s.speed = (t - 3) * 17;
       return;
     }
     if (t < 18) {
@@ -257,7 +367,7 @@ export function demoScript(): { script: Scripted[]; drive: (t: number, s: AudioL
       return;
     }
     s.swinging = t > 26.5 && t < 33;
-    s.speed = t < 26.5 ? 11 : t < 33 ? 30 : 0;
+    s.speed = t < 25.2 ? (t >= 24.6 ? 15 : 11) : t < 26.5 ? 0 : t < 33 ? 30 : 0;
     s.altitude = t < 26.5 ? 0 : 25;
     s.flowLevel = t < 26.5 ? 1 : 2;
   };

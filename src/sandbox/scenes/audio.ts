@@ -1,22 +1,38 @@
 /**
  * `?scene=audio`: the audio workstream's bench (PLAN §4 F). Start audio, pick a scene, move the
- * listener sliders (speed, flow, altitude, daylight, walls, swinging, falling, diving) and press
- * any effect; "autoplay" runs a scripted swing session against the live system.
+ * listener sliders (speed, flow, altitude, daylight, walls, swinging, falling, diving, and the car's
+ * throttle, drift, drift level, boost and wheels on the ground) and press any effect; "autoplay"
+ * runs a scripted swing session against the live system, "drive" a scripted drive.
  *
  * Harness hooks (see tools/audio/check.mjs): `start`, `info`, `bankStats`, `effectStats`,
- * `noteStats`, `musicStats(preset, seconds)`, `demoStats(seconds)`, `wavPrepare(kind, name)` and
- * `wavChunk(i)` (WAV files as base64 in chunks), `updateLoop(n, kind)`, `fire(event)`,
- * `setState(partial)`, `setScene(name)`.
+ * `noteStats`, `musicStats(preset, seconds)`, `demoStats(seconds)`, `carStats()` (the car's
+ * layers: levels, the engine's measured pitch against the model's, silence in pause),
+ * `driveStats(music)`, `wavPrepare(kind, name)` and `wavChunk(i)` (WAV files as base64 in
+ * chunks), `updateLoop(n, kind)`, `fire(event)`, `setState(partial)`, `setScene(name)`.
  */
 import type { GameEvent } from '../../contracts/game';
 import { DEFAULT_SETTINGS } from '../../contracts/game';
 import type { AudioListenerState, AudioScene } from '../../contracts/systems';
-import { analyse, chroma, encodeWav, toBase64, type Stats } from '../../audio/analysis';
+import { analyse, chroma, encodeWav, fundamental, toBase64, type Stats } from '../../audio/analysis';
+import { CarModel, type CarLayer } from '../../audio/car';
 import { SCALE_PCS } from '../../audio/theory';
 import { buildMixGraph } from '../../audio/graph';
 import { createAudioSystem } from '../../audio/index';
 import { MASTER, SFX_IDS, STEMS, type SfxId } from '../../audio/mix';
-import { MUSIC_PRESETS, demoScript, listenerState, renderAmbience, renderEffectInMix, renderMusic, renderSession, renderStem, type Render } from '../../audio/studio';
+import {
+  MUSIC_PRESETS,
+  demoScript,
+  driveScript,
+  listenerState,
+  renderAmbience,
+  renderCar,
+  renderEffectInMix,
+  renderMusic,
+  renderSession,
+  renderStem,
+  type Render,
+  type Scripted,
+} from '../../audio/studio';
 import { DRUM_IDS } from '../../audio/patterns';
 import { SoundBank, type BankOptions, type NoteFamily } from '../../audio/synth/bank';
 import type { SandboxContext } from '../context';
@@ -28,11 +44,18 @@ export default function audioScene(ctx: SandboxContext): void {
   ctx.renderer.setClearColor(0x0b0e1a);
   const audio = createAudioSystem();
   audio.applySettings(DEFAULT_SETTINGS);
-  const state = listenerState({ altitude: 8 });
+  const state = listenerState({ altitude: 0, grounded: true });
   let scene: AudioScene = 'menu';
   let streak = 0;
   let flowPrev = 0;
-  let autoplay: { t0: number; next: number; script: ReturnType<typeof demoScript> } | null = null;
+  interface Autoplay {
+    t0: number;
+    next: number;
+    period: number;
+    script: Scripted[];
+    drive: (t: number, s: AudioListenerState) => void;
+  }
+  let autoplay: Autoplay | null = null;
 
   // ------------------------------------------------------------------------------------------
   // UI
@@ -113,6 +136,10 @@ export default function audioScene(ctx: SandboxContext): void {
   slider('altitude m', 0, 300, 1, state.altitude, (v) => (state.altitude = v));
   slider('daylight', -1, 1, 0.01, state.daylight, (v) => (state.daylight = v), (v) => v.toFixed(2));
   slider('wall', 0, 1, 0.01, 0, (v) => (state.wallProximity = v), (v) => v.toFixed(2));
+  slider('throttle', 0, 1, 0.01, state.throttle, (v) => (state.throttle = v), (v) => v.toFixed(2));
+  slider('drift', -1, 1, 0.01, state.drift, (v) => (state.drift = v), (v) => v.toFixed(2));
+  slider('drift lvl', 0, 3, 1, state.driftLevel, (v) => (state.driftLevel = v as 0 | 1 | 2 | 3));
+  slider('boost s', 0, 1.5, 0.05, state.boost, (v) => (state.boost = v), (v) => v.toFixed(2));
   slider('music vol', 0, 1, 0.01, DEFAULT_SETTINGS.musicVolume, () => applyVolumes(), (v) => v.toFixed(2));
   slider('effects vol', 0, 1, 0.01, DEFAULT_SETTINGS.sfxVolume, () => applyVolumes(), (v) => v.toFixed(2));
 
@@ -129,10 +156,23 @@ export default function audioScene(ctx: SandboxContext): void {
   const swingBox = check('swinging', (v) => (state.swinging = v));
   const fallBox = check('falling', (v) => (state.falling = v));
   const diveBox = check('diving', (v) => (state.diving = v));
-  check('autoplay', (v) => {
-    // The script runs on the sandbox's own clock, from the first frame after it is switched on.
-    autoplay = v ? { t0: -1, next: 0, script: demoScript() } : null;
-    if (v) void audio.unlock();
+  const groundBox = check('on wheels', (v) => (state.grounded = v));
+  groundBox.checked = state.grounded;
+  // The scripts run on the sandbox's own clock, from the first frame after they are switched on.
+  const autoBox = check('autoplay', (v) => {
+    autoplay = v ? { t0: -1, next: 0, period: 36, ...demoScript() } : null;
+    if (v) {
+      driveBox.checked = false;
+      void audio.unlock();
+    }
+  });
+  const driveBox = check('drive', (v) => {
+    const d = driveScript();
+    autoplay = v ? { t0: -1, next: 0, period: d.seconds, script: d.script, drive: d.drive } : null;
+    if (v) {
+      autoBox.checked = false;
+      void audio.unlock();
+    }
   });
   left.appendChild(checks);
 
@@ -210,6 +250,23 @@ export default function audioScene(ctx: SandboxContext): void {
     ['water in', () => ({ type: 'waterEnter' })],
     ['water out', () => ({ type: 'waterExit' })],
   ]);
+  const boost = (level: 1 | 2 | 3, duration: number): GameEvent => {
+    state.boost = duration;
+    return { type: 'boost', level, duration };
+  };
+  group('car', [
+    ['hop', () => ({ type: 'leap' })],
+    ['drift ◀', () => ({ type: 'driftStart', side: 'left' })],
+    ['drift ▶', () => ({ type: 'driftStart', side: 'right' })],
+    ['blue', () => ({ type: 'driftLevel', level: 1 })],
+    ['orange', () => ({ type: 'driftLevel', level: 2 })],
+    ['purple', () => ({ type: 'driftLevel', level: 3 })],
+    ['drift end', () => ({ type: 'driftEnd', level: 0 })],
+    ['boost blue', () => [{ type: 'driftEnd', level: 1 }, boost(1, 0.5)]],
+    ['boost orange', () => [{ type: 'driftEnd', level: 2 }, boost(2, 0.9)]],
+    ['boost purple', () => [{ type: 'driftEnd', level: 3 }, boost(3, 1.4)]],
+    ['crash', () => ({ type: 'stumble' })],
+  ]);
   group('modes', [
     ['spark', () => ({ type: 'collect', kind: 'spark', id: 1, count: 3, total: 150 })],
     ['last spark', () => ({ type: 'collect', kind: 'spark', id: 2, count: 150, total: 150 })],
@@ -243,18 +300,28 @@ export default function audioScene(ctx: SandboxContext): void {
   let statusClock = 0;
   ctx.onFrame((dt, time) => {
     if (autoplay) runAutoplay(time);
+    // A boost runs down as the simulation's does.
+    if (state.boost > 0 && !autoplay) {
+      state.boost = Math.max(0, state.boost - dt);
+      showers.get('boost s')!(state.boost);
+    }
     audio.update(dt, state);
     statusClock += dt;
     if (statusClock > 0.2) {
       statusClock = 0;
       const i = audio.info();
-      status.textContent = `${i.state} · ${i.style} · ${i.chord} · bar ${i.bar}.${i.beat + 1} · energy ${i.energy} · voices ${i.voices} · LP ${i.fallCutoff} Hz · synth ${Math.round(i.bank.totalMs)} ms`;
+      status.textContent = `${i.state} · ${i.style} · ${i.chord} · bar ${i.bar}.${i.beat + 1} · energy ${i.energy} · voices ${i.voices} · LP ${i.fallCutoff} Hz · engine ${Math.round(i.engine.hz)} Hz · synth ${Math.round(i.bank.totalMs)} ms`;
       for (const s of STEMS) bars.get(s)!.style.height = `${Math.round(i.layers[s] * 100)}%`;
       if (autoplay) {
         showers.get('speed m/s')!(Math.round(state.speed));
         showers.get('altitude m')!(Math.round(state.altitude));
         showers.get('wall')!(state.wallProximity);
         showers.get('flow')!([0, 35, 70, 95][state.flowLevel]);
+        showers.get('throttle')!(state.throttle);
+        showers.get('drift')!(state.drift);
+        showers.get('drift lvl')!(state.driftLevel);
+        showers.get('boost s')!(state.boost);
+        groundBox.checked = state.grounded;
       }
       if (!analyser && audio.context && audio.graph) {
         analyser = audio.context.createAnalyser();
@@ -279,17 +346,16 @@ export default function audioScene(ctx: SandboxContext): void {
   function runAutoplay(time: number): void {
     const a = autoplay!;
     if (a.t0 < 0) a.t0 = time;
-    const period = 36;
-    const t = (time - a.t0 + period) % period;
+    const t = (time - a.t0 + a.period) % a.period;
     if (t < 0.05 && a.next > 0) a.next = 0;
-    const list = a.script.script;
+    const list = a.script;
     while (a.next < list.length && list[a.next].at <= t) {
       const e = list[a.next++];
       if (e.scene) setScene(e.scene);
       if (e.state) Object.assign(state, e.state);
       if (e.event) fire(e.event);
     }
-    a.script.drive(t, state);
+    a.drive(t, state);
     swingBox.checked = state.swinging;
     fallBox.checked = state.falling;
     diveBox.checked = state.diving;
@@ -464,7 +530,113 @@ export default function audioScene(ctx: SandboxContext): void {
     }
     return out;
   });
-  ctx.hook('wavPrepare', async (kind: 'sfx' | 'music' | 'demo', name: string) => {
+  ctx.hook('carStats', async () => {
+    // The car's layers alone, settled in each state: their level, and the engine's pitch measured
+    // from the render against the model's firing frequency.
+    await audio.ready;
+    const sr = 44100;
+    const air = (t: number, s: AudioListenerState): void => {
+      s.grounded = t < 1;
+      s.throttle = t < 1 ? 1 : 0;
+      s.speed = t < 1 ? 15 : 28;
+      s.swinging = t >= 1;
+    };
+    const cases: [string, Partial<AudioListenerState>, ((t: number, s: AudioListenerState) => void)?][] = [
+      ['idle', { speed: 0, throttle: 0 }],
+      ['revving, standing', { speed: 0, throttle: 1 }],
+      ['7 m/s', { speed: 7, throttle: 1 }],
+      ['14 m/s', { speed: 14, throttle: 1 }],
+      ['21 m/s flat out', { speed: 21, throttle: 1 }],
+      ['21 m/s coasting', { speed: 21, throttle: 0 }],
+      ['boost 29 m/s', { speed: 29, throttle: 1, boost: 1.5 }],
+      ['air after 0.4 s', {}, air],
+      ['drift', { speed: 18, throttle: 1, drift: 0.5 }],
+      ['drift blue', { speed: 18, throttle: 1, drift: 0.6, driftLevel: 1 }],
+      ['drift purple', { speed: 18, throttle: 1, drift: 0.95, driftLevel: 3 }],
+    ];
+    const out: Record<string, unknown> = {};
+    for (const [name, st, drive] of cases) {
+      const seconds = 2.5;
+      const r = await renderCar(audio.bank, { seconds, state: st, drive, sampleRate: sr });
+      renders.set(`car:${name}`, r);
+      // The model, stepped the same way, at the moment measured.
+      const m = new CarModel();
+      const s = listenerState({ grounded: true, ...st });
+      const from = drive ? 1.4 : 1.9;
+      for (let t = 0; t < from + 0.25; t += 1 / 60) {
+        drive?.(t, s);
+        m.step(1 / 60, s, 1);
+      }
+      const a = Math.floor(from * sr);
+      const part = r.channels.map((c) => c.subarray(a, a + Math.floor(0.5 * sr)));
+      const st2 = analyse(part, sr);
+      let finite = true;
+      for (const c of r.channels) for (let i = 0; i < c.length; i++) if (!Number.isFinite(c[i])) finite = false;
+      out[name] = {
+        lufs: st2.lufs,
+        peakDb: st2.peakDb,
+        truePeakDb: analyse(r.channels, sr).truePeakDb,
+        centroid: st2.centroid,
+        modelHz: Math.round(m.engineHz * 10) / 10,
+        measuredHz: Math.round(fundamental(r.channels[0], sr, 20, 400, a, Math.floor(0.5 * sr)) * 10) / 10,
+        finite,
+      };
+    }
+    // Each layer alone where it sounds: the tyres and the sparks in a purple drift, the roar in a
+    // boost, the engine flat out.
+    const solos: [string, Partial<AudioListenerState>, CarLayer[]][] = [
+      ['solo engine 21 m/s', { speed: 21, throttle: 1 }, ['engine']],
+      ['solo roar', { speed: 29, throttle: 1, boost: 1.5 }, ['roar']],
+      ['solo tyres light', { speed: 18, throttle: 1, drift: 0.35 }, ['scrub', 'squeal']],
+      ['solo tyres full', { speed: 18, throttle: 1, drift: 0.95 }, ['scrub', 'squeal']],
+      ['solo sparks blue', { speed: 18, throttle: 1, drift: 0.6, driftLevel: 1 }, ['sparks']],
+      ['solo sparks purple', { speed: 18, throttle: 1, drift: 0.6, driftLevel: 3 }, ['sparks']],
+    ];
+    for (const [name, st, solo] of solos) {
+      const r = await renderCar(audio.bank, { seconds: 2.5, state: st, solo, sampleRate: sr });
+      renders.set(`car:${name}`, r);
+      const part = r.channels.map((c) => c.subarray(Math.floor(1.5 * sr)));
+      const a = analyse(part, sr);
+      out[name] = { lufs: a.lufs, peakDb: a.peakDb, centroid: a.centroid };
+    }
+    // Pause, the car's way: loud for a second and a half, then the scene's level drops to 0.
+    const loud = { speed: 20, throttle: 1, drift: 0.9, driftLevel: 3 as const, boost: 1.5 };
+    const p = await renderCar(audio.bank, { seconds: 3, state: loud, level: (t) => (t < 1.5 ? 1 : 0), sampleRate: sr });
+    const before = analyse(p.channels.map((c) => c.subarray(sr, Math.floor(1.5 * sr))), sr);
+    const after = analyse(p.channels.map((c) => c.subarray(Math.floor(2.2 * sr))), sr);
+    out.pauseLevel = { beforePeakDb: before.peakDb, afterPeakDb: after.peakDb };
+    // Pause through the real system: the same session with the car driven hard and with it in the
+    // air and idle differ before the pause and not at all a moment into it.
+    const session = (driven: boolean): Promise<Render> =>
+      renderSession(audio.bank, {
+        seconds: 4,
+        scene: 'play',
+        musicVolume: 0,
+        state: driven ? { ...loud, grounded: true, altitude: 0, daylight: -1 } : { speed: 20, grounded: false, altitude: 0, daylight: -1 },
+        script: [{ at: 2, scene: 'pause' }],
+      });
+    const [a1, b1] = [await session(true), await session(false)];
+    const diff = (from: number, to: number): number => {
+      const d = [0, 1].map((c) => {
+        const x = new Float32Array(Math.floor((to - from) * 44100));
+        for (let i = 0; i < x.length; i++) x[i] = a1.channels[c][Math.floor(from * 44100) + i] - b1.channels[c][Math.floor(from * 44100) + i];
+        return x;
+      });
+      return analyse(d, 44100).peakDb;
+    };
+    out.pauseSystem = { playDiffDb: diff(1, 2), pauseDiffDb: diff(2.6, 3.9), worldInPauseDb: analyse(b1.channels.map((c) => c.subarray(2.6 * 44100)), 44100).peakDb };
+    return out;
+  });
+  ctx.hook('driveStats', async (music = true) => {
+    await audio.ready;
+    const d = driveScript();
+    const r = await renderSession(audio.bank, { seconds: d.seconds, scene: 'play', script: d.script, drive: d.drive, musicVolume: music ? undefined : 0 });
+    renders.set(music ? 'car:drive' : 'car:drive-fx', r);
+    let finite = true;
+    for (const c of r.channels) for (let i = 0; i < c.length; i++) if (!Number.isFinite(c[i])) finite = false;
+    return { finite, ...strip(analyseRender(r), true) };
+  });
+  ctx.hook('wavPrepare', async (kind: 'sfx' | 'music' | 'demo' | 'car', name: string) => {
     await audio.ready;
     let channels: Float32Array[];
     let sr: number;
@@ -480,7 +652,7 @@ export default function audioScene(ctx: SandboxContext): void {
         o += b.length + gap;
       }
     } else {
-      const key = kind === 'demo' ? 'demo' : `music:${name}`;
+      const key = kind === 'demo' ? 'demo' : `${kind}:${name}`;
       const r = renders.get(key);
       if (!r) throw new Error(`render ${key} first`);
       channels = r.channels;
