@@ -187,7 +187,7 @@ export const STEM_MIX: Readonly<Record<Stem, StemMix>> = {
  * The car's continuous layers (`car.ts`), at their loudest (dB): the engine at full load, the
  * boost's roar, a full slide's scrub and squeal, purple sparks. Measured alone through the mix
  * (the bench's `carStats`): the engine flat out about −24 LUFS, 8 dB under the soundtrack; idling
- * −30; boosting −20; a full slide's tyres −26; purple sparks −30 (a crackle, peaky).
+ * −30; boosting −20; a full slide's tyres −26; purple sparks −32 (a crackle, peaky).
  */
 export const CAR_MIX = {
   engine: -10,
