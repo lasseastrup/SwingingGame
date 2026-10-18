@@ -21,6 +21,11 @@ export class Rope {
    * (tuning: pivotShift), so a swing runs straight, and moved again as a held line turns the hero.
    */
   readonly pivot = v3();
+  /**
+   * How far the pivot sits above the anchor's height (m): moved sideways over the line of travel, it
+   * is raised to keep the swing's radius that of the line drawn (tuning: pivotLift).
+   */
+  lift = 0;
   /** Surface normal at the anchor (out of the solid). */
   readonly normal = v3();
   surface: SurfaceKind = 'wall';
@@ -80,6 +85,7 @@ export class Rope {
     this.phase = 'flying';
     this.flightTime = 0;
     this.flightLeft = 0;
+    this.lift = 0;
     this.length = 0;
     this.targetLength = 0;
     this.maxLength = 0;

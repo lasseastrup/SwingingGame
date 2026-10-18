@@ -259,18 +259,19 @@ export default function movement(ctx: SandboxContext): void {
     const groups: Record<string, string[]> = {
       body: ['gravity', 'terminalSpeed', 'bodyRadius', 'standHeight'],
       line: ['lineSpeed', 'softCatchTime', 'maxStretch', 'catchStiffness', 'catchDamping', 'reelSpeed', 'stretchTakeUp', 'minLength'],
-      assists: ['clearance', 'pump', 'swingSoftCap', 'capBand', 'liftOffJump', 'liftOffReel', 'attachCarry', 'pivotShift', 'airSteer'],
+      assists: ['clearance', 'pump', 'swingSoftCap', 'capBand', 'liftOffJump', 'liftOffReel', 'attachCarry', 'pivotShift', 'pivotLift', 'airSteer'],
+      steering: ['streetSteer', 'streetSnap', 'streetCentre', 'turnDelay', 'turnRamp', 'turnGuide', 'turnRadius', 'turnAccel', 'turnSettle'],
       release: ['releaseBoost', 'windowMin', 'windowMax', 'perfectMin', 'perfectMax', 'minSwingTime', 'boostFloor'],
       zip: ['tapTime', 'zipSpeed', 'zipUp', 'zipRepeatWindow', 'zipRepeatFactor', 'perchRange', 'leapForward', 'leapUp'],
       slingshot: ['slingWindow', 'slingCooldown', 'slingRestFraction', 'slingStiffness', 'slingDamping', 'slingMaxSpeed'],
       ground: ['runSpeed', 'sprintSpeed', 'turnRate', 'wallRunAngle', 'wallRunTime', 'wallRunGravity', 'rollImpact', 'diveDragFactor', 'diveBonus'],
-      aim: ['aimCone', 'aimRange', 'aimSideFast', 'aimSideSlow', 'aimElevationFast', 'aimElevationSlow', 'aimDistMin', 'aimDistMax', 'aimHysteresis', 'aimCornerBonus'],
+      aim: ['aimCone', 'aimRange', 'aimSideFast', 'aimSideSlow', 'aimElevationFast', 'aimElevationSlow', 'aimDistMin', 'aimDistMax', 'aimMinTime', 'aimHysteresis', 'aimCornerBonus'],
       flow: ['flowSwing', 'flowPerfect', 'flowDecayAir', 'flowDecayGround', 'flowLevelBonus'],
     };
     for (const [name, keys] of Object.entries(groups)) {
       const folder = gui.addFolder(name);
       for (const k of keys) if (typeof t[k] === 'number') folder.add(t, k);
-      if (name !== 'assists' && name !== 'release') folder.close();
+      if (name !== 'assists' && name !== 'steering' && name !== 'release') folder.close();
     }
     gui.add(t, 'headOnWall', ['bounce', 'runUp']);
   }

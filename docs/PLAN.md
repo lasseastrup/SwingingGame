@@ -76,7 +76,7 @@ These are written first so the workstreams can start in parallel without waiting
 | File | Contents |
 | --- | --- |
 | `src/world/chart.ts` | The city map (DESIGN §9.2): chart metres ↔ planet-local metres, scale, local frame. Pure maths, with unit tests. (At M1 it was the belt's map, with a seam; the city rework after M6's playtest made it a stereographic map centred on one city.) |
-| `src/contracts/world.ts` | `WorldQuery` (raycast, sphere collision, ground and water at a point, anchor features near a point), `RayHit`, `SphereContact`, `GroundSample`, `AnchorFeature`, `SurfaceKind`. |
+| `src/contracts/world.ts` | `WorldQuery` (raycast, sphere collision, ground and water at a point, anchor features near a point, the street near a point), `RayHit`, `SphereContact`, `GroundSample`, `AnchorFeature`, `StreetSample`, `SurfaceKind`. |
 | `src/contracts/city.ts` | `DistrictId`, `Lot` (an outline in chart metres, its district, a storey range, a seed, a street-facing edge), `CityLayout` (lots, parks, street centrelines for gameplay). |
 | `src/contracts/game.ts` | `InputFrame`, `PlayerSnapshot`, `RopeSnapshot`, `AnchorTarget`, `GameEvent`, `Settings` and its defaults, `AssistLevel`, `QualityLevel`, `Medal`. |
 | `src/contracts/systems.ts` | The interfaces the app shell drives: the character view, the audio system, the HUD, the world renderer. |

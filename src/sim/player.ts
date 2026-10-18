@@ -15,8 +15,8 @@
  * Engine-free and allocation-free in the step (events are the only objects made, a few a second).
  */
 import type { FlowLevel, GameEvent, Hand, PlayerMode, TargetSnapshot } from '../contracts/game';
-import type { GroundSample, RayHit, SphereContact, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
-import { newGroundSample, newRayHit, newSphereContact } from '../contracts/world';
+import type { GroundSample, RayHit, SphereContact, StreetSample, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
+import { newGroundSample, newRayHit, newSphereContact, newStreetSample } from '../contracts/world';
 import { Rope } from './rope';
 import type { Tuning } from './tuning';
 import { dragCoefficient } from './tuning';
@@ -180,10 +180,54 @@ const TURN_CHECK = 1 / 30;
 const TURN_TRIES = [1, 1.4, 2, 3] as const;
 const TURN_ARC_STEPS = 3;
 const TURN_MARGIN = 0.8;
+/**
+ * A turn needs somewhere to go: past its quarter circle, this much clear ahead in the new direction
+ * (m). A quarter circle fits between the middle of an avenue and its facade, and ends facing it.
+ */
+const TURN_EXIT = 15;
 /** A line pays out in a catch only while the hero moves away from it faster than this (m/s). */
 const PAY_OUT_SPEED = 1;
-/** Time constant of the turn rate's easing (s). */
+/** Time constant of the turn rate's easing (s), and the rate above which a held turn is turning (rad/s). */
 const TURN_EASE = 0.06;
+const TURN_ACTIVE = 0.05;
+/**
+ * A held turn settles the swing to the bottom of its arc between these angles turned (rad), or at
+ * once while it waits for room; the settling eases in and out with this time constant (s).
+ */
+const SETTLE_FROM = 12 * DEG;
+const SETTLE_TO = 40 * DEG;
+const SETTLE_EASE = 0.1;
+/**
+ * Street-guided turns: the corner is looked for every GUIDE_STEP m along the hero's line up to
+ * GUIDE_REACH ahead (and as much as GUIDE_BEHIND past it); its street must go on toward the turn for
+ * GUIDE_CHECK; the turn steers at a point GUIDE_LOOKAHEAD seconds ahead along the corner (within
+ * GUIDE_LOOK_MIN..MAX m), pulling up to GUIDE_ACCEL times `turnAccel`, and lets go of the corner once
+ * GUIDE_DONE m down the new street.
+ */
+const GUIDE_STEP = 4;
+const GUIDE_REACH = 48;
+const GUIDE_BEHIND = 4;
+const GUIDE_CHECK = 15;
+const GUIDE_LOOKAHEAD = 0.5;
+const GUIDE_LOOK_MIN = 8;
+const GUIDE_LOOK_MAX = 18;
+const GUIDE_ACCEL = 1.6;
+const GUIDE_DONE = 30;
+/** Hung over a corner, the swing's pivot leads the hero by at most this angle from overhead, and eases there over this long (s). */
+const CORNER_LEAD = 55 * DEG;
+const CORNER_EASE = 0.15;
+/** Cosine of the widest angle between a cross street and the turn's side (50°). */
+const GUIDE_SIDE_COS = Math.cos(50 * DEG);
+/** A hero this close to a street's line, running within this angle of it, is in that street (m, °). */
+const IN_STREET_MARGIN = 8;
+const IN_STREET_COS = Math.cos(30 * DEG);
+/**
+ * Street steering: the gain from the angle off the street to the turn rate (1/s), how far ahead
+ * the centring aims (m), and the slowest swing it steers (m/s).
+ */
+const STREET_GAIN = 3;
+const STREET_LOOKAHEAD = 40;
+const STREET_MIN_SPEED = 8;
 
 export class Player {
   // --- Physical state -------------------------------------------------------------------------
@@ -260,6 +304,25 @@ export class Player {
   private turnSide = 0;
   /** The turn's rate now (rad/s, + to the left), easing toward what the room allows. */
   private turnRate = 0;
+  /** How far this hold has turned so far (rad): the swing settles once it is a real turn. */
+  private turnAngle = 0;
+  /** How settled the turning swing is now (0..1 of `turnSettle`), easing toward what the turn asks. */
+  private settle = 0;
+  /** Street steering's turn rate now (rad/s, + to the left), and the street it last found. */
+  private streetRate = 0;
+  private readonly street: StreetSample = newStreetSample();
+  // The street-guided turn (guideTurn): whether this hold has a corner to take, where its street
+  // crosses the hero's line and which way it runs from there, and when to look for one again.
+  private guiding = false;
+  private guideCheckAt = -1;
+  private readonly guideAt = v3();
+  private readonly guideDir = v3();
+  private readonly guideFrom = v3();
+  /** How far short of the corner the hero still is, along the line it came in on (m), and the turn's look-ahead (m). */
+  private guideLeft = 0;
+  private guideLook = 0;
+  private readonly guideSample: StreetSample = newStreetSample();
+  private readonly probe = v3();
   private readonly turnIn = v3();
   private readonly arcFrom = v3();
   private readonly arcTo = v3();
@@ -336,6 +399,11 @@ export class Player {
     this.boostTotal = 0;
     this.boostAge = 0;
     this.turnRate = 0;
+    this.turnAngle = 0;
+    this.settle = 0;
+    this.streetRate = 0;
+    this.guiding = false;
+    this.guideCheckAt = -1;
     this.turnRadius = 0;
     this.turnCheckAt = -1;
     // Settle onto whatever is underneath so a spawn on a roof starts running, not falling.
@@ -493,6 +561,7 @@ export class Player {
     }
 
     this.steerSwing(dt);
+    this.followStreet(dt);
     this.carryStep(dt);
     this.mark('other');
     this.boostStep(dt);
@@ -1276,24 +1345,52 @@ export class Player {
    * is not swung into the facade. (The line is still drawn to the anchor.)
    */
   private placePivot(rope: Rope): void {
+    const T = this.tuning;
     copy(rope.pivot, rope.anchor);
-    if (rope.elastic || this.tuning.pivotShift <= 0) return;
+    if (rope.elastic || T.pivotShift <= 0) return;
     const f = this.t1;
     projectOnPlane(f, this.v, this.up);
     if (normalize(f, f) < 2) copy(f, this.heading);
-    this.placePivotAlong(rope, f);
+    rope.lift = 0;
+    this.placePivotAlong(rope, f, 0);
+    // The swing keeps the radius of the line drawn (pivotLift): raised by `h` the pivot is `want`
+    // from the hero, |w + h·up| = want with w the hero's offset to it now.
+    if (T.pivotLift > 0) {
+      sub(this.t2, rope.pivot, this.p);
+      const now = len(this.t2);
+      const want = now + (this.distanceTo(rope.anchor) - now) * T.pivotLift;
+      if (want > now + 1e-3) {
+        const wu = dot(this.t2, this.up);
+        rope.lift = -wu + Math.sqrt(wu * wu + want * want - now * now);
+        addScaled(rope.pivot, rope.pivot, this.up, rope.lift);
+      }
+    }
   }
 
-  /** The pivot: the anchor less `pivotShift` of its sideways offset from travel direction `f` (unit). */
-  private placePivotAlong(rope: Rope, f: Vec3): void {
+  /**
+   * The pivot: the anchor less `pivotShift` of its sideways offset from travel direction `f` (unit),
+   * raised by the rope's `lift`; then turned `settle` of the way toward straight over the hero at
+   * the same distance (1: the bottom of the arc, the line as long as it was).
+   */
+  private placePivotAlong(rope: Rope, f: Vec3, settle: number): void {
     const d = this.t2;
     sub(d, rope.anchor, this.p);
     projectOnPlane(d, d, this.up);
     const along = dot(d, f);
     const k = this.tuning.pivotShift;
-    rope.pivot.x = rope.anchor.x - (d.x - f.x * along) * k;
-    rope.pivot.y = rope.anchor.y - (d.y - f.y * along) * k;
-    rope.pivot.z = rope.anchor.z - (d.z - f.z * along) * k;
+    const lift = rope.lift;
+    const up = this.up;
+    const pv = rope.pivot;
+    pv.x = rope.anchor.x - (d.x - f.x * along) * k + up.x * lift;
+    pv.y = rope.anchor.y - (d.y - f.y * along) * k + up.y * lift;
+    pv.z = rope.anchor.z - (d.z - f.z * along) * k + up.z * lift;
+    if (settle <= 0) return;
+    sub(d, pv, this.p);
+    const r = len(d);
+    if (r < 1e-6) return;
+    addScaled(d, d, up, (r - dot(d, up)) * settle);
+    normalize(d, d);
+    addScaled(pv, this.p, d, r);
   }
 
   /**
@@ -1315,12 +1412,18 @@ export class Player {
     const r = this.right;
     if (l.attached === r.attached || (l.attached ? l : r).elastic || T.pivotShift <= 0) {
       this.turnRate = 0; // no line, a double swing or a slingshot: no turn
+      this.turnAngle = 0;
+      this.settle = 0;
+      this.guiding = false;
       return;
     }
     const rope = l.attached ? l : r;
     const k = smoothstep(T.turnDelay, T.turnDelay + T.turnRamp, this.time - rope.attachedAt);
     if (k <= 0) {
       this.turnRate = 0;
+      this.turnAngle = 0;
+      this.settle = 0;
+      this.guiding = false;
       return;
     }
     const up = this.up;
@@ -1328,20 +1431,42 @@ export class Player {
     projectOnPlane(vh, this.v, up);
     const speed = len(vh);
     if (speed < 3) return;
+    normalize(this.t3, vh);
     const side = rope.hand === 'left' ? 1 : -1;
-    const radius = this.turnRoom(vh, side, Math.max(T.turnRadius, (speed * speed) / T.turnAccel));
-    // The turn rate eases toward what the room allows (a few hundredths of a second), so finding
-    // room, or losing it, does not jolt the hero sideways.
-    const want = radius > 0 ? side * k * (speed / radius) : 0;
+    // In the city the turn takes the next street on its side; off the streets, the tightest clear
+    // circle (round a tree, a plaza, back the way you came).
+    let want = this.guideTurn(this.t3, speed, side);
+    if (Number.isNaN(want)) {
+      const radius = this.turnRoom(vh, side, Math.max(T.turnRadius, (speed * speed) / T.turnAccel));
+      want = radius > 0 ? side * (speed / radius) : 0;
+    }
+    // The turn rate eases toward what the corner or the room asks (a few hundredths of a second),
+    // so finding room, or losing it, does not jolt the hero sideways.
+    want *= k;
     this.turnRate += (want - this.turnRate) * (1 - Math.exp(-dt / TURN_EASE));
-    if (Math.abs(this.turnRate) < 1e-4) return;
+    // Once it is a real turn (not the S-line's few degrees), the swing settles to the bottom of its
+    // arc: the hero orbits round the corner at the height the turn found them, instead of swinging
+    // on up and stalling. It never unsettles while held: easing back down swung the hero back the
+    // way they came. A hold that is not turning is a swing like any other (a long one, for a
+    // perfect release); one waiting for its corner hangs from over it (hangOverCorner).
+    const settleTo = smoothstep(SETTLE_FROM, SETTLE_TO, this.turnAngle);
+    if (settleTo > this.settle) this.settle += (settleTo - this.settle) * (1 - Math.exp(-dt / SETTLE_EASE));
+    const settle = T.turnSettle * this.settle;
+    if (Math.abs(this.turnRate) < 1e-4 && settle < 1e-3 && !this.guiding) return;
     const angle = this.turnRate * dt;
+    this.turnAngle += Math.abs(angle);
     rotateAround(this.v, this.v, up, angle);
     // The swing stays upright in the new direction of travel (the pivot is placed over it again,
     // and the line's length follows it).
     rotateAround(vh, vh, up, angle);
     normalize(vh, vh);
-    this.placePivotAlong(rope, vh);
+    if (this.guiding) {
+      // Hung over the corner, the swing's line keeps its length: it is a pendulum through the
+      // corner and up into the new street, released on the upswing like any other.
+      this.hangOverCorner(rope, dt);
+      return;
+    }
+    this.placePivotAlong(rope, vh, settle);
     const d = Math.max(T.minLength, this.distanceTo(rope.pivot));
     if (rope.length > rope.targetLength) {
       // Reeling in: carry on toward the target from wherever the new pivot leaves the hero.
@@ -1349,6 +1474,182 @@ export class Player {
     } else {
       rope.length = d;
       rope.targetLength = Math.min(d, rope.maxLength);
+    }
+  }
+
+  /**
+   * The street-guided turn's rate (rad/s, + to the left) for a hero moving along `f` (unit,
+   * horizontal) at `speed`, turning to `side` (+1 left): 0 while the corner is still ahead, out of
+   * reach, or not yet found in a street; NaN off the streets (take the circle instead).
+   *
+   * The corner is where the next street on that side crosses the hero's line. The turn steers at a
+   * point a look-ahead down the corner (pure pursuit): along the hero's line to the crossing, then
+   * along the new street's middle. It starts as the crossing comes within the look-ahead, cuts the
+   * corner by a little, and comes out in the middle of the new street, facing down it.
+   */
+  private guideTurn(f: Vec3, speed: number, side: number): number {
+    const T = this.tuning;
+    const world = this.world;
+    if (T.turnGuide <= 0 || !world.streetAt) return NaN;
+    const up = this.up;
+    const C = this.guideAt;
+    const D = this.guideDir;
+    const w = this.t2;
+    if (this.guiding) {
+      // Well down the new street: done with this corner (holding on looks for the next one).
+      sub(w, this.p, C);
+      if (dot(w, D) > GUIDE_DONE) this.guiding = false;
+    }
+    if (!this.guiding && this.time >= this.guideCheckAt) {
+      this.guideCheckAt = this.time + TURN_CHECK;
+      this.findCorner(f, side);
+    }
+    if (!this.guiding) {
+      // No corner in reach. In a street, wait for one; elsewhere, turn on the circle.
+      const s = this.guideSample;
+      const inStreet = world.streetAt(this.p, f, s) && dot(s.direction, f) > IN_STREET_COS && s.distance < s.halfWidth + IN_STREET_MARGIN;
+      return inStreet ? 0 : NaN;
+    }
+    // The look-ahead point: down the new street from the crossing by what is left of the look-ahead
+    // at the crossing (`left` short of it along the old line), plus the hero's progress down it.
+    const look = clamp(speed * GUIDE_LOOKAHEAD, GUIDE_LOOK_MIN, GUIDE_LOOK_MAX);
+    sub(w, this.p, C);
+    projectOnPlane(w, w, up);
+    const left = Math.max(0, -dot(w, this.guideFrom));
+    this.guideLeft = left;
+    this.guideLook = look;
+    if (left >= look) return 0; // the corner is still ahead: straight on to it
+    const along = look - left + Math.max(0, dot(w, D));
+    const target = this.probe;
+    addScaled(target, C, D, along);
+    sub(w, target, this.p);
+    projectOnPlane(w, w, up);
+    const reach = normalize(w, w);
+    if (reach < 1e-3) return 0;
+    cross(this.t0, f, w);
+    const alpha = Math.atan2(dot(this.t0, up), dot(f, w));
+    const rate = (2 * speed * Math.sin(alpha)) / reach;
+    const max = (T.turnAccel * GUIDE_ACCEL) / speed;
+    return clamp(rate, -max, max);
+  }
+
+  /**
+   * A held turn with a corner to take hangs its swing from over the corner. On the way in, the
+   * pivot moves over the crossing (as far ahead as the line and the ground allow), keeping the
+   * line's length (it turns about the hero) and easing there rather than jumping, so the hero
+   * swings down into the corner, takes the turn at the bottom of the arc, at speed, and swings on
+   * up into the new street. Once the corner is within the turn's look-ahead the pivot stays put.
+   */
+  private hangOverCorner(rope: Rope, dt: number): void {
+    const T = this.tuning;
+    if (this.guideLeft <= this.guideLook) return;
+    const up = this.up;
+    const pv = rope.pivot;
+    const w = this.t2;
+    sub(w, pv, this.p);
+    const r = len(w);
+    if (r < 1e-3) return;
+    // How far ahead the pivot may sit: the swing's bottom, r·(1 − cos θ) below the hero, must stay
+    // clear of the ground, and θ at most CORNER_LEAD.
+    const drop = Math.max(0, this.altitude - T.clearance);
+    const cosMin = Math.max(Math.cos(CORNER_LEAD), 1 - drop / r);
+    const ahead = Math.min(this.guideLeft, r * Math.sqrt(Math.max(0, 1 - cosMin * cosMin)));
+    // The target, as a direction from the hero.
+    const tgt = this.t0;
+    const dir = this.guideFrom;
+    set(tgt, dir.x * ahead, dir.y * ahead, dir.z * ahead);
+    addScaled(tgt, tgt, up, Math.sqrt(Math.max(0, r * r - ahead * ahead)));
+    normalize(tgt, tgt);
+    normalize(w, w);
+    const k = 1 - Math.exp(-dt / CORNER_EASE);
+    w.x += (tgt.x - w.x) * k;
+    w.y += (tgt.y - w.y) * k;
+    w.z += (tgt.z - w.z) * k;
+    normalize(w, w);
+    addScaled(pv, this.p, w, r);
+  }
+
+  /**
+   * Look for the corner of a held turn: the nearest street ahead (or just past) that crosses the
+   * hero's line and runs off toward `side` for at least GUIDE_CHECK. Sets `guiding`, `guideAt` (where
+   * it crosses the line) and `guideDir` (which way it runs from there).
+   */
+  private findCorner(f: Vec3, side: number): void {
+    const world = this.world;
+    const up = this.up;
+    const s = this.guideSample;
+    const turnIn = this.turnIn;
+    cross(turnIn, up, f);
+    normalize(turnIn, turnIn);
+    if (side < 0) set(turnIn, -turnIn.x, -turnIn.y, -turnIn.z);
+    const left = this.t0;
+    for (let d = GUIDE_STEP; d <= GUIDE_REACH; d += GUIDE_STEP) {
+      addScaled(this.probe, this.p, f, d);
+      if (!world.streetAt!(this.probe, turnIn, s)) continue;
+      // A street off to the turn's side, not the hero's own.
+      if (dot(s.direction, turnIn) < GUIDE_SIDE_COS) continue;
+      // Where its middle crosses the hero's line: `offset` is to the left of its direction.
+      cross(left, up, s.direction);
+      const fl = dot(f, left);
+      if (Math.abs(fl) < 0.3) continue;
+      const at = d - s.offset / fl;
+      if (at < -GUIDE_BEHIND || at > GUIDE_REACH + GUIDE_STEP) continue;
+      addScaled(this.guideAt, this.p, f, at);
+      copy(this.guideDir, s.direction);
+      copy(this.guideFrom, f);
+      // It must go on that way: not a tee whose street leaves the other way only.
+      addScaled(this.probe, this.guideAt, this.guideDir, GUIDE_CHECK);
+      if (!world.streetAt!(this.probe, this.guideDir, s)) continue;
+      if (dot(s.direction, this.guideDir) < 0.8 || s.distance > s.halfWidth + 3) continue;
+      this.guiding = true;
+      return;
+    }
+  }
+
+  /**
+   * Street steering (tuning: streetSteer): a swing that runs nearly along the street turns to run
+   * along it, and a little toward its middle. It steers swings only, and not a held turn that has
+   * its corner or is turning (that turn is the player's); in the air the hero flies where the last
+   * swing sent them. The swing turns with the velocity (its pivots turn about the
+   * hero), so the line's length and the swing's phase are kept.
+   */
+  private followStreet(dt: number): void {
+    const T = this.tuning;
+    const l = this.left;
+    const r = this.right;
+    const hardL = l.attached && !l.elastic;
+    const hardR = r.attached && !r.elastic;
+    const lone = hardL !== hardR;
+    let want = 0;
+    // A held turn steers once it has a corner or is turning; while it waits, the street still does
+    // (round the Ring's bends, say).
+    const turning = lone && (this.guiding || Math.abs(this.turnRate) > TURN_ACTIVE);
+    if (T.streetSteer > 0 && this.world.streetAt && (hardL || hardR) && !turning) {
+      const up = this.up;
+      const vh = this.t1;
+      projectOnPlane(vh, this.v, up);
+      const speed = normalize(vh, vh);
+      if (speed >= STREET_MIN_SPEED && this.world.streetAt(this.p, vh, this.street)) {
+        const d = this.street.direction;
+        // The angle from the travel to the street's direction (+ to the left), less the centring.
+        cross(this.t2, vh, d);
+        const off = Math.atan2(dot(this.t2, up), dot(vh, d));
+        if (Math.abs(off) <= T.streetSnap * DEG) {
+          const error = off - T.streetCentre * Math.atan2(this.street.offset, STREET_LOOKAHEAD);
+          const max = T.streetSteer * DEG;
+          want = clamp(error * STREET_GAIN, -max, max);
+        }
+      }
+    }
+    this.streetRate += (want - this.streetRate) * (1 - Math.exp(-dt / TURN_EASE));
+    if (Math.abs(this.streetRate) < 1e-4) return;
+    const angle = this.streetRate * dt;
+    rotateAround(this.v, this.v, this.up, angle);
+    for (const rope of this.ropes()) {
+      if (!rope.attached || rope.elastic) continue;
+      sub(this.t2, rope.pivot, this.p);
+      rotateAround(this.t2, this.t2, this.up, angle);
+      addScaled(rope.pivot, this.p, this.t2, 1);
     }
   }
 
@@ -1378,7 +1679,10 @@ export class Player {
     return 0;
   }
 
-  /** Whether a quarter circle of radius `r`, leaving along `f` toward `turnIn`, runs clear of walls. */
+  /**
+   * Whether a quarter circle of radius `r`, leaving along `f` toward `turnIn`, runs clear of walls,
+   * with TURN_EXIT clear past it.
+   */
   private arcClear(f: Vec3, r: number): boolean {
     const a = this.arcFrom;
     const b = this.arcTo;
@@ -1395,6 +1699,10 @@ export class Player {
         if (this.hit.surface !== 'ground' && this.hit.surface !== 'water') return false;
       }
       copy(a, b);
+    }
+    // And out of it, along the new direction.
+    if (TURN_EXIT > 0 && this.world.raycast(a, this.turnIn, TURN_EXIT, this.hit)) {
+      if (this.hit.surface !== 'ground' && this.hit.surface !== 'water') return false;
     }
     return true;
   }

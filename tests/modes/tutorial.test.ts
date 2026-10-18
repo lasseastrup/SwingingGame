@@ -52,6 +52,7 @@ function play(start: Placement, turnSpot: Placement | null): Played {
   let stepStart = 0;
   let pressedAt = -1;
   let side: Hand = 'right';
+  let zipHand: Hand = 'left';
   let moved = false;
   for (let i = 0; i < 120 * 90 && !finished; i++) {
     const s = sim.snapshot;
@@ -96,15 +97,19 @@ function play(start: Placement, turnSpot: Placement | null): Played {
         }
         break;
       }
-      case 'zip':
-        if (held.left) release('left');
-        else if (held.right) release('right');
-        else if (s.targetLeft.valid && pressedAt < 0) {
-          press('left');
+      case 'zip': {
+        // A tap on whichever side has an anchor.
+        if (pressedAt < 0 && (held.left || held.right)) {
+          release('left');
+          release('right');
+        } else if (pressedAt < 0 && (s.targetLeft.valid || s.targetRight.valid)) {
+          zipHand = s.targetLeft.valid ? 'left' : 'right';
+          press(zipHand);
           pressedAt = sim.time;
         }
-        if (held.left && sim.time - pressedAt > 0.08) release('left');
+        if (held[zipHand] && sim.time - pressedAt > 0.08) release(zipHand);
         break;
+      }
       case 'turn':
         if (turnSpot && !moved) {
           release('left');

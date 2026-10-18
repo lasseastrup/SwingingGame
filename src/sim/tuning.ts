@@ -88,6 +88,13 @@ export interface Tuning {
    */
   pivotShift: number;
   /**
+   * The straightened swing keeps its radius: moving the pivot sideways over the line of travel
+   * brings it closer to the hero, and an anchor beside the hero became a pivot right overhead, a
+   * line a third as long as the one drawn that whipped a fast hero up and over. The pivot is raised
+   * to give back this share (0..1) of the radius the shift took.
+   */
+  pivotLift: number;
+  /**
    * Hold to turn (DESIGN §2.1, §4): a lone line held this long (s) starts curving the swing toward
    * its side, reaching full turn over `turnRamp` (s), on a circle `turnRadius` wide (m), wider when
    * fast so the sideways pull stays under `turnAccel` (m/s²). A plain swing is released before
@@ -97,6 +104,30 @@ export interface Tuning {
   turnRamp: number;
   turnRadius: number;
   turnAccel: number;
+  /**
+   * A turning swing settles to the bottom of its arc (the share of the pivot's lead or lag removed
+   * once the turn is under way): round a corner the hero orbits like a tetherball, keeping height
+   * and speed, instead of swinging on up and stalling while the turn waits for the swing.
+   */
+  turnSettle: number;
+  /**
+   * Street-guided turns (DESIGN §2.1, §4): a held turn in the city takes the next street on its side
+   * within reach, round the corner onto its middle, instead of the tightest clear circle (which
+   * found openings that were not streets, and came out of corners pointing anywhere). Off the
+   * streets, and with this 0, a held turn takes the circle.
+   */
+  turnGuide: number;
+  /**
+   * Street steering (DESIGN §3.3): while swinging along a street (within `streetSnap`° of its
+   * direction, and not holding a turn), the swing turns toward the street's direction at up to
+   * `streetSteer` °/s, and toward its middle by `streetCentre` (0..1) of the angle that would aim at
+   * the centreline 40 m ahead. Alternating hands then follows the street, round the Ring's bends
+   * too, and a turn let go a little early or late lines up with the new street by itself (the
+   * Spider-Man games' swing steering assist). 0 turns it off.
+   */
+  streetSteer: number;
+  streetSnap: number;
+  streetCentre: number;
 
   // --- Release (§3.4) -------------------------------------------------------------------------
   /** Largest release boost (m/s) along the velocity, at the window's centre. */
@@ -219,6 +250,12 @@ export interface Tuning {
   aimDistMin: number;
   aimDistMax: number;
   aimDistSpeed: number;
+  /**
+   * Anchors closer than the hero travels in this long (s) are not offered: a short line at speed
+   * whips the hero round in a fraction of a second (a 7 m line at 29 m/s pulls 12 g) and stalls
+   * them at the top. Never closer than 6 m whatever the speed.
+   */
+  aimMinTime: number;
   /** Anchors must be at least this far above the hero (m). */
   aimMinHeight: number;
   /** Score bonus for the current anchor (hysteresis). */
@@ -280,10 +317,16 @@ const STANDARD: Tuning = {
   carryTime: 0.15,
   carryOnset: 0.06,
   pivotShift: 1,
-  turnDelay: 0.45,
+  pivotLift: 1,
+  turnDelay: 0.6,
   turnRamp: 0.3,
   turnRadius: 10,
   turnAccel: 70,
+  turnSettle: 1,
+  turnGuide: 1,
+  streetSteer: 40,
+  streetSnap: 45,
+  streetCentre: 0.5,
 
   releaseBoost: 6,
   boostTime: 0.15,
@@ -352,6 +395,7 @@ const STANDARD: Tuning = {
   aimDistMin: 18,
   aimDistMax: 45,
   aimDistSpeed: 45,
+  aimMinTime: 0.45,
   aimMinHeight: 2,
   aimHysteresis: 0.12,
   aimCornerBonus: 0.15,
@@ -374,8 +418,9 @@ const STANDARD: Tuning = {
 /** Relaxed: first-time and younger players (DESIGN §7). */
 const RELAXED: Tuning = {
   ...STANDARD,
-  turnDelay: 0.42,
+  turnDelay: 0.6,
   turnRamp: 0.3,
+  streetSteer: 60,
   carryWhenRising: 0.6,
   flowDecayPerPoint: 0.06,
   gravity: 18,
@@ -416,6 +461,8 @@ const PRO: Tuning = {
   airSteer: 2,
   aimHysteresis: 0.06,
   aimCornerBonus: 0.1,
+  streetSteer: 25,
+  streetSnap: 30,
 };
 
 export const TUNING_PROFILES: Readonly<Record<AssistLevel, Readonly<Tuning>>> = Object.freeze({
