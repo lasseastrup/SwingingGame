@@ -10,13 +10,14 @@
  * north pole. The equator is the XZ plane, and longitude 0 is +X; east at longitude λ is
  * (−sin λ, 0, −cos λ).
  *
- * The map is a stereographic projection centred on the city. It is conformal: shapes are kept, and
- * lengths scale the same way in every direction, by `scaleAt` (1.03 at the centre, 1 about 250 m out,
- * 0.9 at the city's edge). Height scales by the same factor, so at the ground the map is a similarity
- * and a block on the edge of town is a slightly smaller copy of its chart outline. Above the ground,
- * horizontal lengths also grow by (R + h) / R: a vertical wall in the chart becomes a wall along the
- * planet's radius. Nothing wraps: the chart covers the city's side of the planet, and is only ever
- * used within a kilometre or so of its centre.
+ * The map is a stereographic projection centred on the city. On the ground it is conformal: shapes
+ * are kept, and lengths scale the same way in every direction, by `scaleAt` (1.03 at the centre, 1
+ * about 250 m out, 0.9 at the city's edge), so a block on the edge of town is a slightly smaller copy
+ * of its chart outline. Height is not scaled: y is metres along the planet's radius, as the buildings'
+ * own heights are, so a ring 30 m up is 30 m up anywhere. Above the ground, horizontal lengths also
+ * grow by (R + h) / R: a vertical wall in the chart becomes a wall along the planet's radius. Nothing
+ * wraps: the chart covers the city's side of the planet, and is only ever used within a kilometre or
+ * so of its centre.
  *
  * Closed forms used throughout: with (u, v) = (x, z) / (2·R·K) and q = u² + v², the unit direction is
  * n = (2u·E + 2v·S + (1 − q)·C) / (1 + q) for the centre C and the axes E, S there, and the scale is
@@ -86,7 +87,7 @@ export function chartToLocal<T extends Vec3Like>(x: number, y: number, z: number
   const v = z / D;
   const q = u * u + v * v;
   const inv = 1 / (1 + q);
-  const r = R + y / (CHART_K * (1 + q));
+  const r = R + y;
   const a = 2 * u * inv;
   const b = 2 * v * inv;
   const c = (1 - q) * inv;
@@ -106,8 +107,7 @@ export function localToChart<T extends Vec3Like>(px: number, py: number, pz: num
   const k = D / (r * (1 + nc));
   out.x = (px * E.x + py * E.y + pz * E.z) * k;
   out.z = (px * S.x + py * S.y + pz * S.z) * k;
-  // The scale is 1 / (K·(1 + q)) and 1 + q = 2 / (1 + n·C).
-  out.y = ((r - R) * 2 * CHART_K) / (1 + nc);
+  out.y = r - R;
   return out;
 }
 

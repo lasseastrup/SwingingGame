@@ -64,12 +64,12 @@ describe('city chart', () => {
   it('puts the ground on the sphere and heights along the radius', () => {
     for (const [x, z] of POINTS) {
       expect(len(chartToLocal(x, 0, z, v()))).toBeCloseTo(R, 9);
-      // A chart height becomes y · scale metres up.
-      expect(len(chartToLocal(x, 10, z, v())) - R).toBeCloseTo(10 * scaleAt(x, z), 9);
+      // A chart height is metres up, wherever the ground's scale is.
+      expect(len(chartToLocal(x, 10, z, v())) - R).toBeCloseTo(10, 9);
     }
   });
 
-  it('is conformal: a small step east, south or up grows by the same scale', () => {
+  it('is conformal on the ground: a small step east or south grows by the same scale, a step up does not', () => {
     for (const [x, z] of POINTS) {
       const h = 1e-3;
       const p = chartToLocal(x, 0, z, v());
@@ -79,7 +79,7 @@ describe('city chart', () => {
       const k = scaleAt(x, z);
       expect(Math.hypot(e.x - p.x, e.y - p.y, e.z - p.z) / h).toBeCloseTo(k, 5);
       expect(Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) / h).toBeCloseTo(k, 5);
-      expect(Math.hypot(up.x - p.x, up.y - p.y, up.z - p.z) / h).toBeCloseTo(k, 5);
+      expect(Math.hypot(up.x - p.x, up.y - p.y, up.z - p.z) / h).toBeCloseTo(1, 5);
     }
   });
 
