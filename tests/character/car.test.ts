@@ -120,6 +120,29 @@ describe('the car', () => {
   });
 });
 
+describe('tricks', () => {
+  it('a perfect release in the air spins the car all the way round and back upright', () => {
+    const car = new CarView();
+    const s = newPlayerSnapshot();
+    s.mode = 'airborne';
+    s.position = { x: 0, y: 760, z: 0 };
+    s.velocity = { x: 22, y: 2, z: 0 };
+    s.speed = Math.hypot(22, 2);
+    s.up = { x: 0, y: 1, z: 0 };
+    s.heading = { x: 1, y: 0, z: 0 };
+    const up = new Vector3(0, 1, 0);
+    for (let i = 0; i < 30; i++) car.update(s, s, 1, 1 / 60);
+    car.onEvent({ type: 'lineReleased', hand: 'left', quality: 1, perfect: true, boost: 6, streak: 1 });
+    let most = 0;
+    for (let i = 0; i < 60; i++) {
+      car.update(s, s, 1, 1 / 60);
+      most = Math.max(most, (car.pose.up.angleTo(up) * 180) / Math.PI);
+    }
+    expect(most).toBeGreaterThan(150);
+    expect((car.pose.up.angleTo(up) * 180) / Math.PI).toBeLessThan(15);
+  });
+});
+
 describe('the arms', () => {
   it('reach from the window to the line: the tip in flight, a fist on the anchor once attached', () => {
     const shoulder = new Vector3();
