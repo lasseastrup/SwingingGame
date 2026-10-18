@@ -35,7 +35,7 @@ export class CreditsScreen {
           'div',
           null,
           h('div', { class: 'ps-credits__logo' }, svg(logoSvg())),
-          h('p', { class: 'ps-credits__tag' }, 'Swing through a city wrapped all the way round a tiny planet.'),
+          h('p', { class: 'ps-credits__tag' }, 'A car with arms, and a city wrapped all the way round a tiny planet.'),
           version ? h('p', { class: 'ps-credits__version' }, `VERSION ${version}`) : null,
         ),
         h(

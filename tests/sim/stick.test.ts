@@ -58,23 +58,23 @@ const release = (sim: Simulation) => sim.pushAction({ kind: 'release', time: sim
 const fired = (events: GameEvent[]): Hand[] => events.flatMap((e) => (e.type === 'lineFired' ? [e.hand] : []));
 
 describe('the stick on the ground (DESIGN §2.4)', () => {
-  it('runs the hero the way it points, and stops them when let go', () => {
-    // On the avenue at z = 0, facing east; the stick points north.
-    const sim = launch(-560, 1, 0, 0, 0);
+  it('drives the car the way it points, as fast as it is pushed, and stops it when let go', () => {
+    // On the avenue at z = 0, facing east; the stick points north (the cross street at x = −550).
+    const sim = launch(-550, 1, 0, 0, 0);
     run(sim, 0.5);
     expect(sim.player.supported).toBe(true);
-    sim.setStick(chartDir(-560, 0, 90 * DEG), 1);
-    run(sim, 1.5);
+    sim.setStick(chartDir(-550, 0, 90 * DEG), 1);
+    run(sim, 2.5);
     let s = chartState(sim);
     expect(Math.abs(s.angle - 90)).toBeLessThan(3);
-    expect(s.speed).toBeGreaterThan(sim.tuning.runSpeed - 0.5);
+    expect(s.speed).toBeGreaterThan(sim.tuning.driveSpeed - 0.5);
     // Half way: about half as fast.
-    sim.setStick(chartDir(-560, 0, 90 * DEG), 0.5);
-    run(sim, 1);
+    sim.setStick(chartDir(-550, 0, 90 * DEG), 0.5);
+    run(sim, 1.5);
     s = chartState(sim);
-    expect(s.speed).toBeLessThan(0.6 * sim.tuning.sprintSpeed);
+    expect(s.speed).toBeLessThan(0.6 * sim.tuning.driveSpeed);
     sim.setStick(null, 0);
-    run(sim, 1);
+    run(sim, 1.5);
     expect(chartState(sim).speed).toBeLessThan(0.5);
     expect(sim.player.supported).toBe(true);
   });

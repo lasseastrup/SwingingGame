@@ -1,7 +1,8 @@
 /**
  * Measuring rendered audio, for the sandbox and the harness (we cannot listen, so we measure):
  * sample and true peak, RMS, clipping, where the sound starts and ends, its envelope, attack and
- * decay, spectral centroid, and loudness by ITU-R BS.1770-4 (K-weighted, gated, in LUFS). Also
+ * decay, spectral centroid, a periodic sound's fundamental, and loudness by ITU-R BS.1770-4
+ * (K-weighted, gated, in LUFS). Also
  * WAV encoding so renders can be saved and listened to later.
  *
  * Pure functions on Float32Arrays: tested in Node. Not used by the game itself.
@@ -305,6 +306,46 @@ export function chroma(channels: readonly Float32Array[], sampleRate: number): n
   }
   const sum = out.reduce((a, b) => a + b, 0);
   return sum > 0 ? out.map((x) => x / sum) : out;
+}
+
+/**
+ * The fundamental (Hz) of a periodic sound between `lo` and `hi` Hz, from the normalised
+ * autocorrelation of the samples in [from, from + length): the shortest lag whose correlation is
+ * within 10% of the best, so a sound whose alternate cycles differ (an engine's lumpy firing)
+ * reads at its cycle rather than an octave below. Refined between samples by a parabola through
+ * the peak. 0 when nothing is periodic (best correlation under 0.3).
+ */
+export function fundamental(ch: Float32Array, sampleRate: number, lo: number, hi: number, from = 0, length = Math.round(sampleRate * 0.5)): number {
+  const end = Math.min(ch.length, from + length);
+  const minLag = Math.max(2, Math.floor(sampleRate / hi));
+  const maxLag = Math.ceil(sampleRate / lo);
+  const n = end - from - maxLag;
+  if (n < minLag * 4) return 0;
+  const corr = new Float64Array(maxLag + 2);
+  let e0 = 0;
+  for (let i = from; i < from + n; i++) e0 += ch[i] * ch[i];
+  let best = 0;
+  for (let lag = minLag - 1; lag <= maxLag + 1; lag++) {
+    let s = 0;
+    let e1 = 0;
+    for (let i = from; i < from + n; i++) {
+      s += ch[i] * ch[i + lag];
+      e1 += ch[i + lag] * ch[i + lag];
+    }
+    corr[lag] = e0 > 0 && e1 > 0 ? s / Math.sqrt(e0 * e1) : 0;
+    if (lag >= minLag && lag <= maxLag && corr[lag] > best) best = corr[lag];
+  }
+  if (best < 0.3) return 0;
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    if (corr[lag] < best * 0.9 || corr[lag] < corr[lag - 1] || corr[lag] < corr[lag + 1]) continue;
+    const a = corr[lag - 1];
+    const b = corr[lag];
+    const c = corr[lag + 1];
+    const den = a - 2 * b + c;
+    const shift = den < 0 ? (0.5 * (a - c)) / den : 0;
+    return sampleRate / (lag + shift);
+  }
+  return 0;
 }
 
 // ---------------------------------------------------------------------------------------------

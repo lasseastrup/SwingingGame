@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AudioListenerState, AudioScene } from '../../src/contracts/systems';
-import { Intensity, SWING_MEMORY, desiredLayers } from '../../src/audio/intensity';
+import { ACTIVE_SPEED, Intensity, SWING_MEMORY, desiredLayers } from '../../src/audio/intensity';
 import { STEMS, type Stem } from '../../src/audio/mix';
 
 const state = (over: Partial<AudioListenerState> = {}): AudioListenerState => ({
@@ -14,6 +14,11 @@ const state = (over: Partial<AudioListenerState> = {}): AudioListenerState => ({
   wallProximity: 0,
   daylight: 0.5,
   surroundings: 'street',
+  grounded: false,
+  throttle: 0,
+  drift: 0,
+  driftLevel: 0,
+  boost: 0,
   ...over,
 });
 
@@ -44,6 +49,14 @@ describe('soundtrack layers (DESIGN §13.2)', () => {
     const flow3 = on('play', state({ swinging: true, speed: 35, flowLevel: 3 }));
     expect(flow3.has('lead')).toBe(true);
     expect(flow3.size).toBe(STEMS.length);
+  });
+
+  it('brings the drums in when the car is driven near its top speed or boosts, not when cruising', () => {
+    expect(on('play', state({ grounded: true, throttle: 0.6, speed: 12 })).has('drumsCore')).toBe(false);
+    expect(on('play', state({ grounded: true, throttle: 1, speed: 20 })).has('drumsCore')).toBe(true);
+    expect(on('play', state({ grounded: true, throttle: 1, speed: 14, boost: 0.4 })).has('drumsCore')).toBe(true);
+    // Under the car's top speed (21 m/s), so flat out never hovers at the threshold.
+    expect(ACTIVE_SPEED).toBeLessThan(20);
   });
 
   it('drives the challenge with drums from the start', () => {

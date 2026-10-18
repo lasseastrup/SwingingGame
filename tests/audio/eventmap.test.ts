@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, GameEventType } from '../../src/contracts/game';
-import { MAX_CUES, SILENT_EVENTS, cuesForEvent, newCue, type Cue } from '../../src/audio/eventmap';
+import { CHARGE_RATE, MAX_CUES, SILENT_EVENTS, cuesForEvent, newCue, type Cue } from '../../src/audio/eventmap';
 import { SFX_IDS, SFX_MIX } from '../../src/audio/mix';
+import { inKey } from '../../src/audio/theory';
 
 const p = { x: 0, y: 0, z: 0 };
 
@@ -33,6 +34,10 @@ const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
   challengeEnd: { type: 'challengeEnd', id: 'ring-1', time: 61.2, medal: 'gold', best: true },
   ui: { type: 'ui', action: 'tap' },
   leap: { type: 'leap' },
+  driftStart: { type: 'driftStart', side: 'left' },
+  driftLevel: { type: 'driftLevel', level: 2 },
+  driftEnd: { type: 'driftEnd', level: 1 },
+  boost: { type: 'boost', level: 1, duration: 0.6 },
   respawned: { type: 'respawned' },
   ringMissed: { type: 'ringMissed', index: 3 },
 };
@@ -99,6 +104,49 @@ describe('event → sound map', () => {
     const fast = cues({ type: 'footstep', foot: 'left', surface: 'roof', speed: 12 })[0];
     expect(slow.gainDb).toBeLessThan(fast.gainDb);
     expect(fast.sfx).toBe('stepRoof');
+  });
+
+  it('voices the car: a hop, a drift’s chirp, its charge, the grip, the mini-turbo', () => {
+    expect(cues({ type: 'leap' })[0].sfx).toBe('hop');
+    // The chirp comes from the tail, swung out to the outside of the turn.
+    expect(cues({ type: 'driftStart', side: 'left' })[0].pan).toBeGreaterThan(0.1);
+    expect(cues({ type: 'driftStart', side: 'right' })[0].pan).toBeLessThan(-0.1);
+    const charge = ([1, 2, 3] as const).map((level) => cues({ type: 'driftLevel', level })[0]);
+    for (const c of charge) expect(c.sfx).toBe('driftCharge');
+    expect(charge[1].rate).toBeGreaterThan(charge[0].rate);
+    expect(charge[2].rate).toBeGreaterThan(charge[1].rate);
+    expect(charge[2].gainDb).toBeGreaterThan(charge[0].gainDb);
+    expect(cues({ type: 'driftLevel', level: 0 }).length).toBe(0);
+    expect(cues({ type: 'driftEnd', level: 0 })[0].gainDb).toBeLessThan(cues({ type: 'driftEnd', level: 2 })[0].gainDb);
+    const blue = cues({ type: 'boost', level: 1, duration: 0.5 });
+    const purple = cues({ type: 'boost', level: 3, duration: 1.4 });
+    expect(blue[0].sfx).toBe('boostFire');
+    expect(purple[0].gainDb).toBeGreaterThan(blue[0].gainDb);
+    expect(purple[0].rate).toBeLessThan(blue[0].rate);
+    expect(purple.find((c) => c.kind === 'gust')!.value).toBeGreaterThan(blue.find((c) => c.kind === 'gust')!.value);
+  });
+
+  it('pings the drift’s charge on notes of the music’s key', () => {
+    // The render is on A6 (MIDI 93) with E7 over it; each level moves both by whole semitones.
+    for (const level of [1, 2, 3]) {
+      const steps = 12 * Math.log2(CHARGE_RATE[level]);
+      expect(Math.abs(steps - Math.round(steps))).toBeLessThan(1e-9);
+      expect(inKey(93 + Math.round(steps)), `level ${level}`).toBe(true);
+      expect(inKey(100 + Math.round(steps)), `level ${level}`).toBe(true);
+    }
+  });
+
+  it('honks at a near miss, with a gap so it never nags', () => {
+    expect(cues({ type: 'nearMiss', distance: 0.6, speed: 30 }).some((c) => c.kind === 'sfx' && c.sfx === 'horn')).toBe(true);
+    expect(SFX_MIX.horn.minGap).toBeGreaterThanOrEqual(8);
+    expect(SFX_MIX.horn.maxVoices).toBe(1);
+  });
+
+  it('turns footsteps into the tyres’ texture, under a light landing', () => {
+    for (const surface of ['ground', 'roof', 'terrain', 'water', 'wall', 'tree'] as const) {
+      const c = cues({ type: 'footstep', foot: 'left', surface, speed: 21 })[0];
+      expect(SFX_MIX[c.sfx].gainDb + c.gainDb, surface).toBeLessThan(SFX_MIX.landLight.gainDb);
+    }
   });
 
   it('splashes when landing on water', () => {

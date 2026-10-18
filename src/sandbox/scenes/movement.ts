@@ -264,6 +264,7 @@ export default function movement(ctx: SandboxContext): void {
       release: ['releaseBoost', 'windowMin', 'windowMax', 'perfectMin', 'perfectMax', 'minSwingTime', 'boostFloor'],
       zip: ['tapTime', 'zipSpeed', 'zipUp', 'zipRepeatWindow', 'zipRepeatFactor', 'perchRange', 'leapForward', 'leapUp'],
       slingshot: ['slingWindow', 'slingCooldown', 'slingRestFraction', 'slingStiffness', 'slingDamping', 'slingMaxSpeed'],
+      driving: ['driveSpeed', 'driveAccel', 'driveBrake', 'driveTurn', 'driveTurnSpeed', 'driveGrip', 'driveWaterGrip', 'driftAngle', 'driftMinSpeed', 'driftTurn', 'driftGrip', 'driftExit', 'boostSpeed', 'boostAccel', 'stickJump'],
       ground: ['runSpeed', 'sprintSpeed', 'turnRate', 'wallRunAngle', 'wallRunTime', 'wallRunGravity', 'rollImpact', 'diveDragFactor', 'diveBonus'],
       aim: ['aimCone', 'aimRange', 'aimSideFast', 'aimSideSlow', 'aimElevationFast', 'aimElevationSlow', 'aimDistMin', 'aimDistMax', 'aimMinTime', 'aimHysteresis', 'aimCornerBonus'],
       flow: ['flowSwing', 'flowPerfect', 'flowDecayAir', 'flowDecayGround', 'flowLevelBonus'],

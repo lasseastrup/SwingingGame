@@ -50,6 +50,16 @@ export interface AudioListenerState {
   daylight: number;
   /** What is around the hero, for ambience: street canyons, the park, the sea, the countryside. */
   surroundings: 'street' | 'park' | 'water' | 'countryside';
+  /** The car (DESIGN §3.10): wheels on a surface (the engine works against the road). */
+  grounded: boolean;
+  /** How hard the car is driven, 0…1 (PlayerSnapshot.throttle): the engine's revs follow it. */
+  throttle: number;
+  /** The slide, −1…1 (PlayerSnapshot.drift): tyre squeal. */
+  drift: number;
+  /** The drift's charge (PlayerSnapshot.driftLevel): the sparks' crackle. */
+  driftLevel: number;
+  /** Boost left (s; PlayerSnapshot.boost): the engine roars. */
+  boost: number;
 }
 
 export type AudioScene = 'menu' | 'play' | 'challenge' | 'pause' | 'results';

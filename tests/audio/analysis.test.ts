@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { analyse, encodeWav, kWeighting, loudness, peak, spectralCentroid, truePeak } from '../../src/audio/analysis';
+import { analyse, encodeWav, fundamental, kWeighting, loudness, peak, spectralCentroid, truePeak } from '../../src/audio/analysis';
+import { ENGINE_LOW, engineLoop } from '../../src/audio/synth/motor';
 
 const sine = (f: number, amp: number, seconds: number, sr: number): Float32Array => {
   const a = new Float32Array(Math.round(seconds * sr));
@@ -94,5 +95,28 @@ describe('WAV', () => {
     expect(v.getInt16(46, true)).toBe(32767);
     expect(v.getInt16(48, true)).toBe(16384);
     expect(v.getInt16(52, true)).toBe(-32767);
+  });
+});
+
+describe('fundamental', () => {
+  it('finds a tone’s pitch between samples', () => {
+    const sr = 44100;
+    for (const f of [37.3, 80, 146.8, 220]) expect(fundamental(sine(f, 0.5, 1, sr), sr, 25, 400)).toBeCloseTo(f, 0);
+  });
+
+  it('reads an engine at its firing rate, not an octave below its lumpy alternation', () => {
+    const sr = 24000;
+    const loop = engineLoop(ENGINE_LOW, sr, 3);
+    const f = fundamental(loop.data, sr, 20, 300, 0, sr / 2);
+    expect(Math.abs(f - loop.baseHz) / loop.baseHz).toBeLessThan(0.02);
+  });
+
+  it('gives 0 for noise and silence', () => {
+    const sr = 24000;
+    const noise = new Float32Array(sr);
+    let x = 1;
+    for (let i = 0; i < noise.length; i++) noise[i] = ((x = (x * 16807) % 2147483647) / 2147483647) * 2 - 1;
+    expect(fundamental(noise, sr, 25, 400)).toBe(0);
+    expect(fundamental(new Float32Array(sr), sr, 25, 400)).toBe(0);
   });
 });

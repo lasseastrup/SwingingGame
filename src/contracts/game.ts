@@ -119,6 +119,9 @@ export interface TargetSnapshot {
 
 export type FlowLevel = 0 | 1 | 2 | 3;
 
+/** A drift's mini-turbo charge (DESIGN §3.10): none, blue, orange, purple. */
+export type DriftLevel = 0 | 1 | 2 | 3;
+
 export interface PlayerSnapshot {
   /** Simulation time (s). */
   time: number;
@@ -163,6 +166,22 @@ export interface PlayerSnapshot {
   perfectStreak: number;
   /** Standing on something: ground, a roof, a ledge, a perch. */
   supported: boolean;
+  /**
+   * Driving (DESIGN §3.10): how hard the car is driven, 0…1 (the stick's push on the ground; the
+   * hands' run counts as 1). 0 in the air.
+   */
+  throttle: number;
+  /** The front wheels' steer, −1…1 (+ left): how hard the driver is turning. */
+  steer: number;
+  /**
+   * How far the car slides, −1…1: + with the nose turned left of the travel (a drift round a left
+   * turn), − right, 0 while the tyres grip. A drift keeps its side from start to end.
+   */
+  drift: number;
+  /** The mini-turbo a drift has charged so far: 0 none yet, 1 blue, 2 orange, 3 purple sparks. */
+  driftLevel: DriftLevel;
+  /** Boost left (s): a mini-turbo's burst of speed. 0 when there is none. */
+  boost: number;
 }
 
 /** Height of the centre of mass above the ground when standing (m), shared by simulation and views. */
@@ -200,6 +219,11 @@ export function newPlayerSnapshot(): PlayerSnapshot {
     gaitPhase: 0,
     perfectStreak: 0,
     supported: false,
+    throttle: 0,
+    steer: 0,
+    drift: 0,
+    driftLevel: 0,
+    boost: 0,
   };
 }
 
@@ -227,6 +251,11 @@ export function copyPlayerSnapshot(src: PlayerSnapshot, dst: PlayerSnapshot): Pl
   dst.gaitPhase = src.gaitPhase;
   dst.perfectStreak = src.perfectStreak;
   dst.supported = src.supported;
+  dst.throttle = src.throttle;
+  dst.steer = src.steer;
+  dst.drift = src.drift;
+  dst.driftLevel = src.driftLevel;
+  dst.boost = src.boost;
   return dst;
 }
 
@@ -289,6 +318,12 @@ export type GameEvent =
   | { type: 'diveEnd' }
   | { type: 'nearMiss'; distance: number; speed: number; side?: Hand }
   | { type: 'leap' }
+  // driving (DESIGN §3.10): a drift starts turning to `side`, its sparks change colour, it ends
+  // (a boost follows when it had charged), a mini-turbo fires
+  | { type: 'driftStart'; side: Hand }
+  | { type: 'driftLevel'; level: DriftLevel }
+  | { type: 'driftEnd'; level: DriftLevel }
+  | { type: 'boost'; level: DriftLevel; duration: number }
   | { type: 'respawned' }
   | { type: 'waterEnter' }
   | { type: 'waterExit' }

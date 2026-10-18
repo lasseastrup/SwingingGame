@@ -9,17 +9,17 @@ import { logoSvg } from './logo';
 
 /** One line each, from DESIGN §2–§9: what a player can learn while the world generates. */
 export const LOADER_TIPS: readonly string[] = [
+  'Push the stick hard to one side at speed to drift.',
+  'Drift longer for hotter sparks: blue, orange, purple.',
+  'Straighten out of a drift for a mini-turbo.',
+  'Hold the button and an arm grabs the nearest building.',
   'Let go on the upswing for a speed boost.',
-  'Alternate left and right to fly straight.',
-  'Hold one side to swing round a corner.',
-  'Tap to zip: a sharp pull toward the anchor.',
-  'Press both sides together to slingshot.',
-  'Dive from a rooftop, then catch a swing at the bottom.',
+  'Tap the button in the air to zip toward a building.',
+  'Tap the button on the ground to hop.',
+  'Dive off a rooftop, then grab a building at the bottom.',
   'Perfect releases in a row fill the flow meter fast.',
-  'No anchors in reach? Hold a side to turn while you run.',
-  'Zip to a roof edge to perch on it.',
   'The planet is small: keep going and you come back round.',
-  'Day and night are places: swing round the planet to find the sunset.',
+  'Day and night are places: drive round the planet to find the sunset.',
 ];
 
 export class Loader {
@@ -144,7 +144,7 @@ export class RotateCard {
           h('div', { class: 'ps-rotate__logo' }, svg(logoSvg())),
           svg(ROTATE_ART),
           h('p', { class: 'ps-rotate__title' }, 'Turn your phone sideways'),
-          h('p', { class: 'ps-rotate__body' }, 'Pocket Swing is played in landscape, one thumb on each side.'),
+          h('p', { class: 'ps-rotate__body' }, 'Car With Arms? is played in landscape, one thumb on each side.'),
         ),
       ),
     );

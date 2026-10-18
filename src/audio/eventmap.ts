@@ -1,8 +1,8 @@
 /**
- * What each game event sounds like (DESIGN §13.1): a pure map from a `GameEvent` to a few cues
- * (an effect with its gain, pan and pitch; a musical cue in the music's key; a gust in the wind; a
- * nudge to the soundtrack). The audio system plays the cues; this file only decides them, so it is
- * tested in Node.
+ * What each game event sounds like (DESIGN §13.1; the hero is the car of §3.10, its lines are
+ * arms): a pure map from a `GameEvent` to a few cues (an effect with its gain, pan and pitch; a
+ * musical cue in the music's key; a gust in the wind; a nudge to the soundtrack). The audio system
+ * plays the cues; this file only decides them, so it is tested in Node.
  *
  * Cues are written into caller-owned objects: nothing allocates per event.
  */
@@ -52,6 +52,12 @@ export const SILENT_EVENTS: Readonly<Partial<Record<GameEventType, string>>> = {
   respawned: 'the views snap to the new place; nothing happened that makes a sound',
   ringMissed: 'the interface shows the miss; a sound for failing would nag on every pass',
 };
+
+/**
+ * The drift's charge pings higher per level, staying in the music's key: A, then B, then D (its
+ * second note E, F♯, A). Playback rates on the A6 render.
+ */
+export const CHARGE_RATE: readonly number[] = [1, 1, Math.pow(2, 2 / 12), Math.pow(2, 5 / 12)];
 
 /** Hand → pan for the lines (DESIGN §13.1: a line is panned to its hand's side). */
 export function handPan(hand: Hand, amount: number): number {
@@ -179,7 +185,9 @@ export function cuesForEvent(e: GameEvent, out: Cue[]): number {
       }
       break;
     case 'footstep':
-      sfx(FOOTSTEP[e.surface], mapClamp(e.speed, 1, 12, -10, 0), handPan(e.foot, 0.12), mapClamp(e.speed, 2, 12, 0.96, 1.04));
+      // The car has no feet: the simulation's steps are the tyres' texture on each surface, a
+      // little brighter and busier with speed.
+      sfx(FOOTSTEP[e.surface], mapClamp(e.speed, 2, 21, -10, 0), handPan(e.foot, 0.1), mapClamp(e.speed, 2, 21, 0.94, 1.06));
       break;
     case 'wallrunStart':
       sfx('wallrunStart');
@@ -199,8 +207,24 @@ export function cuesForEvent(e: GameEvent, out: Cue[]): number {
     case 'diveEnd':
       break;
     case 'leap':
-      sfx('wallJump', -5);
+      sfx('hop');
       break;
+    case 'driftStart':
+      // The tail swings out to the outside of the turn, where the tyres let go.
+      sfx('driftChirp', 0, handPan(e.side, -0.25));
+      break;
+    case 'driftLevel':
+      if (e.level > 0) sfx('driftCharge', mapClamp(e.level, 1, 3, -3, 0), 0, CHARGE_RATE[e.level]);
+      break;
+    case 'driftEnd':
+      sfx('driftRelease', e.level > 0 ? 0 : -5);
+      break;
+    case 'boost': {
+      const level = e.level > 0 ? e.level : 1;
+      sfx('boostFire', mapClamp(level, 1, 3, -4, 0), 0, mapClamp(level, 1, 3, 1.04, 0.94));
+      gust(mapClamp(level, 1, 3, 0.35, 0.8));
+      break;
+    }
     case 'respawned':
       break;
     case 'ringMissed':
@@ -208,6 +232,8 @@ export function cuesForEvent(e: GameEvent, out: Cue[]): number {
     case 'nearMiss':
       sfx('whoosh', mapClamp(e.speed, 20, 45, -6, 0) + mapClamp(e.distance, 1.5, 0.3, 0, 2));
       gust(mapClamp(e.distance, 1.5, 0.3, 0.5, 1));
+      // A cartoon "meep" (its mix entry lets one through every ten seconds at most).
+      sfx('horn');
       break;
     case 'waterEnter':
       sfx('splashBig');

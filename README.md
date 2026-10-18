@@ -1,8 +1,9 @@
-# Pocket Swing
+# CAR WITH ARMS?
 
-*Working title.* A web-swinging game on a tiny planet: swing through a city that wraps all the way
-round a pocket-sized world, steering with two thumbs. The left side of the screen fires a line from
-the left hand, the right side from the right hand. Landscape, iPhone first.
+A cartoon car with arms on a tiny planet: drive it like a kart round a city that wraps all the way
+round a pocket-sized world, drift through the corners, and press the button to shoot an arm out of
+a window, super long, grab a building and swing. Landscape, iPhone first. (It began as *Pocket
+Swing*, a web-swinging hero; the swinging is the same, the line is now an arm.)
 
 **Play:** <https://lasseastrup.github.io/SwingingGame/> (every push to `main` deploys there). On an
 iPhone, open it in Safari, turn the phone sideways, then Share → **Add to Home Screen** and launch it
@@ -14,16 +15,20 @@ performance and polish (M5–M6) are under way. See the plan, and
 
 ## How to play
 
+Free roam (Play) uses a stick and a button:
+
 | Input | What happens |
 | --- | --- |
-| Press and hold the left or right half of the screen | That hand fires a line at the marked anchor; swing from it |
-| Let go | Keep your momentum; let go on the upswing for a boost |
-| Tap a side | Zip toward the anchor |
-| Hold both sides | A straight, stable double swing |
-| Press both at once | Slingshot |
+| A thumb on the left half: the stick | Drive where it points (as the camera sees it), as fast as it is pushed; let go to stop |
+| Push it hard to one side at speed | Drift: sparks turn blue, orange, purple; straighten out for a mini-turbo |
+| Tap the button (right half) on the ground | Hop |
+| Hold the button | An arm grabs the marked building and you swing; let go on the upswing for a boost |
+| Tap it in the air | Zip toward the building |
 
-Alternate left and right to go straight; hold one side longer to turn toward it. On a desktop:
-← / A and → / D are the hands, the mouse is one finger, P or Esc pauses.
+On a desktop: WASD or the arrows are the stick, Space the button, P or Esc pauses. The challenges
+use two hands: hold the left or right half to send that side's arm, alternate to go straight, hold
+one longer to turn (← / A and → / D on a keyboard). Settings → Controls switches free roam to two
+hands too, or `?controls=hands`.
 
 URL options: `?seed=<n>` another planet, `?quality=auto|low|medium|high`,
 `?tod=morning|day|golden|night`, `?stats=1` a frame-rate and load-time read-out, `?scene=<name>` a

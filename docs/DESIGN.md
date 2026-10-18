@@ -1,8 +1,12 @@
-# Pocket Swing — game design
+# CAR WITH ARMS? — game design
 
-*Working title.* A web-swinging game on a tiny planet. You swing through a city that wraps all the
-way round a pocket-sized world, steering with two thumbs: the left side of the screen fires a line
-from the left hand, the right side from the right hand. Landscape, iPhone first.
+A cartoon car with arms on a tiny planet. You drive it like a kart round a city that wraps all the
+way round a pocket-sized world, drifting through its corners, and at the press of a button an arm
+shoots out of a window, super long, grabs a building and you swing. Landscape, iPhone first.
+
+The game began as *Pocket Swing*, a web-swinging hero, and most of this document was written for
+it: where it says the hero, read the car; where it says a line, read an arm (the physics is the
+same). The car, its driving and its controls are §2.4, §3.10 and §10.
 
 This document is the design. [`PLAN.md`](PLAN.md) is how it gets built: the milestones, the
 sub-agent workstreams and the order they run in.
@@ -85,11 +89,11 @@ two hands: their courses, medal times and tutorial are made for them.
 
 | Input | What happens |
 | --- | --- |
-| **Stick** (a thumb anywhere in the left half: it appears under the thumb, and follows it past its edge) | Where to go, as the camera sees it: up is where the camera looks, right its right. On the ground the hero turns to it and runs, as fast as it is pushed, and stops when it is let go. In the air it steers. |
-| **Action button** (the right half) | On the ground: a tap jumps, a hold jumps and swings. In the air: a hold swings, a tap zips. On a wall it jumps off; from a perch it leaps. |
+| **Stick** (a thumb anywhere in the left half: it appears under the thumb, and follows it past its edge) | Where to go, as the camera sees it: up is where the camera looks, right its right. On the ground the car drives there like a kart, as fast as the stick is pushed, drifting round hard turns (§3.10), and rolls to a stop when it is let go. In the air it steers. |
+| **Action button** (the right half) | An arm shoots out of a window and grabs the marked building. On the ground: a tap hops, a hold hops and swings. In the air: a hold swings, a tap zips. On a wall it jumps off; from a perch it leaps. |
 
-- **The line goes where the stick says.** Pushed to one side, the line goes to that side's hand;
-  pushed ahead or left centred, the hands take turns, as a swing down a street does.
+- **The arm goes where the stick says.** Pushed to one side, that side's arm goes; pushed ahead
+  or left centred, the arms take turns, as a swing down a street does.
 - **Swinging, the stick steers.** Along the way (within 12°) or centred, the swing follows the
   street (§3.3). Pushed further, the swing turns toward the stick, harder the further off it is;
   pushed well to one side (40° or more), it takes the next street that way round its corner when
@@ -257,6 +261,28 @@ the debug panel (`?debug`). Starting values:
 
 The values are a starting point. They are tuned with the bot playtests (PLAN.md) and then by hand
 on a phone.
+
+### 3.10 Driving (the car)
+
+With the stick (§2.4) the car drives like a kart. Every number is in the tuning table (`drive*`,
+`drift*`, `boost*`).
+
+- **Throttle and steering.** The stick's push is the throttle: flat out is 21 m/s, reached in about
+  a second; let go and the car rolls to a stop. The car turns its nose toward the stick at up to
+  115°/s (less at a crawl: it needs to be moving to turn), easing onto it rather than overshooting.
+  The tyres grip: the sideways slip dies away fast, so the car goes where its nose points a moment
+  later. A stick straight behind turns it about.
+- **Drifting.** Pushed 55° or more off the nose at 11 m/s or faster, the car drifts: the nose turns
+  a quarter faster, the tyres grip far less, and the car slides round the turn nose first, about
+  25–30° sideways, at full speed. It keeps its side to the end, through a hop too.
+- **Mini-turbo.** A drift charges as it goes: sparks turn blue after 0.55 s, orange after 1.2 s,
+  purple after 2 s. When the nose comes round to the stick the drift ends and fires a boost of
+  0.5, 0.9 or 1.4 s that drives the car up to 29 m/s. A drift that is let go, turned the other way
+  or stopped by a line ends too; slowed to a crawl it ends with no boost.
+- **Hop.** A tap of the button on the ground hops (8 m/s up); held, the hop becomes a grab and a
+  swing (§2.4). Driving off a roof is a leap that keeps the speed (§3.7).
+- With two hands (the challenges) the car runs as the hero did (§3.7): automatically, turning with
+  a held side.
 
 ---
 
@@ -562,43 +588,46 @@ sunset, then night on the far side of the planet.
 
 ---
 
-## 10. Character: procedural animation
+## 10. Character: the car with arms
 
-There are no animation clips. The hero's pose is computed every frame from the simulation's state,
-so whatever the physics does, the body follows.
+There are no animation clips. The car's pose is computed every frame from the simulation's state,
+so whatever the physics does, the car follows. (The first hero was a stylised person in a suit and
+scarf; its code is still in `src/character/` but nothing uses it.)
 
-**Model.** A stylised hero, about 1.8 m, built in code from rounded primitives: capsule limbs,
-a sculpted torso, a head with goggles, hands and feet, plus a scarf. Parts are rigid and parented to
-a skeleton of plain transforms (pelvis, two spine joints, neck, head, shoulders, elbows, wrists,
-hips, knees, ankles); joint spheres hide the seams. The look is a vinyl toy, which suits the planet.
-The suit is an original design (coral and teal, with a long scarf), readable against any district.
+**Model.** A chunky cartoon car like a Mini, about 2.6 m long, 1.5 m wide and 1.4 m to the roof,
+built in code from rounded boxes: an orange two-tone body, teal windows, a cream roof slab that
+overhangs a little, orange mirrors, maroon bumpers, sills and arch lips, black tyres with teal-grey
+hubs. The front is a face: the headlights are big cream eyes, the maroon grille an open mouth with
+cream teeth, and a bump on top of it the nose. Black rubber-hose arms in white gloves come out of
+the side windows; each cuff carries its hand's colour (cyan left, magenta right), as the anchor
+markers and the HUD do.
 
-**Pose layers**, blended by state and speed:
+**Pose**, by state:
 
-| State | Body | Arms | Legs |
-| --- | --- | --- | --- |
-| Swinging | long axis along the line, lagging it slightly | line hand grips the line (two-bone IK to a point on it); free arm out for balance | tucked on the upswing, extended at the top, trailing at the bottom: driven by swing angle θ |
-| Double swing / slingshot | centred between the two lines | both hands on lines | together, knees bent, then straight on launch |
-| Zip | stretched toward the anchor | line arm forward, other back | trailing |
-| Falling slow | upright, arms out | flailing (phase noise) | bicycling |
-| Diving | belly down along velocity | arms swept back | straight together |
-| Running | leaning with acceleration | counter-swing to legs | procedural gait: stride length and cadence from speed, foot IK onto the ground |
-| Wall-run | feet on the wall, body perpendicular to it | arms pumping | gait on the wall plane |
-| Landing / roll | crouch absorbs impact by depth; roll is a full tuck rotation | | |
-| Perched | crouched on the edge, one hand down | | |
+| State | The car |
+| --- | --- |
+| Driving | tyres on the road; the wheels spin with the distance and the front ones steer; the body rolls out of turns, squats and dives with the throttle and bobs on its suspension |
+| Drifting | the nose turned into the turn against the travel, rolled further; sparks from the rear wheels (§14) |
+| Hop, landing | the suspension extends, then squashes and bounces by the impact; a hard landing is a barrel roll |
+| Swinging | hangs from its arm, rolled about 78% of the way so that window faces the anchor, nose along the travel; on two arms the roof turns to the anchors |
+| Zip | nose to the anchor, stretched along the travel |
+| Falling, diving | the nose follows the travel; nose down in a dive |
+| Wall-run | drives along the wall, its tyres on it |
+| Perched | sat on the roof edge |
+| Head-on crash | crumples and bounces, the eyes go dizzy |
+| On water | skims across it with spray |
 
-**Anticipation.** The hand that will fire reaches toward its marked anchor a little before the press
-completes; the line leaves from that hand. Releasing at speed throws in a **flip** (forward when
-released rising steeply, a corkscrew when released out of a hard turn), timed to land upright before
-the next line.
+**The arms.** At rest they lean on the doors and flap in the wind with speed, and wave in the air.
+When a line fires, its arm stretches after the line's tip, super long, thinning as it goes (never
+thinner than a few pixels, so it reads at 100 m), and the glove closes into a fist on the anchor.
+Slack it sags and wobbles; taut it is straight. Let go, it snaps back into the window in under half
+a second, overshooting and wobbling. A press that finds nothing is a quick punch out and back. A
+perfect release throws a corkscrew, or a front flip when it sends the car up steeply.
 
-**Secondary motion.** Joints follow their targets through critically damped springs (8–15 Hz), so
-the body overshoots and settles instead of snapping. The head looks along the travel direction,
-then at the next anchor. The scarf is a verlet chain of about ten links blown by the airflow: it is
-the clearest speed indicator on screen.
-
-**The line** is a thin glowing ribbon from the hand to the anchor that shoots out in about 0.1 s,
-sags and wobbles when slack, and pulls straight when taut, with a small splat where it lands.
+**Face and springs.** The pupils look along the travel or at the offered anchor, the eyes blink,
+and the mouth opens wider with speed, boosts and falls; at night the eyes are lit headlights. The
+body follows its targets through springs, stiff on the ground and loose in the air, so it
+overshoots and settles instead of snapping.
 
 ---
 
@@ -753,7 +782,10 @@ Effects, all scaled by the reduce-motion setting:
 - **Trail** behind the hero at flow level 2+.
 - **Release ring**: a brief ring of light on a perfect release.
 - **Wind streaks** and drifting particles that show airflow.
-- **Dust** on landings and wall-runs, **spray** on water.
+- **Dust** on landings and wall-runs, **spray** on water, **dirt** thrown up off grass.
+- **Drift sparks** from the rear wheels, white-gold, then blue, orange and purple as the drift
+  charges (§3.10), with a burst at each new colour, and **tyre smoke** while it slides.
+- **Boost flames** from the exhaust while a mini-turbo lasts, with a burst and a ring as it fires.
 - **Sparks** glow and bob; **rings** are glowing hoops with an arrow to the next one.
 
 Time of day is a setting (Morning, Day, Golden hour, Night); golden hour is the default because the

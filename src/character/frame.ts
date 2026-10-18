@@ -7,7 +7,7 @@
  * fall back to something sensible, so no pose ever sees a degenerate frame.
  */
 import { Vector3 } from 'three';
-import type { FlowLevel, PlayerMode, PlayerSnapshot, RopeSnapshot, TargetSnapshot } from '../contracts/game';
+import type { DriftLevel, FlowLevel, PlayerMode, PlayerSnapshot, RopeSnapshot, TargetSnapshot } from '../contracts/game';
 import type { AnchorKind, SurfaceKind, Vec3 } from '../contracts/world';
 
 export interface RopeFrame {
@@ -60,6 +60,16 @@ export class FrameState {
   flow = 0;
   flowLevel: FlowLevel = 0;
   slingshotCooldown = 0;
+  /** Metres above the ground or sea below. */
+  altitude = 0;
+  supported = false;
+  /** Driving (DESIGN §3.10): throttle 0…1, the front wheels' steer −1…1 (+ left), the slide −1…1. */
+  throttle = 0;
+  steer = 0;
+  drift = 0;
+  driftLevel: DriftLevel = 0;
+  /** Boost left (s). */
+  boost = 0;
 
   // Derived each `set`:
   /** Contact normal, or `up` when there is no contact. */
@@ -107,6 +117,13 @@ export class FrameState {
     this.flow = finite(prev.flow * b + next.flow * a);
     this.flowLevel = next.flowLevel;
     this.slingshotCooldown = finite(next.slingshotCooldown);
+    this.altitude = finite(prev.altitude * b + next.altitude * a);
+    this.supported = next.supported === true;
+    this.throttle = clamp(finite(prev.throttle * b + next.throttle * a), 0, 1);
+    this.steer = clamp(finite(prev.steer * b + next.steer * a), -1, 1);
+    this.drift = clamp(finite(prev.drift * b + next.drift * a), -1, 1);
+    this.driftLevel = next.driftLevel >= 1 && next.driftLevel <= 3 ? next.driftLevel : 0;
+    this.boost = Math.max(0, finite(prev.boost * b + next.boost * a));
     this.derive();
     return this;
   }
@@ -152,6 +169,19 @@ function finite(x: number): number {
   return Number.isFinite(x) ? x : 0;
 }
 
+function clamp(x: number, lo: number, hi: number): number {
+  return x < lo ? lo : x > hi ? hi : x;
+}
+
+/**
+ * A jump the velocity cannot explain (a respawn, a restart): snap instead of springing across it.
+ * Generous enough that a long frame at top speed never trips it.
+ */
+export function isTeleport(now: Vector3, before: Vector3, speed: number, dt: number): boolean {
+  const limit = 3 * speed * Math.max(dt, 1 / 30) + 2;
+  return now.distanceToSquared(before) > limit * limit;
+}
+
 function lenSq(v: Vec3): number {
   return v.x * v.x + v.y * v.y + v.z * v.z;
 }
@@ -183,6 +213,7 @@ function lerpRope(p: RopeSnapshot, n: RopeSnapshot, a: number, out: RopeFrame): 
   out.phase = n.phase;
   out.elastic = n.elastic;
   out.anchor.set(n.anchor.x, n.anchor.y, n.anchor.z);
+  if (!Number.isFinite(out.anchor.x + out.anchor.y + out.anchor.z)) out.anchor.set(0, 0, 0);
   if (p.active && n.active) {
     lerp3(p.tip, n.tip, a, out.tip);
     out.length = finite(p.length + (n.length - p.length) * a);
@@ -206,4 +237,9 @@ function lerpTarget(p: TargetSnapshot, n: TargetSnapshot, a: number, out: Target
     out.point.set(n.point.x, n.point.y, n.point.z);
     out.normal.set(n.normal.x, n.normal.y, n.normal.z);
   }
+  if (!Number.isFinite(out.point.x + out.point.y + out.point.z)) {
+    out.point.set(0, 0, 0);
+    out.valid = false;
+  }
+  if (!Number.isFinite(out.normal.x + out.normal.y + out.normal.z)) out.normal.set(0, 0, 0);
 }

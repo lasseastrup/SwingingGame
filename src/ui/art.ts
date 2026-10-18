@@ -1,6 +1,6 @@
 /**
- * The game's emblem, drawn in SVG: a tiny planet wearing a city, with the hero swinging over it on a
- * line. The app icons are rendered from it (tools/icons/render.mjs) and the UI reuses the planet.
+ * The game's emblem, drawn in SVG: a tiny planet wearing a city, with the car swinging over it from
+ * its long arm. The app icons are rendered from it (tools/icons/render.mjs) and the UI reuses the planet.
  *
  * Self-contained, with no imports, so the icon tool can load this file straight into Node.
  */
@@ -52,7 +52,7 @@ function building(b: Building, windows: boolean): string {
   return s;
 }
 
-/** Where the Needle's spire tip is, for the line. */
+/** Where the Needle's spire tip is, for the arm. */
 function needleTip(): { x: number; y: number } {
   const b = BUILDINGS.find((x) => x.spire)!;
   const a = (b.at * Math.PI) / 180;
@@ -84,30 +84,43 @@ export function planetMarkup(id: string, detail = true): string {
   );
 }
 
-/** Where the hero's hand holds the line. */
-const HAND = { x: 116, y: 150 };
+/** Where the car's arm comes out of its window, and how far the hanging car is tilted (deg). */
+const WINDOW = { x: 104, y: 160 };
+const TILT = -24;
 
 /**
- * The hero mid-swing on a line from the Needle. The figure is drawn hanging straight down a local
- * +y axis from the hand, then turned to lie along the line, as a body on a taut line does.
+ * The car mid-swing from the Needle, in profile, nose to the left: chunky and orange, with a face
+ * (a headlight eye), and its arm stretched super long from the front window up to the spire, where
+ * a white glove holds on. The car is drawn upright round its window, then tilted as it hangs, and the
+ * arm over it.
  */
-function heroMarkup(): string {
+function carMarkup(): string {
   const tip = needleTip();
-  const dx = HAND.x - tip.x;
-  const dy = HAND.y - tip.y;
-  const angle = (Math.atan2(-dx, dy) * 180) / Math.PI;
+  // The arm bows a little, a rubber hose pulled nearly straight.
+  const mx = (WINDOW.x + tip.x) / 2 - 10;
+  const my = (WINDOW.y + tip.y) / 2 + 8;
+  const arm = `M${WINDOW.x} ${WINDOW.y}Q${f(mx)} ${f(my)} ${f(tip.x)} ${f(tip.y)}`;
   return (
-    `<path d="M${f(tip.x)} ${f(tip.y)}L${HAND.x} ${HAND.y}" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>` +
-    `<g transform="translate(${HAND.x} ${HAND.y}) rotate(${f(angle)}) scale(1.15)">` +
-    // Scarf streaming behind, body, the arm up the line, bent legs, head with goggles.
-    `<path d="M4 30c14-4 26 4 38-2 9-4 16-2 24 4-8 2-12 10-22 12-14 3-26-6-40-6z" fill="#19c6b5"/>` +
-    `<path d="M0 0V24" stroke="#ff6b57" stroke-width="10" stroke-linecap="round"/>` +
-    `<path d="M0 36V66" stroke="#ff6b57" stroke-width="24" stroke-linecap="round"/>` +
-    `<path d="M-4 70L-20 88L-8 108M5 72L-2 94L14 108" stroke="#e5513d" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
-    `<circle cx="-2" cy="24" r="14" fill="#ff8a72"/>` +
-    `<path d="M-14 20H6" stroke="#16224f" stroke-width="7" stroke-linecap="round"/>` +
-    `<path d="M-11 20H-4" stroke="#5ff2df" stroke-width="4" stroke-linecap="round"/>` +
-    `</g>`
+    // Drawn with the front side window at the origin, where the arm comes out.
+    `<g transform="translate(${WINDOW.x} ${WINDOW.y}) rotate(${TILT}) scale(1.05) translate(14 6)">` +
+    // Body and cabin, the roof, the windows, bumpers, the eye, the wheels.
+    `<path d="M-46 6H44Q62 6 62 24V34Q62 44 52 44H-54Q-64 44 -64 34V22Q-64 6 -46 6Z" fill="#f7a531" stroke="#0a0f24" stroke-width="3"/>` +
+    `<path d="M-63 30H61V34Q61 43 52 43H-54Q-63 43 -63 34Z" fill="#e8841f"/>` +
+    `<path d="M-38 7L-28 -24H30L42 7Z" fill="#f7a531" stroke="#0a0f24" stroke-width="3" stroke-linejoin="round"/>` +
+    `<path d="M-30 4L-23 -17H-2V4Z" fill="#17a99a"/>` +
+    `<path d="M5 4V-17H26L34 4Z" fill="#17a99a"/>` +
+    `<rect x="-34" y="-33" width="70" height="10" rx="5" fill="#efe7b8" stroke="#0a0f24" stroke-width="3"/>` +
+    `<rect x="-70" y="28" width="16" height="14" rx="6" fill="#8e3b4a"/>` +
+    `<rect x="52" y="28" width="16" height="14" rx="6" fill="#8e3b4a"/>` +
+    `<circle cx="-52" cy="17" r="9" fill="#f6f1c7" stroke="#0a0f24" stroke-width="2.5"/>` +
+    `<circle cx="-55" cy="18" r="4" fill="#0a0f24"/>` +
+    `<circle cx="-34" cy="44" r="15" fill="#1b1622"/><circle cx="-34" cy="44" r="6" fill="#2f6b73"/>` +
+    `<circle cx="34" cy="44" r="15" fill="#1b1622"/><circle cx="34" cy="44" r="6" fill="#2f6b73"/>` +
+    `</g>` +
+    // The arm over the car's side, out of the window and up to the glove on the spire.
+    `<path d="${arm}" fill="none" stroke="#0a0f24" stroke-width="15" stroke-linecap="round"/>` +
+    `<path d="${arm}" fill="none" stroke="#a5425a" stroke-width="9" stroke-linecap="round"/>` +
+    `<circle cx="${f(tip.x)}" cy="${f(tip.y + 3)}" r="11" fill="#ffffff" stroke="#0a0f24" stroke-width="3"/>`
   );
 }
 
@@ -143,7 +156,7 @@ export function appIconSvg(o: IconOptions = {}): string {
     stars +
     `<g transform="translate(${t} ${t + (o.maskable ? 0 : 8)}) scale(${scale})">` +
     planetMarkup('p', !o.small) +
-    heroMarkup() +
+    carMarkup() +
     `</g></svg>`
   );
 }
