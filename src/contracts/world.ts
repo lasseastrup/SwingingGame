@@ -67,6 +67,18 @@ export interface AnchorFeature {
   objectId: number;
 }
 
+/** The street under a point, as `WorldQuery.streetAt` reports it. */
+export interface StreetSample {
+  /** Unit vector along the street at the point, horizontal: the way nearer the `along` asked with. */
+  direction: Vec3;
+  /** How far the point is from the street's centreline (m), positive to the left of `direction`. */
+  offset: number;
+  /** How far the point is from the nearest point of the centreline (m): past a street's end, more than `offset`. */
+  distance: number;
+  /** Half the street's kerb-to-kerb width (m). */
+  halfWidth: number;
+}
+
 /**
  * The world as the simulation sees it. Implemented over a BVH of the static colliders plus
  * analytic surfaces for the city ground and the sea.
@@ -87,6 +99,13 @@ export interface WorldQuery {
 
   /** Anchor features within `radius` of `center`. Writes up to `out.length`, returns the count. */
   anchorFeaturesNear(center: Vec3, radius: number, out: AnchorFeature[]): number;
+
+  /**
+   * The street `p` is in or near (at any height): of the streets close by, the one running nearest
+   * `along` (unit, horizontal), the nearer on a tie. False away from the streets. Optional: a world
+   * without a street plan has none, and the swing's street steering is then off.
+   */
+  streetAt?(p: Vec3, along: Vec3, out: StreetSample): boolean;
 }
 
 export function vec3(x = 0, y = 0, z = 0): Vec3 {
@@ -103,6 +122,10 @@ export function newSphereContact(): SphereContact {
 
 export function newGroundSample(): GroundSample {
   return { radius: 0, normal: vec3(0, 1, 0), water: false, surface: 'ground' };
+}
+
+export function newStreetSample(): StreetSample {
+  return { direction: vec3(), offset: 0, distance: 0, halfWidth: 0 };
 }
 
 export function newAnchorFeature(): AnchorFeature {

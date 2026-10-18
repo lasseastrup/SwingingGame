@@ -61,6 +61,7 @@ export function buildWorldSync(seed: number): SyncWorld {
       seaRadiusMetres: scale.seaRadiusMetres,
       inCity: (dx, dy, dz) => surface.inCity(dx, dy, dz),
     },
+    streets: plan.layout.streets,
   });
   const bvh = lap();
   const spawn = findSpawn(query, plan.layout);

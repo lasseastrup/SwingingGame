@@ -29,6 +29,7 @@ import { beyondOutlineAt } from '../../world/site';
 import { generateCityBuildings } from '../../world/buildings/city';
 import { generateCityPlan } from '../../world/layout/index';
 import { StaticWorldQuery, sphereGround } from '../../world/physics/staticWorld';
+import { StreetIndex } from '../../world/streets';
 import { buildCityRoads, FurnitureView, RoadsView, treeAnchors, treeColliders } from '../../world/roads/index';
 import { generateContent } from '../../world/content/generate';
 import { roofAt } from '../../world/content/sparks';
@@ -65,6 +66,7 @@ export default async function modes(ctx: SandboxContext): Promise<void> {
     anchors: [...buildings.anchors, ...treeAnchors(roads.furniture.trees)],
     ground: sphereGround(GROUND_RADIUS),
     groundSphereRadius: GROUND_RADIUS,
+    streets: new StreetIndex(city.layout.streets),
   });
   const t1 = performance.now();
   const content = generateContent({ seed, layout: city.layout, query });
