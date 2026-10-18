@@ -15,6 +15,33 @@
 // a long task here is a hitch to look into, its length is not what a phone takes. Each long task
 // is split into its waits on the driver (a program's first use waits for its compile and for
 // everything queued before it) and the rest.
+/**
+ * A profile frame's function and place in the source, through the production build's source map
+ * (dist/assets/<file>.map) when there is one; otherwise as the bundle names it.
+ */
+const consumers = new Map();
+async function original(f) {
+  const file = f.url.split('/').pop();
+  const fallback = `${f.functionName || '(anonymous)'} ${file}:${f.lineNumber + 1}`;
+  if (!file?.endsWith('.js')) return fallback;
+  if (!consumers.has(file)) {
+    let c = null;
+    try {
+      const { SourceMapConsumer } = await import('source-map-js');
+      const { readFileSync } = await import('node:fs');
+      c = new SourceMapConsumer(JSON.parse(readFileSync(`dist/assets/${file}.map`, 'utf8')));
+    } catch {
+      c = null;
+    }
+    consumers.set(file, c);
+  }
+  const c = consumers.get(file);
+  if (!c) return fallback;
+  const p = c.originalPositionFor({ line: f.lineNumber + 1, column: f.columnNumber });
+  if (!p.source) return fallback;
+  return `${p.name ?? f.functionName ?? '(anonymous)'} ${p.source.replace(/^(\.\.\/)+/, '')}:${p.line}`;
+}
+
 export async function run(h) {
   const cdp = await h.page.context().newCDPSession(h.page);
   await h.page.addInitScript(() => {
@@ -51,8 +78,11 @@ export async function run(h) {
   await cdp.send('Profiler.enable');
   await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
   await h.page.reload({ waitUntil: 'load' });
-  await h.page.waitForFunction(() => window.__sandbox?.ready === true, null, { timeout: 900000 });
+  // As soon as the shell exists (its hooks are installed in its constructor), so the profile covers the menu's first frames.
+  await h.page.waitForFunction(() => typeof window.__sandbox?.state === 'function', null, { timeout: 900000, polling: 10 });
   await cdp.send('Profiler.start');
+  // The page's clock when the profile began, to place its samples on the page's clock.
+  const pageAtStart = await h.page.evaluate(() => performance.now());
   await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 900000 });
   await h.wait(3000);
   const { profile } = await cdp.send('Profiler.stop');
@@ -70,6 +100,8 @@ export async function run(h) {
       long: window.__load.long,
       gaps: window.__load.gaps,
       waits: window.__load.waits,
+      // When the world began, in the page's clock: its stages are timed from it.
+      worldOrigin: typeof window.__sandbox.app.world?.since === 'function' ? performance.now() - window.__sandbox.app.world.since() : null,
     };
   });
   h.log(`menu at ${Math.round(r.menuAt)} ms, playable at ${Math.round(r.playableAt)} ms (since navigation), DOM ready at ${r.domContentLoaded} ms`);
@@ -81,6 +113,35 @@ export async function run(h) {
   // Each long task's waits on the driver (synchronous WebGL calls inside it).
   const waitIn = ([t, d]) => r.waits.filter(([w]) => w >= t && w < t + d).reduce((s, [, ms]) => s + ms, 0);
   h.log(`of which waiting on the driver: ${Math.round(after.reduce((s, x) => s + waitIn(x), 0))} ms; longest tasks less those waits (ms): ${JSON.stringify(after.map((x) => Math.round(x[1] - waitIn(x))).sort((a, b) => b - a).slice(0, 8))}`);
+  // The tasks with the most of their own work, with when the world's stages ended (same clock).
+  const own = after.map(([t, d]) => [Math.round(t), Math.round(d), Math.round(d - waitIn([t, d]))]).sort((a, b) => b[2] - a[2]);
+  h.log(`long tasks by own work (start, length, own ms): ${JSON.stringify(own.slice(0, 6))}`);
+  // What the three with the most own work ran (self time by function, from the CPU profile).
+  {
+    const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+    const times = [];
+    let at = 0;
+    for (let i = 0; i < profile.samples.length; i++) times.push((at += profile.timeDeltas[i] ?? 0));
+    const t0 = pageAtStart - times[0] / 1000;
+    for (const [start, len] of own.slice(0, 3)) {
+      const self = new Map();
+      for (let i = 0; i < profile.samples.length; i++) {
+        const t = t0 + times[i] / 1000;
+        if (t < start || t > start + len) continue;
+        const f = byId.get(profile.samples[i]).callFrame;
+        const k = await original(f);
+        self.set(k, (self.get(k) ?? 0) + (profile.timeDeltas[i] ?? 0) / 1000);
+      }
+      const top = [...self].sort((a, b) => b[1] - a[1]).slice(0, 6);
+      h.log(`  task at ${start} (${len} ms): ${top.map(([k, v]) => `${k} ${Math.round(v)}`).join(' | ')}`);
+    }
+  }
+  if (r.worldOrigin !== null && r.load) {
+    const marks = Object.entries(r.load)
+      .filter(([k, v]) => k.endsWith('At') && typeof v === 'number')
+      .map(([k, v]) => `${k} ${Math.round(r.worldOrigin + v)}`);
+    h.log(`world stages done at (page clock, ms): ${marks.join(', ')}`);
+  }
   const kinds = new Map();
   for (const [t, ms, n] of r.waits) if (t >= r.menuAt) kinds.set(n, (kinds.get(n) ?? 0) + ms);
   h.log(`driver waits after the menu by call (ms): ${JSON.stringify(Object.fromEntries([...kinds].map(([k, v]) => [k, Math.round(v)])))}`);
