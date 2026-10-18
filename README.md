@@ -26,7 +26,8 @@ Alternate left and right to go straight; hold one side longer to turn toward it.
 ← / A and → / D are the hands, the mouse is one finger, P or Esc pauses.
 
 URL options: `?seed=<n>` another planet, `?quality=auto|low|medium|high`,
-`?tod=morning|day|golden|night`, `?scene=<name>` a sandbox scene (development).
+`?tod=morning|day|golden|night`, `?stats=1` a frame-rate and load-time read-out, `?scene=<name>` a
+sandbox scene (development).
 
 - [`docs/DESIGN.md`](docs/DESIGN.md): the game design (controls, movement, aim assist, world,
   character, audio, UI, technical design).

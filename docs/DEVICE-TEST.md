@@ -20,6 +20,12 @@ everything else on every merge.
 
 ### Frame rate and heat
 
+To see numbers, open <https://lasseastrup.github.io/SwingingGame/?stats=1> in Safari (the Home
+Screen app starts without the option). A read-out under the pause button shows the frame rate, the
+display's refresh rate and worst frame, frame CPU, draw calls and triangles, the graphics tier and
+pixel ratio (and what Auto has changed), and for 10 s after loading, when the menu showed and when
+the game became playable. A screenshot of it is the most useful thing to send back.
+
 - [ ] Free Swing for 10 minutes. Does it stay smooth? Note any stutter and when it happens (diving,
   swinging between towers, on the night side, after a few minutes).
 - [ ] Does the phone get hot? How much battery do 10 minutes take?
@@ -58,6 +64,6 @@ everything else on every merge.
 ## What to send back
 
 - The iPhone model and the iOS version.
-- How smooth it felt on each graphics setting.
+- How smooth it felt on each graphics setting, with a screenshot of the `?stats=1` read-out.
 - The three things that felt worst and the three that felt best.
 - Screenshots of anything broken.
