@@ -39,6 +39,9 @@ uniform float uIntensity;
 uniform float uSurfaceHaze;
 uniform vec3 uSunsetTint; // SWING: see shaders/common.ts sunsetTint()
 uniform float uMieScale; // SWING: the haze's share of uIntensity (1 = upstream)
+// SWING: the step counts as uniforms, at most the defines (a quality tier compiles nothing).
+uniform int uAtmoSteps;
+uniform int uAtmoLightSteps;
 varying vec2 vUv;
 
 vec2 raySphere(vec3 ro, vec3 rd, vec3 c, float r) {
@@ -72,7 +75,7 @@ void main() {
     return;
   }
 
-  float segLen = (t1 - t0) / float(ATMO_STEPS);
+  float segLen = (t1 - t0) / float(uAtmoSteps); // SWING: was ATMO_STEPS
   // SWING: jitter the samples per pixel (interleaved gradient noise): with few steps through a
   // thick atmosphere, the planet's shadow and the density fall-off otherwise show as rings.
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -82,6 +85,7 @@ void main() {
   float odM = 0.0;
   float shadowR = uAtmoInner * 0.99;
   for (int i = 0; i < ATMO_STEPS; i++) {
+    if (i >= uAtmoSteps) break; // SWING
     vec3 p = ro + rd * (t0 + segLen * (float(i) + jitter)); // SWING: was + 0.5
     float h = max(length(p - uPlanetCenter) - uAtmoInner, 0.0);
     float dR = exp(-h / uScaleR) * segLen;
@@ -100,10 +104,11 @@ void main() {
     if (lit <= 0.0) continue;
 
     vec2 tl = raySphere(p, uSunDir, uPlanetCenter, uAtmoOuter);
-    float lseg = max(tl.y, 0.0) / float(ATMO_LIGHT_STEPS);
+    float lseg = max(tl.y, 0.0) / float(uAtmoLightSteps); // SWING: was ATMO_LIGHT_STEPS
     float lR = 0.0;
     float lM = 0.0;
     for (int j = 0; j < ATMO_LIGHT_STEPS; j++) {
+      if (j >= uAtmoLightSteps) break; // SWING
       vec3 q = p + uSunDir * (lseg * (float(j) + 0.5));
       float hq = max(length(q - uPlanetCenter) - uAtmoInner, 0.0);
       lR += exp(-hq / uScaleR);
@@ -135,6 +140,10 @@ void main() {
   gl_FragColor = vec4(scene.rgb * trans + inscatter, 1.0);
 }
 `;
+
+/** SWING: the most atmosphere steps any quality takes (Tiny Planet's High). */
+const MAX_ATMO_STEPS = 16;
+const MAX_ATMO_LIGHT_STEPS = 6;
 
 const FINAL_FRAG = /* glsl */ `
 uniform sampler2D tDiffuse;
@@ -209,11 +218,14 @@ export class PostFX {
         uScaleM: shared.uScaleM,
         uSunsetTint: shared.uSunsetTint,
         uMieScale: { value: 1 },
+        uAtmoSteps: { value: quality.atmoSteps }, // SWING
+        uAtmoLightSteps: { value: quality.atmoLightSteps }, // SWING
         uMieG: { value: 0.76 },
         uIntensity: { value: 4.5 },
         uSurfaceHaze: { value: 0.6 },
       },
-      defines: { ATMO_STEPS: quality.atmoSteps, ATMO_LIGHT_STEPS: quality.atmoLightSteps },
+      // SWING: the most steps any quality takes; the uniforms say how many.
+      defines: { ATMO_STEPS: MAX_ATMO_STEPS, ATMO_LIGHT_STEPS: MAX_ATMO_LIGHT_STEPS },
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: ATMO_FRAG,
       depthTest: false,
@@ -255,9 +267,9 @@ export class PostFX {
   setQuality(q: QualitySettings): void {
     const msaaChanged = q.msaa !== this.quality.msaa;
     this.quality = q;
-    this.atmoMat.defines.ATMO_STEPS = q.atmoSteps;
-    this.atmoMat.defines.ATMO_LIGHT_STEPS = q.atmoLightSteps;
-    this.atmoMat.needsUpdate = true;
+    // SWING: uniforms, not defines: no new program.
+    this.atmoMat.uniforms.uAtmoSteps.value = Math.min(q.atmoSteps, MAX_ATMO_STEPS);
+    this.atmoMat.uniforms.uAtmoLightSteps.value = Math.min(q.atmoLightSteps, MAX_ATMO_LIGHT_STEPS);
     if (msaaChanged) {
       this.sceneRT.depthTexture?.dispose();
       this.sceneRT.dispose();
@@ -273,6 +285,43 @@ export class PostFX {
     const bloomScale = this.quality.level === 'high' ? 0.75 : 0.5;
     this.bloom.setSize(Math.max(1, Math.round(this.width * bloomScale)), Math.max(1, Math.round(this.height * bloomScale)));
     (this.finalMat.uniforms.uResolution.value as THREE.Vector2).set(this.width, this.height);
+  }
+
+  /** SWING: the target the scene is drawn into (the game compiles shaders for it ahead of use). */
+  get sceneTarget(): THREE.WebGLRenderTarget {
+    return this.sceneRT;
+  }
+
+  /**
+   * SWING: compile the full-screen passes ahead of their first use: the atmosphere, the bloom's (off
+   * on the lowest quality: switching up would compile them) and the final pass; returns their
+   * programs, for the game to wait on.
+   */
+  precompile(camera: THREE.Camera): unknown[] {
+    const r = this.renderer;
+    const target = r.getRenderTarget();
+    const program = (m: THREE.Material) => (r.properties.get(m) as { currentProgram?: unknown }).currentProgram;
+    try {
+      r.setRenderTarget(null);
+      r.compile((this.finalQuad as unknown as { _mesh: THREE.Mesh })._mesh, camera);
+      r.setRenderTarget(this.hdrRT);
+      r.compile((this.atmoQuad as unknown as { _mesh: THREE.Mesh })._mesh, camera);
+      const programs = [program(this.finalMat), program(this.atmoMat)];
+      // The bloom's passes too (the same on every tier, but off on the lowest).
+      const b = this.bloom as unknown as { _fsQuad: { material: THREE.Material; _mesh: THREE.Mesh }; materialHighPassFilter: THREE.Material; separableBlurMaterials: THREE.Material[]; compositeMaterial: THREE.Material; blendMaterial?: THREE.Material; copyMaterial?: THREE.Material };
+      const quad = b._fsQuad;
+      const before = quad.material;
+      for (const m of [b.materialHighPassFilter, ...b.separableBlurMaterials, b.compositeMaterial, b.blendMaterial ?? b.copyMaterial]) {
+        if (!m) continue;
+        quad.material = m;
+        r.compile(quad._mesh, camera);
+        programs.push(program(m));
+      }
+      quad.material = before;
+      return programs;
+    } finally {
+      r.setRenderTarget(target);
+    }
   }
 
   setLook(bloomStrength: number, atmosphereIntensity: number, mieScale = 1): void {

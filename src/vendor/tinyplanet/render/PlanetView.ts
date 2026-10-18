@@ -68,6 +68,9 @@ export interface SharedUniforms {
   uShadowBias: THREE.IUniform<THREE.Vector2>;
   uNightLight: THREE.IUniform<THREE.Color>;
   uSunsetTint: THREE.IUniform<THREE.Color>;
+  // SWING: per-tier counts as uniforms (see shaders/common.ts): 0 means the defines' own.
+  uSunSteps: THREE.IUniform<number>;
+  uShadowTaps: THREE.IUniform<number>;
 }
 
 function createSharedUniforms(): SharedUniforms {
@@ -119,6 +122,8 @@ function createSharedUniforms(): SharedUniforms {
     uShadowBias: { value: new THREE.Vector2(0.0004, 0.0004) },
     uNightLight: { value: new THREE.Color(0, 0, 0) },
     uSunsetTint: { value: new THREE.Color(1, 1, 1) },
+    uSunSteps: { value: 0 },
+    uShadowTaps: { value: 0 },
   };
 }
 
@@ -465,6 +470,8 @@ export class PlanetView {
 
   setQuality(quality: QualityDefines): void {
     for (const m of [this.terrainMat, this.oceanMat, this.moonMat, this.cloudMat, this.cirrusMat, this.ringBackMat, this.ringFrontMat, this.propMat, this.puffMat]) {
+      // SWING: defines that do not change keep the material's program as it is (no re-evaluation).
+      if (Object.entries(quality).every(([k, v]) => m.defines[k] === v)) continue;
       Object.assign(m.defines, quality);
       m.needsUpdate = true;
     }
@@ -476,6 +483,7 @@ export class PlanetView {
     // SWING: the game picks the map size (and a near cascade) with setShadowOptions().
     const opts = this.shadowOptions;
     const size = quality.SUN_SHADOWS > 0 ? (opts ? opts.mapSize : 2048) : 0;
+    const map = this.sunShadow?.texture; // SWING
     if (size === 0) {
       this.sunShadow?.dispose();
       this.sunShadow = null;
@@ -498,7 +506,8 @@ export class PlanetView {
     // the draw fails); without a cascade, bind the planet map, which is then never sampled.
     this.uniforms.uShadowMapNear.value = this.nearShadow ? this.nearShadow.texture : this.uniforms.uShadowMap.value;
     this.uniforms.uShadowNearOn.value = 0;
-    this.shadowsDirty = true;
+    // SWING: a static map is redrawn only when it is new or a new size (a quality change keeps it).
+    if (!this.shadowOptions?.staticMap || this.sunShadow?.texture !== map) this.shadowsDirty = true;
     // With real shadows the contact discs only darken where props meet the ground.
     this.shadowMat.uniforms.uOffset.value = size ? 0 : 0.35;
     this.shadowMat.uniforms.uStrength.value = size ? 0.4 : 0.75;
@@ -522,6 +531,7 @@ export class PlanetView {
       let radius = peak + (p.trees + p.rocks + p.houses > 0.001 ? propScale(p.size) * 1.9 : 0);
       if (this.puffs?.visible) radius = Math.max(radius, u.uCloudRadius.value + 0.05);
       radius = Math.max(radius, this.casterRadius); // SWING: the game's tallest buildings
+      this.beforeShadowMap?.(); // SWING
       sh.render(renderer, scene, u.uPlanetCenter.value, u.uSunDir.value, radius + 0.02);
       u.uShadowMatrix.value.copy(sh.matrix);
       u.uShadowTexel.value.set(1 / sh.mapSize, sh.texelWorld);
@@ -532,11 +542,16 @@ export class PlanetView {
     const o = this.shadowOptions;
     if (near && o && this.nearFocus) {
       near.renderFocused(renderer, scene, this.nearFocus, u.uSunDir.value, o.nearHalfSize, o.nearReach);
+      u.uShadowMapNear.value = near.texture; // SWING
       u.uShadowMatrixNear.value.copy(near.matrix);
       u.uShadowTexelNear.value.set(1 / near.mapSize, near.texelWorld);
       u.uShadowBias.value.y = o.nearBias / near.depthRange;
       u.uShadowNearOn.value = 1;
     } else {
+      // SWING: a cascade not drawn since it was made (a new size, from the menu) has no texture on
+      // the GPU, and a shadow sampler bound to none fails every draw that declares it: bind the
+      // planet map, drawn above, which is never sampled while the cascade is off.
+      u.uShadowMapNear.value = u.uShadowMap.value;
       u.uShadowNearOn.value = 0;
     }
   }
@@ -595,6 +610,24 @@ export class PlanetView {
 
   /** SWING: planet-wide map draws so far (to check it is static). */
   shadowRenders = 0;
+  /** SWING: runs right before the planet-wide shadow map is drawn (every prop must be in it). */
+  beforeShadowMap: (() => void) | null = null;
+
+  /** SWING: the prop meshes and their contact discs by "kind:variant", and the props' material, for the game's culling. */
+  get propMeshByKey(): ReadonlyMap<string, THREE.InstancedMesh> {
+    return this.propMeshes;
+  }
+  get propDiscByKey(): ReadonlyMap<string, THREE.InstancedMesh> {
+    return this.shadowMeshes;
+  }
+  get propMaterial(): THREE.ShaderMaterial {
+    return this.propMat;
+  }
+  /** SWING: the shadow maps' caster material (the same for both maps), or null without sun shadows. */
+  get shadowCasterMaterial(): THREE.Material | null {
+    return this.sunShadow?.casterMaterial ?? null;
+  }
+
   /** SWING: radius (world units) that holds every caster besides the planet's own (the city). */
   casterRadius = 0;
 

@@ -11,6 +11,12 @@
  * Lessons measured on iPhones (BuildingInterior) that the tiers follow: no `discard` in opaque
  * shaders, closed meshes with back faces culled, diffuse-only lighting (the planet lighting has no
  * specular term at all), fewer shadow taps on Low, and a pixel-ratio cap well under the screen's.
+ *
+ * Every tier compiles the same shader programs: what differs per tier inside a shader (the sun's
+ * transmittance steps, the shadow filter's taps, the atmosphere's steps) is a uniform, and the
+ * defines are the most any tier uses. Switching tiers (in Settings, or Auto dropping one) then
+ * changes uniforms, render-target sizes and the shadow maps, and compiles nothing: a recompile of
+ * every program of the city and the planet takes seconds in software and is a long hitch on a phone.
  */
 import type { QualityLevel } from '../contracts/game';
 import type { QualitySettings } from '../vendor/tinyplanet/render/quality';
@@ -31,12 +37,25 @@ export interface GameQuality {
   cascadeSize: number;
   /** Half the cascade's width across the sun, in metres. */
   cascadeHalfExtent: number;
+  /** Steps of the sun's transmittance through the air, per fragment (at most `defines.SUN_STEPS`). */
+  sunSteps: number;
+  /** Shadow filter taps: 4 (2×2) or 16 (4×4). */
+  shadowTaps: 4 | 16;
+  /**
+   * Countryside props closer than this (m) are drawn in full, farther ones as their far model
+   * (world/planet/propLod.ts): where a 10 m tree is about 26 pixels tall at the tier's pixel ratio.
+   */
+  propNear: number;
 }
 
-/** Defines the planet's shaders and the lit material read (see vendor render/shaders/common.ts). */
-function defines(sunSteps: number, cloudOctaves: number, shadowTaps: number): QualitySettings['defines'] {
-  // Clouds are puffs in the game: no layer-cloud shadows to march.
-  return { SUN_STEPS: sunSteps, CLOUD_OCTAVES: cloudOctaves, SHADOW_OCTAVES: 2, CLOUD_SHADOWS: 0, SUN_SHADOWS: 1, SHADOW_TAPS: shadowTaps };
+/**
+ * Defines the planet's shaders and the lit material read (see vendor render/shaders/common.ts): the
+ * same on every tier, the most any tier uses (the counts per tier are uniforms). Clouds are puffs in
+ * the game: no layer-cloud shadows to march; CLOUD_OCTAVES then only adds the ocean's finest
+ * ripples, left out.
+ */
+function defines(): QualitySettings['defines'] {
+  return { SUN_STEPS: 6, CLOUD_OCTAVES: 4, SHADOW_OCTAVES: 2, CLOUD_SHADOWS: 0, SUN_SHADOWS: 1, SHADOW_TAPS: 16 };
 }
 
 /** The settings of one tier. */
@@ -45,35 +64,44 @@ export function gameQuality(tier: QualityTier): GameQuality {
     case 'low':
       return {
         tier,
-        planet: { level: 'low', maxPixelRatio: 1, msaa: 0, atmoSteps: 6, atmoLightSteps: 2, maxFrequency: 120, maxProps: 0, defines: defines(3, 3, 4) },
+        planet: { level: 'low', maxPixelRatio: 1, msaa: 0, atmoSteps: 6, atmoLightSteps: 2, maxFrequency: 120, maxProps: 0, defines: defines() },
         maxPixelRatio: 1,
         minPixelRatio: 0.6,
         bloom: false,
         shadowMapSize: 1024,
         cascadeSize: 512,
         cascadeHalfExtent: 96,
+        sunSteps: 3,
+        shadowTaps: 4,
+        propNear: 150,
       };
     case 'medium':
       return {
         tier,
-        planet: { level: 'medium', maxPixelRatio: 1.5, msaa: 2, atmoSteps: 10, atmoLightSteps: 3, maxFrequency: 120, maxProps: 0, defines: defines(4, 4, 16) },
+        planet: { level: 'medium', maxPixelRatio: 1.5, msaa: 2, atmoSteps: 10, atmoLightSteps: 3, maxFrequency: 120, maxProps: 0, defines: defines() },
         maxPixelRatio: 1.5,
         minPixelRatio: 0.75,
         bloom: true,
         shadowMapSize: 2048,
         cascadeSize: 1024,
         cascadeHalfExtent: 128,
+        sunSteps: 4,
+        shadowTaps: 16,
+        propNear: 220,
       };
     default:
       return {
         tier: 'high',
-        planet: { level: 'high', maxPixelRatio: 2, msaa: 4, atmoSteps: 14, atmoLightSteps: 5, maxFrequency: 120, maxProps: 0, defines: defines(6, 5, 16) },
+        planet: { level: 'high', maxPixelRatio: 2, msaa: 4, atmoSteps: 14, atmoLightSteps: 5, maxFrequency: 120, maxProps: 0, defines: defines() },
         maxPixelRatio: 2,
         minPixelRatio: 1,
         bloom: true,
         shadowMapSize: 2048,
         cascadeSize: 2048,
         cascadeHalfExtent: 128,
+        sunSteps: 6,
+        shadowTaps: 16,
+        propNear: 300,
       };
   }
 }

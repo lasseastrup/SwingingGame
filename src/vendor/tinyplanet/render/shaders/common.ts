@@ -76,6 +76,10 @@ vec2 raySphere(vec3 ro, vec3 rd, vec3 c, float r) {
   return vec2(-b - h, -b + h);
 }
 
+// SWING: the step count is a uniform (at most SUN_STEPS; 0 means SUN_STEPS), so a quality tier that
+// takes fewer steps uses the same program: switching tiers compiles nothing.
+uniform int uSunSteps;
+
 // Sunlight colour filter after travelling through the atmosphere to point p.
 vec3 sunTransmittance(vec3 p) {
   if (uAtmoOn < 0.5) return vec3(1.0);
@@ -83,10 +87,12 @@ vec3 sunTransmittance(vec3 p) {
   float t0 = max(t.x, 0.0);
   float t1 = t.y;
   if (t1 <= t0) return vec3(1.0);
-  float stepLen = (t1 - t0) / float(SUN_STEPS);
+  int steps = uSunSteps > 0 ? min(uSunSteps, SUN_STEPS) : SUN_STEPS; // SWING
+  float stepLen = (t1 - t0) / float(steps);
   float odR = 0.0;
   float odM = 0.0;
   for (int i = 0; i < SUN_STEPS; i++) {
+    if (i >= steps) break; // SWING
     vec3 s = p + uSunDir * (t0 + stepLen * (float(i) + 0.5));
     float h = max(length(s - uPlanetCenter) - uAtmoInner, 0.0);
     odR += exp(-h / uScaleR);
@@ -110,7 +116,9 @@ uniform vec2 uShadowTexelNear;
 uniform float uShadowNearOn;
 uniform vec2 uShadowBias;
 
-// SWING: percentage-closer filter, 4×4 bilinear comparisons (2×2 when SHADOW_TAPS is 4).
+// SWING: percentage-closer filter, 4×4 bilinear comparisons (2×2 when SHADOW_TAPS is 4, or when the
+// uniform uShadowTaps is: a quality tier's choice that needs no other program).
+uniform int uShadowTaps;
 float shadowPCF(sampler2DShadow map, vec3 c, float o) {
 #if defined(SHADOW_TAPS) && SHADOW_TAPS == 4
   float s = 0.0;
@@ -119,6 +127,13 @@ float shadowPCF(sampler2DShadow map, vec3 c, float o) {
   }
   return s / 4.0;
 #else
+  if (uShadowTaps == 4) {
+    float q = 0.0;
+    for (int i = 0; i < 2; i++) {
+      for (int j = 0; j < 2; j++) q += texture(map, vec3(c.xy + (vec2(float(i), float(j)) - 0.5) * o, c.z));
+    }
+    return q / 4.0;
+  }
   // 4×4 bilinear comparisons: a soft edge that stays steady while the planet turns.
   float s = 0.0;
   for (int i = 0; i < 4; i++) {

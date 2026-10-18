@@ -690,6 +690,106 @@ export function propGeometry(kind: PropKind, variant: number): THREE.BufferGeome
   }
 }
 
+/**
+ * SWING: a far level of detail of a prop for the game's distant countryside: the model's silhouette
+ * from the same builder in a fifth to a tenth of the triangles (each conifer tier one five-sided
+ * cone, a crown one low blob, a three-sided trunk), with the same parts, ambient occlusion and
+ * sway, so colours, light and wind match where the game swaps one for the other. Null where the
+ * full model is cheap or rare enough to draw at any distance (rocks, houses, the tower).
+ */
+export function propGeometryFar(kind: PropKind, variant: number): THREE.BufferGeometry | null {
+  const v = Math.max(0, Math.min(PROP_VARIANTS[kind] - 1, variant));
+  const b = new Builder(1101 + v);
+  const trunk = (top: number, r0: number, r1: number) => {
+    b.ao = heightAO(0, 0.3, 0.6);
+    b.sway = trunkSway(top);
+    b.frustum([0, 0, 0], [0, top, 0], r0, r1, 3, PART.trunk, 0, false);
+  };
+  /** A conifer tier as a plain cone, shaded like the starred one (rim 0.66, apex 1). */
+  const cone = (y: number, r: number, h: number, phase: number) => {
+    const n = 5;
+    const apex: V3 = [0, y + h, 0];
+    const rim: V3[] = Array.from({ length: n }, (_, i) => {
+      const a = phase + (i / n) * Math.PI * 2;
+      return [Math.cos(a) * r * 0.9, y - 0.01, Math.sin(a) * r * 0.9];
+    });
+    for (let i = 0; i < n; i++) b.tri(rim[(i + 1) % n], rim[i], apex, PART.tint, false, [0.66, 0.66, 1]);
+  };
+  switch (kind) {
+    case 'conifer': {
+      const tall = v === 1;
+      trunk(tall ? 0.48 : 0.3, 0.07, 0.05);
+      b.sway = crownSway(0.1, 1.15);
+      const tiers: Array<[number, number, number]> = tall
+        ? [
+            [0.36, 0.42, 0.31],
+            [0.57, 0.38, 0.24],
+            [0.77, 0.36, 0.16],
+          ]
+        : [
+            [0.13, 0.44, 0.46],
+            [0.33, 0.4, 0.38],
+            [0.53, 0.37, 0.29],
+            [0.73, 0.35, 0.19],
+          ];
+      tiers.forEach(([y, h, r], i) => cone(y, r, h, i * 0.55));
+      break;
+    }
+    case 'broadleaf': {
+      const crown: Array<[V3, number, V3, number]> = [
+        [[0, 0.7, 0], 0.4, [1, 0.82, 1], 0.46],
+        [[0.02, 0.78, 0.01], 0.24, [1, 1.5, 1], 0.6],
+        [[0, 0.49, 0], 0.37, [1.15, 0.65, 1.15], 0.3],
+      ];
+      const [c, r, s, top] = crown[v];
+      trunk(top, 0.08, 0.055);
+      b.ao = heightAO(c[1] - r * s[1], c[1] + r * s[1], 0.45);
+      b.sway = crownSway(c[1] - r * s[1], c[1] + r * s[1]);
+      b.blob(c, r, s, 0.1, 1 + v, PART.tint);
+      break;
+    }
+    case 'jungle': {
+      trunk(v === 0 ? 0.66 : 0.88, 0.066, 0.045);
+      b.ao = heightAO(0.55, 1.0, 0.42);
+      b.sway = crownSway(0.5, 1.0);
+      if (v === 0) b.blob([0, 0.8, 0], 0.45, [1, 0.42, 1], 0.12, 11, PART.tint);
+      else b.blob([0.05, 0.9, 0], 0.42, [1, 0.4, 1], 0.12, 15, PART.tint);
+      break;
+    }
+    case 'palm': {
+      const lean = v === 0 ? 0.22 : -0.16;
+      const height = v === 0 ? 0.92 : 1.02;
+      const pt = (t: number): V3 => [lean * t * t, height * t, lean * 0.3 * t * t];
+      b.ao = heightAO(0, 0.4, 0.65);
+      b.sway = (p) => 0.35 * (Math.max(0, p[1]) / height) ** 2;
+      for (let k = 0; k < 3; k++) b.frustum(pt(k / 3), pt((k + 1) / 3), 0.06 - 0.007 * k, 0.053 - 0.007 * k, 3, PART.trunk, 0, false);
+      const top = pt(1);
+      b.ao = () => 0.8;
+      b.sway = () => 0.6;
+      b.blob(add(top, [0, -0.08, 0]), 0.46, [1, 0.28, 1], 0.1, 20, PART.tint);
+      break;
+    }
+    case 'cactus': {
+      b.facet = 0.04;
+      b.ao = heightAO(0, 0.3, 0.6);
+      if (v === 0) {
+        b.frustum([0, 0, 0], [0, 0.78, 0], 0.13, 0.12, 5, PART.tint, 0, false);
+        b.frustum([0, 0.78, 0], [0, 0.9, 0], 0.12, 0.05, 5, PART.tint);
+      } else b.blob([0, 0.22, 0], 0.26, [1, 0.95, 1], 0.06, 30, PART.tint);
+      break;
+    }
+    case 'bush': {
+      b.ao = heightAO(0, 0.38, 0.45);
+      b.sway = (p) => 0.25 * smooth(0, 0.4, p[1]);
+      b.blob([0, 0.19, 0], 0.32, [1.15, 0.75, 1.15], 0.12, 40 + v, PART.tint);
+      break;
+    }
+    default:
+      return null;
+  }
+  return b.build();
+}
+
 /** Footprint ellipse of each model variant for its contact shadow: x radius, z radius, z centre, ground height. */
 const SHADOW_SHAPE: Record<PropKind, ReadonlyArray<readonly [number, number, number, number]>> = {
   conifer: [

@@ -55,9 +55,17 @@ Rules:
     on the new `CASCADE_LAYER` (terrain, puffs, the game's meshes; props via
     `setPropsInCascade()`). `sunShadowMap()` uses the cascade where it covers the receiver and fades
     to the planet map over its outer tenth; depth biases are per map (`uShadowBias`), and
-    `SHADOW_TAPS` 4 gives a 2×2 filter instead of 4×4. Without a cascade the planet map is bound to
-    its sampler (three's empty shadow texture is never uploaded and the draw fails).
+    `SHADOW_TAPS` 4 gives a 2×2 filter instead of 4×4. Without a cascade, or on a frame it is not
+    drawn, the planet map is bound to its sampler: three's empty shadow texture is never uploaded,
+    nor is a new cascade's before its first draw (the menu, after a tier change), and every draw
+    that declares the sampler then fails.
     `casterRadius` widens the planet map for the city's towers.
+  - **Quality as uniforms** (`render/shaders/common.ts`, `render/PostFX.ts`, `render/PlanetView.ts`).
+    The sun's transmittance steps (`uSunSteps`, at most `SUN_STEPS`, 0 for `SUN_STEPS`), the shadow
+    filter's taps (`uShadowTaps` 4: 2×2 in the 4×4 build) and the atmosphere pass's steps
+    (`uAtmoSteps`, `uAtmoLightSteps`, at most 16 and 6) are uniforms that the loops break at, so
+    every quality compiles the same programs and a quality change compiles nothing (upstream
+    recompiles every planet program with new defines). `PostFX.setQuality()` sets its two.
   - **Ground-level rendering.** Terrain material gets a polygon offset, so ground-level geometry
     5 cm above the flattened terrain never z-fights with it. `SpaceBackground.follow(camera,
     brightness)` keeps the stars and the sun billboard round the camera and inside its far plane
@@ -75,12 +83,29 @@ Rules:
     (sunTransmittance, and the haze's glow in the atmosphere pass); white leaves both as upstream.
   - `PlanetView.update()` no longer forces a matrix update of the whole subtree, so a static scene
     graph under the planet (the game's city, matrixAutoUpdate off) is not recomputed every frame.
+  - **No garbage in the ground lookup** (`planet/props.ts`). `TriangleLocator.locate` picks the
+    direction's components without building an array per call (the game's ground lookup runs it
+    every simulation step outside the belt); the same arithmetic on the same numbers.
   - **Fewer triangles** (`render/PlanetView.ts`). The ocean gets its own index with only the
     triangles that reach down to the sea (it redrew the whole terrain mesh and discarded most of it;
     on the game's planet that is mostly land and city). `setPropsVisible()` hides the props for a
     draw (the game skips them while the countryside is below the horizon), and
     `setTerrainInCascade()` keeps the terrain out of the near cascade when its hills are too far
     to shadow it.
+  - **Compiling ahead; quality changes keep what they can** (`render/PostFX.ts`,
+    `render/PlanetView.ts`). `PostFX.sceneTarget`, and `PostFX.precompile(camera)` compiles the
+    full-screen passes (the atmosphere, the bloom's, off on the lowest quality, and the final pass)
+    ahead of their first use and returns their programs, and `SunShadow.casterMaterial` (through
+    `PlanetView.shadowCasterMaterial`) is the depth-only material both shadow maps draw casters with:
+    the game compiles every program before its first draw. `PlanetView.setQuality()` leaves a
+    material whose defines do not change as it is, and redraws a static planet map only when it is
+    new or a new size.
+  - **Props by distance** (`render/propGeometry.ts`, `render/PlanetView.ts`). `propGeometryFar(kind,
+    variant)`: a far level of detail from the same builder (each conifer tier a five-sided cone, a
+    crown one low blob, a three-sided trunk; same parts, ambient occlusion and sway), null for
+    rocks, houses and the tower. `PlanetView.propMeshByKey`, `propDiscByKey` and `propMaterial`
+    give the game's culling (world/planet/propLod.ts) the prop meshes, and `beforeShadowMap` runs
+    right before the planet-wide shadow map is drawn, so every prop can be put back for it.
 
 ## `src/vendor/roads`
 
@@ -109,6 +134,8 @@ Rules:
   - `model/Profile.ts`: `WALK_SLOPE` 0.015 → 0 (level footways). The kerb top and the footway
     then lie in one plane and the sweep paves them as one strip, which removes one thin strip per
     side of every road from what has to be subdivided (about 55k triangles over the city).
+  - `mesh/sweep.ts`: `MAX_STATION_RUN` is a `let`, with `setMaxStationRun(m)` (returns the old
+    value): the game's far build of its roads (world/roads/far.ts) runs longer stations.
   - `graph/corners.ts`: new `KERB_SEGMENTS` = 6, used by `cornerSegments` as the ceiling for kerb
     arcs instead of `CORNER_SEGMENTS` (12). Low-poly kerb corners, about 1.3 m a segment at the
     city's 5 m radius; it halves every junction's corner triangles. Lane turn paths still use

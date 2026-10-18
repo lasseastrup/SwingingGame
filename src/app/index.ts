@@ -4,7 +4,9 @@
  * the shell (`GameApp.ts`).
  *
  * URL parameters for development and the harness (session only, never saved): `seed=<n>` the
- * planet, `quality=auto|low|medium|high`, `tod=morning|day|golden|night`.
+ * planet, `quality=auto|low|medium|high`, `tod=morning|day|golden|night`, and `stats=1` for a
+ * read-out of the frame rate, frame CPU, draws, triangles, tier and load times (statsOverlay.ts),
+ * for testing on a phone.
  */
 import type { QualityLevel, Settings, TimeOfDay } from '../contracts/game';
 import { createAudioSystem } from '../audio';
@@ -54,6 +56,8 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
     createSim: (world, settings) => new SimAdapter(world.query, world.spawn, settings),
   });
   if (import.meta.env.PROD) void registerServiceWorker((apply) => app.ui.offerUpdate(apply));
+  // Loaded only when asked for: without the option the read-out costs nothing at all.
+  if (params.get('stats') === '1') void import('./statsOverlay').then((m) => m.startStatsOverlay(app, container));
   await app.start();
   return app;
 }

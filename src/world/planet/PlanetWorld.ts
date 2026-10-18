@@ -43,9 +43,10 @@
  *   the drawing buffer's size, and a 'tierDown' answer means `setQuality(gameQuality(lower))`.
  *
  * Meshes in `gameGroup` cast sun shadows (planet map and near cascade) unless they are transparent
- * or have `userData.castShadow === false`; they are picked up when added directly to `gameGroup`
- * and on `invalidateShadows()`. Lit materials (render/litMaterial.ts) take the planet's lighting
- * once `build()` has installed it.
+ * or have `userData.castShadow === false` (`'map'` or `'cascade'`: into that one alone); they are
+ * picked up when added directly to `gameGroup` and on `invalidateShadows()`. Lit materials
+ * (render/litMaterial.ts) take the planet's lighting once `build()` has installed it.
+ * `precompile()` compiles shader programs ahead of their first draw.
  */
 import * as THREE from 'three';
 import type { TimeOfDay } from '../../contracts/game';
@@ -57,15 +58,16 @@ import { gameQuality, type GameQuality } from '../../render/quality';
 import { effectiveHeightScale, type PlanetParams } from '../../vendor/tinyplanet/planet/params';
 import { createHeightField, type HeightAt } from '../../vendor/tinyplanet/planet/heightField';
 import type { MeshData } from '../../vendor/tinyplanet/planet/generator';
-import type { GenResponse } from '../../vendor/tinyplanet/planet/protocol';
 import { adoptLocator } from '../../vendor/tinyplanet/planet/props';
 import { PlanetView } from '../../vendor/tinyplanet/render/PlanetView';
 import { PostFX } from '../../vendor/tinyplanet/render/PostFX';
 import { SpaceBackground } from '../../vendor/tinyplanet/render/SpaceBackground';
 import { CASCADE_LAYER, SHADOW_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
 import { terrainCollider, treeAnchors } from './colliders';
-import { DEFAULT_PLANET_SEED, PROP_EXCLUSION_LATITUDE, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
-import { generatePlanet, planetRequest } from './generate';
+import { DEFAULT_PLANET_SEED, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
+import { generatePlanet, planetRequest, type PlanetResponse } from './generate';
+import { PatchedMesh } from './patchedMesh';
+import { PropLod } from './propLod';
 import { PlanetSurface } from './surface';
 
 export { SHADOW_LAYER, CASCADE_LAYER };
@@ -157,6 +159,11 @@ export interface PlanetStats {
   shadowMs: number;
   /** Planet-wide shadow map draws so far. */
   shadowMapDraws: number;
+  /** Draw calls and triangles of the last main pass (the scene into PostFX's target: what is on screen). */
+  mainCalls: number;
+  mainTriangles: number;
+  /** Worker time spent cutting the terrain and the sea into render patches (ms). */
+  patchMs: number;
 }
 
 export class PlanetWorld {
@@ -183,9 +190,21 @@ export class PlanetWorld {
     anchors: 0,
     shadowMs: 0,
     shadowMapDraws: 0,
+    mainCalls: 0,
+    mainTriangles: 0,
+    patchMs: 0,
   };
+  /** The terrain and the sea drawn patch by patch (null until built, or without patches). */
+  terrainPatches: PatchedMesh | null = null;
+  oceanPatches: PatchedMesh | null = null;
+  /** The countryside's props by distance (null until built). */
+  propLod: PropLod | null = null;
+  private readonly eye = new THREE.Vector3();
 
   private quality: GameQuality;
+  /** The camera of the frame being rendered, and the renderer's counters when its main pass began. */
+  private mainCamera: THREE.Camera | null = null;
+  private mainStart = { calls: 0, triangles: 0 };
   private post: PostFX | null = null;
   private renderer: THREE.WebGLRenderer | null = null;
   private heightField: HeightAt | null = null;
@@ -198,14 +217,14 @@ export class PlanetWorld {
   private readonly drawSize = new THREE.Vector2();
   private propsInCascade = false;
   private terrainInCascade = true;
-  /** Highest prop top (world units), and the latitude where props begin: for horizon culling. */
-  private propTop = 0;
   private castersDirty = true;
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
   private exposure = 1;
   readonly look: PlanetLook;
   private readonly bounce = { value: 0 };
+  /** The uniforms lit materials take (one object for the planet's life: their programs are cached by it). */
+  private readonly lightingUniforms: Record<string, THREE.IUniform>;
 
   constructor(quality: GameQuality = gameQuality('medium'), look: Partial<PlanetLook> = {}) {
     this.quality = quality;
@@ -222,6 +241,8 @@ export class PlanetWorld {
     this.view.uniforms.uNightLight.value.setRGB(...this.look.nightLight);
     this.view.uniforms.uSunsetTint.value.setRGB(...this.look.sunsetTint);
     this.bounce.value = this.look.bounce;
+    this.lightingUniforms = { ...this.view.uniforms, uBounce: this.bounce };
+    this.applyCounts();
     this.scene.add(this.view.root);
     this.space = new SpaceBackground(this.view.uniforms.uTime);
     this.scene.add(this.space.group);
@@ -229,6 +250,33 @@ export class PlanetWorld {
     this.view.spin.add(this.gameGroup);
     this.gameGroup.addEventListener('childadded', () => void (this.castersDirty = true));
     this.applyShadowOptions();
+    // The main pass's own draws and triangles (the shadow passes render this scene too, with their
+    // own cameras): two counter reads a frame, for the harness and the ?stats=1 overlay.
+    this.scene.onBeforeRender = (renderer, _scene, camera) => {
+      if (camera !== this.mainCamera) {
+        // A shadow pass: the near cascade draws the terrain patches in its own box, the
+        // planet-wide map (drawn once per sun position) all of them.
+        const cascade = camera.layers.isEnabled(CASCADE_LAYER) && !camera.layers.isEnabled(SHADOW_LAYER);
+        if (cascade) this.terrainPatches?.cull(camera, null);
+        else this.terrainPatches?.all();
+        return;
+      }
+      // The main view: patches in the frustum and above the horizon of the sea's sphere (nothing
+      // that can hide a patch lies below it but water, which is drawn and hides what is under it).
+      const horizon = this.scale.seaRadius - 0.5 / this.metresPerUnit;
+      this.terrainPatches?.cull(camera, horizon);
+      this.oceanPatches?.cull(camera, horizon);
+      this.propLod?.update(this.eye.setFromMatrixPosition(camera.matrixWorld), horizon);
+      this.mainStart.calls = renderer.info.render.calls;
+      this.mainStart.triangles = renderer.info.render.triangles;
+    };
+    this.scene.onAfterRender = (renderer, _scene, camera) => {
+      if (camera !== this.mainCamera) return;
+      const info = renderer.info;
+      // With autoReset on, three zeroes the counters after onBeforeRender: they hold this pass alone.
+      this.stats.mainCalls = info.render.calls - (info.autoReset ? 0 : this.mainStart.calls);
+      this.stats.mainTriangles = info.render.triangles - (info.autoReset ? 0 : this.mainStart.triangles);
+    };
   }
 
   /** Generate the planet for a seed; resolves when it can be drawn and queried. */
@@ -241,7 +289,7 @@ export class PlanetWorld {
   }
 
   /** Use a generated response (from build(), or generatePlanetSync() in tests and tools). */
-  install(p: PlanetParams, res: GenResponse): void {
+  install(p: PlanetParams, res: PlanetResponse): void {
     if (!res.terrain) throw new Error('PlanetWorld: no terrain in the response');
     const t1 = performance.now();
     this.params = p;
@@ -258,6 +306,16 @@ export class PlanetWorld {
     if (res.moons) view.setMoons(res.moons, false);
     if (res.props) view.setProps(res.props);
     view.setSunDirection(this.sun);
+    // Draw the terrain and the sea patch by patch (the view has just made their geometries; the
+    // sea's has its own index once the sea level is applied).
+    this.terrainPatches = res.patches ? new PatchedMesh(view.terrain, res.patches.terrain) : null;
+    this.oceanPatches = res.patches?.ocean && view.ocean.geometry !== view.terrain.geometry ? new PatchedMesh(view.ocean, res.patches.ocean, 3000, 6) : null;
+    this.stats.patchMs = res.patches?.ms ?? 0;
+    // Props near the camera in full, the rest as their far models or not at all (behind the
+    // horizon); all of them in full for the planet-wide shadow map.
+    this.propLod?.dispose();
+    this.propLod = res.props ? new PropLod(view, this.quality.propNear / this.metresPerUnit) : null;
+    view.beforeShadowMap = () => this.propLod?.showAll();
     this.space.setSun(this.sun, new THREE.Color(1, 0.95, 0.88), p.sunIntensity);
 
     // The worker built the surface lookup for the props already: adopt it rather than rebuild it.
@@ -269,13 +327,6 @@ export class PlanetWorld {
     this.colliders = [terrainCollider(this.mesh, this.scale)];
     this.anchors = res.props ? treeAnchors(res.props.sets, this.scale) : [];
     this.stats.props = res.props ? res.props.sets.reduce((n, s) => n + s.count, 0) : 0;
-    this.propTop = 0;
-    for (const set of res.props?.sets ?? []) {
-      for (let i = 0; i < set.count; i++) {
-        const r = Math.hypot(set.positions[i * 3], set.positions[i * 3 + 1], set.positions[i * 3 + 2]) + set.scales[i] * 2;
-        if (r > this.propTop) this.propTop = r;
-      }
-    }
     this.stats.colliderTriangles = this.colliders[0].index!.count / 3;
     this.stats.anchors = this.anchors.length;
 
@@ -336,7 +387,7 @@ export class PlanetWorld {
 
   /** −1 (deep night) … 0 (sunrise, sunset) … 1 (the sun 30° or more up), at a point. */
   daylightAt(p: Vec3): number {
-    const r = Math.hypot(p.x, p.y, p.z) || 1;
+    const r = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1;
     const s = (p.x * this.sun.x + p.y * this.sun.y + p.z * this.sun.z) / r;
     return Math.max(-1, Math.min(1, 2 * s));
   }
@@ -358,7 +409,8 @@ export class PlanetWorld {
     camera.up.set(pose.up.x, pose.up.y, pose.up.z).normalize();
     camera.lookAt(pose.target.x * k, pose.target.y * k, pose.target.z * k);
     camera.fov = pose.fov;
-    const dist = Math.hypot(pose.position.x, pose.position.y, pose.position.z);
+    const q = pose.position;
+    const dist = Math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z);
     const altitude = Math.max(0, dist - GROUND_RADIUS);
     if (mode === 'street') {
       // 10 cm at the ground (the chase camera can pass close to walls); a little more higher up,
@@ -388,7 +440,7 @@ export class PlanetWorld {
     this.view.setShadowFocus(this.focus);
     // The countryside casts into the cascade only when the cascade can reach it: hills from
     // within about 130 m of the belt's edge, props (beyond the ramp) from a little further out.
-    const lat = Math.asin(Math.min(1, Math.abs(p.y) / (Math.hypot(p.x, p.y, p.z) || 1)));
+    const lat = Math.asin(Math.min(1, Math.abs(p.y) / (Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1)));
     const props = lat > 20 * DEG;
     const terrain = lat > 15 * DEG;
     if (props !== this.propsInCascade) {
@@ -414,14 +466,12 @@ export class PlanetWorld {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      const casts = o.userData.castShadow !== false && mats.every((m) => !m.transparent);
-      if (casts) {
-        o.layers.enable(SHADOW_LAYER);
-        o.layers.enable(CASCADE_LAYER);
-      } else {
-        o.layers.disable(SHADOW_LAYER);
-        o.layers.disable(CASCADE_LAYER);
-      }
+      const flag = o.userData.castShadow as boolean | 'map' | 'cascade' | undefined;
+      const casts = flag !== false && mats.every((m) => !m.transparent);
+      if (casts && flag !== 'cascade') o.layers.enable(SHADOW_LAYER);
+      else o.layers.disable(SHADOW_LAYER);
+      if (casts && flag !== 'map') o.layers.enable(CASCADE_LAYER);
+      else o.layers.disable(CASCADE_LAYER);
     });
     this.view.invalidateShadows();
   }
@@ -487,25 +537,10 @@ export class PlanetWorld {
     this.view.renderShadows(renderer, this.scene);
     this.stats.shadowMs = performance.now() - t0;
     if (this.view.shadowRenders !== draws) this.stats.shadowMapDraws = this.view.shadowRenders;
-    // From low in the city the countryside's props are all below the horizon: skip them (after the
-    // shadow pass, whose static map must keep them).
-    const hidden = !this.propsInView(cam);
-    if (hidden) this.view.setPropsVisible(false);
+    // The main pass: the scene's onBeforeRender culls the terrain, the sea and the props for it.
+    this.mainCamera = camera;
     post.render(this.scene, camera, dt);
-    if (hidden) this.view.setPropsVisible(true);
-  }
-
-  /**
-   * Whether any prop can show over the horizon from a camera (world units): props stand beyond
-   * PROP_EXCLUSION_LATITUDE, their tops at most `propTop` from the centre.
-   */
-  private propsInView(cam: THREE.Vector3): boolean {
-    const r = cam.length();
-    const ground = this.scale.cityRadius;
-    if (r <= ground || this.propTop <= ground) return true;
-    const reach = Math.acos(ground / r) + Math.acos(ground / this.propTop) + 2 * DEG;
-    const lat = Math.asin(Math.min(1, Math.abs(cam.y) / r));
-    return PROP_EXCLUSION_LATITUDE - lat < reach;
+    this.mainCamera = null;
   }
 
   /** Create the GPU-side pieces on first use, and follow the canvas's size. */
@@ -547,6 +582,8 @@ export class PlanetWorld {
 
   setQuality(q: GameQuality): void {
     this.quality = q;
+    this.applyCounts();
+    if (this.propLod) this.propLod.nearDistance = q.propNear / this.metresPerUnit;
     this.view.setQuality(q.planet.defines);
     this.applyShadowOptions();
     this.post?.setQuality(q.planet);
@@ -556,7 +593,76 @@ export class PlanetWorld {
   }
 
   private installLighting(): void {
-    setPlanetLighting({ uniforms: { ...this.view.uniforms, uBounce: this.bounce }, defines: { ...this.quality.planet.defines } });
+    setPlanetLighting({ uniforms: this.lightingUniforms, defines: { ...this.quality.planet.defines } });
+  }
+
+  /** The tier's per-fragment counts, as the shared shaders read them (uniforms: no new programs). */
+  private applyCounts(): void {
+    this.view.uniforms.uSunSteps.value = this.quality.sunSteps;
+    this.view.uniforms.uShadowTaps.value = this.quality.shadowTaps;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Compiling ahead
+
+  /**
+   * Compile the shader programs `root` (the whole scene by default, and then the post passes too)
+   * draws with, ahead of its first draw: a program compiles at its first draw otherwise, a stall of
+   * that frame. Each is used once as soon as the driver has it ready (`programsReady`), and a frame
+   * is let through after every 10 ms or so of this work: one slow compile a frame at worst, many
+   * quick ones in one. Every quality tier draws with the same programs (render/quality.ts): what the
+   * load compiles serves them all.
+   */
+  async precompile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, root: THREE.Object3D = this.scene): Promise<void> {
+    if (!this.built) return;
+    const post = this.prepare(renderer);
+    let slice = performance.now();
+    const step = async (programs: unknown[]) => {
+      const fresh = programs.filter((p) => !!p && !this.usedPrograms.has(p as object));
+      if (fresh.length > 0) {
+        await programsReady(renderer, fresh);
+        for (const p of fresh) this.usedPrograms.add(p as object);
+      }
+      if (performance.now() - slice < 10) return;
+      await nextFrame();
+      slice = performance.now();
+    };
+    if (root === this.scene) await step(post.precompile(camera));
+    for (const o of drawnOnce(root)) {
+      if (!this.built) return;
+      await step(this.compile(renderer, camera, o));
+    }
+    // The shadow maps draw every caster with one depth-only material: a program for each kind of
+    // object (plain, instanced, skinned), compiled here too.
+    const caster = this.view.shadowCasterMaterial;
+    if (!caster) return;
+    for (const o of castersOnce(root)) {
+      if (!this.built) return;
+      const mesh = o as THREE.Mesh;
+      const own = mesh.material;
+      mesh.material = caster;
+      try {
+        await step(this.compile(renderer, camera, o));
+      } finally {
+        mesh.material = own;
+      }
+    }
+  }
+
+  /** Programs `precompile` has used once: their first use, a wait on the driver, is behind them. */
+  private readonly usedPrograms = new WeakSet<object>();
+
+  private compile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, object: THREE.Object3D): unknown[] {
+    const target = renderer.getRenderTarget();
+    try {
+      // The scene pass draws into PostFX's target: linear output, no tone mapping (another variant
+      // than the canvas's).
+      renderer.setRenderTarget(this.post!.sceneTarget);
+      const materials = renderer.compile(object, camera, this.scene);
+      return [...materials].map((m) => (renderer.properties.get(m) as { currentProgram?: unknown }).currentProgram);
+    } finally {
+      renderer.setRenderTarget(target);
+    }
   }
 
   /**
@@ -599,6 +705,8 @@ export class PlanetWorld {
 
   dispose(): void {
     setPlanetLighting(null);
+    this.propLod?.dispose();
+    this.view.beforeShadowMap = null;
     this.post?.dispose();
     this.view.dispose();
     this.space.dispose();
@@ -606,4 +714,78 @@ export class PlanetWorld {
     this.colliders = [];
     this.built = false;
   }
+}
+
+/**
+ * Wait until the driver has compiled and linked these programs (three's `isReady`, which asks
+ * KHR_parallel_shader_compile; without the extension it answers at once), or at most `timeoutMs`;
+ * then use each once. On a program's first use three checks its link and reads its uniforms'
+ * locations, calls that wait for the driver to finish the compile and everything queued before
+ * them: made here, under the menu, rather than in the first frame of play that draws with it (the
+ * aim markers, first drawn as the dive lands).
+ */
+function programsReady(renderer: THREE.WebGLRenderer, programs: unknown[], timeoutMs = 10000): Promise<void> {
+  type Program = { isReady(): boolean; getUniforms(): unknown };
+  const list = programs.filter((p): p is Program => !!p && typeof (p as Partial<Program>).isReady === 'function');
+  const parallel = renderer.extensions.has('KHR_parallel_shader_compile');
+  const t0 = performance.now();
+  return new Promise((resolve) => {
+    const check = () => {
+      if (!parallel || list.every((p) => p.isReady()) || performance.now() - t0 > timeoutMs) {
+        for (const p of list) p.getUniforms();
+        resolve();
+      } else setTimeout(check, 16);
+    };
+    check();
+  });
+}
+
+/**
+ * One drawable object for each material and kind of object under `root` (a program depends on
+ * both: an instanced mesh and a plain one with one material are two programs).
+ */
+function drawnOnce(root: THREE.Object3D): THREE.Object3D[] {
+  const seen = new Set<string>();
+  const out: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    const material = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    const geometry = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!material || !geometry) return;
+    const ids = Array.isArray(material) ? material.map((m) => m.uuid).join(',') : material.uuid;
+    const colors = geometry.getAttribute('color')?.itemSize ?? 0;
+    const key = `${ids}:${o.type}:${(o as THREE.InstancedMesh).instanceColor ? 1 : 0}:${colors}:${geometry.morphAttributes.position ? 1 : 0}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(o);
+  });
+  return out;
+}
+
+/**
+ * One mesh for each kind of object under `root`, for the shadow maps' caster programs (a part of
+ * the city just added is not on a shadow layer yet: every kind, whether it casts or not).
+ */
+function castersOnce(root: THREE.Object3D): THREE.Object3D[] {
+  const seen = new Set<string>();
+  const out: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    const geometry = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!(o as THREE.Mesh).isMesh || !geometry) return;
+    const key = `${o.type}:${(o as THREE.InstancedMesh).instanceColor ? 1 : 0}:${geometry.morphAttributes.position ? 1 : 0}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(o);
+  });
+  return out;
+}
+
+/** The next animation frame (or 100 ms, in a tab that draws none). */
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    const id = setTimeout(resolve, 100);
+    requestAnimationFrame(() => {
+      clearTimeout(id);
+      resolve();
+    });
+  });
 }

@@ -11,6 +11,12 @@
  *   CLASSIFY_BY_NORMAL), a triangle facing up along the planet's radius is a roof and anything else
  *   is a wall. Colliders with and without it merge.
  * Faces must be wound counter-clockwise seen from outside: rays hit front faces only.
+ *
+ * **Building the BVH elsewhere.** The BVH over the real world's colliders takes a few hundred
+ * milliseconds; the game builds it in a worker (`bvhWorker.ts`): `mergeColliders` here, the merged
+ * positions and index to `buildColliderBVH` there, and `colliderBVH` here again with what came back,
+ * for `StaticWorldOptions.prebuilt`. The same build on the same arrays: the same tree, the same
+ * answers to the last bit.
  */
 import * as THREE from 'three';
 import { INTERSECTED, MeshBVH, NOT_INTERSECTED } from 'three-mesh-bvh';
@@ -43,6 +49,18 @@ export interface StaticWorldOptions {
   groundSphereRadius: number;
   /** Replaces the whole-sphere ground for rays, e.g. `beltGroundRay` on the real planet. */
   groundRay?: GroundRayFunction;
+  /**
+   * The colliders already merged (`mergeColliders`) and their BVH (`colliderBVH`), built ahead;
+   * `colliders` is then not read.
+   */
+  prebuilt?: { geometry: THREE.BufferGeometry | null; bvh: MeshBVH | null };
+}
+
+/** A collider BVH as plain buffers, as a worker hands it back: the reordered index and the nodes. */
+export interface ColliderBVHData {
+  position: Float32Array;
+  index: Uint32Array | Uint16Array;
+  roots: ArrayBuffer[];
 }
 
 interface Found {
@@ -73,59 +91,76 @@ export class StaticWorldQuery implements WorldQuery {
   private readonly boxPoint = new THREE.Vector3();
   private readonly bestPoint = new THREE.Vector3();
   private readonly bestNormal = new THREE.Vector3();
+  /** Contacts of the current sphere query: the first `foundCount`, reused from call to call. */
   private readonly found: Found[] = [];
-  private readonly pool: Found[] = [];
+  private foundCount = 0;
+
+  /**
+   * The BVH's packed node buffers, one per root, walked directly by `rayNode` and `sphereNode`
+   * (null: walk with the BVH's own `shapecast` instead). `shapecast` costs about 1 KB of garbage a
+   * call (its callbacks' closures, the object it spreads them into, typed-array views of the node
+   * buffer), and the aim assist casts a fan of rays every frame; these walks allocate nothing and
+   * visit the nodes and triangles in exactly `shapecast`'s order, so every answer is the same to
+   * the last bit (tests/physics/staticWorld.test.ts compares them on the real city).
+   */
+  private readonly roots: { f32: Float32Array; u16: Uint16Array; u32: Uint32Array }[] | null;
+  private readonly indexArray: ArrayLike<number> | null;
+  private readonly posArray: ArrayLike<number> | null;
+  /** The walks' per-call state, on the instance so that nothing is allocated per call. */
+  private f32: Float32Array = EMPTY_F32;
+  private u16: Uint16Array = EMPTY_U16;
+  private u32: Uint32Array = EMPTY_U32;
+  private best = 0;
+  private bestTri = -1;
+  private radius = 0;
+  private readonly box = new THREE.Box3();
+  private readonly tri = new THREE.Triangle();
 
   constructor(o: StaticWorldOptions) {
-    const merged = mergeColliders(o.colliders);
-    this.bvh = merged ? new MeshBVH(merged) : null;
+    const merged = o.prebuilt ? o.prebuilt.geometry : mergeColliders(o.colliders);
+    this.bvh = o.prebuilt ? o.prebuilt.bvh : merged ? new MeshBVH(merged) : null;
     this.ids = merged ? (merged.getAttribute('objectId') as THREE.BufferAttribute) : null;
     this.surfaces = merged?.hasAttribute('surface') ? (merged.getAttribute('surface') as THREE.BufferAttribute) : null;
     this.anchors = new AnchorHash(o.anchors, 32);
     this.ground = o.ground;
     this.groundRay = o.groundRay ?? (o.groundSphereRadius > 0 ? sphereGroundRay(o.groundSphereRadius) : null);
+    // The direct walk reads three-mesh-bvh's node layout (0.9: 32 bytes a node, the root at 0) and
+    // a plain position array; anything else takes the shapecast path.
+    const roots = (this.bvh as unknown as { _roots?: ArrayBuffer[] } | null)?._roots;
+    const pos = merged?.getAttribute('position') as THREE.BufferAttribute | undefined;
+    const direct = !!roots && !!pos && !(pos as unknown as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute && !pos.normalized && pos.itemSize === 3 && !!merged?.index && !this.bvh?.indirect;
+    this.roots = direct ? roots!.map((b) => ({ f32: new Float32Array(b), u16: new Uint16Array(b), u32: new Uint32Array(b) })) : null;
+    this.indexArray = direct ? merged!.index!.array : null;
+    this.posArray = direct ? pos!.array : null;
   }
 
   raycast(origin: Vec3, dir: Vec3, maxDistance: number, out: RayHit): boolean {
-    let best = maxDistance;
     let hit = false;
     const bvh = this.bvh;
+    this.best = maxDistance;
+    this.bestTri = -1;
     if (bvh) {
-      // The BVH's own raycastFirst allocates a result per call; walking it with shapecast and
-      // reused vectors keeps the aim assist's ray fan free of garbage.
       const ray = this.ray;
       ray.origin.set(origin.x, origin.y, origin.z);
       ray.direction.set(dir.x, dir.y, dir.z);
-      let bestTri = -1;
-      bvh.shapecast({
-        boundsTraverseOrder: (box) => box.distanceToPoint(ray.origin),
-        intersectsBounds: (box, _isLeaf, score) => {
-          if (score !== undefined && score > best) return NOT_INTERSECTED;
-          return ray.intersectBox(box, this.boxPoint) !== null ? INTERSECTED : NOT_INTERSECTED;
-        },
-        intersectsTriangle: (tri, triIndex) => {
-          // Front faces only, as the colliders are closed and wound outward.
-          if (ray.intersectTriangle(tri.a, tri.b, tri.c, true, this.hitPoint) === null) return false;
-          const d = this.hitPoint.distanceTo(ray.origin);
-          if (d < best) {
-            best = d;
-            bestTri = triIndex;
-            this.bestPoint.copy(this.hitPoint);
-            tri.getNormal(this.bestNormal);
-          }
-          return false;
-        },
-      });
-      if (bestTri >= 0) {
+      const roots = this.roots;
+      if (roots) {
+        for (let i = 0; i < roots.length; i++) {
+          this.useRoot(i);
+          this.rayNode(0);
+        }
+      } else this.raycastShapecast(bvh);
+      if (this.bestTri >= 0) {
         hit = true;
-        const vertex = bvh.geometry.index!.getX(bestTri * 3);
+        const vertex = bvh.geometry.index!.getX(this.bestTri * 3);
         setV(out.point, this.bestPoint);
         setV(out.normal, this.bestNormal);
-        out.distance = best;
+        out.distance = this.best;
         out.objectId = this.ids ? this.ids.getX(vertex) : -1;
         out.surface = this.surfaceAt(vertex, this.bestNormal, this.bestPoint);
       }
     }
+    const best = this.best;
     if (this.groundRay) {
       // The analytic ground only wins if it is nearer than any collider hit.
       const g = this.groundRay(origin, dir, best, groundHit);
@@ -147,45 +182,39 @@ export class StaticWorldQuery implements WorldQuery {
     const s = this.sphere;
     s.center.set(center.x, center.y, center.z);
     s.radius = radius;
+    this.radius = radius;
+    // Count rather than empty the list: setting an array's length to 0 drops its storage, and the
+    // next contacts would allocate it again.
+    this.foundCount = 0;
     const found = this.found;
-    for (const f of found) this.pool.push(f);
-    found.length = 0;
-    const index = bvh.geometry.index!;
-    bvh.shapecast({
-      intersectsBounds: (box) => box.intersectsSphere(s),
-      intersectsTriangle: (tri, triIndex) => {
-        tri.closestPointToPoint(s.center, this.closest);
-        const d = this.closest.distanceTo(s.center);
-        if (d >= radius) return false;
-        tri.getNormal(this.triNormal);
-        const tn = this.triNormal;
-        // Once a fast step has carried the centre through a face, "away from the closest point"
-        // points into the solid: push out along the face's own normal, by the full depth through it.
-        const side = (s.center.x - this.closest.x) * tn.x + (s.center.y - this.closest.y) * tn.y + (s.center.z - this.closest.z) * tn.z;
-        const f = this.pool.pop() ?? ({} as Found);
-        f.px = this.closest.x;
-        f.py = this.closest.y;
-        f.pz = this.closest.z;
-        if (d > 1e-6 && side >= 0) {
-          f.nx = (s.center.x - this.closest.x) / d;
-          f.ny = (s.center.y - this.closest.y) / d;
-          f.nz = (s.center.z - this.closest.z) / d;
-          f.depth = radius - d;
-        } else {
-          f.nx = tn.x;
-          f.ny = tn.y;
-          f.nz = tn.z;
-          f.depth = radius - side;
-        }
-        const vertex = index.getX(triIndex * 3);
-        f.id = this.ids ? this.ids.getX(vertex) : -1;
-        f.surface = this.surfaceAt(vertex, tn, this.closest);
-        found.push(f);
-        return false;
-      },
-    });
-    found.sort((a, b) => b.depth - a.depth);
-    const n = Math.min(found.length, out.length);
+    const roots = this.roots;
+    if (roots) {
+      for (let i = 0; i < roots.length; i++) {
+        this.useRoot(i);
+        this.sphereNode(0);
+      }
+    } else {
+      bvh.shapecast({
+        intersectsBounds: (box) => box.intersectsSphere(s),
+        intersectsTriangle: (tri, triIndex) => {
+          this.sphereTriangle(tri, triIndex);
+          return false;
+        },
+      });
+    }
+    // Deepest first; equal depths keep the order they were found in (what a stable sort with
+    // `b.depth - a.depth` gives), by insertion: no comparator closure, no sort buffer.
+    const count = this.foundCount;
+    for (let i = 1; i < count; i++) {
+      const f = found[i];
+      let j = i - 1;
+      while (j >= 0 && f.depth - found[j].depth > 0) {
+        found[j + 1] = found[j];
+        j--;
+      }
+      found[j + 1] = f;
+    }
+    const n = Math.min(count, out.length);
     for (let i = 0; i < n; i++) {
       const f = found[i];
       const c = out[i];
@@ -213,10 +242,210 @@ export class StaticWorldQuery implements WorldQuery {
   private surfaceAt(vertex: number, normal: Vec3, at: Vec3): SurfaceKind {
     const tagged = this.surfaces ? SURFACE_KINDS[this.surfaces.getX(vertex)] : undefined;
     if (tagged) return tagged;
-    const r = Math.hypot(at.x, at.y, at.z);
+    const r = hypot3(at.x, at.y, at.z);
     const up = (normal.x * at.x + normal.y * at.y + normal.z * at.z) / r;
     return up > 0.7 ? 'roof' : 'wall';
   }
+
+  // -------------------------------------------------------------------------------------------
+  // Walking the BVH. Both walks follow three-mesh-bvh's `shapecast` (core/cast/shapecast.js) step
+  // for step: the root's own box is never tested; at an inner node a ray scores both children by
+  // the distance from its origin to their boxes and takes the nearer first (the left one on a tie),
+  // and skips a child whose score is past the best hit so far (as found by then); a sphere takes
+  // the left child, then the right; a leaf's triangles go in index order. Same order, same three.js
+  // maths on the same numbers: the same hits, ties included.
+
+  private useRoot(i: number): void {
+    const r = this.roots![i];
+    this.f32 = r.f32;
+    this.u16 = r.u16;
+    this.u32 = r.u32;
+  }
+
+  /** A node's box (node index in 32-bit words). */
+  private nodeBox(n32: number): THREE.Box3 {
+    const f = this.f32;
+    this.box.min.set(f[n32], f[n32 + 1], f[n32 + 2]);
+    this.box.max.set(f[n32 + 3], f[n32 + 4], f[n32 + 5]);
+    return this.box;
+  }
+
+  private rayNode(n32: number): void {
+    const u16 = this.u16;
+    const u32 = this.u32;
+    if (u16[n32 * 2 + 15] === LEAF_FLAG) {
+      this.rayLeaf(u32[n32 + 6], u16[n32 * 2 + 14]);
+      return;
+    }
+    const ray = this.ray;
+    let c1 = n32 + NODE_WORDS;
+    let c2 = n32 + u32[n32 + 6] * NODE_WORDS;
+    let s1 = this.nodeBox(c1).distanceToPoint(ray.origin);
+    let s2 = this.nodeBox(c2).distanceToPoint(ray.origin);
+    if (s2 < s1) {
+      const c = c1;
+      c1 = c2;
+      c2 = c;
+      const t = s1;
+      s1 = s2;
+      s2 = t;
+    }
+    if (!(s1 > this.best) && ray.intersectBox(this.nodeBox(c1), this.boxPoint) !== null) this.rayNode(c1);
+    if (!(s2 > this.best) && ray.intersectBox(this.nodeBox(c2), this.boxPoint) !== null) this.rayNode(c2);
+  }
+
+  private rayLeaf(offset: number, count: number): void {
+    const I = this.indexArray!;
+    const P = this.posArray!;
+    const t = this.tri;
+    for (let i = offset, end = offset + count; i < end; i++) {
+      const a = I[i * 3] * 3, b = I[i * 3 + 1] * 3, c = I[i * 3 + 2] * 3;
+      t.a.set(P[a], P[a + 1], P[a + 2]);
+      t.b.set(P[b], P[b + 1], P[b + 2]);
+      t.c.set(P[c], P[c + 1], P[c + 2]);
+      this.rayTriangle(t, i);
+    }
+  }
+
+  /** One triangle against the ray: front faces only, as the colliders are closed and wound outward. */
+  private rayTriangle(tri: THREE.Triangle, triIndex: number): void {
+    const ray = this.ray;
+    if (ray.intersectTriangle(tri.a, tri.b, tri.c, true, this.hitPoint) === null) return;
+    const d = this.hitPoint.distanceTo(ray.origin);
+    if (d < this.best) {
+      this.best = d;
+      this.bestTri = triIndex;
+      this.bestPoint.copy(this.hitPoint);
+      tri.getNormal(this.bestNormal);
+    }
+  }
+
+  private sphereNode(n32: number): void {
+    const u16 = this.u16;
+    const u32 = this.u32;
+    if (u16[n32 * 2 + 15] === LEAF_FLAG) {
+      this.sphereLeaf(u32[n32 + 6], u16[n32 * 2 + 14]);
+      return;
+    }
+    const c1 = n32 + NODE_WORDS;
+    const c2 = n32 + u32[n32 + 6] * NODE_WORDS;
+    if (this.nodeBox(c1).intersectsSphere(this.sphere)) this.sphereNode(c1);
+    if (this.nodeBox(c2).intersectsSphere(this.sphere)) this.sphereNode(c2);
+  }
+
+  private sphereLeaf(offset: number, count: number): void {
+    const I = this.indexArray!;
+    const P = this.posArray!;
+    const t = this.tri;
+    for (let i = offset, end = offset + count; i < end; i++) {
+      const a = I[i * 3] * 3, b = I[i * 3 + 1] * 3, c = I[i * 3 + 2] * 3;
+      t.a.set(P[a], P[a + 1], P[a + 2]);
+      t.b.set(P[b], P[b + 1], P[b + 2]);
+      t.c.set(P[c], P[c + 1], P[c + 2]);
+      this.sphereTriangle(t, i);
+    }
+  }
+
+  /** One triangle against the sphere: a contact into `found` when it reaches into it. */
+  private sphereTriangle(tri: THREE.Triangle, triIndex: number): void {
+    const s = this.sphere;
+    const radius = this.radius;
+    tri.closestPointToPoint(s.center, this.closest);
+    const d = this.closest.distanceTo(s.center);
+    if (d >= radius) return;
+    tri.getNormal(this.triNormal);
+    const tn = this.triNormal;
+    // Once a fast step has carried the centre through a face, "away from the closest point"
+    // points into the solid: push out along the face's own normal, by the full depth through it.
+    const side = (s.center.x - this.closest.x) * tn.x + (s.center.y - this.closest.y) * tn.y + (s.center.z - this.closest.z) * tn.z;
+    let f = this.found[this.foundCount];
+    if (!f) {
+      f = { px: 0, py: 0, pz: 0, nx: 0, ny: 0, nz: 0, depth: 0, surface: 'wall', id: -1 };
+      this.found.push(f);
+    }
+    this.foundCount++;
+    f.px = this.closest.x;
+    f.py = this.closest.y;
+    f.pz = this.closest.z;
+    if (d > 1e-6 && side >= 0) {
+      f.nx = (s.center.x - this.closest.x) / d;
+      f.ny = (s.center.y - this.closest.y) / d;
+      f.nz = (s.center.z - this.closest.z) / d;
+      f.depth = radius - d;
+    } else {
+      f.nx = tn.x;
+      f.ny = tn.y;
+      f.nz = tn.z;
+      f.depth = radius - side;
+    }
+    const vertex = this.bvh!.geometry.index!.getX(triIndex * 3);
+    f.id = this.ids ? this.ids.getX(vertex) : -1;
+    f.surface = this.surfaceAt(vertex, tn, this.closest);
+  }
+
+  /** The walk through the BVH's own shapecast, where its node buffers cannot be read directly. */
+  private raycastShapecast(bvh: MeshBVH): void {
+    const ray = this.ray;
+    bvh.shapecast({
+      boundsTraverseOrder: (box) => box.distanceToPoint(ray.origin),
+      intersectsBounds: (box, _isLeaf, score) => {
+        if (score !== undefined && score > this.best) return NOT_INTERSECTED;
+        return ray.intersectBox(box, this.boxPoint) !== null ? INTERSECTED : NOT_INTERSECTED;
+      },
+      intersectsTriangle: (tri, triIndex) => {
+        this.rayTriangle(tri, triIndex);
+        return false;
+      },
+    });
+  }
+}
+
+/** three-mesh-bvh's packed node: 32 bytes; a leaf has 0xffff in its last 16-bit word. */
+const NODE_WORDS = 8;
+const LEAF_FLAG = 0xffff;
+const EMPTY_F32 = new Float32Array(0);
+const EMPTY_U16 = new Uint16Array(0);
+const EMPTY_U32 = new Uint32Array(0);
+
+/**
+ * `Math.hypot(x, y, z)` exactly as V8 and JavaScriptCore compute it (the largest magnitude taken
+ * out, a Kahan sum of the scaled squares, then the square root), so every result is the same to the
+ * last bit (tests/physics/staticWorld.test.ts), without the array V8 allocates on every call to
+ * `Math.hypot` (88 bytes).
+ */
+export function hypot3(x: number, y: number, z: number): number {
+  const ax = Math.abs(x);
+  const ay = Math.abs(y);
+  const az = Math.abs(z);
+  let max = 0;
+  let nan = false;
+  if (ax !== ax) nan = true;
+  else if (ax > max) max = ax;
+  if (ay !== ay) nan = true;
+  else if (ay > max) max = ay;
+  if (az !== az) nan = true;
+  else if (az > max) max = az;
+  if (max === Infinity) return Infinity;
+  if (nan) return NaN;
+  if (max === 0) return 0;
+  let sum = 0;
+  let comp = 0;
+  let n = ax / max;
+  let summand = n * n - comp;
+  let next = sum + summand;
+  comp = next - sum - summand;
+  sum = next;
+  n = ay / max;
+  summand = n * n - comp;
+  next = sum + summand;
+  comp = next - sum - summand;
+  sum = next;
+  n = az / max;
+  summand = n * n - comp;
+  next = sum + summand;
+  comp = next - sum - summand;
+  sum = next;
+  return Math.sqrt(sum) * max;
 }
 
 const groundHit: RayHit = { point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, distance: 0, surface: 'ground', objectId: -1 };
@@ -262,7 +491,7 @@ function fillRadialHit(o: Vec3, d: Vec3, t: number, surface: SurfaceKind, out: R
   out.point.x = o.x + d.x * t;
   out.point.y = o.y + d.y * t;
   out.point.z = o.z + d.z * t;
-  const r = Math.hypot(out.point.x, out.point.y, out.point.z);
+  const r = hypot3(out.point.x, out.point.y, out.point.z);
   out.normal.x = out.point.x / r;
   out.normal.y = out.point.y / r;
   out.normal.z = out.point.z / r;
@@ -274,7 +503,7 @@ function fillRadialHit(o: Vec3, d: Vec3, t: number, surface: SurfaceKind, out: R
 /** Ground function for the city's sphere alone (the stand-in world, and tests). */
 export function sphereGround(radius: number): GroundFunction {
   return (p, out) => {
-    const r = Math.hypot(p.x, p.y, p.z);
+    const r = hypot3(p.x, p.y, p.z);
     out.radius = radius;
     out.normal.x = p.x / r;
     out.normal.y = p.y / r;
@@ -285,7 +514,34 @@ export function sphereGround(radius: number): GroundFunction {
   };
 }
 
-function mergeColliders(list: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+/**
+ * The BVH three-mesh-bvh builds for `StaticWorldQuery`, over merged collider positions and their
+ * index (which the build reorders, in place), as plain buffers: for a worker to build and hand back.
+ */
+export function buildColliderBVH(position: Float32Array, index: Uint32Array | Uint16Array): ColliderBVHData {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  const s = MeshBVH.serialize(new MeshBVH(g), { cloneBuffers: false });
+  return { position, index: s.index as Uint32Array | Uint16Array, roots: s.roots };
+}
+
+/**
+ * The BVH `buildColliderBVH` made, on the merged collider geometry it was made for (its positions
+ * and reordered index put back), with the bounding box the build would have set.
+ */
+export function colliderBVH(geometry: THREE.BufferGeometry, data: ColliderBVHData): MeshBVH {
+  geometry.setAttribute('position', new THREE.BufferAttribute(data.position, 3));
+  geometry.setIndex(new THREE.BufferAttribute(data.index, 1));
+  // (Format version 1, which the typings leave out: without it the nodes are taken for version 0's.)
+  const serialized = { version: 1, roots: data.roots, index: data.index, indirectBuffer: null };
+  const bvh = MeshBVH.deserialize(serialized as unknown as Parameters<typeof MeshBVH.deserialize>[0], geometry);
+  geometry.boundingBox = bvh.getBoundingBox(new THREE.Box3());
+  return bvh;
+}
+
+/** The colliders as the one geometry the BVH is built over (only the attributes the query reads). */
+export function mergeColliders(list: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   const parts = list.filter((g) => g.getAttribute('position')?.count > 0).map(normaliseCollider);
   if (parts.length === 0) return null;
   if (parts.length === 1) return parts[0];

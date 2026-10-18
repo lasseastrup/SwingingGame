@@ -5,6 +5,7 @@
  */
 import { generateCityPlan } from '../world/layout/index';
 import { buildCityRoads } from '../world/roads/index';
+import { buildFarRoads } from '../world/roads/far';
 import type { CityWorkerReply, CityWorkerRequest } from './cityData';
 import { roadTransfers } from './cityData';
 
@@ -22,6 +23,9 @@ scope.onmessage = (e) => {
     const roads = buildCityRoads(plan);
     const data = { chunks: roads.chunks, furniture: roads.furniture, stats: roads.stats };
     scope.postMessage({ type: 'roads', roads: data, ms: performance.now() - t1 }, roadTransfers(data));
+    // The roads for views from altitude: not needed to play, so after everything else.
+    const far = buildFarRoads(plan);
+    scope.postMessage({ type: 'far', chunks: far.chunks, ms: far.stats.buildMs }, roadTransfers(far));
   } catch (err) {
     scope.postMessage({ type: 'error', message: err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err) });
   }

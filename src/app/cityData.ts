@@ -18,10 +18,12 @@ export interface CityWorkerRequest {
 export type CityWorkerReply =
   | { type: 'layout'; layout: CityLayout; ms: number }
   | { type: 'roads'; roads: CityRoadsData; ms: number }
+  /** The roads for views from altitude (world/roads/far.ts), after the city's own. */
+  | { type: 'far'; chunks: RoadChunkData[]; ms: number }
   | { type: 'error'; message: string };
 
 /** Every buffer behind the road chunks' typed arrays, once each, to hand over without copying. */
-export function roadTransfers(roads: CityRoadsData): Transferable[] {
+export function roadTransfers(roads: { chunks: RoadChunkData[] }): Transferable[] {
   const out = new Set<ArrayBuffer>();
   for (const c of roads.chunks) {
     for (const m of [c.surface, c.paint]) {

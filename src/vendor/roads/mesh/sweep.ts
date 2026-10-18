@@ -236,7 +236,17 @@ const STATION_TOLERANCE = 1e-3;
 // SWING: 5 m, not 50: the game cuts the paving into a 2.5 m grid before bending it onto the 700 m
 // sphere (a 50 m chord would sag 45 cm); quads two cells long grid cleanly, and the fan the sweep lays
 // over a road's end station stays as short as one step.
-const MAX_STATION_RUN = 5;
+let MAX_STATION_RUN = 5;
+
+/**
+ * SWING: set the longest station run (metres) for the builds that follow, returning the previous
+ * one: the game's coarse build of its roads for distant views runs longer stations.
+ */
+export function setMaxStationRun(metres: number): number {
+  const previous = MAX_STATION_RUN;
+  MAX_STATION_RUN = metres;
+  return previous;
+}
 
 /**
  * Close the road off underneath, turning the swept ribbon into a slab.

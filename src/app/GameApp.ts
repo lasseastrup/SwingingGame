@@ -24,6 +24,7 @@ import type { GameQuality } from '../render/quality';
 import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
 import type { CityContent } from '../world/content/types';
+import { FramePacer } from './framePacer';
 import { QualityControl } from './quality';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
@@ -73,6 +74,9 @@ interface FrameProfile {
   render: number;
   calls: number;
   triangles: number;
+  /** The main pass alone (the scene into PostFX's target): what is on screen. */
+  mainCalls: number;
+  mainTriangles: number;
 }
 
 export class GameApp {
@@ -103,7 +107,10 @@ export class GameApp {
   private contextLost = false;
 
   private time = 0;
-  private last = performance.now();
+  /** Game time per frame in whole display refreshes (framePacer.ts). */
+  private readonly pacer = new FramePacer(performance.now(), MAX_DT);
+  /** The longest frame-to-frame time (ms) since the ?stats=1 read-out last took it. */
+  private longestFrameMs = 0;
   private stateTime = 0;
   private readonly pose: CameraPose = newPose();
   private readonly chase: CameraPose = newPose();
@@ -130,7 +137,9 @@ export class GameApp {
   private viewHeight = 1;
   private readonly eventLog: GameEvent[] = [];
   private readonly frameMs: number[] = [];
-  private readonly profile: FrameProfile = { total: 0, sim: 0, views: 0, world: 0, other: 0, render: 0, calls: 0, triangles: 0 };
+  private readonly profile: FrameProfile = { total: 0, sim: 0, views: 0, world: 0, other: 0, render: 0, calls: 0, triangles: 0, mainCalls: 0, mainTriangles: 0 };
+  /** Frames drawn since the start (the ?stats=1 overlay takes the frame rate from it). */
+  frameCount = 0;
 
   constructor(
     private readonly container: HTMLElement,
@@ -192,7 +201,7 @@ export class GameApp {
 
   async start(): Promise<void> {
     this.ui.loader.show('Shaping the planet');
-    this.renderer.setAnimationLoop(() => this.frame());
+    this.renderer.setAnimationLoop((time) => this.frame(time));
     await this.load(this.seed);
   }
 
@@ -213,12 +222,15 @@ export class GameApp {
       this.ui.toast('The planet could not be made. Reload to try again.', 0);
       return;
     }
+    // The planet's shaders compile under the loader, a frame at a time, before its first draw, not
+    // in the menu's first frames; the city's compile as its parts arrive (GameWorld.reveal).
+    world.applySettings(this.settings);
+    if (token === this.loadToken) await world.precompile(this.camera);
     if (token !== this.loadToken) {
       world.dispose();
       return;
     }
     this.world = world;
-    world.applySettings(this.settings);
     this.resize();
     this.ui.loader.hide();
     this.enter('menu');
@@ -252,6 +264,13 @@ export class GameApp {
     // Its start is the shell's spawn (the same roof as content.freeSpawn, but facing east along the avenues).
     this.freeSwing = createFreeSwing(content, this.ui.progress.get(), { spawn: playable.spawn });
     this.setMode(this.freeSwing);
+    // Compile what play draws (the hero, effects, markers, sparks) while the menu keeps turning,
+    // then draw it once under the menu for the buffers. The hero stays hidden till then: the menu's
+    // frames would draw it, a speck on the planet, and compile its shaders in one of them.
+    if (character) character.root.visible = false;
+    await world.precompile(this.camera);
+    if (token !== this.loadToken) return;
+    if (character) character.root.visible = true;
     this.warmUp();
     this.hooks.playable = true;
     this.hooks.info.playableAt ??= performance.now();
@@ -484,16 +503,26 @@ export class GameApp {
   // -------------------------------------------------------------------------------------------
   // The frame
 
-  private frame(): void {
-    const now = performance.now();
-    const raw = (now - this.last) / 1000;
-    this.last = now;
-    this.step(Math.min(MAX_DT, raw), now);
+  /**
+   * One displayed frame, `time` its requestAnimationFrame timestamp (ms): game time advances whole
+   * refresh intervals (the pacer), input keeps its wall clock, and Auto reads the frame's own time.
+   */
+  private frame(time = performance.now()): void {
+    this.step(this.pacer.next(time), performance.now());
+    if (this.pacer.raw * 1000 > this.longestFrameMs) this.longestFrameMs = this.pacer.raw * 1000;
     if (this.state === 'menu' || this.state === 'dive' || this.state === 'play') {
-      const r = this.quality.frame(raw);
+      const r = this.quality.frame(this.pacer.raw);
       if (r === 'tier') this.world?.setQuality(this.quality.quality);
       if (r) this.applyPixelRatio();
     }
+  }
+
+  /** The last frame's timestamp (ms); the harness resets it when it restarts the loop. */
+  get last(): number {
+    return this.pacer.last;
+  }
+  set last(time: number) {
+    this.pacer.last = time;
   }
 
   /** One frame of `dt` game seconds; `now` is the input clock. */
@@ -582,6 +611,9 @@ export class GameApp {
     prof.render = t5 - t4;
     prof.calls = this.renderer.info.render.calls;
     prof.triangles = this.renderer.info.render.triangles;
+    prof.mainCalls = world.mainPass.mainCalls;
+    prof.mainTriangles = world.mainPass.mainTriangles;
+    this.frameCount++;
     this.frameMs.push(prof.total);
     if (this.frameMs.length > 300) this.frameMs.shift();
   }
@@ -652,7 +684,8 @@ export class GameApp {
       return;
     }
     const p = sim.current.position;
-    t.distance = Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z);
+    const dx = o.x - p.x, dy = o.y - p.y, dz = o.z - p.z;
+    t.distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
     const v = this.objective.set(o.x, o.y, o.z).applyMatrix4(this.world.gameGroup.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
     // In front of the camera it looks down −z; a point behind projects mirrored (the HUD flips it back).
     t.behind = v.z > 0;
@@ -722,6 +755,34 @@ export class GameApp {
     this.camera.updateProjectionMatrix();
     this.orbitMeasureIn = 0;
     this.world?.resize(w, h, this.renderer.getPixelRatio());
+  }
+
+  /** The CPU time (ms) of the last frames, oldest first (up to 300). */
+  get recentFrameMs(): readonly number[] {
+    return this.frameMs;
+  }
+
+  /** The display's refresh interval (s), as the frame pacer measures it. */
+  get refreshInterval(): number {
+    return this.pacer.interval;
+  }
+
+  /** The longest frame-to-frame time (ms) since the last call. */
+  takeLongestFrame(): number {
+    const ms = this.longestFrameMs;
+    this.longestFrameMs = 0;
+    return ms;
+  }
+
+  /** Where the last frame's CPU time went, and its draws and triangles. */
+  get lastFrame(): Readonly<FrameProfile> {
+    return this.profile;
+  }
+
+  /** When the menu showed and the city became playable (ms since navigation), once they have. */
+  get loadTimes(): { menuAt: number | null; playableAt: number | null } {
+    const i = this.hooks.info;
+    return { menuAt: (i.menuAt as number | undefined) ?? null, playableAt: (i.playableAt as number | undefined) ?? null };
   }
 
   // -------------------------------------------------------------------------------------------
@@ -801,13 +862,13 @@ export class GameApp {
         }
       } finally {
         this.last = performance.now();
-        this.renderer.setAnimationLoop(() => this.frame());
+        this.renderer.setAnimationLoop((time) => this.frame(time));
       }
       const stat = (k: keyof FrameProfile) => {
         const s = rows.map((r) => r[k]).sort((a, b) => a - b);
         return { mean: +(s.reduce((x, y) => x + y, 0) / s.length).toFixed(3), p50: +s[Math.floor(s.length / 2)].toFixed(3), p95: +s[Math.floor(s.length * 0.95)].toFixed(3), max: +s[s.length - 1].toFixed(3) };
       };
-      return { frames, total: stat('total'), sim: stat('sim'), views: stat('views'), world: stat('world'), other: stat('other'), render: stat('render'), calls: stat('calls'), triangles: stat('triangles') };
+      return { frames, total: stat('total'), sim: stat('sim'), views: stat('views'), world: stat('world'), other: stat('other'), render: stat('render'), calls: stat('calls'), triangles: stat('triangles'), mainCalls: stat('mainCalls'), mainTriangles: stat('mainTriangles') };
     };
     h.teleport = (position: number[], heading: number[]) => {
       if (!this.sim) return false;

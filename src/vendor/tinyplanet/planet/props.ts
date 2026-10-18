@@ -210,12 +210,14 @@ export class TriangleLocator { // SWING: exported
     if (ax >= ay && ax >= az) f = dx >= 0 ? 0 : 1;
     else if (ay >= az) f = dy >= 0 ? 2 : 3;
     else f = dz >= 0 ? 4 : 5;
-    const [axis, sign, ua, va] = FACES[f];
-    const d = [dx, dy, dz];
-    const major = d[axis] * sign;
+    // SWING: components picked without building an array per call (the game's ground lookup runs
+    // this every simulation step outside the belt); the same arithmetic on the same numbers.
+    const face = FACES[f];
+    const axis = face[0], ua = face[2], va = face[3];
+    const major = (axis === 0 ? dx : axis === 1 ? dy : dz) * face[1];
     const n = this.n;
-    const iu = Math.min(n - 1, Math.max(0, Math.floor((d[ua] / major + 1) * 0.5 * n)));
-    const iv = Math.min(n - 1, Math.max(0, Math.floor((d[va] / major + 1) * 0.5 * n)));
+    const iu = Math.min(n - 1, Math.max(0, Math.floor(((ua === 0 ? dx : ua === 1 ? dy : dz) / major + 1) * 0.5 * n)));
+    const iv = Math.min(n - 1, Math.max(0, Math.floor(((va === 0 ? dx : va === 1 ? dy : dz) / major + 1) * 0.5 * n)));
     const cell = (f * n + iv) * n + iu;
     for (let k = this.start[cell]; k < this.start[cell + 1]; k++) {
       if (this.test(this.items[k], dx, dy, dz)) return true;
