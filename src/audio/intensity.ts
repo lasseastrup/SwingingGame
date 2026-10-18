@@ -4,8 +4,9 @@
  * | Situation            | Layers                         |
  * | -------------------- | ------------------------------ |
  * | Menu                 | pads and a soft arpeggio       |
- * | Running about, slow  | pads, bass                     |
- * | Swinging             | + drums (and chord stabs)      |
+ * | Driving about, slow  | pads, bass                     |
+ * | Swinging, or driving | + drums (and chord stabs)      |
+ * | near top speed       |                                |
  * | Flow level 2         | + full drums and arpeggio      |
  * | Flow level 3         | + lead melody                  |
  * | Challenge            | the driving variant, drums on  |
@@ -37,6 +38,13 @@ const HOLD: Readonly<Record<Stem, number>> = {
 export const SWING_MEMORY = 3.5;
 
 /**
+ * Faster than this (m/s), or boosting, also counts as active. The car's top speed is about 21 m/s:
+ * a threshold at it would bring the drums in and out with every bump and turn, so it sits a little
+ * under, where only real pace reaches.
+ */
+export const ACTIVE_SPEED = 17;
+
+/**
  * The layers the situation asks for, 0–1 per stem in `STEMS` order, written into `out`; returns the
  * composer's energy (0 idle … 4 flow level 3).
  */
@@ -56,7 +64,7 @@ export function desiredLayers(scene: AudioScene, s: AudioListenerState, swinging
       return 1;
     default: {
       const challenge = scene === 'challenge';
-      const active = swingingRecently || s.speed > 20;
+      const active = swingingRecently || s.speed > ACTIVE_SPEED || s.boost > 0;
       const flow = s.flowLevel;
       out[INDEX.pads] = 1;
       out[INDEX.bass] = 1;
