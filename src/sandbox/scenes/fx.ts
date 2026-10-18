@@ -44,7 +44,7 @@ export default function fx(ctx: SandboxContext): void {
       timer += dt;
       if (timer > 1) {
         timer = 0;
-        fxView.glow.ring(tmp.copy(hero.solver.wp[1]), hero.frame.velDir, 1);
+        fxView.glow.ring(hero.bodyPoint(tmp), hero.frame.velDir, 1);
       }
     },
   });
