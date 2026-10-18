@@ -66,6 +66,20 @@ function frame(dt: number): void {       // once per render frame
   input events' simulation times, whatever the frame timing (`tests/sim/determinism.test.ts`), so a
   ghost is its input recording.
 
+### The stick and the action button (DESIGN §2.4)
+
+`sim.setControls('stick')` switches from the two hands to the stick scheme. Each frame the shell
+gives the stick as a planet-local direction (`sim.setStick(dir, amount)`: the shell turns the
+screen's stick by the camera; only its part along the ground counts) and queues the action
+button's presses and releases (`input.actions`, or `sim.pushAction`), timed like a hand's. The
+player turns these into the hands' machinery: a press picks a hand (the stick's side, or the other
+one from last time) and presses it; on the ground it jumps first (`stickJump`) and fires a line only
+if the button is still held a tap later. The stick runs the hero on the ground (`groundDrive`: as
+fast as it is pushed, braking when centred), turns them in the air (`stickAirTurn`), and turns a
+swing (`stickTurn`: toward the stick, or round the next street's corner past `stickCorner`). The
+numbers are the `stick*` values in `tuning.ts`; `tests/sim/stick.test.ts` plays them on the
+stand-in grid.
+
 ### Camera
 
 `rig.update(dt, prev, cur, alpha, events)` once per render frame returns a `CameraPose` (position,
