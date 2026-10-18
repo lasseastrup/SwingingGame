@@ -88,7 +88,7 @@ export default function audioScene(ctx: SandboxContext): void {
     .au #status { color: #a9b6e6; font-variant-numeric: tabular-nums; }
     .au canvas { border-radius: 4px; background: #0f1430; }
   </style>
-  <header><h1>POCKET SWING · AUDIO</h1><button id="start">Start audio</button><span id="status">synthesising…</span></header>
+  <header><h1>CAR WITH ARMS? · AUDIO</h1><button id="start">Start audio</button><span id="status">synthesising…</span></header>
   <div class="panel" id="left"></div>
   <div class="panel"><div class="fx" id="fx"></div></div>
   <footer><div class="meters" id="meters"></div><canvas id="scope" width="300" height="34"></canvas></footer>`;
