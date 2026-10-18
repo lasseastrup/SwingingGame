@@ -19,11 +19,11 @@ import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import type { AnchorFeature } from '../../contracts/world';
 import { Rng, mixSeed } from '../../core/rng';
 import { createLitMaterial } from '../../render/litMaterial';
-import { CIRCUMFERENCE, chartToLocal, frameAt, newFrame, placementMatrix } from '../chart';
+import { chartToLocal, frameAt, newFrame, placementMatrix } from '../chart';
 import type { CityPlan } from '../layout/index';
 import { ROAD_CLASSES, halfCarriageway, CURB_WIDTH } from '../layout/params';
 import { contains, pointSegment2, type Polygon } from '../layout/polygon';
-import { DEFAULT_CHUNK_GRID, chunkOf, type ChunkGrid } from './chunks';
+import { DEFAULT_CHUNK_GRID, chunkOf, chunksPerSide, type ChunkGrid } from './chunks';
 import type { MedianStrip, ParkGeometry } from './extras';
 import { segmentOf } from './flat';
 
@@ -73,7 +73,7 @@ export function placeFurniture(city: CityPlan, parks: readonly ParkGeometry[], m
   const rng = new Rng(mixSeed(city.seed, 0xf00d));
   const lamps: LampPlacement[] = [];
   for (const piece of city.flat.pieces) {
-    if (!piece.kept || piece.kind !== 'edge' || !piece.splineId) continue;
+    if (piece.kind !== 'edge' || !piece.splineId) continue;
     const record = city.network.records.get(piece.splineId);
     const seg = segmentOf(city.flat, piece);
     if (!record || !seg) continue;
@@ -87,13 +87,18 @@ export function placeFurniture(city: CityPlan, parks: readonly ParkGeometry[], m
     if (usable < 0) continue;
     const count = Math.max(1, Math.round(usable / spacing) + 1);
     const both = record.kind !== 'street';
+    let at = 0;
     for (let k = 0; k < count; k++) {
       const s = count === 1 ? len / 2 : LAMP_END_CLEAR + (usable * k) / (count - 1);
-      const f = s / len;
-      const x = first.position.x + (last.position.x - first.position.x) * f + seg.dx;
-      const z = first.position.z + (last.position.z - first.position.z) * f + seg.dz;
-      // The frames' right vector, interpolated; edges are straight, so the two ends agree.
-      const rx = first.right.x, rz = first.right.z;
+      // The frame at s (frames are a few metres apart; the Edge Road bends between junctions).
+      const d = first.distance + s;
+      while (at + 1 < frames.length - 1 && frames[at + 1].distance <= d) at++;
+      const f0 = frames[at];
+      const f1 = frames[at + 1] ?? f0;
+      const t = f1.distance > f0.distance ? (d - f0.distance) / (f1.distance - f0.distance) : 0;
+      const x = f0.position.x + (f1.position.x - f0.position.x) * t + seg.dx;
+      const z = f0.position.z + (f1.position.z - f0.position.z) * t + seg.dz;
+      const rx = f0.right.x, rz = f0.right.z;
       const rl = Math.hypot(rx, rz) || 1;
       const sides = both ? [1, -1] : [k % 2 === 0 ? 1 : -1];
       for (const side of sides) {
@@ -153,7 +158,7 @@ function edgeDistance(p: Polygon, x: number, z: number): number {
 /**
  * One anchor per tree, in the upper part of its crown, in planet-local metres (DESIGN §5: trees
  * are anchors). Measured up the tree's own axis, as `treeMatrix` stands it: a tree is placed
- * rigidly, so its crown is not lowered with the chart's scale towards the belt's edges.
+ * rigidly, so its crown is not lowered with the chart's scale towards the city's edge.
  */
 export function treeAnchors(trees: readonly TreePlacement[]): AnchorFeature[] {
   const frame = newFrame();
@@ -280,7 +285,7 @@ export class FurnitureView {
     const treeMaterial = createLitMaterial({ name: 'tree', vertexColors: true, flatShading: true });
     this.materials.push(poleMaterial, treeMaterial);
 
-    const bands = grid.splitsZ.length + 1;
+    const bands = chunksPerSide(grid);
     const lampsBy = new Map<number, LampPlacement[]>();
     for (const l of data.lamps) push(lampsBy, key(grid, bands, l.x, l.z), l);
     const treesBy = new Map<number, { t: TreePlacement; i: number }[]>();
@@ -353,7 +358,4 @@ function push<K, V>(map: Map<K, V[]>, k: K, v: V): void {
   else map.set(k, [v]);
 }
 
-/** For the sandbox and tests: how far round the planet x is, as a fraction. */
-export function lapFraction(x: number): number {
-  return (((x % CIRCUMFERENCE) + CIRCUMFERENCE) % CIRCUMFERENCE) / CIRCUMFERENCE;
-}
+

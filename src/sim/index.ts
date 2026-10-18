@@ -20,6 +20,5 @@ export {
   chartSpawn,
   CITY_LOOP,
   CITY_LOOP_START,
-  AVENUE_LAP,
 } from './bots';
 export type { Bot, BotMetrics, Course, RunOptions, MasherOptions, SkilledOptions } from './bots';

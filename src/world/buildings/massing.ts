@@ -12,7 +12,7 @@
  */
 import type { CityLayout, DistrictId, LandmarkKind, Lot } from '../../contracts/city';
 import type { AnchorKind } from '../../contracts/world';
-import { CIRCUMFERENCE, chartToLocal, placementMatrix, sagitta, wrapX } from '../chart';
+import { chartToLocal, placementMatrix, sagitta } from '../chart';
 import { SURFACE_KINDS } from '../physics/staticWorld';
 import {
   ParamTable,
@@ -398,7 +398,7 @@ export function rotate3(m: readonly number[], n: readonly number[]): V3 {
 
 /** The chart cell a building's origin falls in. */
 export function cellKeyOf(cx: number, cz: number): string {
-  return `${Math.floor(wrapX(cx) / CELL_SIZE)},${Math.floor(cz / CELL_SIZE)}`;
+  return `${Math.floor(cx / CELL_SIZE)},${Math.floor(cz / CELL_SIZE)}`;
 }
 
 export interface CityBuildOptions {
@@ -443,7 +443,7 @@ export function buildCityData(layout: Pick<CityLayout, 'lots'>, opts: CityBuildO
   const cells: CellData[] = [];
   for (const [key, members] of byKey) {
     const [kx, kz] = key.split(',').map(Number);
-    const origin = chartToLocal(Math.min((kx + 0.5) * CELL_SIZE, CIRCUMFERENCE), 0, (kz + 0.5) * CELL_SIZE, { x: 0, y: 0, z: 0 });
+    const origin = chartToLocal((kx + 0.5) * CELL_SIZE, 0, (kz + 0.5) * CELL_SIZE, { x: 0, y: 0, z: 0 });
     const o: V3 = [origin.x, origin.y, origin.z];
     cells.push(mergeCell(key, o, members.map((i) => geos[i]), cells.length));
   }

@@ -1,71 +1,57 @@
 /**
- * The numbers the city is laid out with (DESIGN §9.3, §9.4): where the avenues run, how far apart
- * the streets are in each district, what each class of road looks like across, and how tall each
- * district builds. Everything here is chart metres (see `world/chart.ts`).
+ * The numbers the city is laid out with (DESIGN §9.3, §9.4): where the Ring and the radials run,
+ * how far apart the streets are in each district, what each class of road looks like across, and
+ * how tall each district builds. Everything here is chart metres (see `world/chart.ts`), with the
+ * origin at the city's centre.
  */
 import type { DistrictId, RoadKind } from '../../contracts/city';
-import { BELT_HALF_WIDTH_Z, CIRCUMFERENCE } from '../chart';
+
+/** The Ring: an octagon round downtown, its corners this far from the centre (give or take). */
+export const RING_RADIUS = 200;
+export const RING_JITTER = 8;
+/** Radial avenues, one from each corner of the Ring out to the Edge Road. */
+export const RADIALS = 8;
+/** How far a radial may turn off the line through its corner (degrees). */
+export const RADIAL_JITTER_DEG = 4;
 
 /**
- * The districts in order eastward round the belt, starting at `DISTRICT_ORIGIN_X`.
- *
- * Chosen so the skyline makes one wave per lap and the hard districts are never back to back:
- * the towers of downtown give way to the park (a breather ringed by tall buildings, like a central
- * park), then midtown and residential step the heights down, the harbour is the low, sparse
- * stretch where you have to plan a line, and the old town's low roofs lead back up to downtown,
- * which stands over them. Going west, it is the same wave the other way round.
+ * The Edge Road runs this far inside the city's outline: inland just clear of the edge, at the shore
+ * far enough in to leave the quays between it and the water.
  */
-export const DISTRICT_ORDER: readonly DistrictId[] = ['downtown', 'park', 'midtown', 'residential', 'harbour', 'oldtown'];
-
-/** Every district is the same length: a sixth of the way round. */
-export const DISTRICT_LENGTH = CIRCUMFERENCE / DISTRICT_ORDER.length;
-
-/**
- * Chart x where downtown starts. Not zero, so the seam at x = 0 falls part-way into a block rather
- * than on a street: no junction, edge or lot then has its centre within a few metres of the seam,
- * where floating point would decide which copy is kept.
- */
-export const DISTRICT_ORIGIN_X = 27;
-
-/** Avenue centrelines (chart z): five, 150 m apart; the outer two follow the belt's edges. */
-export const AVENUE_Z: readonly number[] = [-300, -150, 0, 150, 300];
-
-/** The belt's flattened ground ends here (|z|); lots keep `BELT_EDGE_MARGIN` inside it. */
-export const BELT_EDGE_Z = BELT_HALF_WIDTH_Z;
-export const BELT_EDGE_MARGIN = 1.5;
+export const EDGE_INSET_INLAND = 15;
+export const EDGE_INSET_SHORE = 46;
+/** Corners of the Edge Road are about this far apart: it follows the outline in short runs. */
+export const EDGE_STEP = 45;
 
 /**
- * Street spacing (centreline to centreline) aimed for in each district. Each district is cut into
- * a whole number of blocks as close to this as fits, so district boundaries fall on streets.
+ * Street spacing (centreline to centreline) in each district's grid. A neighbourhood's grid is
+ * turned to suit its cell; its cross streets are spaced by the inner district's number.
  */
 export const STREET_SPACING: Record<DistrictId, number> = {
-  downtown: 120,
-  park: 120,
-  midtown: 108,
-  residential: 100,
-  harbour: 128,
-  oldtown: 82,
+  // Centred on the city's centre, 110 m keeps downtown's streets clear of the Ring's corners.
+  downtown: 110,
+  park: 110,
+  midtown: 100,
+  residential: 96,
+  harbour: 118,
+  oldtown: 76,
 };
 
-/**
- * How far an interior street may move off its regular position, per seed (m). Zero: a regular grid
- * per district repeats the same junctions and the same block-long stretches of road, which are then
- * built once and moved (`roads/flat.ts`), and that is most of the city's build time. Seeds still
- * differ in their lots, heights, landmarks and the boulevard's path.
- */
-export const STREET_JITTER = 0;
+/** A neighbourhood's grid turns up to this far from square to its cell (degrees). */
+export const GRID_TURN_DEG = 12;
+/** No street meets another road at a sharper angle than this (degrees). */
+export const MIN_CROSSING_DEG = 38;
+/** Junctions along any road stay at least this far apart (centre to centre). */
+export const MIN_JUNCTION_GAP = 34;
+/** Streets shorter than this are left out. */
+export const MIN_STREET = 44;
+/** Grid lines keep at least this far from a corner of their cell. */
+export const CORNER_KEEP = 30;
 
-/**
- * The park: blocks [first, first + 3) of the park district along x, and the two avenue gaps either
- * side of the equator along z, so it is two blocks by three with the central avenue crossing it.
- */
-export const PARK_FIRST_BLOCK = 2;
-export const PARK_BLOCKS_X = 3;
-/** The park lies between these two avenues (indices into AVENUE_Z). */
-export const PARK_AVENUES: readonly [number, number] = [1, 3];
-
-/** The two districts the boulevard weaves through, west to east. */
-export const BOULEVARD_DISTRICTS: readonly [DistrictId, DistrictId] = ['midtown', 'residential'];
+/** A neighbourhood is split into an inner and an outer district about this far from the centre. */
+export const BAND_RADIUS = 330;
+/** ... when it reaches at least this far beyond the band; otherwise it is one district. */
+export const BAND_MIN_DEPTH = 110;
 
 // ---------------------------------------------------------------------------------------------
 // Road classes
@@ -167,13 +153,6 @@ export function halfCarriageway(c: RoadClass): number {
 export const CORNER_RADIUS = 5;
 export const JUNCTION_CLEARANCE = 1;
 
-/**
- * How far past both ends of [0, CIRCUMFERENCE) the network is generated, so the pieces either side
- * of the seam are built from identical neighbourhoods (DESIGN §15.3). Three blocks is plenty: a
- * junction's geometry depends on its neighbours one block away at most.
- */
-export const HALO = 380;
-
 // ---------------------------------------------------------------------------------------------
 // Lots
 
@@ -184,7 +163,7 @@ export interface LotStyle {
   frontage: [min: number, max: number];
   /** Gap left between neighbouring lots, m. */
   gap: number;
-  /** Storeys at the equator; the fall-off toward the belt's edges scales these down. */
+  /** Storeys near the centre; the fall-off toward the city's edge scales these down. */
   storeys: [min: number, max: number];
 }
 
@@ -206,24 +185,17 @@ export const LOT_STYLE: Record<DistrictId, LotStyle> = {
   oldtown: { depth: 22, frontage: [12, 20], gap: 0.6, storeys: [3, 7] },
 };
 
-/**
- * Districts that build on the fringe beyond the outer avenues, up to the belt's edge: the harbour's
- * quays (where its cranes stand). Elsewhere the strip is left open, as a promenade along the city's
- * edge, which keeps the building count near DESIGN's 1,300.
- */
-export const FRINGE_DISTRICTS: readonly DistrictId[] = ['harbour'];
+/** The quays between the Edge Road and the water are the harbour's (where its cranes stand). */
+export const QUAY_DISTRICT: DistrictId = 'harbour';
 
 /** How far a lot is kept back from the back of the footway, m (the contract asks for ≥ 1). */
 export const LOT_SETBACK = 1.25;
 
-/** Heights fall off toward the belt's edges: this much lower at |z| = 300 than at the equator. */
-export const EDGE_FALLOFF = 0.45;
-
-/** Reference |z| for the fall-off (the outer avenues). */
-export const FALLOFF_Z = 300;
+/** Heights fall off from the centre: this much lower at `FALLOFF_RADIUS` than within `FALLOFF_START`. */
+export const EDGE_FALLOFF = 0.5;
+export const FALLOFF_START = 150;
+export const FALLOFF_RADIUS = 520;
 
 /** Interior angles under this are cut off (contract: none under 70°). */
 export const MIN_LOT_ANGLE_DEG = 72;
 
-/** Halo-free sanity: the belt's flattened ground, for tests. */
-export const BELT_LIMIT_Z = BELT_EDGE_Z - BELT_EDGE_MARGIN;

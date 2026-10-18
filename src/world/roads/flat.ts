@@ -1,16 +1,13 @@
 /**
  * The road network built flat, in chart metres, one piece at a time: every edge (a stretch of road
- * between junctions) and every junction gets its own geometry buckets, so each piece can be kept
- * once by its centre (the seam rule, DESIGN §15.3) and routed into the chunk it belongs to.
+ * between junctions) and every junction gets its own geometry buckets, so each piece can be routed
+ * into the chunk it belongs to.
  *
  * This is the bucket-level pipeline of the road generator (`RoadMeshBuilder.buildInto` without
  * its scene graph): graph → profile evaluator → segments and their paint → junctions → links.
  * Nothing here touches the DOM, so it runs in Node and in a Worker.
  *
- * Two economies:
- * - **Halo copies are not meshed.** The network extends past the seam so that the pieces either
- *   side of it see the same neighbourhood, but only the copy whose centre lies in
- *   [0, CIRCUMFERENCE) is kept, so the other is never built.
+ * One economy:
  * - **Repeated pieces are built once.** A grid repeats the same crossing over and over: same
  *   arms, same widths, same trims, only the position differs, and the same block-long stretch of
  *   road between two such crossings. Junctions are keyed by everything the junction builder reads
@@ -20,7 +17,6 @@
  *   phases them from the start of the spline, a moved edge keeps the phase of the one it copies,
  *   so dashes restart at each junction instead of running on through it.
  */
-import { CIRCUMFERENCE } from '../chart';
 import { NetworkGraph, type GraphBuildOptions, type Junction, type RoadEdge } from '../../vendor/roads/graph/NetworkGraph';
 import type { RoadSpline } from '../../vendor/roads/model/RoadSpline';
 import type { RoadNetwork } from '../../vendor/roads/model/RoadNetwork';
@@ -45,11 +41,9 @@ export interface FlatPiece {
   /** The graph's id for the edge or junction. */
   id: string;
   splineId: string | null;
-  /** Where the piece is, chart metres: what decides whether it is kept and which chunk it is in. */
+  /** Where the piece is, chart metres: what decides which chunk it is in. */
   cx: number;
   cz: number;
-  /** True for the one copy of the piece that is kept (centre in [0, CIRCUMFERENCE)). */
-  kept: boolean;
   /**
    * The piece's geometry, or, for a repeated junction, the geometry of the first one built with the
    * same key: then `offset` says how far to move it and `template` names that first one.
@@ -62,7 +56,7 @@ export interface FlatPiece {
 export interface FlatRoads {
   graph: NetworkGraph;
   evaluator: ProfileEvaluator;
-  /** Every kept piece (and, with `everyCopy`, the halo copies too). */
+  /** Every piece. */
   pieces: FlatPiece[];
   /**
    * The swept frames and sections of every edge that was built, by edge id. A moved edge has none
@@ -89,18 +83,12 @@ export function segmentOf(flat: FlatRoads, piece: FlatPiece): { segment: Segment
 
 export interface FlatBuildOptions {
   graph?: GraphBuildOptions;
-  /** Build the halo copies as well (for tests that compare both sides of the seam). */
-  everyCopy?: boolean;
   /** Build every piece from scratch rather than moving a repeated one (for tests). */
   noCache?: boolean;
 }
 
 export const SURFACE_MATERIALS: readonly MaterialKey[] = ['asphalt', 'concrete', 'grass'];
 export const PAINT_MATERIALS: readonly MaterialKey[] = ['paintWhite', 'paintYellow'];
-
-export function isKept(x: number): boolean {
-  return x >= 0 && x < CIRCUMFERENCE;
-}
 
 export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions = {}): FlatRoads {
   const t0 = now();
@@ -111,7 +99,6 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
   const evaluator = new ProfileEvaluator(network, graph);
   const pieces: FlatPiece[] = [];
   const segments = new Map<string, SegmentResult>();
-  const every = options.everyCopy ?? false;
   const cache = !options.noCache;
 
   // Junction keys first: edges are keyed by the junctions at their ends.
@@ -129,8 +116,6 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
     const spline = network.splines.get(edge.splineId);
     if (!spline) continue;
     const c = spline.pointAt((edge.meshUStart + edge.meshUEnd) / 2);
-    const kept = isKept(c.x);
-    if (!kept && !every) continue;
     const key = cache ? edgeKey(edge, spline, network, byId, junctionKeys) : null;
     const known = key ? edgeTemplates.get(key) : undefined;
     if (known) {
@@ -140,7 +125,6 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
         splineId: edge.splineId,
         cx: c.x,
         cz: c.z,
-        kept,
         buckets: known.buckets,
         offset: [c.x - known.x, c.z - known.z],
         template: known.id,
@@ -155,7 +139,7 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
     buildEdgeMarkings(edge, segment, network, evaluator, buckets);
     edgesBuilt++;
     if (key) edgeTemplates.set(key, { id: edge.id, buckets, x: c.x, z: c.z });
-    pieces.push({ kind: 'edge', id: edge.id, splineId: edge.splineId, cx: c.x, cz: c.z, kept, buckets, offset: null, template: edge.id });
+    pieces.push({ kind: 'edge', id: edge.id, splineId: edge.splineId, cx: c.x, cz: c.z, buckets, offset: null, template: edge.id });
   }
   const t2 = now();
 
@@ -165,8 +149,6 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
   for (const junction of graph.junctions) {
     if (junction.arms.length < 3) continue;
     const { x, z } = junction.center;
-    const kept = isKept(x);
-    if (!kept && !every) continue;
     const key = junctionKeys.get(junction.id) ?? null;
     const known = key ? templates.get(key) : undefined;
     if (known) {
@@ -176,7 +158,6 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
         splineId: null,
         cx: x,
         cz: z,
-        kept,
         buckets: known.buckets,
         offset: [x - known.x, z - known.z],
         template: known.id,
@@ -188,18 +169,18 @@ export function buildFlatRoads(network: RoadNetwork, options: FlatBuildOptions =
     buildJunction(junction, network, buckets, { markings: true });
     built++;
     if (key) templates.set(key, { id: junction.id, buckets, x, z });
-    pieces.push({ kind: 'junction', id: junction.id, splineId: null, cx: x, cz: z, kept, buckets, offset: null, template: junction.id });
+    pieces.push({ kind: 'junction', id: junction.id, splineId: null, cx: x, cz: z, buckets, offset: null, template: junction.id });
   }
 
   // Two road ends meeting end to end. The city has none by construction (every street ends in a
-  // tee), but a link is cheap to carry and dropping one would leave a hole.
+  // tee or a crossing), but a link is cheap to carry and dropping one would leave a hole.
   const linkBuckets = newBuckets();
   const links = buildLinks(graph, segments, linkBuckets, { groundY: network.settings.groundY });
   if (links.length > 0) {
     for (const link of links) buildLinkMarkings(link, evaluator, linkBuckets);
     const j = graph.junctions.find((jn) => jn.id === links[0].junctionId);
     const x = j?.center.x ?? 0;
-    pieces.push({ kind: 'link', id: 'links', splineId: null, cx: x, cz: j?.center.z ?? 0, kept: isKept(x), buckets: linkBuckets, offset: null, template: 'links' });
+    pieces.push({ kind: 'link', id: 'links', splineId: null, cx: x, cz: j?.center.z ?? 0, buckets: linkBuckets, offset: null, template: 'links' });
   }
   const t3 = now();
 

@@ -1,7 +1,7 @@
 /**
  * Road meshes per chunk, bent onto the planet (DESIGN §15.3, §15.7).
  *
- * Every kept piece of the flat build (see `flat.ts`) goes into the chunk its centre lies in. Per
+ * Every piece of the flat build (see `flat.ts`) goes into the chunk its centre lies in. Per
  * chunk, the paving (asphalt, concrete, grass) becomes one mesh coloured per vertex, and the paint
  * (white and yellow) another, so paint can be hidden at a distance on its own. Each is subdivided
  * flat until no edge is longer than `maxEdge` (`refine.ts`), every vertex is mapped through
@@ -10,23 +10,28 @@
  * The output is plain typed arrays in planet-local metres, so it can be made in a Worker and
  * transferred; `view.ts` turns it into meshes.
  */
-import { CIRCUMFERENCE, chartToLocal, wrapX } from '../chart';
+import { chartToLocal } from '../chart';
 import type { MaterialKey } from '../../vendor/roads/model/Profile';
 import type { DistrictId } from '../../contracts/city';
 import { mixSeed } from '../../core/rng';
-import { districtAt } from '../layout/plan';
 import { refineMesh, type FlatMesh } from './refine';
 import { remeshFlat } from './mesher';
 import type { FlatPiece } from './flat';
 
+/** Square chunks over the city: `size` chart metres a side, from −CHUNK_REACH to CHUNK_REACH. */
 export interface ChunkGrid {
-  /** Chunks round the planet; their width is CIRCUMFERENCE / countX (about 137 m for 32). */
-  countX: number;
-  /** Chart z where the belt is cut into bands, north to south (empty: one band). */
-  splitsZ: number[];
+  size: number;
 }
 
-export const DEFAULT_CHUNK_GRID: ChunkGrid = { countX: 32, splitsZ: [0] };
+export const DEFAULT_CHUNK_GRID: ChunkGrid = { size: 140 };
+
+/** Chunks cover the chart this far from the city's centre each way: the whole city. */
+export const CHUNK_REACH = 700;
+
+/** Chunks along each side of the grid. */
+export function chunksPerSide(grid: ChunkGrid): number {
+  return Math.ceil((2 * CHUNK_REACH) / grid.size);
+}
 
 export interface MeshArrays {
   /** Planet-local metres. */
@@ -41,13 +46,14 @@ export interface MeshArrays {
 }
 
 export interface RoadChunkData {
-  /** Index into the chunk list: ix * bands + iz. */
+  /** ix · chunksPerSide + iz. */
   index: number;
   ix: number;
   iz: number;
-  /** Chart x of the chunk's west edge (in [0, CIRCUMFERENCE)) and its width. */
+  /** Chart x and z of the chunk's north-west corner, and its side. */
   x0: number;
-  width: number;
+  z0: number;
+  size: number;
   surface: MeshArrays | null;
   paint: MeshArrays | null;
 }
@@ -63,6 +69,8 @@ export interface ChunkBuildOptions {
    */
   paintMaxEdge?: number;
   seed?: number;
+  /** The district at a chart point, for the footways' tint (none: no tint). */
+  districtOf?: (x: number, z: number) => DistrictId | null;
 }
 
 export interface ChunkStats {
@@ -99,11 +107,9 @@ const DISTRICT_PAVING: Record<DistrictId, [number, number, number]> = {
 };
 
 export function chunkOf(grid: ChunkGrid, x: number, z: number): { ix: number; iz: number } {
-  const w = CIRCUMFERENCE / grid.countX;
-  const ix = Math.min(grid.countX - 1, Math.floor(wrapX(x) / w));
-  let iz = 0;
-  while (iz < grid.splitsZ.length && z >= grid.splitsZ[iz]) iz++;
-  return { ix, iz };
+  const n = chunksPerSide(grid);
+  const clamp = (v: number) => Math.max(0, Math.min(n - 1, Math.floor((v + CHUNK_REACH) / grid.size)));
+  return { ix: clamp(x), iz: clamp(z) };
 }
 
 /**
@@ -128,8 +134,8 @@ export function buildRoadChunks(
   const maxEdge = options.maxEdge ?? 2.5;
   const paintMaxEdge = options.paintMaxEdge ?? 5;
   const seed = options.seed ?? 1;
-  const bands = grid.splitsZ.length + 1;
-  const width = CIRCUMFERENCE / grid.countX;
+  const bands = chunksPerSide(grid);
+  const districtOf = options.districtOf ?? (() => null);
   const stats: ChunkStats = {
     chunks: 0,
     surfaceTriangles: 0,
@@ -169,10 +175,9 @@ export function buildRoadChunks(
     if (!byMat) gathered.set(key, (byMat = new Map()));
     let list = byMat.get(material);
     if (!list) byMat.set(material, (list = []));
-    list.push({ mesh, dx, dz, district: districtAt(cx) });
+    list.push({ mesh, dx, dz, district: districtOf(cx, cz) });
   };
   for (const piece of pieces) {
-    if (!piece.kept) continue;
     const dx = piece.offset ? piece.offset[0] : 0;
     const dz = piece.offset ? piece.offset[1] : 0;
     for (const [material, mesh] of refineBuckets(piece)) into(piece.cx, piece.cz, material, mesh, dx, dz);
@@ -199,7 +204,7 @@ export function buildRoadChunks(
     stats.surfaceVertices += surface ? surface.positions.length / 3 : 0;
     stats.paintVertices += paint ? paint.positions.length / 3 : 0;
     stats.maxChunkTriangles = Math.max(stats.maxChunkTriangles, sTris + pTris);
-    chunks.push({ index: key, ix, iz, x0: ix * width, width, surface, paint });
+    chunks.push({ index: key, ix, iz, x0: ix * grid.size - CHUNK_REACH, z0: iz * grid.size - CHUNK_REACH, size: grid.size, surface, paint });
   }
   stats.bendMs = now() - t1;
   stats.chunks = chunks.length;
@@ -210,7 +215,7 @@ interface Part {
   mesh: FlatMesh;
   dx: number;
   dz: number;
-  district: DistrictId;
+  district: DistrictId | null;
 }
 
 /** Colour, bend and pack the given materials of one chunk into one mesh. */
@@ -241,7 +246,7 @@ function assemble(byMat: Map<MaterialKey, Part[]>, materials: MaterialKey[], see
       const base = v;
       const p = mesh.positions;
       // Footways take a little of their district's colour (a piece lies in one district).
-      const tint = concrete ? DISTRICT_PAVING[district] : ONE;
+      const tint = concrete && district ? DISTRICT_PAVING[district] : ONE;
       const r = col[0] * tint[0], g = col[1] * tint[1], b = col[2] * tint[2];
       for (let k = 0; k < p.length; k += 3) {
         const x = p[k] + dx;
@@ -320,7 +325,7 @@ function clampByte(v: number): number {
 
 /** A hash of a chart position (to the centimetre) in [0, 1). */
 function hash01(x: number, z: number, seed: number): number {
-  const xi = Math.round(wrapX(x) * 100) | 0;
+  const xi = Math.round(x * 100) | 0;
   const zi = Math.round(z * 100) | 0;
   return mixSeed(mixSeed(seed, xi), zi) / 4294967296;
 }

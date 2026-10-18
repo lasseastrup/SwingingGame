@@ -1,41 +1,36 @@
 /**
- * A stand-in world (PLAN §3): the 700 m planet with box buildings on a plain street grid across the
- * city belt. It implements `WorldQuery` over a BVH exactly the way the real city will, so movement,
- * character and UI work can start before the real city exists, and it hands out a stand-in
- * `CityLayout` of rectangular lots for the buildings workstream.
+ * A stand-in world (PLAN §3): the 700 m planet with box buildings on a plain street grid round the
+ * city's centre. It implements `WorldQuery` over a BVH exactly the way the real city does, so the
+ * movement tests and the bots run on a city whose blocks do not change when the real city's
+ * generator does, and it hands out a stand-in `CityLayout` of rectangular lots.
  *
  * Everything is in planet-local metres. Buildings are rigid boxes placed at their lot's centre along
  * the local up, sunk far enough to meet the curved ground at their corners (DESIGN §15.3).
  */
 import * as THREE from 'three';
-import type { CityLayout, DistrictId, DistrictSpan, Lot, Point2, StreetLine } from '../contracts/city';
+import type { CityLayout, DistrictArea, DistrictId, Lot, Point2, StreetLine } from '../contracts/city';
 import type { AnchorFeature, Vec3, WorldQuery } from '../contracts/world';
 import { Rng, mixSeed } from '../core/rng';
 import { createLitMaterial } from '../render/litMaterial';
-import {
-  BELT_HALF_WIDTH_Z,
-  CIRCUMFERENCE,
-  GROUND_RADIUS,
-  chartToLocal,
-  chartToTangent,
-  placementMatrix,
-  sagitta,
-} from './chart';
+import { CHART_K, CITY_CENTRE, CITY_EAST, CITY_SOUTH, GROUND_RADIUS, chartToLocal, chartToTangent, placementMatrix, sagitta } from './chart';
 import { StaticWorldQuery, sphereGround } from './physics/staticWorld';
 
 // ---------------------------------------------------------------------------------------------
 // The stand-in layout
 
-/** Avenue centrelines (chart z). The real layout's are in DESIGN §9.3; these match its spacing. */
+/** Avenue centrelines (chart z), 150 m apart like the streets of the real city's grids are about 100. */
 export const STANDIN_AVENUES_Z = [-300, -150, 0, 150, 300];
-/** Number of north–south streets round the planet. */
-export const STANDIN_STREET_COUNT = 44;
-const STREET_SPACING = CIRCUMFERENCE / STANDIN_STREET_COUNT;
+/** North–south streets, 100 m apart, at x = ±50, ±150, … ±650. */
+export const STANDIN_STREET_SPACING = 100;
+export const STANDIN_STREETS_X: readonly number[] = Array.from({ length: 14 }, (_, i) => (i - 6.5) * STANDIN_STREET_SPACING);
 const AVENUE_CORRIDOR = 30; // kerb to kerb plus sidewalks
 const STREET_CORRIDOR = 20;
 const LOT_GAP = 2;
 
-const DISTRICT_ORDER: DistrictId[] = ['downtown', 'midtown', 'oldtown', 'park', 'harbour', 'residential'];
+/** Downtown in the middle, midtown either side: tall enough everywhere to swing (the bots' city). */
+function districtAt(x: number): DistrictId {
+  return Math.abs(x) < 217 ? 'downtown' : 'midtown';
+}
 const DISTRICT_STOREYS: Record<DistrictId, [number, number]> = {
   downtown: [18, 40],
   midtown: [8, 24],
@@ -45,34 +40,27 @@ const DISTRICT_STOREYS: Record<DistrictId, [number, number]> = {
   residential: [5, 14],
 };
 
-/** Street x centrelines: offset half a block so the seam (x = 0) falls mid-block. */
-function streetX(i: number): number {
-  return (i + 0.5) * STREET_SPACING;
-}
-
 /**
  * A plain grid of rectangular lots: blocks between the stand-in streets and avenues, each split
  * into two to six lots. Deterministic per seed.
  */
 export function buildStandInLayout(seed = 1): CityLayout {
   const rng = new Rng(mixSeed(seed, 0x5a7e));
-  const districtLength = CIRCUMFERENCE / DISTRICT_ORDER.length;
-  const districts: DistrictSpan[] = DISTRICT_ORDER.map((id, i) => ({ id, x0: i * districtLength, x1: (i + 1) * districtLength }));
-  const districtAt = (x: number): DistrictId => DISTRICT_ORDER[Math.min(DISTRICT_ORDER.length - 1, Math.floor(x / districtLength))];
-
+  const xs = STANDIN_STREETS_X;
+  const zs = STANDIN_AVENUES_Z;
   const lots: Lot[] = [];
-  const parks: Point2[][] = [];
-  for (let i = 0; i < STANDIN_STREET_COUNT; i++) {
-    const bx0 = streetX(i) + STREET_CORRIDOR / 2;
-    const bx1 = streetX(i + 1) - STREET_CORRIDOR / 2;
-    for (let j = 0; j + 1 < STANDIN_AVENUES_Z.length; j++) {
-      const bz0 = STANDIN_AVENUES_Z[j] + AVENUE_CORRIDOR / 2;
-      const bz1 = STANDIN_AVENUES_Z[j + 1] - AVENUE_CORRIDOR / 2;
-      const district = districtAt(((bx0 + bx1) / 2) % CIRCUMFERENCE);
-      if (district === 'park') {
-        parks.push(rect(bx0, bz0, bx1, bz1));
-        continue;
-      }
+  const areas = new Map<DistrictId, Point2[][]>();
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const bx0 = xs[i] + STREET_CORRIDOR / 2;
+    const bx1 = xs[i + 1] - STREET_CORRIDOR / 2;
+    for (let j = 0; j + 1 < zs.length; j++) {
+      const bz0 = zs[j] + AVENUE_CORRIDOR / 2;
+      const bz1 = zs[j + 1] - AVENUE_CORRIDOR / 2;
+      const district = districtAt((bx0 + bx1) / 2);
+      const cell = rect(xs[i], zs[j], xs[i + 1], zs[j + 1]);
+      const list = areas.get(district);
+      if (list) list.push(cell);
+      else areas.set(district, [cell]);
       const nx = rng.int(1, 2);
       const nz = rng.int(2, 3);
       for (let a = 0; a < nx; a++) {
@@ -94,20 +82,22 @@ export function buildStandInLayout(seed = 1): CityLayout {
     }
   }
 
+  const x0 = xs[0];
+  const x1 = xs[xs.length - 1];
   const streets: StreetLine[] = [];
-  STANDIN_AVENUES_Z.forEach((z, j) => {
+  zs.forEach((z, j) => {
     const points: Point2[] = [];
-    for (let x = 0; x < CIRCUMFERENCE; x += 10) points.push([x, z]);
-    streets.push({ id: `avenue-${j}`, kind: 'avenue', points, closed: true, width: 22 });
+    for (let x = x0; x <= x1 + 1e-6; x += 10) points.push([x, z]);
+    streets.push({ id: `avenue-${j}`, kind: 'avenue', role: 'radial', points, closed: false, width: 22 });
   });
-  for (let i = 0; i < STANDIN_STREET_COUNT; i++) {
+  xs.forEach((x, i) => {
     const points: Point2[] = [];
-    const z0 = STANDIN_AVENUES_Z[0];
-    const z1 = STANDIN_AVENUES_Z[STANDIN_AVENUES_Z.length - 1];
-    for (let z = z0; z <= z1 + 1e-6; z += 10) points.push([streetX(i), z]);
-    streets.push({ id: `street-${i}`, kind: 'street', points, closed: false, width: 14 });
-  }
-  return { seed, districts, lots, parks, streets };
+    for (let z = zs[0]; z <= zs[zs.length - 1] + 1e-6; z += 10) points.push([x, z]);
+    streets.push({ id: `street-${i}`, kind: 'street', role: 'street', points, closed: false, width: 14, district: districtAt(x) });
+  });
+  const districts: DistrictArea[] = [...areas.entries()].map(([id, polygons]) => ({ id, polygons }));
+  const outline = rect(x0 - 20, zs[0] - 20, x1 + 20, zs[zs.length - 1] + 20);
+  return { seed, districts, lots, parks: [], streets, outline };
 }
 
 function rect(x0: number, z0: number, x1: number, z1: number): Point2[] {
@@ -193,12 +183,13 @@ export function buildPlaceholderWorld(seed = 1): PlaceholderWorld {
   group.name = 'placeholder-world';
   group.add(ground, buildings);
 
-  // Spawn on the tallest roof near the start of downtown.
+  // Spawn on the tallest roof in the east half of downtown.
+  const lotX = (b: Box) => {
+    const o = layout.lots[b.id].outline;
+    return (o[0][0] + o[2][0]) / 2;
+  };
   let best = boxes[0];
-  for (const b of boxes) {
-    const c = new THREE.Vector3().setFromMatrixPosition(b.matrix);
-    if (c.x > 0 && Math.abs(c.z) < 300 && b.height > best.height && Math.abs(Math.atan2(-c.z, c.x)) < 0.25) best = b;
-  }
+  for (const b of boxes) if (lotX(b) > 0 && lotX(b) < 217 && b.height > best.height) best = b;
   const spawnLocal = new THREE.Vector3((best.u0 + best.u1) / 2, best.height - best.sink + 1, (best.v0 + best.v1) / 2).applyMatrix4(best.matrix);
   const heading = new THREE.Vector3().setFromMatrixColumn(best.matrix, 0).normalize();
 
@@ -288,23 +279,29 @@ function groundMaterial(): THREE.Material {
         `#include <common>
         varying vec3 vPlanetPos;
         uniform float uAvenues[5];
-        const float R = ${GROUND_RADIUS.toFixed(1)};
-        const float SPACING = ${STREET_SPACING.toFixed(4)};
-        const float BELT_Z = ${BELT_HALF_WIDTH_Z.toFixed(2)};`,
+        const float SPACING = ${STANDIN_STREET_SPACING.toFixed(4)};
+        const float CHART_UNIT = ${(2 * GROUND_RADIUS * CHART_K).toFixed(4)};
+        const vec3 CITY_C = vec3(${CITY_CENTRE.x.toFixed(8)}, ${CITY_CENTRE.y.toFixed(8)}, ${CITY_CENTRE.z.toFixed(8)});
+        const vec3 CITY_E = vec3(${CITY_EAST.x.toFixed(8)}, ${CITY_EAST.y.toFixed(8)}, ${CITY_EAST.z.toFixed(8)});
+        const vec3 CITY_S = vec3(${CITY_SOUTH.x.toFixed(8)}, ${CITY_SOUTH.y.toFixed(8)}, ${CITY_SOUTH.z.toFixed(8)});
+        const float HALF_X = ${(STANDIN_STREETS_X[STANDIN_STREETS_X.length - 1] + 20).toFixed(1)};`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         {
           vec3 n = normalize(vPlanetPos);
-          float x = R * atan(-n.z, n.x);
-          float z = -R * 0.5 * log((1.0 + n.y) / (1.0 - n.y)); // −R·atanh(sin φ)
+          // The chart's stereographic map (world/chart.ts), undefined only opposite the city.
+          float k = CHART_UNIT / max(1e-4, 1.0 + dot(n, CITY_C));
+          float x = dot(n, CITY_E) * k;
+          float z = dot(n, CITY_S) * k;
           vec3 c = vec3(0.47, 0.64, 0.36);                    // countryside
-          if (abs(z) < BELT_Z) c = vec3(0.62, 0.61, 0.58);      // pavement
+          if (dot(n, CITY_C) > 0.0 && abs(z) < uAvenues[4] + 20.0 && abs(x) < HALF_X) c = vec3(0.62, 0.61, 0.58); // pavement
           float sx = abs(mod(x, SPACING) - 0.5 * SPACING);
           float road = 0.0;
-          if (abs(z) <= uAvenues[4] + 1.0 && sx < ${(STREET_CORRIDOR / 2 - 3).toFixed(1)}) road = 1.0;
-          for (int i = 0; i < 5; i++) if (abs(z - uAvenues[i]) < ${(AVENUE_CORRIDOR / 2 - 4).toFixed(1)}) road = 1.0;
+          bool city = dot(n, CITY_C) > 0.0 && abs(x) < HALF_X;
+          if (city && abs(z) <= uAvenues[4] + 1.0 && sx < ${(STREET_CORRIDOR / 2 - 3).toFixed(1)}) road = 1.0;
+          for (int i = 0; i < 5; i++) if (city && abs(z - uAvenues[i]) < ${(AVENUE_CORRIDOR / 2 - 4).toFixed(1)}) road = 1.0;
           if (road > 0.5) c = vec3(0.27, 0.28, 0.30);
           diffuseColor.rgb *= c;
         }`,

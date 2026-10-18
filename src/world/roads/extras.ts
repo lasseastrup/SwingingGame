@@ -2,12 +2,12 @@
  * Paving the road generator does not make, built flat in chart metres so it goes through the same
  * subdivision, bending and chunking as the roads (`chunks.ts`):
  *
- * - **The park's lawns and paths** (DESIGN §9.4): each half of the park (the central avenue runs
- *   through it) is a lawn crossed by paths along both diagonals and down the middle, which meet
- *   the footways at the corners and halfway along. Lawn and paths lie in one plane and do not
- *   overlap (the lawn is cut by the paths), so they cannot fight in depth however far away.
- * - **The boulevard's planted median**: a kerbed planter 3.5 m wide down the middle of every
- *   stretch between junctions, stopping short of each junction's stop line.
+ * - **The park's lawns and paths** (DESIGN §9.4): the park is a lawn crossed by paths along both
+ *   diagonals and down the middle, which meet the footways at the corners and halfway along. Lawn
+ *   and paths lie in one plane and do not overlap (the lawn is cut by the paths), so they cannot
+ *   fight in depth however far away.
+ * - **The Ring's planted median**: a kerbed planter 3.5 m wide down the middle of every stretch
+ *   between junctions, stopping short of each junction's stop line.
  *
  * Both also hand back where trees can go.
  */
@@ -153,7 +153,7 @@ export function buildMedianPieces(city: CityPlan): { pieces: ExtraPiece[]; media
   const pieces: ExtraPiece[] = [];
   const medians: MedianStrip[] = [];
   for (const piece of city.flat.pieces) {
-    if (!piece.kept || piece.kind !== 'edge' || !piece.splineId) continue;
+    if (piece.kind !== 'edge' || !piece.splineId) continue;
     if (city.network.records.get(piece.splineId)?.kind !== 'boulevard') continue;
     const seg = segmentOf(city.flat, piece);
     if (!seg) continue;

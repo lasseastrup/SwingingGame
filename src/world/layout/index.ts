@@ -5,28 +5,18 @@
  * and the street furniture are built from in turn. Pure data, deterministic per seed, no DOM: runs in
  * Node and in a Worker. See README.md in this directory for the whole pipeline.
  */
-import type { CityLayout, DistrictId, Lot, LandmarkKind, Point2, StreetLine } from '../../contracts/city';
+import type { CityLayout, DistrictArea, DistrictId, LandmarkKind, Lot, Point2, StreetLine } from '../../contracts/city';
 import { Rng, mixSeed } from '../../core/rng';
-import { CIRCUMFERENCE } from '../chart';
+import { defaultCityOutline } from '../planet/config';
+import { outlinePoint, type CityOutline } from '../site';
 import { buildFlatRoads, type FlatRoads } from '../roads/flat';
 import { buildBlocks, halfWidths, type Block, type Park } from './blocks';
 import { PavingIndex, clearLot } from './clearance';
 import { lotsForBlocks, type LotDraft } from './lots';
-import { buildCityNetwork, type CityNetwork } from './network';
-import {
-  AVENUE_Z,
-  DISTRICT_LENGTH,
-  DISTRICT_ORDER,
-  DISTRICT_ORIGIN_X,
-  EDGE_FALLOFF,
-  FALLOFF_Z,
-  LOT_STYLE,
-  ROAD_CLASSES,
-  halfCarriageway,
-  type RoadClassId,
-} from './params';
-import { generateStreetPlan, type StreetPlan } from './plan';
-import { area, centroid, pointSegment2, type Polygon } from './polygon';
+import { CORNER_BEND, buildCityNetwork, type CityNetwork } from './network';
+import { EDGE_FALLOFF, FALLOFF_RADIUS, FALLOFF_START, LOT_STYLE, QUAY_DISTRICT, ROAD_CLASSES, halfCarriageway } from './params';
+import { generateStreetPlan, type PlanRoad, type StreetPlan } from './plan';
+import { area, centroid, contains, pointSegment2, type Polygon } from './polygon';
 import type { Junction } from '../../vendor/roads/graph/NetworkGraph';
 
 /** Lots are kept at least this far from any road surface (the contract asks for 1 m). */
@@ -48,9 +38,10 @@ export function generateCityLayout(seed: number): CityLayout {
   return generateCityPlan(seed).layout;
 }
 
-export function generateCityPlan(seed: number): CityPlan {
+/** The whole city for a seed, on the default planet's outline (or another outline, for tests). */
+export function generateCityPlan(seed: number, outline: CityOutline = defaultCityOutline()): CityPlan {
   const t0 = now();
-  const plan = generateStreetPlan(seed);
+  const plan = generateStreetPlan(seed, outline);
   const t1 = now();
   const network = buildCityNetwork(plan);
   const t2 = now();
@@ -61,11 +52,13 @@ export function generateCityPlan(seed: number): CityPlan {
   const { blocks, parks } = buildBlocks(plan, hw);
   const drafts = lotsForBlocks(blocks, new Rng(mixSeed(seed, 0x10751)));
   const paving = new PavingIndex(flat.pieces);
-  // Away from junctions a lot is clear by construction: its block is set back from the back edge of
-  // every footway, and a straight road's footway never reaches past its back edge (the road
-  // generator only ever trims a footway near a junction, never widens it). Near a junction, where a
-  // kerb corner's footway swells into the block, every lot is measured against the paving itself.
+  // Away from junctions and bends a lot is clear by construction: its block is set back from the
+  // back edge of every footway, and a straight road's footway never reaches past its back edge (the
+  // road generator only ever trims a footway near a junction, never widens it). Near a junction,
+  // where a kerb corner's footway swells into the block, and near a bend of the Edge Road, whose
+  // curve cuts its corner, every lot is measured against the paving itself.
   const near = new JunctionReach(flat.graph.junctions);
+  for (const r of plan.roads) if (r.role === 'edge') for (const p of r.points.slice(1, -1)) near.add(p[0], p[1], CORNER_BEND + hw.avenue + 6);
   const cleared: LotDraft[] = [];
   for (const d of drafts) {
     if (!near.touches(d.outline)) {
@@ -75,13 +68,14 @@ export function generateCityPlan(seed: number): CityPlan {
     const ok = clearLot(paving, d.outline, d.frontEdge, LOT_CLEARANCE);
     if (ok) cleared.push({ ...d, outline: ok.outline, frontEdge: ok.frontEdge });
   }
-  const lots = finishLots(cleared, seed);
+  const lots = finishLots(cleared, seed, blocks);
   const layout: CityLayout = {
     seed,
-    districts: plan.districts.map((d) => ({ ...d })),
+    districts: districtAreas(plan, blocks),
     lots,
     parks: parks.map((p) => p.polygon.map((q) => [q[0], q[1]] as Point2)),
     streets: streetLines(plan, network),
+    outline: outlinePolygon(outline),
   };
   const t4 = now();
   return {
@@ -97,9 +91,15 @@ export function generateCityPlan(seed: number): CityPlan {
   };
 }
 
+/** The district at chart (x, z): the district of the piece of the city it is in, or null outside them. */
+export function districtAt(layout: CityLayout, x: number, z: number): DistrictId | null {
+  for (const d of layout.districts) for (const p of d.polygons) if (contains(p, x, z)) return d.id;
+  return null;
+}
+
 /**
- * Each junction's reach: a circle round its centre past every arm's gate and footway. Seam-aware:
- * a lot near x = 0 sees the junctions just short of x = CIRCUMFERENCE and the other way round.
+ * Where lots must be measured against the paving: each junction's reach, a circle round its centre
+ * past every arm's gate and footway, and the Edge Road's bends.
  */
 class JunctionReach {
   private readonly cells = new Map<number, { x: number; z: number; r: number }[]>();
@@ -108,20 +108,20 @@ class JunctionReach {
   constructor(junctions: readonly Junction[]) {
     for (const j of junctions) {
       if (j.arms.length < 3) continue;
-      const r = Math.max(...j.arms.map((a) => a.trim + Math.max(a.outLeft, a.outRight))) + 6;
-      for (const shift of [0, -CIRCUMFERENCE, CIRCUMFERENCE]) {
-        const x = j.center.x + shift;
-        if (x < -200 || x > CIRCUMFERENCE + 200) continue;
-        const c = { x, z: j.center.z, r };
-        const k = JunctionReach.CELL;
-        for (let cx = Math.floor((x - r) / k); cx <= Math.floor((x + r) / k); cx++) {
-          for (let cz = Math.floor((c.z - r) / k); cz <= Math.floor((c.z + r) / k); cz++) {
-            const key = cx * 4096 + cz;
-            const list = this.cells.get(key);
-            if (list) list.push(c);
-            else this.cells.set(key, [c]);
-          }
-        }
+      this.add(j.center.x, j.center.z, Math.max(...j.arms.map((a) => a.trim + Math.max(a.outLeft, a.outRight))) + 6);
+    }
+  }
+
+  /** Another place whose paving lots must be measured against: a circle round (x, z). */
+  add(x: number, z: number, r: number): void {
+    const c = { x, z, r };
+    const k = JunctionReach.CELL;
+    for (let cx = Math.floor((x - r) / k); cx <= Math.floor((x + r) / k); cx++) {
+      for (let cz = Math.floor((z - r) / k); cz <= Math.floor((z + r) / k); cz++) {
+        const key = cx * 4096 + cz;
+        const list = this.cells.get(key);
+        if (list) list.push(c);
+        else this.cells.set(key, [c]);
       }
     }
   }
@@ -144,57 +144,48 @@ class JunctionReach {
   }
 }
 
-/** Storeys at a chart z: the district's range, scaled down toward the belt's edges. */
-export function storeysFor(district: DistrictId, z: number): [number, number] {
+/**
+ * Storeys at a distance from the centre: the district's range, scaled down from `FALLOFF_START`
+ * out to `FALLOFF_RADIUS`, so the skyline peaks downtown and is low at the city's edge.
+ */
+export function storeysFor(district: DistrictId, radius: number): [number, number] {
   const [lo, hi] = LOT_STYLE[district].storeys;
-  const f = 1 - EDGE_FALLOFF * Math.min(1, (z / FALLOFF_Z) ** 2);
+  const t = Math.max(0, Math.min(1, (radius - FALLOFF_START) / (FALLOFF_RADIUS - FALLOFF_START)));
+  const f = 1 - EDGE_FALLOFF * t * t * (3 - 2 * t);
   const min = Math.max(1, Math.round(lo * f));
   return [min, Math.max(min, Math.round(hi * f))];
 }
 
-function finishLots(drafts: LotDraft[], seed: number): Lot[] {
+function finishLots(drafts: LotDraft[], seed: number, blocks: readonly Block[]): Lot[] {
   const rng = new Rng(mixSeed(seed, 0x1a4d));
-  // One period: every lot starts in [0, CIRCUMFERENCE) and may run past its end.
-  const shaped = drafts.map((d) => {
-    const minX = Math.min(...d.outline.map((p) => p[0]));
-    const shift = Math.floor(minX / CIRCUMFERENCE) * CIRCUMFERENCE;
-    const outline = shift === 0 ? d.outline : d.outline.map(([x, z]) => [x - shift, z] as Point2);
-    return { ...d, outline };
-  });
-  // A stable order: west to east, then north to south.
-  shaped.sort((a, b) => {
-    const ca = centroid(a.outline);
-    const cb = centroid(b.outline);
-    return ca[0] - cb[0] || ca[1] - cb[1];
-  });
+  // A stable order: by angle round the centre, then outward.
+  const shaped = drafts.map((d) => ({ ...d, c: centroid(d.outline) }));
+  shaped.sort((a, b) => Math.atan2(a.c[1], a.c[0]) - Math.atan2(b.c[1], b.c[0]) || Math.hypot(...a.c) - Math.hypot(...b.c));
 
-  const lots: Lot[] = shaped.map((d, id) => {
-    const c = centroid(d.outline);
-    return {
-      id,
-      district: d.district,
-      outline: d.outline,
-      frontEdge: d.frontEdge,
-      storeys: storeysFor(d.district, c[1]),
-      seed: mixSeed(seed, id + 1),
-    };
-  });
+  const quayLots = new Set<Point2[]>(shaped.filter((d) => blocks[d.block].single).map((d) => d.outline));
+  const lots: Lot[] = shaped.map((d, id) => ({
+    id,
+    district: d.district,
+    outline: d.outline,
+    frontEdge: d.frontEdge,
+    storeys: storeysFor(d.district, Math.hypot(d.c[0], d.c[1])),
+    seed: mixSeed(seed, id + 1),
+  }));
 
-  // Landmarks. The Needle: the biggest downtown lot on the equator, in the middle of downtown.
-  const downtown = DISTRICT_ORDER.indexOf('downtown');
-  const dtMid = DISTRICT_ORIGIN_X + DISTRICT_LENGTH * (downtown + 0.5);
-  const needle = pick(lots, (l) => {
-    const c = centroid(l.outline);
-    return l.district === 'downtown' && Math.abs(c[1]) < 80 && Math.abs(c[0] - dtMid) < DISTRICT_LENGTH * 0.3;
-  }, (l) => area(l.outline));
+  // Landmarks. The Needle: the biggest downtown lot near the centre.
+  const needle = pick(
+    lots,
+    (l) => l.district === 'downtown' && Math.hypot(...centroid(l.outline)) < 120,
+    (l) => area(l.outline),
+  );
   if (needle) reserve(needle, 'needle', [44, 46]);
 
-  // Cranes on the harbour's waterside (the fringe beyond an outer avenue), water towers inland.
-  const fringe = (l: Lot) => Math.abs(centroid(l.outline)[1]) > AVENUE_Z[AVENUE_Z.length - 1];
-  const harbourEdge = lots.filter((l) => l.district === 'harbour' && fringe(l) && !l.landmark);
+  // Cranes on the quays, water towers on the harbour's and the residential roofs inland.
+  const quay = (l: Lot) => quayLots.has(l.outline);
+  const quays = lots.filter((l) => l.district === QUAY_DISTRICT && !l.landmark && quay(l));
   const cranes = 2 + rng.int(0, 2);
-  for (const l of spread(harbourEdge, cranes, rng)) reserve(l, 'crane', [1, 1]);
-  const inland = lots.filter((l) => l.district === 'harbour' && !fringe(l) && !l.landmark && area(l.outline) > 400);
+  for (const l of spread(quays, cranes, rng)) reserve(l, 'crane', [1, 1]);
+  const inland = lots.filter((l) => (l.district === 'harbour' || l.district === 'residential') && !l.landmark && !quay(l) && area(l.outline) > 400);
   const towers = 1 + rng.int(0, 2);
   for (const l of spread(inland, towers, rng)) reserve(l, 'waterTower', [1, 1]);
   return lots;
@@ -214,7 +205,7 @@ function pick(lots: Lot[], ok: (l: Lot) => boolean, score: (l: Lot) => number): 
   return best;
 }
 
-/** `count` lots spread out along x: one from each of `count` equal runs of the sorted list. */
+/** `count` lots spread out round the city: one from each of `count` equal runs of the list (in angle order). */
 function spread(lots: Lot[], count: number, rng: Rng): Lot[] {
   if (lots.length === 0) return [];
   const n = Math.min(count, lots.length);
@@ -232,35 +223,59 @@ function reserve(l: Lot, kind: LandmarkKind, storeys: [number, number]): void {
   l.storeys = storeys;
 }
 
+/** Each district's pieces of the city (along the roads' centrelines), and the quays for the harbour. */
+function districtAreas(plan: StreetPlan, blocks: readonly Block[]): DistrictArea[] {
+  const by = new Map<DistrictId, Point2[][]>();
+  const add = (id: DistrictId, p: Polygon) => {
+    const list = by.get(id);
+    if (list) list.push(p);
+    else by.set(id, [p]);
+  };
+  for (const piece of plan.pieces) add(piece.district, piece.polygon);
+  for (const b of blocks) if (b.piece < 0) add(b.district, b.polygon);
+  return [...by.entries()].map(([id, polygons]) => ({ id, polygons }));
+}
+
+/** The outline as a closed polygon, every 2° round the centre. */
+function outlinePolygon(outline: CityOutline): Point2[] {
+  const out: Point2[] = [];
+  for (let i = 0; i < 180; i++) out.push(outlinePoint(outline, (2 * Math.PI * i) / 180));
+  return out;
+}
+
 /** Street centrelines for gameplay, sampled at most 10 m apart (contract `StreetLine`). */
 function streetLines(plan: StreetPlan, network: CityNetwork): StreetLine[] {
-  const width = (cls: RoadClassId) => 2 * halfCarriageway(ROAD_CLASSES[cls]);
+  const width = (r: PlanRoad) => 2 * halfCarriageway(ROAD_CLASSES[r.cls]);
   const out: StreetLine[] = [];
-  AVENUE_Z.forEach((z, i) => {
-    const points: Point2[] = [];
-    const n = Math.ceil(CIRCUMFERENCE / 10);
-    for (let k = 0; k < n; k++) points.push([(k * CIRCUMFERENCE) / n, z]);
-    out.push({ id: `avenue-${i}`, kind: 'avenue', points, closed: true, width: width('avenue') });
-  });
-  for (const s of plan.streets) {
-    s.spans.forEach(([z0, z1], k) => {
-      const points: Point2[] = [];
-      const n = Math.ceil((z1 - z0) / 10);
-      for (let j = 0; j <= n; j++) points.push([s.x, z0 + ((z1 - z0) * j) / n]);
-      out.push({ id: s.spans.length > 1 ? `street-${s.index}-${k}` : `street-${s.index}`, kind: 'street', points, closed: false, width: width(s.cls) });
-    });
-  }
-  for (const record of network.records.values()) {
-    if (record.kind !== 'boulevard') continue;
-    const spline = network.network.splines.get(record.splineId)!;
-    const n = Math.ceil(spline.length / 8);
-    const points: Point2[] = [];
-    for (let k = 0; k <= n; k++) {
-      const p = spline.pointAt(k / n);
-      points.push([p.x, p.z]);
+  const sample = (pts: readonly Point2[], closed: boolean): Point2[] => {
+    const res: Point2[] = [];
+    const n = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < n; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      const k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10));
+      for (let j = 0; j < k; j++) res.push([a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k]);
     }
-    out.push({ id: 'boulevard', kind: 'boulevard', points, closed: false, width: width('boulevard') });
+    if (!closed) res.push(pts[pts.length - 1]);
+    return res;
+  };
+  // The loops, whole: the Ring's sides and the Edge Road's stretches in order round the city.
+  const loop = (role: 'ring' | 'edge'): Point2[] => {
+    const pts: Point2[] = [];
+    for (const r of plan.roads.filter((q) => q.role === role)) pts.push(...r.points.slice(0, -1));
+    return pts;
+  };
+  const ring = plan.roads.find((r) => r.role === 'ring')!;
+  const edge = plan.roads.find((r) => r.role === 'edge')!;
+  out.push({ id: 'ring', kind: 'boulevard', role: 'ring', points: sample(loop('ring'), true), closed: true, width: width(ring) });
+  out.push({ id: 'edge', kind: 'avenue', role: 'edge', points: sample(loop('edge'), true), closed: true, width: width(edge) });
+  for (const r of plan.roads) {
+    if (r.role === 'radial') out.push({ id: r.id, kind: 'avenue', role: 'radial', points: sample(r.points, false), closed: false, width: width(r) });
+    if (r.role === 'grid') {
+      out.push({ id: r.id, kind: ROAD_CLASSES[r.cls].kind, role: 'street', points: sample(r.points, false), closed: false, width: width(r), district: r.district });
+    }
   }
+  void network;
   return out;
 }
 

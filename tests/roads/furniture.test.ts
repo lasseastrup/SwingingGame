@@ -29,7 +29,8 @@ function edgeDistance(p: Polygon, x: number, z: number): number {
 
 describe('street lamps', () => {
   it('line every road', () => {
-    expect(lamps.length).toBeGreaterThan(1500);
+    // Both sides of the avenues and the Ring every 26–30 m, alternate sides of the streets.
+    expect(lamps.length).toBeGreaterThan(450);
   });
 
   it('stand on the footway with their arms reaching over the road', () => {
@@ -64,7 +65,7 @@ describe('street lamps', () => {
 
 describe('trees', () => {
   it('grow only on the lawns and the planted median', () => {
-    expect(trees.length).toBeGreaterThan(300);
+    expect(trees.length).toBeGreaterThan(150);
     let median = 0;
     let park = 0;
     const stray: string[] = [];
@@ -86,7 +87,7 @@ describe('trees', () => {
     }
     expect(stray, `trees off the lawns at ${stray.join(' ')}`).toEqual([]);
     expect(median).toBeGreaterThan(25);
-    expect(park).toBeGreaterThan(200);
+    expect(park).toBeGreaterThan(80);
   });
 
   it('give one anchor each, in the upper crown, with its own id', () => {
@@ -128,7 +129,7 @@ describe('trees', () => {
     const near: AnchorFeature[] = Array.from({ length: 8 }, () => ({ position: vec3(), normal: vec3(), kind: 'other', objectId: -1 }));
     const contacts = [newSphereContact(), newSphereContact()];
     let checked = 0;
-    for (let i = 0; i < trees.length; i += 23) {
+    for (let i = 0; i < trees.length; i += 13) {
       const t = trees[i];
       // Straight down onto the crown from 30 m up.
       const from = chartToLocal(t.x, 30, t.z, vec3());

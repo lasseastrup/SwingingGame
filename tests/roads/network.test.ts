@@ -1,41 +1,34 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CIRCUMFERENCE } from '../../src/world/chart';
 import { generateCityPlan } from '../../src/world/layout/index';
-import { AVENUE_Z } from '../../src/world/layout/params';
-import { buildFlatRoads, isKept } from '../../src/world/roads/flat';
-import type { Junction } from '../../src/vendor/roads/graph/NetworkGraph';
+import { MIN_CROSSING_DEG, RADIALS } from '../../src/world/layout/params';
+import { buildFlatRoads } from '../../src/world/roads/flat';
 
 vi.setConfig({ testTimeout: 120_000 });
 
 const city = generateCityPlan(1);
 const { graph } = city.flat;
 const records = city.network.records;
-const kept = (j: Junction) => isKept(j.center.x);
-const keptJunctions = graph.junctions.filter(kept);
 
 describe('the road network', () => {
-  it('has about forty streets, five avenues and one boulevard', () => {
-    expect(city.plan.streets.length).toBeGreaterThanOrEqual(38);
-    expect(city.plan.streets.length).toBeLessThanOrEqual(46);
-    const kinds = [...records.values()].filter((r) => r.copy === 0).map((r) => r.kind);
-    expect(kinds.filter((k) => k === 'avenue')).toHaveLength(AVENUE_Z.length);
-    expect(kinds.filter((k) => k === 'boulevard')).toHaveLength(1);
-  });
-
-  it('spaces streets 80–130 m apart, narrowest in the old town', () => {
-    const xs = city.plan.streets.map((s) => s.x);
-    for (let i = 0; i < xs.length; i++) {
-      const gap = (i + 1 < xs.length ? xs[i + 1] : xs[0] + CIRCUMFERENCE) - xs[i];
-      expect(gap).toBeGreaterThanOrEqual(80);
-      expect(gap).toBeLessThanOrEqual(130);
+  it('has the Ring, eight radials, the Edge Road and the neighbourhoods’ streets', () => {
+    const roles = [...records.values()].map((r) => r.role);
+    expect(roles.filter((r) => r === 'ring')).toHaveLength(RADIALS);
+    expect(roles.filter((r) => r === 'radial')).toHaveLength(RADIALS);
+    expect(roles.filter((r) => r === 'edge')).toHaveLength(RADIALS);
+    expect(roles.filter((r) => r === 'grid').length).toBeGreaterThanOrEqual(50);
+    // The Ring is the boulevard; radials and the Edge Road are avenues.
+    for (const r of records.values()) {
+      if (r.role === 'ring') expect(r.kind).toBe('boulevard');
+      if (r.role === 'radial' || r.role === 'edge') expect(r.kind).toBe('avenue');
+      if (r.role === 'grid') expect(r.kind).toBe('street');
     }
   });
 
-  it('makes no dead ends and no L-corners: every kept stretch of road ends at a junction of three or more arms', () => {
+  it('makes no dead ends and no L-corners: every stretch of road ends at a junction of three or more arms', () => {
     const byId = new Map(graph.junctions.map((j) => [j.id, j]));
     let checked = 0;
     for (const piece of city.flat.pieces) {
-      if (!piece.kept || piece.kind !== 'edge') continue;
+      if (piece.kind !== 'edge') continue;
       const edge = graph.edges.find((e) => e.id === piece.id)!;
       for (const end of [edge.startJunctionId, edge.endJunctionId]) {
         expect(end, `${edge.id} has an open end`).not.toBeNull();
@@ -43,51 +36,40 @@ describe('the road network', () => {
       }
       checked++;
     }
-    expect(checked).toBeGreaterThan(300);
-    // No two-armed nodes at all in the kept city (where two road ends meet end to end).
-    expect(keptJunctions.filter((j) => j.arms.length < 3)).toEqual([]);
-  });
-
-  it('ends every street in a tee on an avenue', () => {
-    let tees = 0;
-    for (const j of keptJunctions) {
-      for (const arm of j.arms) {
-        const r = records.get(arm.splineId)!;
-        if (r.kind !== 'street' || !arm.terminal) continue;
-        expect(j.arms).toHaveLength(3);
-        const others = j.arms.filter((a) => a !== arm).map((a) => records.get(a.splineId)!.kind);
-        expect(others).toEqual(['avenue', 'avenue']);
-        tees++;
+    expect(checked).toBeGreaterThan(150);
+    // No two-armed nodes at all (where two road ends meet end to end).
+    expect(graph.junctions.filter((j) => j.arms.length < 3)).toEqual([]);
+    // Every road end of the plan is one of the junctions.
+    for (const r of city.plan.roads) {
+      for (const p of [r.points[0], r.points[r.points.length - 1]]) {
+        expect(graph.junctions.some((j) => Math.hypot(j.center.x - p[0], j.center.z - p[1]) < 6), `${r.id} ends nowhere`).toBe(true);
       }
     }
-    // Two per street, and two more for each of the park's interrupted streets.
-    expect(tees).toBe(2 * city.plan.streets.length + 4);
   });
 
-  it('crosses the grid with the boulevard at angles well above the 12° floor, clear of other junctions', () => {
-    const angles: number[] = [];
-    for (const j of keptJunctions) {
-      const boulevard = j.arms.filter((a) => records.get(a.splineId)!.kind === 'boulevard');
-      if (boulevard.length === 0) continue;
-      // Measured at the gates, where each road leaves the junction: the boulevard bends inside
-      // its junctions, so the node's own tangent is an average of the two runs it joins.
-      for (const b of boulevard) {
-        for (const o of j.arms.filter((a) => records.get(a.splineId)!.kind !== 'boulevard')) {
-          const cos = Math.abs(b.gateHeading.x * o.gateHeading.x + b.gateHeading.z * o.gateHeading.z);
-          angles.push((Math.acos(Math.min(1, cos)) * 180) / Math.PI);
+  it('meets every road at a good angle, with junctions well apart', () => {
+    let worst = 180;
+    for (const j of graph.junctions) {
+      // Measured at the gates, where each road leaves the junction.
+      for (let a = 0; a < j.arms.length; a++) {
+        for (let b = a + 1; b < j.arms.length; b++) {
+          const p = j.arms[a].gateHeading;
+          const q = j.arms[b].gateHeading;
+          const angle = (Math.acos(Math.max(-1, Math.min(1, p.x * q.x + p.z * q.z))) * 180) / Math.PI;
+          worst = Math.min(worst, angle);
         }
       }
     }
-    expect(angles.length).toBeGreaterThan(20);
-    expect(Math.min(...angles)).toBeGreaterThan(20);
-    // Varied, not one angle repeated.
-    expect(Math.max(...angles) - Math.min(...angles)).toBeGreaterThan(15);
-    for (let i = 0; i < keptJunctions.length; i++) {
-      for (let k = i + 1; k < keptJunctions.length; k++) {
-        const a = keptJunctions[i].center, b = keptJunctions[k].center;
-        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(45);
-      }
+    // A street meets the road it ends on at MIN_CROSSING_DEG or more; where that road is the Edge
+    // Road at one of its bends, the arm on the far side of the bend is turned by the bend too. Well
+    // above the road generator's 12° floor either way.
+    expect(worst).toBeGreaterThan(MIN_CROSSING_DEG - 12);
+    const js = graph.junctions;
+    let closest = Infinity;
+    for (let i = 0; i < js.length; i++) {
+      for (let k = i + 1; k < js.length; k++) closest = Math.min(closest, Math.hypot(js[i].center.x - js[k].center.x, js[i].center.z - js[k].center.z));
     }
+    expect(closest).toBeGreaterThan(25);
   });
 
   it('builds every stretch of road and every junction it moves exactly as building it again would', () => {
@@ -95,7 +77,6 @@ describe('the road network', () => {
     // every moved piece's paving (paint aside: a moved edge keeps its template's dash phase).
     const fresh = buildFlatRoads(city.network.network, { noCache: true });
     const freshById = new Map(fresh.pieces.map((p) => [p.id, p]));
-    let compared = 0;
     for (const piece of city.flat.pieces) {
       if (!piece.offset) continue;
       const other = freshById.get(piece.id)!;
@@ -119,8 +100,6 @@ describe('the road network', () => {
         // two copies of one crossing agree to a few micrometres, not to the last bit.
         expect(worst, `${piece.id} ${m}`).toBeLessThan(1e-4);
       }
-      compared++;
     }
-    expect(compared).toBeGreaterThan(400);
   });
 });

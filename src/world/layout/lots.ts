@@ -2,14 +2,14 @@
  * Blocks into lots (DESIGN §9.4), per district style (`LOT_STYLE`): how deep lots run back from the
  * street, how wide their frontage is, how far apart they stand.
  *
- * - **Rectangular blocks** (the grid) are ringed with lots round a courtyard: a row along each
- *   avenue owning the corners, a column along each street between them. A block too small for a
+ * - **Rectangular blocks** (most of a neighbourhood's grid, at whatever angle it runs) are ringed
+ *   with lots round a courtyard, in the block's own frame: a row along the first and third sides
+ *   owning the corners, a column along the other two between them. A block too small for a
  *   courtyard gets two rows back to back. Every lot is a rectangle and fronts a road.
- * - **The boulevard's pieces** (triangles, trapezoids) are split in half across their longest side
- *   until each lot is about the district's size; pieces with no side on a road are courtyard and
- *   left empty. Corners sharper than the contract allows are cut off flatiron-style, square to the
- *   corner's bisector.
- * - **The fringe** beyond the outer avenues is one row facing the avenue.
+ * - **Other blocks** (triangles and trapezoids where a grid meets a radial or the Ring, and the
+ *   quays) are split in half across their longest side until each lot is about the district's
+ *   size; pieces with no side on a road are courtyard and left empty. Corners sharper than the
+ *   contract allows are cut off flatiron-style, square to the corner's bisector.
  *
  * Gaps between neighbouring lots are made by moving their shared sides apart, never their fronts.
  */
@@ -40,7 +40,7 @@ export function lotsForBlocks(blocks: readonly Block[], rng: Rng): LotDraft[] {
   const out: LotDraft[] = [];
   blocks.forEach((block, index) => {
     const style = LOT_STYLE[block.district];
-    const pieces = block.rect ? rectLots(block, rng) : splitLots(block, rng);
+    const pieces = block.rect ? rotatedRectLots(block, rng) : splitLots(block, rng);
     for (const piece of pieces) {
       const gapped = applyGaps(piece, style.gap / 2);
       if (!gapped) continue;
@@ -53,6 +53,28 @@ export function lotsForBlocks(blocks: readonly Block[], rng: Rng): LotDraft[] {
 
 // ---------------------------------------------------------------------------------------------
 // Rectangles
+
+/**
+ * Lots for a rectangle at any angle: in its own frame (u along its first side, v square to it,
+ * into the block) it is [0, W] × [0, D] with its sides in the order `rectLots` expects.
+ */
+function rotatedRectLots(block: Block, rng: Rng): Piece[] {
+  const [o, c1] = block.polygon;
+  const w = Math.hypot(c1[0] - o[0], c1[1] - o[1]);
+  const ux = (c1[0] - o[0]) / w;
+  const uz = (c1[1] - o[1]) / w;
+  // The left normal: into a polygon with positive area.
+  const vx = -uz;
+  const vz = ux;
+  const toLocal = ([x, z]: Point2): Point2 => [(x - o[0]) * ux + (z - o[1]) * uz, (x - o[0]) * vx + (z - o[1]) * vz];
+  const toChart = ([a, b]: Point2): Point2 => [o[0] + a * ux + b * vx, o[1] + a * uz + b * vz];
+  const local = block.polygon.map(toLocal);
+  // Square the local corners off exactly (they are within a degree and a half of square).
+  const W = (local[1][0] + local[2][0]) / 2;
+  const D = (local[2][1] + local[3][1]) / 2;
+  const square: Block = { ...block, polygon: [[0, 0], [W, 0], [W, D], [0, D]] };
+  return rectLots(square, rng).map((piece) => ({ ...piece, poly: piece.poly.map(toChart) }));
+}
 
 function rectLots(block: Block, rng: Rng): Piece[] {
   const style = LOT_STYLE[block.district];
@@ -89,14 +111,6 @@ function rectLots(block: Block, rng: Rng): Piece[] {
     out.push(b);
     return out;
   };
-
-  if (block.row === -1 || block.row === 4) {
-    // The fringe: one row facing its avenue.
-    const north = block.row === 4;
-    const xs = cuts(x0, x1);
-    for (let i = 0; i + 1 < xs.length; i++) pieces.push(lot(xs[i], z0, xs[i + 1], z1, north, false, !north, false));
-    return pieces;
-  }
 
   const d = style.depth;
   if (W >= 2 * d + 8 && D >= 2 * d + 8) {

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GROUND_RADIUS } from '../../src/world/chart';
+import { CHART_K, GROUND_RADIUS } from '../../src/world/chart';
+
+/** The most the chart's map stretches a length (at the city's centre). */
+const STRETCH = 1 / CHART_K;
 import { generateCityPlan } from '../../src/world/layout/index';
 import { buildCityRoads } from '../../src/world/roads/index';
 import type { MeshArrays } from '../../src/world/roads/chunks';
@@ -121,10 +124,10 @@ const t2 = performance.now();
 const cpu = process.cpuUsage(cpu0);
 
 describe('the bent road chunks', () => {
-  it('builds the whole belt in a few seconds', () => {
+  it('builds the whole city in a few seconds', () => {
     const s = roads.stats;
     console.log(
-      `belt: layout ${(t1 - t0).toFixed(0)} ms + roads ${(t2 - t1).toFixed(0)} ms = ${(t2 - t0).toFixed(0)} ms wall, ` +
+      `city: layout ${(t1 - t0).toFixed(0)} ms + roads ${(t2 - t1).toFixed(0)} ms = ${(t2 - t0).toFixed(0)} ms wall, ` +
         `${((cpu.user + cpu.system) / 1000).toFixed(0)} ms CPU; ${s.chunks} chunks, ` +
         `${s.surfaceTriangles} surface + ${s.paintTriangles} paint triangles (largest chunk ${s.maxChunkTriangles}), ` +
         `${s.lamps} lamps, ${s.trees} trees`,
@@ -133,14 +136,12 @@ describe('the bent road chunks', () => {
     expect(t2 - t0).toBeLessThan(20_000);
   });
 
-  it('covers the belt in every chunk with paving and paint', () => {
-    expect(roads.chunks.length).toBe(64);
-    for (const c of roads.chunks) {
-      expect(c.surface).not.toBeNull();
-      expect(c.paint).not.toBeNull();
-    }
-    // A regression guard on the triangle budget (about 590k at the default 2.5 m limit).
-    expect(roads.stats.surfaceTriangles + roads.stats.paintTriangles).toBeLessThan(650_000);
+  it('covers the city in chunks with paving and paint', () => {
+    expect(roads.chunks.length).toBeGreaterThan(40);
+    for (const c of roads.chunks) expect(c.surface).not.toBeNull();
+    // A regression guard on the triangle budget.
+    console.log(`roads: ${roads.stats.surfaceTriangles + roads.stats.paintTriangles} triangles, largest chunk ${roads.stats.maxChunkTriangles}`);
+    expect(roads.stats.surfaceTriangles + roads.stats.paintTriangles).toBeLessThan(400_000);
     expect(roads.stats.maxChunkTriangles).toBeLessThan(40_000);
   });
 
@@ -161,7 +162,7 @@ describe('the bent road chunks', () => {
       }
       expect(longest).toBeLessThanOrEqual(maxEdge);
       const [cx, cy, cz, br] = m.bounds;
-      let inward = 0;
+      const inward: [number, number, number][] = [];
       let lowest = Infinity, highest = -Infinity, farthest = 0, worstNormal = 0;
       for (let v = 0; v < vertices; v++) {
         const x = p[v * 3], y = p[v * 3 + 1], z = p[v * 3 + 2];
@@ -171,7 +172,7 @@ describe('the bent road chunks', () => {
         farthest = Math.max(farthest, Math.hypot(x - cx, y - cy, z - cz));
         const nl = Math.hypot(n[v * 3], n[v * 3 + 1], n[v * 3 + 2]) / 127;
         worstNormal = Math.max(worstNormal, Math.abs(nl - 1));
-        if ((n[v * 3] * x + n[v * 3 + 1] * y + n[v * 3 + 2] * z) / (127 * nl * r) < -0.5) inward++;
+        if ((n[v * 3] * x + n[v * 3 + 1] * y + n[v * 3 + 2] * z) / (127 * nl * r) < -0.5) inward.push([x, y, z]);
       }
       expect(lowest).toBeGreaterThanOrEqual(minR);
       expect(highest).toBeLessThanOrEqual(maxR);
@@ -179,16 +180,23 @@ describe('the bent road chunks', () => {
       expect(worstNormal).toBeLessThan(0.02);
       return inward;
     };
-    let inward = 0;
+    const inward: [number, number, number][] = [];
     for (const c of roads.chunks) {
-      // Paving: the grid's cell diagonals reach 2.5·√2; kerbs stand 15 cm proud of the road.
-      inward += check(c.surface!, 2.5 * Math.SQRT2 + 0.01, GROUND_RADIUS - 0.05, GROUND_RADIUS + 0.3);
+      // Paving: the grid's cell diagonals reach 2.5·√2 chart metres, up to 3% longer on the ground
+      // near the centre (the chart's scale); kerbs stand 15 cm proud of the road.
+      inward.push(...check(c.surface!, 2.5 * Math.SQRT2 * STRETCH + 0.01, GROUND_RADIUS - 0.05, GROUND_RADIUS + 0.3));
       // Paint floats 12 mm proud and is cut at 5 m.
-      check(c.paint!, 5.05, GROUND_RADIUS + 0.005, GROUND_RADIUS + 0.02);
+      if (c.paint) check(c.paint, 5 * STRETCH + 0.05, GROUND_RADIUS + 0.005, GROUND_RADIUS + 0.02);
     }
-    // Normals face out of the planet, but for a few vertices of one kerb corner the road generator
-    // folds over itself (four slivers of a few square centimetres at junction j227 for seed 1).
-    expect(inward).toBeLessThanOrEqual(12);
+    // Normals face out of the planet, but at a kerb corner of a sharp tee the road generator can fold
+    // over itself: slivers a few centimetres across (one spot, at an old-town tee, for seed 1).
+    const spots: [number, number, number][] = [];
+    for (const p of inward) {
+      const spot = spots.find((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 1);
+      if (!spot) spots.push(p);
+    }
+    expect(spots.length).toBeLessThanOrEqual(2);
+    for (const p of inward) expect(Math.min(...spots.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])))).toBeLessThan(0.3);
   });
 
   it('is the same every time for the same plan', () => {
