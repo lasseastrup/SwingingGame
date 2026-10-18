@@ -194,6 +194,7 @@ function assemble(data: CityData, source: ShellSource, opts: CityBuildingsOption
     g.setAttribute('aFac2', new THREE.BufferAttribute(c.fac2, 2));
     g.setAttribute('aSlot', new THREE.BufferAttribute(c.slot, 1));
     g.setAttribute('aTag', new THREE.BufferAttribute(c.tag, 1));
+    g.setAttribute('aWin', new THREE.BufferAttribute(c.win, 1));
     g.setIndex(new THREE.BufferAttribute(c.idx, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(c.sphere[0], c.sphere[1], c.sphere[2]), c.sphere[3]);
     const m = new THREE.Mesh(g, material);

@@ -4,6 +4,11 @@
  * camera-facing soft quad, optionally stretched along a velocity; all of them are one instanced
  * draw call. Simulated on the CPU with gravity toward the planet's centre and linear drag; only the
  * live range of the instance buffers is uploaded each frame.
+ *
+ * The chase camera runs a few metres behind the hero, through the air the hero has just left, so
+ * whatever the hero kicks up drifts toward the lens. Two guards keep a particle from ever filling
+ * the view: it fades out as it comes nearer the camera than `nearFade` (set each frame from how
+ * far away the hero is, so what lies between the two goes first), and its size on screen is capped.
  */
 import * as THREE from 'three';
 
@@ -15,21 +20,27 @@ attribute vec3 iPos;
 attribute vec3 iStretch;
 attribute float iSize;
 attribute vec4 iColor;
+uniform vec2 uNearFade;
+uniform float uMaxSize;
 varying vec2 vUv;
 varying vec4 vColor;
 void main() {
   vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
   // Sizes are metres in the particle's own frame: scale them like the frame is scaled.
   float unit = length(modelViewMatrix[0].xyz);
+  float dist = -mv.z / max(unit, 1e-9);
+  // Never more than uMaxSize of its distance across (an angular cap), however near it drifts.
+  float size = min(iSize, uMaxSize * max(dist, 0.0));
   vec2 sv = (modelViewMatrix * vec4(iStretch, 0.0)).xy / max(unit, 1e-9);
   float sl = length(sv);
   vec2 ax = sl > 1e-4 ? sv / sl : vec2(1.0, 0.0);
   vec2 ay = vec2(-ax.y, ax.x);
-  float along = iSize + sl;
-  mv.xy += (ax * corner.x * along + ay * corner.y * iSize) * unit;
+  float along = size + sl;
+  mv.xy += (ax * corner.x * along + ay * corner.y * size) * unit;
   gl_Position = projectionMatrix * mv;
   vUv = corner;
   vColor = iColor;
+  vColor.a *= smoothstep(uNearFade.x, uNearFade.y, dist);
 }
 `;
 
@@ -96,6 +107,8 @@ export class Particles {
   private n = 0;
   /** Spawns are thinned by this factor (reduce motion). */
   density = 1;
+  /** Particles nearer the camera than x metres are gone, beyond y fully there (see the header). */
+  readonly nearFade: THREE.Vector2;
   private skip = 0;
 
   constructor() {
@@ -119,10 +132,16 @@ export class Particles {
       name: 'particles',
       vertexShader: VERT,
       fragmentShader: FRAG,
+      uniforms: {
+        uNearFade: { value: new THREE.Vector2(1.2, 2.5) },
+        // At most about 7° across: at the feet of a hero 7 m away, under a metre.
+        uMaxSize: { value: 0.06 },
+      },
       transparent: true,
       depthWrite: false,
       toneMapped: false,
     });
+    this.nearFade = this.material.uniforms.uNearFade.value as THREE.Vector2;
     this.mesh = new THREE.Mesh(g, this.material);
     this.mesh.name = 'particles';
     this.mesh.frustumCulled = false;

@@ -113,9 +113,20 @@ describe('ring runs', () => {
     const mode = new ChallengeMode(descriptor('r', 'rings'), ringCourse());
     const out: GameEvent[] = [];
     mode.update(1 / 60, snapAt(1000, 1, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], out);
-    fly(mode, range(1000, 1120, 5), 15, 6.4, 0.1);
+    const { out: flown } = fly(mode, range(1000, 1120, 5), 15, 6.4, 0.1);
     expect(mode.next).toBe(0);
     expect(mode.misses).toBe(1);
+    // The HUD hears of it; the ring stays the next one.
+    expect(flown.filter((e) => e.type === 'ringMissed')).toEqual([{ type: 'ringMissed', index: 0 }]);
+    expect(mode.status.rings).toEqual({ passed: 0, total: 3 });
+  });
+
+  it('says nothing of a ring flown well wide of it', () => {
+    const mode = new ChallengeMode(descriptor('r', 'rings'), ringCourse());
+    mode.update(1 / 60, snapAt(1000, 1, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], []);
+    const { out } = fly(mode, range(1000, 1120, 5), 15, 40, 0.1);
+    expect(out.filter((e) => e.type === 'ringMissed')).toEqual([]);
+    expect(mode.status.progress).toBeUndefined();
   });
 
   it('ignores the jump of a respawn', () => {
@@ -213,6 +224,16 @@ describe('the Lap', () => {
     expect(mode.next).toBe(0);
   });
 
+  it('counts its gates for the HUD, from none at the start', () => {
+    const mode = started();
+    expect(mode.status.progress).toEqual({ value: 0, total: 9, label: 'gates' });
+    fly(mode, range(x0 - 12, x0 + 600, 10), 15, z, 1);
+    expect(mode.status.progress?.value).toBe(mode.next);
+    expect(mode.next).toBe(2);
+    mode.start();
+    expect(mode.status.progress).toEqual({ value: 0, total: 9, label: 'gates' });
+  });
+
   it('cannot skip a checkpoint by leaving the belt round it', () => {
     const mode = started();
     // Along the avenue past the first three gates, round the fourth outside the belt, then on.
@@ -239,6 +260,7 @@ describe('the Lap', () => {
     }
     expect(mode.phase).toBe('finished');
     expect(mode.next).toBe(9);
+    expect(mode.status.progress).toEqual({ value: 9, total: 9, label: 'gates' });
     expect(mode.time).toBeGreaterThan(CIRCUMFERENCE / 30 - 1);
     expect(mode.time).toBeLessThan(CIRCUMFERENCE / 30 + 2);
     expect(out.some((e) => e.type === 'challengeEnd')).toBe(true);
@@ -269,7 +291,13 @@ describe('the Summit and the flow trials', () => {
     const out: GameEvent[] = [];
     mode.update(1 / 60, snapAt(1560, 1, 0, 0, STANDING), [{ type: 'lineFired', hand: 'left', target: at(1570, 30, -10) }], out);
     const levels: PlayerSnapshot['flowLevel'][] = [0, 1, 1, 2, 2, 2, 3];
-    levels.forEach((flowLevel, i) => mode.update(1 / 60, snapAt(1560 + i * 20, 15, 0, 1 + i, { flowLevel }), [], out));
+    const shown: number[] = [];
+    levels.forEach((flowLevel, i) => {
+      mode.update(1 / 60, snapAt(1560 + i * 20, 15, 0, 1 + i, { flowLevel }), [], out);
+      shown.push(mode.status.progress!.value);
+    });
+    expect(shown).toEqual([0, 1, 1, 2, 2, 2, 3]);
+    expect(mode.status.progress).toEqual({ value: 3, total: 3, label: 'flow level' });
     expect(mode.phase).toBe('finished');
     expect(mode.time).toBeCloseTo(7, 6);
     expect(mode.status.objective).toBeNull();
@@ -281,9 +309,13 @@ describe('the Summit and the flow trials', () => {
     mode.update(1 / 60, snapAt(1560, 1, 0, 0, STANDING), [{ type: 'lineFired', hand: 'left', target: at(1570, 30, -10) }], out);
     const release = (streak: number): GameEvent => ({ type: 'lineReleased', hand: 'left', quality: 1, perfect: streak > 0, boost: 6, streak });
     let t = 1;
+    expect(mode.status.progress).toEqual({ value: 0, total: 10, label: 'perfect streak' });
     for (let k = 1; k <= 6; k++) mode.update(1 / 60, snapAt(1560, 15, 0, t++), [release(k)], out);
+    expect(mode.status.progress?.value).toBe(6);
     mode.update(1 / 60, snapAt(1560, 1, 0, t++), [{ type: 'landed', impact: 5, surface: 'ground', roll: false }], out);
+    expect(mode.status.progress?.value).toBe(0);
     for (let k = 1; k <= 9; k++) mode.update(1 / 60, snapAt(1560, 15, 0, t++), [release(k)], out);
+    expect(mode.status.progress?.value).toBe(9);
     expect(mode.phase).toBe('running');
     mode.update(1 / 60, snapAt(1560, 15, 0, t), [release(10)], out);
     expect(mode.phase).toBe('finished');

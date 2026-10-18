@@ -123,6 +123,8 @@ export const host = {
   seq: 1,                             // the page's state.seq (ids of the test city's buildings)
   buildings: [],                      // the page's state.buildings (the test city keeps clear of the hand-made ones)
   flatShell: false,                   // LOD1 with flat walls and proud panes (the Unity port's lean shell) instead of cut ones
+  windowSeed: (b, idx, i, k0) => 0,   // LOD2: the window seed of the facade run on edge i from storey k0 (0: none), for night lights
+  windowTag: (b, idx, k, i, j) => 0,  // LOD0/1: the light tag of the window in bay j of edge i on storey k (0: none), for night lights
 };
 const nearRecs = (x, z, rad) => host.nearRecs(x, z, rad);   // SWING: the page's bgrid lookup, passed in
 const bById = id => host.bById(id);                          // SWING: the page's building index, passed in
@@ -391,11 +393,11 @@ const PARAM_ROWS = 512;                                         // LOD2 run slot
 /* ---- geometry builder: boxes & polygons with per-vertex colour, building tag and occlusion data ---- */
 const SK = {OUT:1, IN:2, UEND:4, USTART:8, TOP:16, BOT:32};   // faces a box can leave out because something covers them
 class GB {
-  constructor(tag=0, lean=false){ this.p=[]; this.n=[]; this.c=[]; this.w=[]; this.k=[]; this.wi=[]; this.i=[]; this.W=Z4; this.K=0; this.I=0; this.walls=[]; this.solids=null; this.tag=tag; this.lean=lean; }
+  constructor(tag=0, lean=false){ this.p=[]; this.n=[]; this.c=[]; this.w=[]; this.k=[]; this.wi=[]; this.i=[]; this.W=Z4; this.K=0; this.I=0; this.walls=[]; this.solids=null; this.tag=tag; this.lean=lean; this.wl=[]; this.WL=0; }   // SWING: wl: each vertex's window light tag (WL while it was written; host.windowTag), for the game's night lights
   // W: cutaway data (wall start point, normal scaled by 1 + length); K: kind + 8 x (neighbour + 1). Each wall (kind 1)
   // also gets an id (1-based within the building; 0 = none), so its cutaway can slide down and back up over time
   ctx(W,K){ this.W=W||Z4; this.K=K||0; this.I = !this.lean && this.K%8===1 ? this.walls.push({W:this.W.slice(), K:this.K}) : 0; return this; }
-  _v(q,nr,c){ this.p.push(q[0],q[1],q[2]); this.n.push(nr[0],nr[1],nr[2]); this.c.push(c[0],c[1],c[2]); if(!this.lean){ this.w.push(this.W[0],this.W[1],this.W[2],this.W[3]); this.k.push(this.K); this.wi.push(this.I); } }
+  _v(q,nr,c){ this.p.push(q[0],q[1],q[2]); this.n.push(nr[0],nr[1],nr[2]); this.c.push(c[0],c[1],c[2]); this.wl.push(this.WL); if(!this.lean){ this.w.push(this.W[0],this.W[1],this.W[2],this.W[3]); this.k.push(this.K); this.wi.push(this.I); } }   // SWING: the window light tag goes with every vertex
   poly(pts, nr, c){
     const [a,b,d]=pts; const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2], vx=d[0]-a[0],vy=d[1]-a[1],vz=d[2]-a[2];
     if ((uy*vz-uz*vy)*nr[0] + (uz*vx-ux*vz)*nr[1] + (ux*vy-uy*vx)*nr[2] < 0) pts = pts.slice().reverse();
@@ -496,7 +498,7 @@ function facadeOps(b,k,i,L,uS,uE){
     const {n, bay} = bayLayout(st, uS, uE);
     if(ws && ws.y1-ws.y0>0.4 && n){
       for(let j=0;j<n;j++){ const c=uS+(j+0.5)*bay; const ww = ws.full!=null ? bay-ws.full : Math.min(ws.w, bay-0.5); if(ww<0.45) continue;
-        const u0=c-ww/2, u1=c+ww/2; if(ops.some(o=>o.door && u1>o.u0-0.3 && u0<o.u1+0.3) || shaftHere.some(f=>u1>f.s0-0.1 && u0<f.s1+0.1)) continue; ops.push({u0,u1,y0:ws.y0,y1:ws.y1,full:ws.full!=null}); }
+        const u0=c-ww/2, u1=c+ww/2; if(ops.some(o=>o.door && u1>o.u0-0.3 && u0<o.u1+0.3) || shaftHere.some(f=>u1>f.s0-0.1 && u0<f.s1+0.1)) continue; ops.push({u0,u1,y0:ws.y0,y1:ws.y1,full:ws.full!=null,j}); }   // SWING: j: the window's bay along the facade, which names it for the game's night lights
     }
   }
   return ops.sort((a,c)=>a.u0-c.u0);
@@ -755,7 +757,7 @@ function buildFacade(op,gl,sg,b,k,Wp,ccw,cor,C,shell){
           op.obox(a,u,w,o.u0-0.35,o.u1+0.35,y+o.y1+0.1,y+o.y1+0.24,T,T+1.1,C.trim,C.trim,SK.IN);
           if(shell) pane(op,a,u,w,o.u0,o.u1,y,y+o.y1,T*0.45,C.door,false);
         } else {
-          if(shell) pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,T*0.45,C.glassDark,false);
+          if(shell){ op.WL=host.windowTag(b,op.tag,k,i,o.j); pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,T*0.45,C.glassDark,false); op.WL=0; }   // SWING: the same tag on full detail (op.tag is the building index there)
           else pane(gl,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,T*0.45,C.glass,true);
           const ex=o.full?0:0.06, eh=o.full?0:0.04;
           op.obox(a,u,w,o.u0-ex,o.u1+ex,y+o.y0-0.07,y+o.y0,T,T+0.07,C.trim,C.trim,SK.IN);
@@ -1160,7 +1162,7 @@ function* lod1Steps(b, idx){
         const party=pc.kind==='party', ops = party ? [] : all.filter(o=>o.u0>=pc.lo && o.u1<=pc.hi);
         wallPanel(op,a,u,w,{S:pc.S,E:pc.E},0,T,y,h,host.flatShell ? ops.filter(o=>o.door) : ops,party?pc.r.pInner:C.wall,C.wall,{inner:false, revealFrom:T*0.45, threshold:k===0});   // SWING: host.flatShell: the Unity port's lean LOD1 (Lod1.cs): plain windows are panes on a flat wall, not holes in it
         for(const o of ops){
-          pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,host.flatShell && !o.door ? T+0.03 : T*0.45,o.door?C.door:C.glassDark,false);   // SWING: host.flatShell: a window pane 3 cm proud of the flat wall (Lod1.cs PaneProud)
+          op.WL=o.door?0:host.windowTag(b,idx,k,i,o.j); pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,host.flatShell && !o.door ? T+0.03 : T*0.45,o.door?C.door:C.glassDark,false); op.WL=0;   // SWING: host.flatShell: a window pane 3 cm proud of the flat wall (Lod1.cs PaneProud)   // SWING: each window pane carries its light tag (host.windowTag), so it lights like the massing's window in its place
           if(o.door) op.obox(a,u,w,o.u0-0.35,o.u1+0.35,y+o.y1+0.1,y+o.y1+0.24,T,T+1.1,C.trim,C.trim,SK.IN);
         }
         if(!party) pieceStrips(op,b,k,a,u,w,m,pc,ops,y,h,N,C);
@@ -1182,9 +1184,9 @@ const buildLOD1 = (b, idx) => runJob(lod1Steps(b, idx));
    so they can be merged into per-cell meshes (HLOD). */
 function buildLOD2(b, idx, rec=null){
   const T=T_EXT, N=b.floors.length, ox=b.pos.x, oz=b.pos.z, top=roofY(b), stTop=styleAt(b,N), pitched=isPitched(b), yTop=pitched ? top : top+(stTop.parapet?1.1:0.3);
-  const P=[], NR=[], F=[], F2=[], SL=[], I=[], Z=[0,0,0,0], ZZ=[Z,Z,Z,Z];
-  let slot=0;   // parameter row of the quads being written
-  const vtx=(p,nr,fac,f2)=>{ P.push(p[0],p[1],p[2]); NR.push(Math.round(nr[0]*127),Math.round(nr[1]*127),Math.round(nr[2]*127)); F.push(...fac); F2.push(f2[0],f2[1]); SL.push(slot); };
+  const P=[], NR=[], F=[], F2=[], SL=[], WS=[], I=[], Z=[0,0,0,0], ZZ=[Z,Z,Z,Z];   // SWING: WS: each vertex's window seed (host.windowSeed; 0 where there are no windows), for the game's night lights
+  let slot=0, ws=0;   // parameter row of the quads being written   // SWING: ws: the window seed of the quads being written
+  const vtx=(p,nr,fac,f2)=>{ P.push(p[0],p[1],p[2]); NR.push(Math.round(nr[0]*127),Math.round(nr[1]*127),Math.round(nr[2]*127)); F.push(...fac); F2.push(f2[0],f2[1]); SL.push(slot); WS.push(ws); };   // SWING: the window seed goes with every vertex
   const quad=(q,nr,fac,f2)=>{ const [A,B,D]=q; const ux=B[0]-A[0],uy=B[1]-A[1],uz=B[2]-A[2], vx=D[0]-A[0],vy=D[1]-A[1],vz=D[2]-A[2];
     const flip=(uy*vz-uz*vy)*nr[0]+(uz*vx-ux*vz)*nr[1]+(ux*vy-uy*vx)*nr[2] < 0; const base=P.length/3;
     for(let j=0;j<4;j++) vtx(q[j],nr,fac[j],f2);
@@ -1215,9 +1217,9 @@ function buildLOD2(b, idx, rec=null){
       const X=(uu,y,wv)=>[a[0]+u[0]*uu+w[0]*wv, y, a[1]+u[1]*uu+w[1]*wv];
       const yc=floorBase(b,t.k0), c0=cornerCut(b,t.k0,i,false,yc), c1=cornerCut(b,t.k0,i,true,yc); if(c0) m.S=c0; if(c1) m.E=c1;
       const s1=mAt(m.S,T), e1=mAt(m.E,T), s0=mAt(m.S,0), e0=mAt(m.E,0), out=[w[0],0,w[1]];
-      for(const r of runs){ const y0=floorBase(b,r.k0), y1=r.top ? yTop : floorBase(b,r.k1), H=y1-y0; slot=r.slot;   // the top run's quad carries the parapet too
+      for(const r of runs){ const y0=floorBase(b,r.k0), y1=r.top ? yTop : floorBase(b,r.k1), H=y1-y0; slot=r.slot; ws=host.windowSeed(b,idx,i,r.k0);   // the top run's quad carries the parapet too   // SWING: a facade run (edge i, from storey r.k0) seeds its windows, as host.windowTag does for the same windows
         quad([X(s1,y0,T),X(e1,y0,T),X(e1,y1,T),X(s1,y1,T)], out, [[s1,0,uS,uE],[e1,0,uS,uE],[e1,H,uS,uE],[s1,H,uS,uE]], [bay,1]); }
-      slot=tierSlot;
+      slot=tierSlot; ws=0;   // SWING: the parapet, cap and roof have no windows
       if(last && !pitched){
         quad([X(s0,top,0),X(e0,top,0),X(e0,yTop,0),X(s0,yTop,0)], [-w[0],0,-w[1]], ZZ, [0, st.parapet?4:3]);   // inner face
         quad([X(s0,yTop,0),X(e0,yTop,0),X(e1,yTop,T),X(s1,yTop,T)], [0,1,0], ZZ, [0,3]); }                     // cap
@@ -1241,7 +1243,7 @@ function buildLOD2(b, idx, rec=null){
         quad([X(s0,yp,0),X(e0,yp,0),X(e1,yp,T),X(s1,yp,T)], [0,1,0], ZZ, [0,3]); }
     }
   });
-  return {pos:new Float32Array(P), posD:P, nrm:new Int8Array(NR), fac:new Float32Array(F), fac2:new Float32Array(F2), slot:new Float32Array(SL), idx:new Uint32Array(I), tag:idx+2*LOD_TAG, count:P.length/3, tris:I.length/3};   // posD: the unrounded positions, for the port's tests
+  return {pos:new Float32Array(P), posD:P, nrm:new Int8Array(NR), fac:new Float32Array(F), fac2:new Float32Array(F2), slot:new Float32Array(SL), win:new Uint16Array(WS), idx:new Uint32Array(I), tag:idx+2*LOD_TAG, count:P.length/3, tris:I.length/3};   // posD: the unrounded positions, for the port's tests   // SWING: win: the vertices' window seeds
 }
 // facade parameters for the LOD2 shader (same numbers the geometry LODs use)
 function specOf(kind,h,st){ const ws=winSpec(kind,h,st); return ws ? [ws.full!=null?ws.full:-1, ws.w||0, ws.y0, ws.y1] : [-1,0,1,0]; }

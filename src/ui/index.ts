@@ -21,7 +21,7 @@ import { Preferences } from './storage';
 import { isUiTarget } from './target';
 import type { TutorialStep } from './tutorial';
 import { TutorialView } from './tutorialView';
-import { newHudInfo, type ChallengeDescriptor, type HudInfo, type ResultsData, type ScreenName, type UICallbacks, type UIOptions } from './types';
+import type { ChallengeDescriptor, HudInfo, ResultsData, ScreenName, UICallbacks, UIOptions } from './types';
 
 export * from './types';
 export { isUiTarget, UI_ATTR, UI_SELECTOR } from './target';
@@ -35,7 +35,7 @@ export { standardTutorial, type TutorialSource } from './tutorialScript';
 export { parseInsets, type Insets } from './safeArea';
 export { registerServiceWorker } from './pwa';
 export { logoSvg } from './logo';
-export type { PauseOptions } from './screens/pause';
+export type { PauseOptions, PauseStats } from './screens/pause';
 
 /** Screens that sit on the menu, and Back returns to whatever opened them. */
 const SUBSCREENS = new Set<ScreenName>(['challenges', 'settings', 'newplanet', 'credits']);
@@ -150,7 +150,6 @@ class UIShell implements UI {
   private reduceQuery: MediaQueryList | null = null;
   private readonly cleanups: Array<() => void> = [];
   private disarmGesture: (() => void) | null = null;
-  private readonly lastInfo = newHudInfo();
 
   readonly menu: UI['menu'];
   readonly hud: UI['hud'];
@@ -252,11 +251,8 @@ class UIShell implements UI {
     };
     const hud = this.hudView;
     this.hud = {
-      update: (s, info) => {
-        // The pause screen offers Restart by default when the HUD last showed a challenge.
-        if (info) this.lastInfo.mode = info.mode;
-        hud.update(s, info ?? this.lastInfo);
-      },
+      // The HUD keeps the last info it was given: the pause screen reads the mode and tallies from it.
+      update: (s, info) => hud.update(s, info),
       onEvent: (e) => hud.onEvent(e),
       press: (hand) => hud.press(hand),
       get visible() {
@@ -327,7 +323,7 @@ class UIShell implements UI {
     if (screen === 'pause' || screen === 'results') this.stack = ['play', screen];
     else if (SUBSCREENS.has(screen)) this.stack = ['menu', screen];
     else this.stack = [screen];
-    if (screen === 'pause') this.pauseScreen.configure({ restart: this.lastMode() === 'challenge' });
+    if (screen === 'pause') this.pauseScreen.configure({ restart: this.lastMode() === 'challenge', stats: this.lastStats() });
     this.sync();
   }
 
@@ -339,8 +335,7 @@ class UIShell implements UI {
   }
 
   update(dt: number, snapshot: PlayerSnapshot, info?: HudInfo): void {
-    this.hudView.update(snapshot, info ?? this.lastInfo);
-    if (info) this.lastInfo.mode = info.mode;
+    this.hudView.update(snapshot, info);
     this.tutorialView.update(dt);
   }
 
@@ -573,7 +568,7 @@ class UIShell implements UI {
   }
 
   private openPause(o?: PauseOptions): void {
-    this.pauseScreen.configure({ restart: o?.restart ?? this.lastMode() === 'challenge', subtitle: o?.subtitle });
+    this.pauseScreen.configure({ restart: o?.restart ?? this.lastMode() === 'challenge', subtitle: o?.subtitle, stats: o?.stats === undefined ? this.lastStats() : o.stats });
     this.ui('open');
     this.stack = ['play', 'pause'];
     this.sync();
@@ -605,8 +600,15 @@ class UIShell implements UI {
     this.cb.onTutorialDone?.(skipped);
   }
 
+  /** What the HUD last showed: Restart is offered by default after a challenge. */
   private lastMode(): HudInfo['mode'] {
-    return this.lastInfo.mode;
+    return this.hudView.lastInfo.mode;
+  }
+
+  /** Free Swing's tallies as the HUD last had them, for the pause screen; null in a challenge. */
+  private lastStats(): HudInfo['stats'] | null {
+    const info = this.hudView.lastInfo;
+    return info.mode === 'free' && info.stats.show ? info.stats : null;
   }
 
   private refreshMenu(): void {

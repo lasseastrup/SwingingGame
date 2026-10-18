@@ -146,6 +146,71 @@ const patches = [
     why: "escapesAt: the escapes detailsAt would return, without the facade layout for the style's rule details",
   },
   {
+    name: 'night lights: a per-vertex window tag in the geometry builder',
+    find: 'this.solids=null; this.tag=tag; this.lean=lean; }',
+    replace: 'this.solids=null; this.tag=tag; this.lean=lean; this.wl=[]; this.WL=0; }',
+    why: "wl: each vertex's window light tag (WL while it was written; host.windowTag), for the game's night lights",
+  },
+  {
+    name: 'night lights: every vertex keeps the current window tag',
+    find: 'this.c.push(c[0],c[1],c[2]); if(!this.lean){',
+    replace: 'this.c.push(c[0],c[1],c[2]); this.wl.push(this.WL); if(!this.lean){',
+    why: 'the window light tag goes with every vertex',
+  },
+  {
+    name: "night lights: a window op knows its bay",
+    find: 'ops.push({u0,u1,y0:ws.y0,y1:ws.y1,full:ws.full!=null});',
+    replace: 'ops.push({u0,u1,y0:ws.y0,y1:ws.y1,full:ws.full!=null,j});',
+    why: "j: the window's bay along the facade, which names it for the game's night lights",
+  },
+  {
+    name: 'night lights: shell panes are tagged',
+    find: 'pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,host.flatShell && !o.door ? T+0.03 : T*0.45,o.door?C.door:C.glassDark,false);',
+    replace: 'op.WL=o.door?0:host.windowTag(b,idx,k,i,o.j); pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,host.flatShell && !o.door ? T+0.03 : T*0.45,o.door?C.door:C.glassDark,false); op.WL=0;',
+    why: "each window pane carries its light tag (host.windowTag), so it lights like the massing's window in its place",
+  },
+  {
+    name: 'night lights: full-detail panes are tagged',
+    find: 'if(shell) pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,T*0.45,C.glassDark,false);',
+    replace: 'if(shell){ op.WL=host.windowTag(b,op.tag,k,i,o.j); pane(op,a,u,w,o.u0,o.u1,y+o.y0,y+o.y1,T*0.45,C.glassDark,false); op.WL=0; }',
+    why: 'the same tag on full detail (op.tag is the building index there)',
+  },
+  {
+    name: 'night lights: massing vertices keep a window seed',
+    find: 'const P=[], NR=[], F=[], F2=[], SL=[], I=[], Z=[0,0,0,0], ZZ=[Z,Z,Z,Z];',
+    replace: 'const P=[], NR=[], F=[], F2=[], SL=[], WS=[], I=[], Z=[0,0,0,0], ZZ=[Z,Z,Z,Z];',
+    why: "WS: each vertex's window seed (host.windowSeed; 0 where there are no windows), for the game's night lights",
+  },
+  {
+    name: 'night lights: the current window seed',
+    find: 'let slot=0;   // parameter row of the quads being written',
+    replace: 'let slot=0, ws=0;   // parameter row of the quads being written',
+    why: 'ws: the window seed of the quads being written',
+  },
+  {
+    name: 'night lights: massing vertices store it',
+    find: 'F2.push(f2[0],f2[1]); SL.push(slot); };',
+    replace: 'F2.push(f2[0],f2[1]); SL.push(slot); WS.push(ws); };',
+    why: 'the window seed goes with every vertex',
+  },
+  {
+    name: "night lights: a facade run's seed",
+    find: 'H=y1-y0; slot=r.slot;',
+    replace: 'H=y1-y0; slot=r.slot; ws=host.windowSeed(b,idx,i,r.k0);',
+    why: 'a facade run (edge i, from storey r.k0) seeds its windows, as host.windowTag does for the same windows',
+  },
+  {
+    name: 'night lights: no seed past the facade runs',
+    find: '      slot=tierSlot;\n      if(last && !pitched){\n',
+    replace: '      slot=tierSlot; ws=0;   // SWING: the parapet, cap and roof have no windows\n      if(last && !pitched){\n',
+  },
+  {
+    name: 'night lights: the seeds are returned',
+    find: 'slot:new Float32Array(SL), idx:new Uint32Array(I), tag:idx+2*LOD_TAG,',
+    replace: 'slot:new Float32Array(SL), win:new Uint16Array(WS), idx:new Uint32Array(I), tag:idx+2*LOD_TAG,',
+    why: "win: the vertices' window seeds",
+  },
+  {
     name: "leave out the editor's detail tool",
     from: "// the editor's detail tool at a facade hit",
     to: 'return {d:{kind, k, edge:ed.i, t:u/L, y:+y.toFixed(2)}, box:box(u, floorBase(b,k)+y, floorBase(b,k)+y+spec.h, spec.w, spec.d)};\n}\n',
@@ -153,28 +218,62 @@ const patches = [
   },
 ];
 
-let text = parts.join('\n');
-for (const p of patches) {
-  if (p.from) {
-    const i = text.indexOf(p.from);
-    const j = i < 0 ? -1 : text.indexOf(p.to, i);
-    if (i < 0 || j < 0 || text.indexOf(p.from, i + 1) >= 0) throw new Error(`patch "${p.name}": range not found exactly once`);
-    const s = text.lastIndexOf('\n', i) + 1;
-    text = text.slice(0, s) + p.replace + text.slice(j + p.to.length);
-    continue;
+function applyPatches(text, list) {
+  for (const p of list) {
+    if (p.from) {
+      const i = text.indexOf(p.from);
+      const j = i < 0 ? -1 : text.indexOf(p.to, i);
+      if (i < 0 || j < 0 || text.indexOf(p.from, i + 1) >= 0) throw new Error(`patch "${p.name}": range not found exactly once`);
+      const s = text.lastIndexOf('\n', i) + 1;
+      text = text.slice(0, s) + p.replace + text.slice(j + p.to.length);
+      continue;
+    }
+    const n = text.split(p.find).length - 1;
+    if (n !== (p.count ?? 1)) throw new Error(`patch "${p.name}": found ${n} times, expected ${p.count ?? 1}`);
+    if (p.find.includes('\n')) {
+      text = text.split(p.find).join(p.replace);
+      continue;
+    }
+    if (!p.why) throw new Error(`patch "${p.name}": a one-line patch needs a why`);
+    text = text
+      .split('\n')
+      .map((line) => (line.includes(p.find) ? `${line.split(p.find).join(p.replace)}   // SWING: ${p.why}` : line))
+      .join('\n');
   }
-  const n = text.split(p.find).length - 1;
-  if (n !== (p.count ?? 1)) throw new Error(`patch "${p.name}": found ${n} times, expected ${p.count ?? 1}`);
-  if (p.find.includes('\n')) {
-    text = text.split(p.find).join(p.replace);
-    continue;
-  }
-  if (!p.why) throw new Error(`patch "${p.name}": a one-line patch needs a why`);
-  text = text
-    .split('\n')
-    .map((line) => (line.includes(p.find) ? `${line.split(p.find).join(p.replace)}   // SWING: ${p.why}` : line))
-    .join('\n');
+  return text;
 }
+
+// The facade shader's patches (GLSL comments mark them, the same way).
+const shaderPatches = [
+  {
+    name: 'night lights: what the shader found under the fragment',
+    find: 'vec3 facadeColor(){\n',
+    replace:
+      '// SWING: the window under the fragment, for the game\'s night lights (src/world/buildings/material.ts). facadeWin: x\n' +
+      '// its coverage across (0 between windows), y the windows\' share of the run\'s width, z its coverage up the storey, w\n' +
+      '// the windows\' share of a storey\'s height. facadeCell: x its bay along the facade, y its storey in the run, z and w\n' +
+      '// the pixels a bay and a storey cover on screen. All zero where there are no windows.\n' +
+      'vec4 facadeWin; vec4 facadeCell;\n' +
+      'vec3 facadeColor(){\n' +
+      '  facadeWin = vec4(0.0); facadeCell = vec4(0.0);   // SWING: nothing found yet\n',
+  },
+  {
+    name: 'night lights: the window and its cell',
+    find: 'c = mix(wall, glass, mix(cover, mu * mv, smoothstep(3.0, 8.0, px)) * inU);   // sub-pixel windows fade to their average',
+    replace:
+      'c = mix(wall, glass, mix(cover, mu * mv, smoothstep(3.0, 8.0, px)) * inU);   // sub-pixel windows fade to their average\n' +
+      '      facadeWin = vec4(mu * inU, ww / bay * inU, mv, (sp.w - sp.z) / h); facadeCell = vec4(max(floor((u - uS) / bay), 0.0), fl, bay / max(fu, 1e-4), h / max(fv, 1e-4));',
+    why: 'record the window for the night lights',
+  },
+  {
+    name: 'night lights: none through a floor band',
+    find: 'if (fl < run.y - 0.5 && lv > h - 0.22) c = trim;',
+    replace: 'if (fl < run.y - 0.5 && lv > h - 0.22) { c = trim; facadeWin.z = 0.0; }',
+    why: 'no light through the band (the shells\' band covers the pane there too)',
+  },
+];
+
+let text = applyPatches(parts.join('\n'), patches);
 
 // ---------------------------------------------------------------------------------------------
 // Output
@@ -304,6 +403,8 @@ export const host = {
   seq: 1,                             // the page's state.seq (ids of the test city's buildings)
   buildings: [],                      // the page's state.buildings (the test city keeps clear of the hand-made ones)
   flatShell: false,                   // LOD1 with flat walls and proud panes (the Unity port's lean shell) instead of cut ones
+  windowSeed: (b, idx, i, k0) => 0,   // LOD2: the window seed of the facade run on edge i from storey k0 (0: none), for night lights
+  windowTag: (b, idx, k, i, j) => 0,  // LOD0/1: the light tag of the window in bay j of edge i on storey k (0: none), for night lights
 };
 const nearRecs = (x, z, rad) => host.nearRecs(x, z, rad);   // SWING: the page's bgrid lookup, passed in
 const bById = id => host.bById(id);                          // SWING: the page's building index, passed in
@@ -353,6 +454,6 @@ const shader = `/*
  * Storey's massing facade shader (${UPSTREAM}): windows drawn from the same numbers the geometry LODs use.
  * GENERATED by extract.mjs: change the patches there, never this file.
  */
-${shaderPart.replace('const MASS_FRAG_DECL = `', '// SWING: exported\nexport const MASS_FRAG_DECL = `')}`;
+${applyPatches(shaderPart, shaderPatches).replace('const MASS_FRAG_DECL = `', '// SWING: exported\nexport const MASS_FRAG_DECL = `')}`;
 writeFileSync(join(here, 'shader.js'), shader);
-console.log(`wrote storey.js (${(header + text + footer).split('\n').length} lines) and shader.js; ${patches.length} patches applied`);
+console.log(`wrote storey.js (${(header + text + footer).split('\n').length} lines) and shader.js; ${patches.length + shaderPatches.length} patches applied`);

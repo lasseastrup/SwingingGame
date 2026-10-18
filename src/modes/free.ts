@@ -82,7 +82,8 @@ export class FreeSwingMode implements ModeRuntime {
         this.count++;
       }
     }
-    this.status = { mode: 'free', sparks: { count: this.count, total: sparks.length }, objective: null };
+    // The status carries the tallies themselves, so the HUD and the pause screen read them live.
+    this.status = { mode: 'free', sparks: { count: this.count, total: sparks.length }, stats: this.stats, objective: null };
   }
 
   /** Sparks collected so far on this planet (including those passed in). */
