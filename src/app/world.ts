@@ -37,7 +37,7 @@ import { generateCity, type CityGeneration } from './city';
 import type { CityRoadsData } from './cityData';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, WorldRuntime } from './runtime';
 import { START_X, findSpawn, type Spawn } from './spawn';
-import { buildWorldQuery } from './worldQuery';
+import { buildWorldQueryOffThread } from './worldQuery';
 
 export interface GameWorldOptions {
   seed: number;
@@ -68,7 +68,7 @@ export interface LoadTimings {
   /** The buildings worker's own time, and from the request to the result. */
   buildingsWorker: number;
   buildingsWall: number;
-  /** Main thread: merging the colliders and building the BVH. */
+  /** Merging the colliders (main thread) and building their BVH (a worker): from start to end. */
   bvh: number;
   spawn: number;
   /** The game modes' sparks, courses and spots. */
@@ -305,13 +305,17 @@ export class GameWorld implements WorldRuntime {
 
     const b0 = performance.now();
     const trees = roads.furniture.trees;
-    const query = buildWorldQuery({
+    // The BVH in a worker: on the main thread it was a few hundred milliseconds under the menu.
+    const query = await buildWorldQueryOffThread({
       buildings: { colliders: city.colliders, anchors: city.anchors },
       cityTrees: { colliders: treeColliders(trees), anchors: treeAnchors(trees) },
       planet: { ground: this.planet.ground, colliders: this.planet.colliders, anchors: this.planet.anchors, seaRadiusMetres: this.planet.scale.seaRadiusMetres },
     });
+    if (this.disposed) throw new Error('world disposed');
     t.bvh = performance.now() - b0;
     this.finish('query');
+    // The spawn search and the content each in a task of their own, the menu drawing between.
+    await nextTask();
     const s0 = performance.now();
     const spawn = findSpawn(query, layout);
     this.spawn = spawn;
@@ -320,6 +324,8 @@ export class GameWorld implements WorldRuntime {
     // start district: it moves once, now, if the spawn is elsewhere.
     this.setStart(spawn.position);
     this.finish('spawn');
+    await nextTask();
+    if (this.disposed) throw new Error('world disposed');
     const c0 = performance.now();
     const content = generateContent({ seed: this.seed, layout, query, countryside: this.planet.anchors });
     for (const w of content.warnings) console.warn(`content: ${w}`);
@@ -698,6 +704,11 @@ export class GameWorld implements WorldRuntime {
 }
 
 /** Meshes that cast shadows (`castShadow`, e.g. the hero's suit) go into the near cascade only. */
+/** The next task: the browser draws a frame between this one and the next if one is due. */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function castIntoCascade(root: THREE.Object3D): void {
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh && o.castShadow) o.layers.enable(CASCADE_LAYER);

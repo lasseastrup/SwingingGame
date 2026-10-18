@@ -11,6 +11,12 @@
  *   CLASSIFY_BY_NORMAL), a triangle facing up along the planet's radius is a roof and anything else
  *   is a wall. Colliders with and without it merge.
  * Faces must be wound counter-clockwise seen from outside: rays hit front faces only.
+ *
+ * **Building the BVH elsewhere.** The BVH over the real world's colliders takes a few hundred
+ * milliseconds; the game builds it in a worker (`bvhWorker.ts`): `mergeColliders` here, the merged
+ * positions and index to `buildColliderBVH` there, and `colliderBVH` here again with what came back,
+ * for `StaticWorldOptions.prebuilt`. The same build on the same arrays: the same tree, the same
+ * answers to the last bit.
  */
 import * as THREE from 'three';
 import { INTERSECTED, MeshBVH, NOT_INTERSECTED } from 'three-mesh-bvh';
@@ -43,6 +49,18 @@ export interface StaticWorldOptions {
   groundSphereRadius: number;
   /** Replaces the whole-sphere ground for rays, e.g. `beltGroundRay` on the real planet. */
   groundRay?: GroundRayFunction;
+  /**
+   * The colliders already merged (`mergeColliders`) and their BVH (`colliderBVH`), built ahead;
+   * `colliders` is then not read.
+   */
+  prebuilt?: { geometry: THREE.BufferGeometry | null; bvh: MeshBVH | null };
+}
+
+/** A collider BVH as plain buffers, as a worker hands it back: the reordered index and the nodes. */
+export interface ColliderBVHData {
+  position: Float32Array;
+  index: Uint32Array | Uint16Array;
+  roots: ArrayBuffer[];
 }
 
 interface Found {
@@ -99,8 +117,8 @@ export class StaticWorldQuery implements WorldQuery {
   private readonly tri = new THREE.Triangle();
 
   constructor(o: StaticWorldOptions) {
-    const merged = mergeColliders(o.colliders);
-    this.bvh = merged ? new MeshBVH(merged) : null;
+    const merged = o.prebuilt ? o.prebuilt.geometry : mergeColliders(o.colliders);
+    this.bvh = o.prebuilt ? o.prebuilt.bvh : merged ? new MeshBVH(merged) : null;
     this.ids = merged ? (merged.getAttribute('objectId') as THREE.BufferAttribute) : null;
     this.surfaces = merged?.hasAttribute('surface') ? (merged.getAttribute('surface') as THREE.BufferAttribute) : null;
     this.anchors = new AnchorHash(o.anchors, 32);
@@ -496,7 +514,34 @@ export function sphereGround(radius: number): GroundFunction {
   };
 }
 
-function mergeColliders(list: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
+/**
+ * The BVH three-mesh-bvh builds for `StaticWorldQuery`, over merged collider positions and their
+ * index (which the build reorders, in place), as plain buffers: for a worker to build and hand back.
+ */
+export function buildColliderBVH(position: Float32Array, index: Uint32Array | Uint16Array): ColliderBVHData {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  const s = MeshBVH.serialize(new MeshBVH(g), { cloneBuffers: false });
+  return { position, index: s.index as Uint32Array | Uint16Array, roots: s.roots };
+}
+
+/**
+ * The BVH `buildColliderBVH` made, on the merged collider geometry it was made for (its positions
+ * and reordered index put back), with the bounding box the build would have set.
+ */
+export function colliderBVH(geometry: THREE.BufferGeometry, data: ColliderBVHData): MeshBVH {
+  geometry.setAttribute('position', new THREE.BufferAttribute(data.position, 3));
+  geometry.setIndex(new THREE.BufferAttribute(data.index, 1));
+  // (Format version 1, which the typings leave out: without it the nodes are taken for version 0's.)
+  const serialized = { version: 1, roots: data.roots, index: data.index, indirectBuffer: null };
+  const bvh = MeshBVH.deserialize(serialized as unknown as Parameters<typeof MeshBVH.deserialize>[0], geometry);
+  geometry.boundingBox = bvh.getBoundingBox(new THREE.Box3());
+  return bvh;
+}
+
+/** The colliders as the one geometry the BVH is built over (only the attributes the query reads). */
+export function mergeColliders(list: THREE.BufferGeometry[]): THREE.BufferGeometry | null {
   const parts = list.filter((g) => g.getAttribute('position')?.count > 0).map(normaliseCollider);
   if (parts.length === 0) return null;
   if (parts.length === 1) return parts[0];

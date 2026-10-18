@@ -11,7 +11,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildWorldSync, type SyncWorld } from '../../src/app/worldSync';
 import { newGroundSample, newRayHit, type RayHit, type SphereContact, type SurfaceKind, type Vec3 } from '../../src/contracts/world';
 import { BELT_HALF_LATITUDE, GROUND_RADIUS } from '../../src/world/chart';
-import { SURFACE_KINDS, beltGroundRay, hypot3, type StaticWorldQuery } from '../../src/world/physics/staticWorld';
+import { SURFACE_KINDS, StaticWorldQuery, beltGroundRay, buildColliderBVH, colliderBVH, hypot3, mergeColliders, type GroundFunction } from '../../src/world/physics/staticWorld';
 import { gamePlanetParams, planetScale } from '../../src/world/planet/config';
 
 // The real world takes seconds to build, more on a busy machine.
@@ -270,5 +270,64 @@ describe('world queries without garbage', () => {
     for (const v of [[0, 0, 0], [-0, 0, -0], [NaN, 1, 2], [Infinity, NaN, 1], [1e308, 1e308, 1e308], [5e-324, 0, 0], [3, 4, 12]]) {
       expect(same(hypot3(v[0], v[1], v[2]), Math.hypot(v[0], v[1], v[2]))).toBe(true);
     }
+  });
+});
+
+describe('the collision BVH built in a worker', () => {
+  it('answers as the one built in place, to the last bit', () => {
+    // The same merged colliders twice: one query builds its BVH itself, the other takes it as the
+    // worker hands it back (buildColliderBVH on copies, then colliderBVH).
+    const q = world.query;
+    const g = q.bvh!.geometry;
+    const copy = (src: THREE.BufferGeometry) => {
+      const out = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(src.attributes)) out.setAttribute(k, (a as THREE.BufferAttribute).clone());
+      out.setIndex(src.index!.clone());
+      return out;
+    };
+    const options = { anchors: [], ground: (q as unknown as { ground: GroundFunction }).ground, groundSphereRadius: 0, groundRay: beltGroundRay(GROUND_RADIUS, BELT_HALF_LATITUDE, planetScale(gamePlanetParams(5150)).seaRadiusMetres) };
+    const inPlace = new StaticWorldQuery({ ...options, colliders: [copy(g)] });
+    const merged = mergeColliders([copy(g)])!;
+    const data = buildColliderBVH((merged.getAttribute('position').array as Float32Array).slice(), (merged.index!.array as Uint32Array).slice());
+    // Structured-cloned, as a worker's message is.
+    const sent = structuredClone(data);
+    const handed = new StaticWorldQuery({ ...options, colliders: [], prebuilt: { geometry: merged, bvh: colliderBVH(merged, sent) } });
+    const rnd = mulberry(19);
+    const a = newRayHit();
+    const b = newRayHit();
+    let hits = 0;
+    for (let i = 0; i < 3000; i++) {
+      const o = randomPoint(rnd);
+      const d = randomDir(rnd);
+      const max = 5 + rnd() * 400;
+      const ha = inPlace.raycast(o, d, max, a);
+      expect(handed.raycast(o, d, max, b)).toBe(ha);
+      if (!ha) continue;
+      hits++;
+      expect(sameVec(b.point, a.point) && sameVec(b.normal, a.normal) && same(b.distance, a.distance)).toBe(true);
+      expect([b.objectId, b.surface]).toEqual([a.objectId, a.surface]);
+    }
+    expect(hits).toBeGreaterThan(700);
+    const mk = (): SphereContact[] => Array.from({ length: 8 }, () => ({ point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, depth: 0, surface: 'wall', objectId: -1 }));
+    const ca = mk();
+    const cb = mk();
+    let contacts = 0;
+    for (let i = 0; i < 3000; i++) {
+      const c = randomPoint(rnd);
+      const radius = 0.5 + rnd() * 6;
+      const na = inPlace.collideSphere(c, radius, ca);
+      expect(handed.collideSphere(c, radius, cb)).toBe(na);
+      for (let k = 0; k < na; k++) {
+        expect(sameVec(cb[k].point, ca[k].point) && same(cb[k].depth, ca[k].depth)).toBe(true);
+        expect([cb[k].surface, cb[k].objectId]).toEqual([ca[k].surface, ca[k].objectId]);
+      }
+      contacts += na;
+    }
+    expect(contacts).toBeGreaterThan(50);
+    // The node buffers themselves are the same.
+    const rootsA = (inPlace.bvh as unknown as { _roots: ArrayBuffer[] })._roots;
+    const rootsB = (handed.bvh as unknown as { _roots: ArrayBuffer[] })._roots;
+    expect(rootsB.length).toBe(rootsA.length);
+    for (let r = 0; r < rootsA.length; r++) expect(Buffer.compare(Buffer.from(rootsA[r]), Buffer.from(rootsB[r]))).toBe(0);
   });
 });
