@@ -5,7 +5,10 @@
 import * as THREE from 'three';
 import type { CharacterView } from '../contracts/systems';
 import type { GameEvent, Hand, PlayerSnapshot } from '../contracts/game';
-import { FrameState } from './frame';
+import type { HeroPoints } from '../fx/points';
+import { FrameState, isTeleport } from './frame';
+
+export { isTeleport };
 import { HeroLines } from './lines';
 import { type HeroMeshes, SCARF_BONE0, buildHeroMeshes } from './model';
 import { type PoseOptions, PoseSolver } from './pose';
@@ -20,7 +23,7 @@ const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const grip = [new THREE.Vector3(), new THREE.Vector3()];
 
-export class HeroView implements CharacterView {
+export class HeroView implements CharacterView, HeroPoints {
   readonly root = new THREE.Group();
   readonly solver: PoseSolver;
   /** The interpolated simulation state of the last update. */
@@ -93,6 +96,20 @@ export class HeroView implements CharacterView {
     return this.solver.gripPoint(hand, out);
   }
 
+  get standHeight(): number {
+    return this.solver.standHeight;
+  }
+
+  /** The middle of the body (spine1), in the root's frame. */
+  bodyPoint(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this.solver.wp[J.spine1]);
+  }
+
+  /** A biped's wheels are its feet: both pairs answer with the foot on that side. */
+  wheelPoint(side: Hand, _rear: boolean, out: THREE.Vector3): THREE.Vector3 {
+    return this.footPoint(side, out);
+  }
+
   /** Where a foot's sole is, in the root's frame (for dust and spray at the feet). */
   footPoint(foot: Hand, out: THREE.Vector3): THREE.Vector3 {
     const j = foot === 'left' ? J.ankleL : J.ankleR;
@@ -113,15 +130,6 @@ export class HeroView implements CharacterView {
     this.lines.dispose();
     this.root.removeFromParent();
   }
-}
-
-/**
- * A jump the velocity cannot explain (a respawn, a restart): snap instead of springing across it.
- * Generous enough that a long frame at top speed never trips it.
- */
-export function isTeleport(now: THREE.Vector3, before: THREE.Vector3, speed: number, dt: number): boolean {
-  const limit = 3 * speed * Math.max(dt, 1 / 30) + 2;
-  return now.distanceToSquared(before) > limit * limit;
 }
 
 /** Create the hero. Add `view.root` to the game group (planet-local metres). */
