@@ -46,7 +46,7 @@
  * or have `userData.castShadow === false` (`'map'` or `'cascade'`: into that one alone); they are
  * picked up when added directly to `gameGroup` and on `invalidateShadows()`. Lit materials
  * (render/litMaterial.ts) take the planet's lighting once `build()` has installed it.
- * `prepareQuality()` and `compileObject()` compile shader programs ahead of their first draw.
+ * `precompile()` compiles shader programs ahead of their first draw.
  */
 import * as THREE from 'three';
 import type { TimeOfDay } from '../../contracts/game';
@@ -591,8 +591,8 @@ export class PlanetWorld {
     if (this.built) this.installLighting();
   }
 
-  private installLighting(defines = this.quality.planet.defines): void {
-    setPlanetLighting({ uniforms: this.lightingUniforms, defines: { ...defines } });
+  private installLighting(): void {
+    setPlanetLighting({ uniforms: this.lightingUniforms, defines: { ...this.quality.planet.defines } });
   }
 
   /** The tier's per-fragment counts, as the shared shaders read them (uniforms: no new programs). */
@@ -605,37 +605,36 @@ export class PlanetWorld {
   // Compiling ahead
 
   /**
-   * Compile the shader programs quality `q` draws with while the current quality keeps drawing, so
-   * that `setQuality(q)` then compiles nothing (a tier switch would otherwise compile every program
-   * of the city and the planet in one frame: seconds in software, a long hitch on a phone). Every
-   * material in the scene, for the main pass's target, and PostFX's atmosphere; then the current
-   * quality's state again. Resolves when the driver reports the programs ready.
+   * Compile the shader programs `root` (the whole scene by default, and then the post passes too)
+   * draws with, ahead of its first draw: a program compiles at its first draw otherwise, a stall of
+   * that frame. Each is used once as soon as the driver has it ready (`programsReady`), and a frame
+   * is let through after every 10 ms or so of this work: one slow compile a frame at worst, many
+   * quick ones in one. Every quality tier draws with the same programs (render/quality.ts): what the
+   * load compiles serves them all.
    */
-  async prepareQuality(renderer: THREE.WebGLRenderer, camera: THREE.Camera, q: GameQuality): Promise<void> {
+  async precompile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, root: THREE.Object3D = this.scene): Promise<void> {
     if (!this.built) return;
-    const programs: unknown[] = [];
     const post = this.prepare(renderer);
-    try {
-      this.view.setDefines(q.planet.defines);
-      this.installLighting(q.planet.defines);
-      programs.push(...this.compile(renderer, camera, this.scene));
-      programs.push(...post.precompile(camera));
-    } finally {
-      this.view.setDefines(this.quality.planet.defines);
-      this.installLighting();
+    let slice = performance.now();
+    const step = async (programs: unknown[]) => {
+      const fresh = programs.filter((p) => !!p && !this.usedPrograms.has(p as object));
+      if (fresh.length > 0) {
+        await programsReady(renderer, fresh);
+        for (const p of fresh) this.usedPrograms.add(p as object);
+      }
+      if (performance.now() - slice < 10) return;
+      await nextFrame();
+      slice = performance.now();
+    };
+    if (root === this.scene) await step(post.precompile(camera));
+    for (const o of drawnOnce(root)) {
+      if (!this.built) return;
+      await step(this.compile(renderer, camera, o));
     }
-    await programsReady(renderer, programs);
   }
 
-  /**
-   * Compile the programs `object`'s materials need for the main pass (the city's parts, before they
-   * are first drawn) and resolve when they are ready.
-   */
-  async compileObject(renderer: THREE.WebGLRenderer, camera: THREE.Camera, object: THREE.Object3D): Promise<void> {
-    if (!this.built) return;
-    this.prepare(renderer);
-    await programsReady(renderer, this.compile(renderer, camera, object));
-  }
+  /** Programs `precompile` has used once: their first use, a wait on the driver, is behind them. */
+  private readonly usedPrograms = new WeakSet<object>();
 
   private compile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, object: THREE.Object3D): unknown[] {
     const target = renderer.getRenderTarget();
@@ -703,18 +702,56 @@ export class PlanetWorld {
 
 /**
  * Wait until the driver has compiled and linked these programs (three's `isReady`, which asks
- * KHR_parallel_shader_compile; without the extension it answers at once, and the first draw with a
- * program finishes its compile), or at most `timeoutMs`.
+ * KHR_parallel_shader_compile; without the extension it answers at once), or at most `timeoutMs`;
+ * then use each once. On a program's first use three checks its link and reads its uniforms'
+ * locations, calls that wait for the driver to finish the compile and everything queued before
+ * them: made here, under the menu, rather than in the first frame of play that draws with it (the
+ * aim markers, first drawn as the dive lands).
  */
 function programsReady(renderer: THREE.WebGLRenderer, programs: unknown[], timeoutMs = 10000): Promise<void> {
-  const list = programs.filter((p): p is { isReady(): boolean } => !!p && typeof (p as { isReady?: unknown }).isReady === 'function');
+  type Program = { isReady(): boolean; getUniforms(): unknown };
+  const list = programs.filter((p): p is Program => !!p && typeof (p as Partial<Program>).isReady === 'function');
   const parallel = renderer.extensions.has('KHR_parallel_shader_compile');
   const t0 = performance.now();
   return new Promise((resolve) => {
     const check = () => {
-      if (!parallel || list.every((p) => p.isReady()) || performance.now() - t0 > timeoutMs) resolve();
-      else setTimeout(check, 16);
+      if (!parallel || list.every((p) => p.isReady()) || performance.now() - t0 > timeoutMs) {
+        for (const p of list) p.getUniforms();
+        resolve();
+      } else setTimeout(check, 16);
     };
     check();
+  });
+}
+
+/**
+ * One drawable object for each material and kind of object under `root` (a program depends on
+ * both: an instanced mesh and a plain one with one material are two programs).
+ */
+function drawnOnce(root: THREE.Object3D): THREE.Object3D[] {
+  const seen = new Set<string>();
+  const out: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    const material = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    const geometry = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!material || !geometry) return;
+    const ids = Array.isArray(material) ? material.map((m) => m.uuid).join(',') : material.uuid;
+    const colors = geometry.getAttribute('color')?.itemSize ?? 0;
+    const key = `${ids}:${o.type}:${(o as THREE.InstancedMesh).instanceColor ? 1 : 0}:${colors}:${geometry.morphAttributes.position ? 1 : 0}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(o);
+  });
+  return out;
+}
+
+/** The next animation frame (or 100 ms, in a tab that draws none). */
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    const id = setTimeout(resolve, 100);
+    requestAnimationFrame(() => {
+      clearTimeout(id);
+      resolve();
+    });
   });
 }

@@ -293,17 +293,20 @@ export class PostFX {
   }
 
   /**
-   * SWING: compile the atmosphere pass and the bloom's passes ahead of their first use (the bloom
-   * is off on the lowest quality: switching up would compile it); returns their programs, for the
-   * game to wait on.
+   * SWING: compile the full-screen passes ahead of their first use: the atmosphere, the bloom's (off
+   * on the lowest quality: switching up would compile them) and the final pass; returns their
+   * programs, for the game to wait on.
    */
   precompile(camera: THREE.Camera): unknown[] {
     const r = this.renderer;
     const target = r.getRenderTarget();
+    const program = (m: THREE.Material) => (r.properties.get(m) as { currentProgram?: unknown }).currentProgram;
     try {
+      r.setRenderTarget(null);
+      r.compile((this.finalQuad as unknown as { _mesh: THREE.Mesh })._mesh, camera);
       r.setRenderTarget(this.hdrRT);
       r.compile((this.atmoQuad as unknown as { _mesh: THREE.Mesh })._mesh, camera);
-      const programs = [(r.properties.get(this.atmoMat) as { currentProgram?: unknown }).currentProgram];
+      const programs = [program(this.finalMat), program(this.atmoMat)];
       // The bloom's passes too (the same on every tier, but off on the lowest).
       const b = this.bloom as unknown as { _fsQuad: { material: THREE.Material; _mesh: THREE.Mesh }; materialHighPassFilter: THREE.Material; separableBlurMaterials: THREE.Material[]; compositeMaterial: THREE.Material; blendMaterial?: THREE.Material; copyMaterial?: THREE.Material };
       const quad = b._fsQuad;
@@ -312,7 +315,7 @@ export class PostFX {
         if (!m) continue;
         quad.material = m;
         r.compile(quad._mesh, camera);
-        programs.push((r.properties.get(m) as { currentProgram?: unknown }).currentProgram);
+        programs.push(program(m));
       }
       quad.material = before;
       return programs;

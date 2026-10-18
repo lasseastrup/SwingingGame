@@ -225,12 +225,15 @@ export class GameApp {
       this.ui.toast('The planet could not be made. Reload to try again.', 0);
       return;
     }
+    // The planet's shaders compile under the loader, a frame at a time, before its first draw, not
+    // in the menu's first frames; the city's compile as its parts arrive (GameWorld.reveal).
+    world.applySettings(this.settings);
+    if (token === this.loadToken) await world.precompile(this.camera);
     if (token !== this.loadToken) {
       world.dispose();
       return;
     }
     this.world = world;
-    world.applySettings(this.settings);
     this.resize();
     this.ui.loader.hide();
     this.enter('menu');

@@ -96,9 +96,14 @@ describe('lit material', () => {
     const keyBefore = m.customProgramCacheKey();
     const versionBefore = m.version;
     const sunDir = { value: new THREE.Vector3(0, 1, 0) };
-    setPlanetLighting({ uniforms: { uSunDir: sunDir }, defines: { SUN_STEPS: 4, SUN_SHADOWS: 1 } });
+    const uniforms = { uSunDir: sunDir };
+    setPlanetLighting({ uniforms, defines: { SUN_STEPS: 4, SUN_SHADOWS: 1 } });
     expect(m.version).toBeGreaterThan(versionBefore);
     expect(m.customProgramCacheKey()).not.toBe(keyBefore);
+    // The same uniforms and defines again (a quality tier switched to): the program stays.
+    const versionLit = m.version;
+    setPlanetLighting({ uniforms, defines: { SUN_STEPS: 4, SUN_SHADOWS: 1 } });
+    expect(m.version).toBe(versionLit);
     // A caller's hook, as the stand-in world's ground uses: it must still apply, and first.
     const seen: string[] = [];
     m.onBeforeCompile = (shader) => {
