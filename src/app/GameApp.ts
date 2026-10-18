@@ -24,6 +24,7 @@ import type { GameQuality } from '../render/quality';
 import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
 import type { CityContent } from '../world/content/types';
+import { FramePacer } from './framePacer';
 import { QualityControl } from './quality';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
@@ -113,7 +114,8 @@ export class GameApp {
   private contextLost = false;
 
   private time = 0;
-  private last = performance.now();
+  /** Game time per frame in whole display refreshes (framePacer.ts). */
+  private readonly pacer = new FramePacer(performance.now(), MAX_DT);
   private stateTime = 0;
   private readonly pose: CameraPose = newPose();
   private readonly chase: CameraPose = newPose();
@@ -204,7 +206,7 @@ export class GameApp {
 
   async start(): Promise<void> {
     this.ui.loader.show('Shaping the planet');
-    this.renderer.setAnimationLoop(() => this.frame());
+    this.renderer.setAnimationLoop((time) => this.frame(time));
     await this.load(this.seed);
   }
 
@@ -507,16 +509,25 @@ export class GameApp {
   // -------------------------------------------------------------------------------------------
   // The frame
 
-  private frame(): void {
-    const now = performance.now();
-    const raw = (now - this.last) / 1000;
-    this.last = now;
-    this.step(Math.min(MAX_DT, raw), now);
+  /**
+   * One displayed frame, `time` its requestAnimationFrame timestamp (ms): game time advances whole
+   * refresh intervals (the pacer), input keeps its wall clock, and Auto reads the frame's own time.
+   */
+  private frame(time = performance.now()): void {
+    this.step(this.pacer.next(time), performance.now());
     if (this.state === 'menu' || this.state === 'dive' || this.state === 'play') {
-      const r = this.quality.frame(raw);
+      const r = this.quality.frame(this.pacer.raw);
       if (r === 'tier') this.world?.setQuality(this.quality.quality);
       if (r) this.applyPixelRatio();
     }
+  }
+
+  /** The last frame's timestamp (ms); the harness resets it when it restarts the loop. */
+  get last(): number {
+    return this.pacer.last;
+  }
+  set last(time: number) {
+    this.pacer.last = time;
   }
 
   /** One frame of `dt` game seconds; `now` is the input clock. */
@@ -868,7 +879,7 @@ export class GameApp {
         }
       } finally {
         this.last = performance.now();
-        this.renderer.setAnimationLoop(() => this.frame());
+        this.renderer.setAnimationLoop((time) => this.frame(time));
       }
       const stat = (k: keyof FrameProfile) => {
         const s = rows.map((r) => r[k]).sort((a, b) => a - b);
