@@ -24,7 +24,8 @@ Read tool.
 
 - **Planet-local metres**: origin at the planet's centre, +Y through the north pole. The
   simulation, the world queries and everything the game builds use this frame.
-- **Chart metres**: the flat city layout, x east (wrapping every `CIRCUMFERENCE`), z south, y up.
+- **Chart metres**: the flat city layout, origin at the city's centre, x east, z south, y metres up;
+  a stereographic map, so it covers the city's side of the planet and nothing wraps.
   `src/world/chart.ts` is the only mapping between the two: use it, don't re-derive it.
 - The city ground is a sphere of `GROUND_RADIUS` = 700 m. Gravity points to the centre.
 - Tiny Planet's renderer works in planet radii. The game's group is scaled into it (DESIGN §15.3).
@@ -34,7 +35,7 @@ Read tool.
 | Path | What | Owner |
 | --- | --- | --- |
 | `src/contracts/` | shared types between workstreams | orchestrator |
-| `src/world/chart.ts`, `src/world/placeholder.ts` | belt map, stand-in world | orchestrator |
+| `src/world/chart.ts`, `src/world/site.ts`, `src/world/placeholder.ts` | city map, city outline, stand-in world | orchestrator |
 | `src/input/` | touch zones, mouse, keys → `InputFrame` | orchestrator, then G |
 | `src/sandbox/` | `?scene=` router, `SandboxContext`, `scenes/<name>.ts` | each workstream its own scene |
 | `src/render/` | lit material factory, renderer, quality | A |

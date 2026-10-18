@@ -5,6 +5,7 @@
  */
 import type { CityLayout } from '../contracts/city';
 import { generateCityPlan } from '../world/layout/index';
+import { cityOutlineFor } from '../world/planet/config';
 import { buildCityRoads, type RoadChunkData } from '../world/roads/index';
 import { buildFarRoads } from '../world/roads/far';
 import type { CityRoadsData, CityWorkerReply } from './cityData';
@@ -63,7 +64,7 @@ function inline(seed: number): CityGeneration {
   const later = () => new Promise<void>((r) => setTimeout(r, 0));
   const planned = later().then(() => {
     const t0 = performance.now();
-    const plan = generateCityPlan(seed);
+    const plan = generateCityPlan(seed, cityOutlineFor(seed));
     return { plan, ms: performance.now() - t0 };
   });
   const layout = planned.then(({ plan, ms }) => ({ layout: plan.layout, ms }));

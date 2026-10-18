@@ -1,44 +1,32 @@
 /**
- * The street plan as the road generator's network (src/vendor/roads), with a halo past both ends
- * of [0, CIRCUMFERENCE) so the pieces either side of the seam are built from identical
- * neighbourhoods (DESIGN §15.3).
+ * The street plan as the road generator's network (src/vendor/roads).
  *
- * - Avenues are open splines from −HALO to CIRCUMFERENCE + HALO.
- * - Streets are repeated a period to the west and east wherever they fall inside the halo.
- * - The boulevard lies far from the seam and is laid once.
+ * - The Ring's sides, the radials and the streets are straight splines with two control points.
+ * - Each stretch of the Edge Road is straight between its corners, each corner a short curve.
+ *
+ * Every road starts and ends at a junction, so the generator finds every junction where roads
+ * touch: a tee where a road ends on another, a crossing where two cross or two end at one point
+ * from either side.
  *
  * Chart coordinates are the road generator's own frame: x east, y up, z south, metres, roads on
  * the XZ plane at y = 0.
  */
 import { Vector3 } from 'three';
-import type { RoadKind } from '../../contracts/city';
-import { CIRCUMFERENCE } from '../chart';
+import type { Point2, RoadKind } from '../../contracts/city';
 import { RoadNetwork } from '../../vendor/roads/model/RoadNetwork';
 import { makeProfile, type Profile } from '../../vendor/roads/model/Profile';
 import type { RoadSpline } from '../../vendor/roads/model/RoadSpline';
-import {
-  AVENUE_Z,
-  CORNER_RADIUS,
-  CURB_HEIGHT,
-  CURB_WIDTH,
-  HALO,
-  JUNCTION_CLEARANCE,
-  ROAD_CLASSES,
-  type RoadClassId,
-} from './params';
-import type { StreetPlan } from './plan';
+import { CORNER_RADIUS, CURB_HEIGHT, CURB_WIDTH, JUNCTION_CLEARANCE, ROAD_CLASSES, type RoadClassId } from './params';
+import type { RoadRole, StreetPlan } from './plan';
 
 /** What a spline in the network is, for everything downstream that is not the road generator. */
 export interface RoadRecord {
   splineId: string;
+  /** The plan's road id ('ring', 'radial-3', 'edge', 'grid-4-17'). */
+  roadId: string;
+  role: RoadRole;
   kind: RoadKind;
   cls: RoadClassId;
-  /** Avenue index, street index (in the plan) or 0 for the boulevard. */
-  index: number;
-  /** For a street: which period copy (−1, 0, +1). Avenues and the boulevard: 0. */
-  copy: number;
-  /** For a street: which of its spans. */
-  span: number;
 }
 
 export interface CityNetwork {
@@ -48,11 +36,12 @@ export interface CityNetwork {
 }
 
 /**
- * How far each bend of the boulevard reaches either side of its crossing, m. Inside every junction
- * the boulevard makes (whose trim along the boulevard is well over this), so its meshed stretches
- * are dead straight and the blocks they bound are convex.
+ * How far each corner's curve reaches either side of the corner along the road, m: short enough
+ * on the Edge Road's gentle corners that a street meeting it there still touches it.
  */
-export const BOULEVARD_BEND = 9;
+export const CORNER_BEND = 9;
+/** A handle of a corner's curve is this share of the curve's reach. */
+const HANDLE = 0.55;
 
 export function buildCityNetwork(plan: StreetPlan): CityNetwork {
   const network = new RoadNetwork();
@@ -93,96 +82,71 @@ export function buildCityNetwork(plan: StreetPlan): CityNetwork {
   }
 
   const records = new Map<string, RoadRecord>();
-  const add = (points: Vector3[], cls: RoadClassId, record: Omit<RoadRecord, 'splineId' | 'kind' | 'cls'>): RoadSpline => {
-    const spline = network.addSpline(points, `${cls}-${record.index}${record.copy ? `@${record.copy}` : ''}${record.span ? `/${record.span}` : ''}`);
-    network.sectionList(spline.id).spans[0].profileId = profiles[cls].id;
-    records.set(spline.id, { splineId: spline.id, kind: ROAD_CLASSES[cls].kind, cls, ...record });
-    return spline;
-  };
-
-  // Avenues: two control points each, so they are exactly straight.
-  AVENUE_Z.forEach((z, index) => {
-    add([new Vector3(-HALO, 0, z), new Vector3(CIRCUMFERENCE + HALO, 0, z)], 'avenue', { index, copy: 0, span: 0 });
-  });
-
-  // Streets, with their period copies inside the halo.
-  for (const copy of [-1, 0, 1]) {
-    for (const s of plan.streets) {
-      const x = s.x + copy * CIRCUMFERENCE;
-      if (x < -HALO || x > CIRCUMFERENCE + HALO) continue;
-      s.spans.forEach(([z0, z1], span) => {
-        add([new Vector3(x, 0, z0), new Vector3(x, 0, z1)], s.cls, { index: s.index, copy, span });
-      });
-    }
+  for (const road of plan.roads) {
+    const spline = network.addSpline(controlPoints(road.points), road.id);
+    if (road.points.length > 2) shapeCorners(spline, road.points);
+    network.sectionList(spline.id).spans[0].profileId = profiles[road.cls].id;
+    network.touchSpline(spline.id);
+    records.set(spline.id, { splineId: spline.id, roadId: road.id, role: road.role, kind: ROAD_CLASSES[road.cls].kind, cls: road.cls });
   }
-
-  // The boulevard: straight runs between waypoints, each bend a short curve inside its junction.
-  const boulevard = add(boulevardPoints(plan), 'boulevard', { index: 0, copy: 0, span: 0 });
-  shapeBoulevard(boulevard);
-  network.touchSpline(boulevard.id);
-
   return { network, records, profiles };
 }
 
-/**
- * The boulevard's control points: its two ends, and a pair either side of every interior waypoint,
- * `BOULEVARD_BEND` back along the run in and forward along the run out.
- */
-function boulevardPoints(plan: StreetPlan): Vector3[] {
-  const w = plan.boulevard;
-  const points: Vector3[] = [new Vector3(w[0].x, 0, w[0].z)];
-  for (let i = 1; i < w.length - 1; i++) {
-    const p = new Vector3(w[i].x, 0, w[i].z);
-    const din = p.clone().sub(new Vector3(w[i - 1].x, 0, w[i - 1].z)).normalize();
-    const dout = new Vector3(w[i + 1].x, 0, w[i + 1].z).sub(p).normalize();
-    points.push(p.clone().addScaledVector(din, -BOULEVARD_BEND), p.clone().addScaledVector(dout, BOULEVARD_BEND));
+/** How far an interior corner's curve reaches along each of its two runs: CORNER_BEND, or less on a short run. */
+function reach(points: readonly Point2[], i: number): [number, number] {
+  const prev = points[i - 1];
+  const cur = points[i];
+  const next = points[i + 1];
+  const inLen = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
+  const outLen = Math.hypot(next[0] - cur[0], next[1] - cur[1]);
+  // Never more than a third of a run, so two curves never meet on it.
+  return [Math.min(CORNER_BEND, inLen / 3), Math.min(CORNER_BEND, outLen / 3)];
+}
+
+/** A road's control points: its two ends, and a pair round each interior corner, its curve's ends. */
+function controlPoints(points: readonly Point2[]): Vector3[] {
+  const n = points.length;
+  const out: Vector3[] = [new Vector3(points[0][0], 0, points[0][1])];
+  for (let i = 1; i < n - 1; i++) {
+    const cur = points[i];
+    const [rIn, rOut] = reach(points, i);
+    const din = unit(cur[0] - points[i - 1][0], cur[1] - points[i - 1][1]);
+    const dout = unit(points[i + 1][0] - cur[0], points[i + 1][1] - cur[1]);
+    out.push(new Vector3(cur[0] - din[0] * rIn, 0, cur[1] - din[1] * rIn), new Vector3(cur[0] + dout[0] * rOut, 0, cur[1] + dout[1] * rOut));
   }
-  const last = w[w.length - 1];
-  points.push(new Vector3(last.x, 0, last.z));
-  return points;
+  out.push(new Vector3(points[n - 1][0], 0, points[n - 1][1]));
+  return out;
 }
 
 /**
- * Handles that make every run between bends exactly straight (each handle a third of its chord,
- * along the chord) and every bend a smooth curve tangent to both runs. Set by hand ('free'), so the
- * spline's automatic handles do not round the runs off.
+ * Handles that make every run between corners exactly straight (each handle a third of its chord,
+ * along the chord) and every corner a smooth curve tangent to both runs. Set by hand ('free'), so
+ * the spline's automatic handles do not round the runs off.
  */
-function shapeBoulevard(spline: RoadSpline): void {
+function shapeCorners(spline: RoadSpline, corners: readonly Point2[]): void {
   const pts = spline.points;
-  for (let i = 0; i < pts.length; i++) {
+  const last = pts.length - 1;
+  // Along the runs: a third of the chord to the neighbouring control point.
+  for (let i = 0; i <= last; i++) {
     const cp = pts[i];
     cp.mode = 'free';
-    const prev = pts[i - 1];
-    const next = pts[i + 1];
-    // Points come in pairs round each bend: (end), (in, out), (in, out), ..., (end). A point whose
-    // index is odd is the "in" of a bend: straight run behind it, bend ahead of it.
-    const isIn = i % 2 === 1 && i < pts.length - 1;
-    const isOut = i % 2 === 0 && i > 0 && i < pts.length - 1;
-    if (prev) {
-      const chord = cp.position.clone().sub(prev.position);
-      const len = chord.length();
-      const dir = chord.normalize();
-      if (isOut) {
-        // The bend's far end: the handle runs back along the run out.
-        const next2 = pts[i + 1].position.clone().sub(cp.position).normalize();
-        cp.handleIn.copy(next2).multiplyScalar(-BOULEVARD_BEND * 0.55);
-      } else {
-        cp.handleIn.copy(dir).multiplyScalar(-len / 3);
-      }
-    }
-    if (next) {
-      const chord = next.position.clone().sub(cp.position);
-      const len = chord.length();
-      const dir = chord.normalize();
-      if (isIn) {
-        // The bend's near end: the handle runs on along the run in.
-        const back = cp.position.clone().sub(pts[i - 1].position).normalize();
-        cp.handleOut.copy(back).multiplyScalar(BOULEVARD_BEND * 0.55);
-      } else {
-        cp.handleOut.copy(dir).multiplyScalar(len / 3);
-      }
-    }
+    if (i > 0) cp.handleIn.copy(pts[i - 1].position).sub(cp.position).multiplyScalar(1 / 3);
+    if (i < last) cp.handleOut.copy(pts[i + 1].position).sub(cp.position).multiplyScalar(1 / 3);
   }
+  // Round each corner: control points 2i − 1 and 2i bracket corner i.
+  for (let i = 1; i < corners.length - 1; i++) {
+    const cur = corners[i];
+    const [rIn, rOut] = reach(corners, i);
+    const din = unit(cur[0] - corners[i - 1][0], cur[1] - corners[i - 1][1]);
+    const dout = unit(corners[i + 1][0] - cur[0], corners[i + 1][1] - cur[1]);
+    pts[2 * i - 1].handleOut.set(din[0] * rIn * HANDLE, 0, din[1] * rIn * HANDLE);
+    pts[2 * i].handleIn.set(-dout[0] * rOut * HANDLE, 0, -dout[1] * rOut * HANDLE);
+  }
+}
+
+function unit(x: number, z: number): [number, number] {
+  const l = Math.hypot(x, z) || 1;
+  return [x / l, z / l];
 }
 
 /** The whole width of a road class, back of footway to back of footway, m. */

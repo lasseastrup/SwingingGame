@@ -11,10 +11,10 @@ import { ChallengeMode } from './challenge';
 import { CHALLENGES, challengeById } from './challenges';
 import { FreeSwingMode, type FreeSwingOptions } from './free';
 
-export { ChallengeMode, GATE_LATITUDE, type ChallengeOptions, type ChallengePhase } from './challenge';
+export { ChallengeMode, type ChallengeOptions, type ChallengePhase } from './challenge';
 export { FreeSwingMode, STYLE_POINTS, type FreeSwingOptions, type FreeSwingStats } from './free';
 export { CHALLENGES, MEDAL_BASIS, SILVER_FACTOR, BRONZE_FACTOR, challengeById, medalFor, medalTimesFrom } from './challenges';
-export { crossGate, crossRing, crossingAt, reachSphere, segmentDistanceSq, type RingCrossing, type RingLike } from './crossing';
+export { crossGate, crossRing, crossingAt, reachSphere, segmentDistanceSq, type GateLike, type RingCrossing, type RingLike } from './crossing';
 
 /** Free Swing on this planet, with the sparks the player has already collected here. */
 export function createFreeSwing(content: CityContent, progress?: Progress, options: FreeSwingOptions = {}): FreeSwingMode {

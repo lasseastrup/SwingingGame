@@ -50,7 +50,7 @@ export class PauseScreen {
       row('sparkle', 'Style', this.values.style, null),
       row('gauge', 'Top speed', this.values.topSpeed, 'km/h'),
       row('chain', 'Longest chain', this.values.longestChain, null),
-      row('lap', 'Laps', this.values.laps, null),
+      row('lap', 'Circuits', this.values.laps, null),
     );
     this.el = blocking(
       h(

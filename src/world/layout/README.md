@@ -1,19 +1,23 @@
 # City layout and roads (workstream B)
 
 Everything here is deterministic per seed, plain data up to the views, and free of the DOM: it runs
-in Node (the tests build the whole belt) and in a Worker. Coordinates are **chart metres**
-(`src/world/chart.ts`: x east, wrapping every `CIRCUMFERENCE` ≈ 4398 m; z south; y up) until the
-road chunks, which are bent into **planet-local metres** with `chartToLocal`.
+in Node (the tests build the whole city) and in a Worker. Coordinates are **chart metres**
+(`src/world/chart.ts`: a stereographic map centred on the city, x east, z south, y up; nothing wraps)
+until the road chunks, which are bent into **planet-local metres** with `chartToLocal`. The city
+fills an outline read off the planet's terrain (`src/world/site.ts`, DESIGN §9.2): about 520 m from
+the centre where the land allows, never nearer than 330 m, closer on the shore.
 
 ## Using it
 
 ```ts
 import { generateCityLayout, generateCityPlan } from '../world/layout';
 import { buildCityRoads, RoadsView, FurnitureView, treeAnchors, treeColliders } from '../world/roads';
+import { cityOutlineFor } from '../world/planet/config';
 
-const layout = generateCityLayout(seed);   // CityLayout (contracts/city.ts): districts, lots, parks, streets
+const outline = cityOutlineFor(seed);               // the outline on this seed's planet
+const layout = generateCityLayout(seed, outline);   // CityLayout (contracts/city.ts): districts, lots, parks, streets, outline
 
-const city = generateCityPlan(seed);       // the same layout plus everything it was made from
+const city = generateCityPlan(seed, outline);       // the same layout plus everything it was made from
 const roads = buildCityRoads(city);        // bent road chunks + furniture placements: typed arrays and plain data
 const view = new RoadsView(roads.chunks);  // one paving mesh and one paint mesh per chunk
 gameGroup.add(view.group);
@@ -27,24 +31,29 @@ const anchors = treeAnchors(roads.furniture.trees);    // AnchorFeature per tree
 const collider = treeColliders(roads.furniture.trees); // StaticWorldQuery collider, surface 'tree'
 ```
 
+The outline defaults to the default planet's (`defaultCityOutline()`), which is what tests, tools and
+sandbox scenes use with any layout seed; the game passes its planet's own.
+
 ## Public API
 
 `src/world/layout/index.ts`
 
-- `generateCityLayout(seed: number): CityLayout` — the contract the buildings workstream and gameplay
-  build on.
-- `generateCityPlan(seed: number): CityPlan` — `{ seed, plan, network, flat, blocks, parks, paving,
+- `generateCityLayout(seed, outline?): CityLayout` — the contract the buildings workstream and
+  gameplay build on.
+- `generateCityPlan(seed, outline?): CityPlan` — `{ seed, plan, network, flat, blocks, parks, paving,
   layout, timings }`: the street plan, the road network, the flat road pieces, the blocks, the
   paving index and the layout, for the road meshes and anything else that needs them.
+- `districtAt(layout, x, z): DistrictId | null` — the district a chart point is in.
 - `LOT_CLEARANCE = 1.05` — every lot keeps at least this far from any paving (the contract asks 1 m).
-- `storeysFor(district, z): [number, number]` — the storey range a lot gets.
+- `storeysFor(district, radius): [number, number]` — the storey range a lot gets, by its district and
+  its distance from the centre.
 
 `src/world/roads/index.ts`
 
 - `buildCityRoads(city: CityPlan, options?: ChunkBuildOptions): CityRoads` — `{ chunks, furniture,
-  parks, medians, stats }`. Options: `grid` (`DEFAULT_CHUNK_GRID`: 32 chunks round the planet × 2
-  bands split at z = 0), `maxEdge` (paving, 2.5 m), `paintMaxEdge` (5 m), `seed`.
-- `RoadChunkData` — `{ index, ix, iz, x0, width, surface, paint }`; each mesh is `MeshArrays`
+  parks, medians, stats }`. Options: `grid` (`DEFAULT_CHUNK_GRID`: square chunks 140 m a side over
+  the chart 700 m round the centre), `maxEdge` (paving, 2.5 m), `paintMaxEdge` (5 m), `seed`.
+- `RoadChunkData` — `{ index, ix, iz, x0, z0, size, surface, paint }`; each mesh is `MeshArrays`
   `{ positions: Float32Array, normals: Int8Array (normalised), colors: Uint8Array (normalised),
   index: Uint16Array | Uint32Array, bounds: [x, y, z, r] }`, all transferable.
 - `new RoadsView(chunks, materials = createRoadMaterials())` — `group`, `paintDistance`,
@@ -56,63 +65,73 @@ const collider = treeColliders(roads.furniture.trees); // StaticWorldQuery colli
 
 ## The pipeline
 
-1. **Street plan** (`plan.ts`). Six districts of equal length from x = 27 m: downtown, park, midtown,
-   residential, harbour, oldtown. Five avenues all the way round at z = 0, ±150, ±300. Streets run
-   north–south from the outer avenues, spaced per district (82 m in the old town to 128 m at the
-   harbour), so both ends are tees. Two streets stop at the park (2 × 3 blocks between the inner
-   avenues) in tees. One boulevard with a planted median weaves through midtown and residential, a
-   staircase of straight runs from a tee on the northern outer avenue to one on the southern, crossing
-   streets and avenues away from the grid's own junctions.
-2. **Road network** (`network.ts`). The plan becomes splines for the vendored road generator
-   (`src/vendor/roads`, see `docs/VENDOR.md`), with a profile per road class. The network is laid out
-   380 m past both ends of one period (the **seam halo**); every piece (junction or edge) is kept once,
-   by whether its centre lies in [0, CIRCUMFERENCE). Pieces near the seam are therefore built from the
-   same neighbours as their copies a period away, and the two sides of x = 0 meet exactly.
+1. **Street plan** (`plan.ts`). Downtown is the middle, inside **the Ring**: an octagonal boulevard
+   about 200 m from the centre (`RING_RADIUS`, its corners jittered by up to `RING_JITTER`). Eight
+   **radial avenues** leave the Ring's corners for the **Edge Road**, an avenue along the outline
+   (inset 15 m from it inland and 46 m on the shore, a corner every 45 m). Between two radials lies a
+   neighbourhood **cell**; past `BAND_RADIUS` (330 m) a deep enough cell is split into an inner and an
+   outer district. Each cell, and downtown, is cut into blocks by recursive subdivision along its own
+   grid: a cell's grid is turned up to `GRID_TURN_DEG` from square to it, its streets spaced by
+   district (`STREET_SPACING`: 76 m in the old town to 118 m at the harbour), and every cut is a
+   street from road to road. A cut keeps `CORNER_KEEP` from its cell's corners, meets roads at
+   `MIN_CROSSING_DEG` or more, and snaps onto an existing tee within 32 m across a shared road, so
+   the streets of two cells cross rather than stagger; blocks stop being cut below 1.45 spacings.
+   Downtown's grid is centred on the centre at 110 m, clear of the Ring's corners. **Districts**:
+   downtown inside the Ring; midtown the inner band; the old town the two neighbouring cells most on
+   the shore; the park the inner part of the most inland cell at least two away from the old town;
+   past the band, the harbour where the cell meets the shore and residential inland. The quays,
+   between the Edge Road and the water, are the harbour's.
+2. **Road network** (`network.ts`). Every road of the plan, from junction to junction, becomes an
+   open spline for the vendored road generator (`src/vendor/roads`, see `docs/VENDOR.md`), its
+   corners rounded (`CORNER_BEND`), with a profile per road class: the Ring a boulevard with a planted
+   median, the radials and the Edge Road avenues, the grid streets streets (lanes in the old town).
 3. **Flat roads** (`../roads/flat.ts`). The generator builds every junction and edge flat. Pieces that
    repeat (a junction of the same shape, an edge of the same length and roads) are built once and moved
-   (`junctionKey`, edge keys): on seed 1, 24 junctions are built and 192 copied, 96 edges built and 292
-   copied.
-4. **Blocks and lots** (`blocks.ts`, `lots.ts`, `clearance.ts`). Blocks are the land between the
-   footways' back edges, set back 1.25 m. Rectangular blocks are cut into a courtyard ring or two rows
-   of lots; the boulevard's slanted blocks are split recursively, with sharp corners chamfered. Near
-   junctions each lot is then measured against the paving actually built (a grid index of the
-   concrete triangles, seam-aware) and its nearest corner cut until it is 1.05 m clear. Landmarks: the
-   needle downtown, two to four cranes on the harbour's fringe, one to three water towers inland.
-5. **Road chunks** (`../roads/chunks.ts`, `refine.ts`, `mesher.ts`). Each kept piece goes to the chunk
-   its centre is in. Flat geometry is subdivided so no boundary edge is longer than 2.5 m: quad strips
+   (`junctionKey`, edge keys).
+4. **Blocks and lots** (`blocks.ts`, `lots.ts`, `clearance.ts`). Blocks are the plan's pieces inset by
+   the roads' half widths and a 1.25 m setback; a rectangle-like block is lotted in its own frame (a
+   courtyard ring or rows of lots), any other split recursively, sharp corners chamfered. Lots
+   narrower than 7 m are left out (`MIN_LOT_WIDTH`: a building stands 1.45 m in from its lot). Near
+   junctions and the Edge Road's bends each lot is then measured against the paving actually built (a
+   grid index of the concrete triangles) and its nearest corner cut until it is 1.05 m clear.
+   Landmarks: the Needle on the downtown lot nearest the centre that is big and square enough for a
+   tower on a plaza (1500 m², no longer than 1.4 times its width), two to four cranes on the quays,
+   one to three water towers on harbour and residential roofs inland.
+5. **Road chunks** (`../roads/chunks.ts`, `refine.ts`, `mesher.ts`). Each piece goes to the chunk its
+   centre is in. Flat geometry is subdivided so no boundary edge is longer than 2.5 m: quad strips
    become grids (interior diagonals up to 2.5·√2), junction aprons and lawns are re-meshed by Delaunay.
    Every vertex is bent with `chartToLocal`, normals are recomputed on the bent surface, and the
    paving (asphalt, concrete, grass; tinted per district) and paint become two meshes per chunk.
    Where two pieces meet with different vertices (a T-junction), bending can part them by at most the
    sag of a 2.5 m chord, 1.1 mm.
-6. **Extras and furniture** (`../roads/extras.ts`, `furniture.ts`). Park lawns and paths, the median
-   planter, lamps every 26–30 m along both sides of avenues and the boulevard and alternating sides of
-   streets (arms over the road), trees on the median every 10 m and on a jittered grid in the park's
-   lawns.
+6. **Extras and furniture** (`../roads/extras.ts`, `furniture.ts`). The park's lawns and paths, the
+   Ring's median planter, lamps every 26–30 m along both sides of the avenues and the Ring and
+   alternating sides of streets (arms over the road), trees on the median every 10 m and on a jittered
+   grid in the park's lawns.
 
-## Numbers (seed 1)
+## Numbers (seed 5150, the game's)
 
-- 41 streets, 216 junctions and 388 stretches of road kept; 49 street lines (5 avenues, 43 street
-  spans, the boulevard).
-- 1580 lots (old town 676, residential 318, midtown 222, park district 138, harbour 130, downtown
-  96), among them the needle, 4 cranes and 1 water tower.
-- 2110 lamps; 460 trees (38 on the median).
-- 64 chunks: 512 740 paving + 78 160 paint triangles (591k), at most 26 762 in one chunk; all
-  16-bit indices.
-- Whole belt (`generateCityPlan` + `buildCityRoads`) in a fresh single-threaded Node process, seeds
-  1–3: 1.6–1.7 s of CPU and 1.7–1.9 s wall on a shared 4-core machine at load 10 (layout ≈ 1.0 s,
-  roads ≈ 0.6–0.7 s). `tests/roads/meshes.test.ts` logs it on every run.
+- 96 roads (the Ring's 8 sides, 8 radials, the Edge Road's 8 stretches, 72 grid streets); 122
+  junctions (84 tees, 38 crossings) and 202 stretches of road; the Ring 1.23 km round, the Edge Road
+  3.06 km.
+- 321 lots (residential 125, midtown 98, old town 54, downtown 30, harbour 14), among them the
+  Needle, 3 cranes and 1 water tower. Seed 1: 342.
+- 561 lamps; 186 trees.
+- 44 chunks: 209k paving + 25k paint triangles, at most 18 440 in one chunk.
+- The layout in 0.4–0.7 s and the roads in 0.3–0.45 s in Node, single-threaded, on a shared 4-core
+  machine. `tests/roads/meshes.test.ts` logs it on every run.
 
 ## Tests
 
 `tests/roads/`: `layout.test.ts` (determinism, districts, lot contract, clearance, no overlaps,
-landmarks, streets), `network.test.ts` (no dead ends, tees, boulevard angles, cache equivalence),
-`seam.test.ts` (each piece near the seam against its copy a period away; coverage across x = 0 cell
-by cell against the continuous network), `meshes.test.ts`, `furniture.test.ts`, and `vendor/` (the
-road generator's own tests).
+landmarks, streets), `network.test.ts` (no dead ends, tees, angles, cache equivalence),
+`meshes.test.ts`, `furniture.test.ts`, and `vendor/` (the road generator's own tests).
+`tests/buildings/buildings.test.ts` builds every lot of the real city on two seeds.
+`tools/city/plan.mjs` draws the plan, the blocks and the lots of a seed as an image.
 
 ## Tuning
 
-`params.ts` holds every number of the layout: districts, avenue positions, street spacing, road
-classes, lot styles per district, setbacks. `ChunkBuildOptions` trades triangles for fidelity: a
-`maxEdge` of 3 m gives about 450k paving triangles, 3.5 m about 400k.
+`params.ts` holds every number of the layout: the Ring, the radials, the Edge Road's insets, street
+spacing per district, the cutting rules, road classes, lot styles per district, setbacks, heights by
+distance from the centre. `ChunkBuildOptions` trades triangles for fidelity: a larger `maxEdge` gives
+fewer paving triangles.

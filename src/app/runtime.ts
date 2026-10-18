@@ -6,6 +6,7 @@
  * world runtime owns the mapping from those to whatever its renderer uses.
  */
 import type * as THREE from 'three';
+import type { CityLayout } from '../contracts/city';
 import type { GameEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
 import type { AudioListenerState } from '../contracts/systems';
 import type { Vec3, WorldQuery } from '../contracts/world';
@@ -40,12 +41,14 @@ export interface OrbitFrame {
 /** What the hero needs from a finished world: the queries, where to start, and the modes' content. */
 export interface PlayableWorld {
   query: WorldQuery;
-  /** Free Swing's start: a downtown roof, facing east, with an anchor for each hand. */
+  /** The city's layout (chart metres): its streets, lots and districts, for the harness and tools. */
+  layout: CityLayout;
+  /** Free Swing's start: a downtown roof facing the city's centre, with an anchor for each hand. */
   spawn: { position: Vec3; heading: Vec3 };
   /** Sparks, courses and the tutorial's spots for this planet (workstream H). */
   content: CityContent;
-  /** A start like the spawn's on a roof near chart x (m): for the harness and tools. */
-  spawnNear(chartX: number): { position: Vec3; heading: Vec3 };
+  /** A roof near chart (x, z), in whatever district is there, facing the centre (the harness's `teleportNear`). */
+  spawnNear(chartX: number, chartZ: number): { position: Vec3; heading: Vec3 };
 }
 
 /**
@@ -80,8 +83,6 @@ export interface WorldRuntime {
   /** What is around `p`, for the ambience. */
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'];
   applySettings(s: Settings): void;
-  /** Where play starts now (a mode's start): the time-of-day setting is about its longitude. */
-  setStart(p: Vec3): void;
   setQuality(q: GameQuality): void;
   /** Compile the shader programs the world draws with, a frame at a time, ahead of their first draw. */
   precompile(camera: THREE.Camera): Promise<void>;

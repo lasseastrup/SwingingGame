@@ -12,7 +12,7 @@
  * Everything up to the views is plain data and typed arrays: it can be built in a Worker and the
  * arrays transferred.
  */
-import type { CityPlan } from '../layout/index';
+import { districtAt, type CityPlan } from '../layout/index';
 import { buildRoadChunks, type ChunkBuildOptions, type ChunkStats, type RoadChunkData } from './chunks';
 import { buildMedianPieces, buildParkPieces, type MedianStrip, type ParkGeometry } from './extras';
 import { placeFurniture, type FurnitureData } from './furniture';
@@ -29,7 +29,8 @@ export function buildCityRoads(city: CityPlan, options: ChunkBuildOptions = {}):
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const park = buildParkPieces(city);
   const median = buildMedianPieces(city);
-  const { chunks, stats } = buildRoadChunks(city.flat.pieces, [...park.pieces, ...median.pieces], { seed: city.seed, ...options });
+  const districtOf = (x: number, z: number) => districtAt(city.layout, x, z);
+  const { chunks, stats } = buildRoadChunks(city.flat.pieces, [...park.pieces, ...median.pieces], { seed: city.seed, districtOf, ...options });
   const furniture = placeFurniture(city, park.parks, median.medians);
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   return {

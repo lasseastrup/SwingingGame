@@ -602,7 +602,7 @@ export class PlanetView {
     }
   }
 
-  /** SWING: draw the terrain into the near cascade (its hills can only shadow the belt's edges). */
+  /** SWING: draw the terrain into the near cascade (its hills can only shadow the city's edges). */
   setTerrainInCascade(on: boolean): void {
     if (on) this.terrain.layers.enable(CASCADE_LAYER);
     else this.terrain.layers.disable(CASCADE_LAYER);

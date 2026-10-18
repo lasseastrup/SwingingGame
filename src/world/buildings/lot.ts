@@ -22,7 +22,7 @@ import {
   type XZ,
 } from '../../vendor/storey/storey.js';
 import { needleRecipe, recipeFor, waterTowerRecipe, type BuiltDistrict, type Recipe } from './districts';
-import { area2, areaCentroid, asQuad, bilerp, offsetPolygon, rotate } from './polygon';
+import { area2, areaCentroid, asQuad, bilerp, dropShortEdges, offsetPolygon, rotate } from './polygon';
 
 /** A lot's outline in its building's own metres, and the chart point that frame sits on. */
 export interface LotFrame {
@@ -163,13 +163,17 @@ function centroidOf(p: readonly XZ[]): XZ {
  */
 export const LOT_REACH = T_EXT + 1.1 + 0.05;
 
+/** A footprint's shortest wall (m): shorter edges an inset leaves are closed up (`dropShortEdges`). */
+const MIN_WALL = 1;
+
 function reachOf(r: Recipe): number {
   return Math.max(LOT_REACH, T_EXT + (r.eave ?? 0) + 0.05);
 }
 
 function makeBuilding(lot: Lot, frame: LotFrame, r: Recipe, margin: number, rng: Rng): StoreyBuilding | null {
   const reach = reachOf(r) + margin;
-  let inner = offsetPolygon(frame.outline, -reach);
+  const inset = offsetPolygon(frame.outline, -reach);
+  let inner = inset && dropShortEdges(inset, MIN_WALL);
   if (!inner || !simplePoly(inner)) return null;
   // Edge 0 faces the street. An inset that dropped a collapsed edge renumbers the rest: find the front again.
   let front = lot.frontEdge;

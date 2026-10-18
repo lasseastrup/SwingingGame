@@ -60,7 +60,7 @@ function needleTip(): { x: number; y: number } {
   return { x: C.x + d * Math.cos(a), y: C.y + d * Math.sin(a) };
 }
 
-/** The planet with its city belt and atmosphere, in the 512 × 512 frame. `id` keeps gradient ids unique. */
+/** The planet with its city and atmosphere, in the 512 × 512 frame. `id` keeps gradient ids unique. */
 export function planetMarkup(id: string, detail = true): string {
   return (
     `<defs>` +

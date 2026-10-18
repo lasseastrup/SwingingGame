@@ -14,10 +14,10 @@ import { TutorialMachine } from '../../src/ui/tutorial';
 import { standardTutorial } from '../../src/ui/tutorialScript';
 import { generateContent } from '../../src/world/content/generate';
 import type { Placement } from '../../src/world/content/types';
-import { realCity } from './helpers';
+import { CITY_SEED, realCity } from './helpers';
 
 const city = realCity();
-const content = generateContent({ seed: 1, layout: city.layout, query: city.query });
+const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query });
 const DEG = Math.PI / 180;
 
 interface Played {

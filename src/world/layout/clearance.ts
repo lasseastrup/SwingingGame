@@ -5,25 +5,22 @@
  * into the block, so a lot set back from both roads' straight back edges can still come within a
  * metre of it. Those corners are cut off (`clearLot`).
  *
- * The index holds every paved triangle (asphalt, concrete, grass) of every kept piece, in plan, in
- * a grid; triangles within reach of the seam are filed a second time a period away, so a lot either
- * side of x = 0 sees the paving on the other side.
+ * The index holds every paved triangle (asphalt, concrete, grass) of every piece, in plan, in a
+ * grid over the city.
  */
 import type { Point2 } from '../../contracts/city';
-import { CIRCUMFERENCE } from '../chart';
 import type { FlatPiece } from '../roads/flat';
 import type { MaterialKey } from '../../vendor/roads/model/Profile';
 import { MIN_LOT_ANGLE_DEG } from './params';
 import { area, clipHalfPlane, contains, interiorAngle, pointSegment2, segmentDistance2, validOutline, type Polygon } from './polygon';
 
 const CELL = 8;
-const SEAM_REACH = 80;
-/** The grid covers the belt one period wide plus the seam reach either side. */
-const GRID_X0 = -SEAM_REACH - CELL;
-const GRID_Z0 = -360;
-const GRID_NX = Math.ceil((CIRCUMFERENCE + 2 * SEAM_REACH + 2 * CELL) / CELL);
-const GRID_NZ = Math.ceil(720 / CELL);
-const SHIFTS = [0, -CIRCUMFERENCE, CIRCUMFERENCE];
+/** The grid covers the chart within this of the city's centre: the whole city. */
+const REACH = 720;
+const GRID_X0 = -REACH;
+const GRID_Z0 = -REACH;
+const GRID_NX = Math.ceil((2 * REACH) / CELL);
+const GRID_NZ = Math.ceil((2 * REACH) / CELL);
 
 export class PavingIndex {
   /** x0, z0, x1, z1, x2, z2 per triangle, then its box: minX, minZ, maxX, maxZ. */
@@ -35,14 +32,13 @@ export class PavingIndex {
   private stamp = 0;
 
   /**
-   * Every footway and kerb triangle of every kept piece (concrete). That is enough: every road in
+   * Every footway and kerb triangle of every piece (concrete). That is enough: every road in
    * the city has footways on both sides and every junction apron lies inside its corners' kerbs, so
    * from anywhere outside the paving the nearest paving is concrete.
    */
   constructor(pieces: readonly FlatPiece[], materials: readonly MaterialKey[] = ['concrete']) {
     const raw: number[] = [];
     for (const piece of pieces) {
-      if (!piece.kept) continue;
       const dx = piece.offset ? piece.offset[0] : 0;
       const dz = piece.offset ? piece.offset[1] : 0;
       for (const material of materials) {
@@ -54,15 +50,7 @@ export class PavingIndex {
           const a = t[k] * 3, b = t[k + 1] * 3, c = t[k + 2] * 3;
           const x0 = p[a] + dx, z0 = p[a + 2] + dz, x1 = p[b] + dx, z1 = p[b + 2] + dz, x2 = p[c] + dx, z2 = p[c + 2] + dz;
           if (Math.abs((x1 - x0) * (z2 - z0) - (x2 - x0) * (z1 - z0)) < 1e-9) continue;
-          const minX = Math.min(x0, x1, x2), maxX = Math.max(x0, x1, x2);
-          // Filed again a period away when within reach of the seam, so both sides see it.
-          for (let s = 0; s < 3; s++) {
-            const shift = SHIFTS[s];
-            if (shift < 0 && maxX < CIRCUMFERENCE - SEAM_REACH) continue;
-            if (shift > 0 && minX > SEAM_REACH) continue;
-            if (shift === 0 && (maxX < -SEAM_REACH || minX > CIRCUMFERENCE + SEAM_REACH)) continue;
-            raw.push(x0 + shift, z0, x1 + shift, z1, x2 + shift, z2);
-          }
+          raw.push(x0, z0, x1, z1, x2, z2);
         }
       }
     }

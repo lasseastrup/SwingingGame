@@ -6,7 +6,7 @@
  *
  *   node tools/camera/jank.mjs [--seconds 90] [--runs masher:1,masher:2,skilled:1]
  *                              [--timing steady,uneven] [--compare <git-rev>] [--rev <git-rev>]
- *                              [--world 5150] [--course loop|lap] [--assist standard]
+ *                              [--world 5150] [--assist standard]
  *                              [--set key=value,...] [--no-collision]
  *                              [--json <file>] [--trace <file.csv>]
  *
@@ -36,6 +36,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
+import { realCourse } from '../bots/realCourse.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = parseArgs(process.argv.slice(2));
@@ -48,7 +49,6 @@ const runs = String(args.runs ?? 'masher:1,masher:2,skilled:1')
   });
 const timingKinds = String(args.timing ?? 'steady,uneven').split(',');
 const worldSeed = Number(args.world ?? 5150);
-const courseName = args.course ?? 'loop';
 const assist = args.assist ?? 'standard';
 const ASPECT = 844 / 390;
 const POP_RATE = 40;
@@ -96,15 +96,8 @@ const query = world.query;
 const noHits = { raycast: () => false, collideSphere: () => 0, groundAt: (p, out) => query.groundAt(p, out), anchorFeaturesNear: () => 0 };
 const rigWorld = args['no-collision'] ? noHits : query;
 
-const COURSES = {
-  loop: { points: sim.CITY_LOOP, start: sim.CITY_LOOP_START },
-  lap: { points: sim.AVENUE_LAP, start: [sim.AVENUE_LAP[0][0], 0] },
-};
-const def = COURSES[courseName];
-const course = sim.courseFromChart(courseName, def.points);
-const spawn = sim.chartSpawn(def.start[0], def.start[1]);
-const tmpChart = { x: 0, y: 0, z: 0 };
-const inBounds = (p) => Math.abs(chart.localToChart(p.x, p.y, p.z, tmpChart).z) < 318;
+// Once round the Ring (tools/bots/realCourse.mjs); out of bounds is outside the city's outline.
+const { course, spawn, inBounds } = realCourse(world, sim, chart);
 
 const BUCKET = {
   swinging: 'swing',

@@ -1,11 +1,11 @@
 /**
- * What the countryside adds to the world query (DESIGN §5, §15.6): the terrain outside the belt as
+ * What the countryside adds to the world query (DESIGN §5, §15.6): the terrain outside the city as
  * a collider, and the trees as anchor features. Both are in planet-local metres.
  */
 import * as THREE from 'three';
 import type { AnchorFeature } from '../../contracts/world';
 import { OBJECT_IDS } from '../../contracts/world';
-import { BELT_HALF_LATITUDE } from '../chart';
+import { beyondOutlineAt, type CityOutline } from '../site';
 import { SURFACE_KINDS } from '../physics/staticWorld';
 import type { PropKind, PropSet, SurfaceMesh } from '../../vendor/tinyplanet/planet/props';
 import type { PlanetScale } from './config';
@@ -25,24 +25,24 @@ const CROWN: Partial<Record<PropKind, readonly number[]>> = {
 };
 
 /**
- * The terrain mesh outside the belt, as a collider in the StaticWorldQuery format: positions in
- * metres, an index, objectId −1 and surface 'terrain'. The belt is the analytic city ground, and
- * triangles wholly under the sea are left out (the hero runs on the water's surface). Full
- * resolution, so the collider is exactly the drawn ground.
+ * The terrain mesh outside the city, as a collider in the StaticWorldQuery format: positions in
+ * metres, an index, objectId −1 and surface 'terrain'. Inside the outline is the analytic city
+ * ground, and triangles wholly under the sea are left out (the hero runs on the water's surface).
+ * Full resolution, so the collider is exactly the drawn ground.
  */
-export function terrainCollider(mesh: SurfaceMesh, scale: PlanetScale): THREE.BufferGeometry {
+export function terrainCollider(mesh: SurfaceMesh, scale: PlanetScale, outline: CityOutline): THREE.BufferGeometry {
   const P = mesh.positions;
   const V = P.length / 3;
   const I = mesh.indices ?? Uint32Array.from({ length: V }, (_, i) => i);
   const M = scale.metresPerUnit;
-  const sinBelt = Math.sin(BELT_HALF_LATITUDE);
   // A triangle with a vertex just below the sea surface still shapes the shore: keep a margin.
   const seaCut = scale.seaRadius - 0.5 / M;
   const outside = new Uint8Array(V);
   const dry = new Uint8Array(V);
   for (let v = 0; v < V; v++) {
     const r = Math.hypot(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
-    outside[v] = Math.abs(P[v * 3 + 1] / r) > sinBelt - 1e-6 ? 1 : 0;
+    // A vertex on the outline itself still bounds the ramp's first triangles: keep a hair's margin.
+    outside[v] = beyondOutlineAt(outline, P[v * 3] / r, P[v * 3 + 1] / r, P[v * 3 + 2] / r) > -0.01 ? 1 : 0;
     dry[v] = r >= seaCut ? 1 : 0;
   }
   const remap = new Int32Array(V).fill(-1);

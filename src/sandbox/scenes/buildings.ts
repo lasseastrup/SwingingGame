@@ -16,13 +16,13 @@ import * as THREE from 'three';
 import type { SandboxContext } from '../context';
 import type { DistrictId, Lot } from '../../contracts/city';
 import { StandInLights } from '../../render/litMaterial';
-import { CIRCUMFERENCE } from '../../world/chart';
-import { STANDIN_STREET_COUNT, buildPlaceholderWorld } from '../../world/placeholder';
+import { STANDIN_STREET_SPACING, buildPlaceholderWorld } from '../../world/placeholder';
+import { storeysFor } from '../../world/layout/index';
 import { generateCityBuildings } from '../../world/buildings/city';
 import { chartPoint, standInWithLandmarks, sunAt, upAt } from '../../world/buildings/sandbox';
 import { windowUniforms } from '../../world/buildings/windows';
 
-const SPACING = CIRCUMFERENCE / STANDIN_STREET_COUNT;
+const SPACING = STANDIN_STREET_SPACING;
 
 export default async function buildings(ctx: SandboxContext): Promise<void> {
   const district = (ctx.params.get('district') ?? 'downtown') as DistrictId | 'landmarks';
@@ -30,17 +30,16 @@ export default async function buildings(ctx: SandboxContext): Promise<void> {
   const force = lodParam === '0' || lodParam === '1' || lodParam === '2' ? (Number(lodParam) as 0 | 1 | 2) : null;
   const layout = standInWithLandmarks(1);
 
-  // The district's middle street, and the lots of the four blocks round its crossing with the central avenue.
+  // The lots of the four blocks round the crossing of the stand-in's street at x = 50 with its
+  // central avenue, built as the district asked for (the stand-in itself is downtown and midtown).
   const home: DistrictId = district === 'landmarks' ? 'harbour' : district;
-  const span = layout.districts.find((d) => d.id === home)!;
-  const street = Math.round((span.x0 + span.x1) / 2 / SPACING - 0.5);
-  const xs = (street + 0.5) * SPACING;
+  const xs = SPACING / 2;
   const near = (l: Lot) => {
     const cx = l.outline.reduce((s, p) => s + p[0], 0) / l.outline.length;
     const cz = l.outline.reduce((s, p) => s + p[1], 0) / l.outline.length;
     return Math.abs(cx - xs) < SPACING && Math.abs(cz) < 150;
   };
-  let lots = layout.lots.filter(near).map((l) => ({ ...l, landmark: undefined as Lot['landmark'] }));
+  let lots = layout.lots.filter(near).map((l) => ({ ...l, district: home, storeys: storeysFor(home, 0), landmark: undefined as Lot['landmark'] }));
   if (district === 'landmarks') {
     // Every landmark in one place: the Needle, two cranes and a water tower among harbour buildings.
     const by = (dx: number, dz: number) =>

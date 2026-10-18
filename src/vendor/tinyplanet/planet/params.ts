@@ -2,7 +2,7 @@
  * Planet parameters. A flat object so it's easy to bind to UI, serialise to URLs and
  * reuse from game code. Colours are sRGB hex strings.
  */
-import type { FlattenMask } from './flatten'; // SWING: city belt flatten mask
+import type { FlattenMask } from './flatten'; // SWING: city flatten mask
 
 export type Liquid = 'water' | 'lava' | 'none';
 export type CloudStyle = 'layer' | 'puffs';
@@ -343,7 +343,7 @@ export interface ShapeParams {
   moons: number;
   /** Upper bound on the mesh frequency, set by the quality level. */
   maxFrequency: number;
-  /** SWING: flatten a band round the equator (the game's city belt); see flatten.ts. */
+  /** SWING: flatten the terrain under the game's city; see flatten.ts. */
   flatten?: FlattenMask;
 }
 

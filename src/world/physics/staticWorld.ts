@@ -1,7 +1,7 @@
 /**
  * `WorldQuery` over the world's static colliders (DESIGN §15.6): one BVH over every collider mesh,
  * a spatial hash of anchor features, and a ground function for the analytic surfaces (the city
- * ground's sphere, the terrain outside the belt, the sea).
+ * ground's sphere, the terrain outside the city, the sea).
  *
  * **Collider format.** Whoever produces colliders (buildings, street furniture, terrain, the
  * stand-in world) hands over a `BufferGeometry` in planet-local metres with:
@@ -43,11 +43,11 @@ export interface StaticWorldOptions {
   ground: GroundFunction;
   /**
    * Radius of a solid sphere that rays should also hit (the city ground), or 0 for none. Rays that
-   * miss every collider and this sphere fall back to nothing: terrain outside the belt is expected
+   * miss every collider and this sphere fall back to nothing: terrain outside the city is expected
    * among the colliders.
    */
   groundSphereRadius: number;
-  /** Replaces the whole-sphere ground for rays, e.g. `beltGroundRay` on the real planet. */
+  /** Replaces the whole-sphere ground for rays, e.g. `cityGroundRay` on the real planet. */
   groundRay?: GroundRayFunction;
   /**
    * The colliders already merged (`mergeColliders`) and their BVH (`colliderBVH`), built ahead;
@@ -461,24 +461,24 @@ export function sphereGroundRay(radius: number): GroundRayFunction {
 }
 
 /**
- * Rays against the real planet's analytic surfaces: the city ground only within the belt
- * (|latitude| ≤ halfLatitude), and outside it the sea, when there is one (seaRadius > 0). Terrain
- * outside the belt comes from the colliders. Latitude is measured from planet-local +Y (north).
+ * Rays against the real planet's analytic surfaces: the city ground only where `inCity` holds for
+ * the hit's unit direction, and elsewhere the sea, when there is one (seaRadius > 0). Terrain
+ * outside the city comes from the colliders.
  */
-export function beltGroundRay(groundRadius: number, halfLatitude: number, seaRadius: number): GroundRayFunction {
-  const maxSin = Math.sin(halfLatitude);
+export function cityGroundRay(groundRadius: number, inCity: (dx: number, dy: number, dz: number) => boolean, seaRadius: number): GroundRayFunction {
   return (o, d, max, out) => {
     const t = raySphere(o, d, groundRadius);
     if (t >= 0 && t <= max) {
-      const y = o.y + d.y * t;
-      if (Math.abs(y) <= maxSin * groundRadius) {
+      const k = 1 / groundRadius;
+      if (inCity((o.x + d.x * t) * k, (o.y + d.y * t) * k, (o.z + d.z * t) * k)) {
         fillRadialHit(o, d, t, 'ground', out);
         return t;
       }
     }
     if (seaRadius > 0) {
       const ts = raySphere(o, d, seaRadius);
-      if (ts >= 0 && ts <= max && Math.abs(o.y + d.y * ts) > maxSin * seaRadius) {
+      const k = 1 / seaRadius;
+      if (ts >= 0 && ts <= max && !inCity((o.x + d.x * ts) * k, (o.y + d.y * ts) * k, (o.z + d.z * ts) * k)) {
         fillRadialHit(o, d, ts, 'water', out);
         return ts;
       }

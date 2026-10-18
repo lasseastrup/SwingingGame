@@ -48,6 +48,22 @@ The orchestrator reads the diff, reruns the tests and looks at the screenshots b
 | **M5** | Feel and performance | orchestrator + review agents | the bot targets (DESIGN §6) are met; the harness's CPU timings are within budget (DESIGN §16); quality tiers and dynamic resolution work |
 | **M6** | Polish and release | orchestrator | effects and mix polished, icons, README with a play link, deployed to GitHub Pages; a device-test checklist for a real iPhone |
 
+**After the owner's playtest (M6).** The movement was retuned in the orchestrator's own session
+(straight swings, hold to turn, no yanks), and the city belt becomes **one city on the coast**
+(DESIGN §9.2–§9.4). The city rework is done by the orchestrator on `ws/city`, in this order:
+
+1. the chart becomes a stereographic map centred on the city; the site and its outline are chosen
+   from the natural terrain (`src/world/site.ts`, `tools/city/site.mjs`);
+2. the planet flattens the terrain under the outline, keeps its props and its terrain colliders
+   outside it, and the analytic ground follows the outline;
+3. the street plan: the Ring, the radials, the second ring, the Shore and Edge Roads and the
+   neighbourhood grids; blocks, lots and landmarks;
+4. road chunks, furniture and building sectors without the seam; heights by distance from the
+   centre;
+5. the content on the new streets (ring runs, the City Circuit, the Summit, sparks, spots), the
+   bots and the spawn; the menu art;
+6. tests, the harness's play-through, then a merge to `main`.
+
 The native iOS wrapper (Capacitor, landscape lock, haptics) is optional and comes after M6. It
 needs a Mac with Xcode to build.
 
@@ -59,7 +75,7 @@ These are written first so the workstreams can start in parallel without waiting
 
 | File | Contents |
 | --- | --- |
-| `src/world/chart.ts` | The belt map (DESIGN §9.2): chart metres ↔ planet-local metres, scale, local frame, seam wrapping. Pure maths, with unit tests. |
+| `src/world/chart.ts` | The city map (DESIGN §9.2): chart metres ↔ planet-local metres, scale, local frame. Pure maths, with unit tests. (At M1 it was the belt's map, with a seam; the city rework after M6's playtest made it a stereographic map centred on one city.) |
 | `src/contracts/world.ts` | `WorldQuery` (raycast, sphere collision, ground and water at a point, anchor features near a point), `RayHit`, `SphereContact`, `GroundSample`, `AnchorFeature`, `SurfaceKind`. |
 | `src/contracts/city.ts` | `DistrictId`, `Lot` (an outline in chart metres, its district, a storey range, a seed, a street-facing edge), `CityLayout` (lots, parks, street centrelines for gameplay). |
 | `src/contracts/game.ts` | `InputFrame`, `PlayerSnapshot`, `RopeSnapshot`, `AnchorTarget`, `GameEvent`, `Settings` and its defaults, `AssistLevel`, `QualityLevel`, `Medal`. |
@@ -67,7 +83,7 @@ These are written first so the workstreams can start in parallel without waiting
 | `src/render/litMaterial.ts` | A stand-in material factory with simple sun and ambient light. Workstream A replaces its insides with the planet's lighting without changing its signature. |
 | `src/input/` | Touch zones, mouse and keyboard → `InputFrame` (DESIGN §2). |
 | `src/sandbox/` | The scene router (`?scene=`), a shared sandbox context (renderer, loop, inspection camera, ready flag), and the `window.__sandbox` hooks the harness drives. |
-| `src/world/placeholder.ts` | A stand-in world: the 700 m sphere with box buildings on the belt's street grid, implementing `WorldQuery` over a BVH. Movement, character and UI work start against it. |
+| `src/world/placeholder.ts` | A stand-in world: the 700 m sphere with box buildings on a plain street grid round the city's centre, implementing `WorldQuery` over a BVH. Movement, character and UI work start against it; the bots' tests still run on it. |
 | `tools/shoot.mjs` | The browser harness: headless Chromium with software WebGL at iPhone landscape sizes, touch input, screenshots and console-error checks. |
 
 Contracts change only through the orchestrator. A workstream that needs a change asks for it in

@@ -15,7 +15,7 @@ import type { Hand, PlayerSnapshot } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import { newRayHit } from '../contracts/world';
 import { Rng } from '../core/rng';
-import { chartToLocal, deltaX, localToChart } from '../world/chart';
+import { chartToLocal, localToChart } from '../world/chart';
 import { SIM_DT, Simulation } from './simulation';
 import type { AssistLevel } from '../contracts/game';
 import type { Tuning } from './tuning';
@@ -104,7 +104,7 @@ export function courseFromChart(name: string, chart: [number, number][]): Course
   for (let i = 0; i < chart.length; i++) {
     const [x0, z0] = chart[i];
     const [x1, z1] = chart[(i + 1) % chart.length];
-    const dx = deltaX(x1, x0);
+    const dx = x1 - x0;
     const pieces = Math.max(1, Math.ceil(Math.hypot(dx, z1 - z0) / COURSE_PIECE));
     for (let k = 0; k < pieces; k++) points.push(chartToLocal(x0 + (dx * k) / pieces, 0, z0 + ((z1 - z0) * k) / pieces, v3()));
   }
@@ -120,24 +120,20 @@ export function courseFromChart(name: string, chart: [number, number][]): Course
 }
 
 /**
- * The standard bot course on the stand-in world: a loop through downtown and midtown along two
- * avenues and two cross streets (about 2.8 km). It stays out of the stand-in's park district,
- * which is 730 m of open ground with nothing to swing from (the real city's park is two blocks).
+ * The standard bot course on the stand-in world: a loop through midtown, downtown and midtown again
+ * along two avenues and two cross streets (about 2.5 km).
  */
 export const CITY_LOOP: [number, number][] = [
-  [150, 0],
-  [750, 0],
-  [1350, 0],
-  [1350, 150],
-  [750, 150],
-  [150, 150],
+  [-550, 0],
+  [0, 0],
+  [550, 0],
+  [550, 150],
+  [0, 150],
+  [-550, 150],
 ];
 
 /** Where the bots start: mid-block on the loop's first avenue, facing along it. */
-export const CITY_LOOP_START: [number, number] = [200, 0];
-
-/** Once round the planet along the central avenue, through every district (for information). */
-export const AVENUE_LAP: [number, number][] = Array.from({ length: 12 }, (_, i) => [i * 366.5 + 50, 0] as [number, number]);
+export const CITY_LOOP_START: [number, number] = [-500, 0];
 
 /** Tracks progress along a course and finds the point to steer for (pure pursuit). */
 export class CourseTracker {
@@ -171,9 +167,12 @@ export class CourseTracker {
     const segStart = c.cumulative[this.segment];
     const segLen = this.segmentLength(this.segment);
     this.along = segStart + this.lastT * segLen;
+    // At the end of the closing segment `along` is the course's length: the start again.
+    const at = this.along >= c.length ? this.along - c.length : this.along;
     const lap = Math.floor(this.best / c.length);
-    let prog = lap * c.length + this.along;
+    let prog = lap * c.length + at;
     if (prog < this.best - c.length / 2) prog += c.length;
+    else if (prog > this.best + c.length / 2) prog -= c.length;
     if (prog > this.best) this.best = prog;
     this.progress = this.best;
   }
@@ -521,7 +520,7 @@ export interface RunOptions {
   onStep?: (sim: Simulation) => void;
   /**
    * Where the run counts: out of bounds for `outOfBoundsTime` the bot is put back at the spawn
-   * (counted in `respawns`). On the stand-in world a masher can wander off the city belt into
+   * (counted in `respawns`). On the stand-in world a masher can wander off the city into
    * empty countryside, which measures the stand-in rather than the movement.
    */
   inBounds?: (p: Vec3) => boolean;
@@ -530,10 +529,10 @@ export interface RunOptions {
   tune?: Partial<Tuning>;
 }
 
-/** The stand-in world's built-up city: inside the outer avenues and outside the park district. */
+/** The stand-in world's built-up city: inside its outer avenues and streets. */
 export function standInCityBounds(p: Vec3): boolean {
   const c = localToChart(p.x, p.y, p.z, BOUNDS_TMP);
-  return Math.abs(c.z) < 315 && !(c.x > 2199 && c.x < 2932);
+  return Math.abs(c.z) < 315 && Math.abs(c.x) < 665;
 }
 const BOUNDS_TMP = v3();
 
@@ -618,17 +617,12 @@ export function runBot(world: WorldQuery, bot: Bot, o: RunOptions): BotMetrics {
   return m;
 }
 
-/** A start on the ground at chart (x, z), facing east along the avenue. */
-export function chartSpawn(x: number, z: number, height = 1): { position: Vec3; heading: Vec3 } {
+/** A start on the ground at chart (x, z), facing the chart direction (dx, dz): east along the stand-in's avenue by default. */
+export function chartSpawn(x: number, z: number, height = 1, dx = 1, dz = 0): { position: Vec3; heading: Vec3 } {
   const position = chartToLocal(x, height, z, v3());
-  const east = chartToLocal(x + 1, height, z, v3());
-  sub(east, east, position);
-  normalize(east, east);
-  return { position, heading: east };
+  const ahead = chartToLocal(x + dx, height, z + dz, v3());
+  sub(ahead, ahead, position);
+  normalize(ahead, ahead);
+  return { position, heading: ahead };
 }
 
-/** Chart x of a planet-local point, unwrapped near `near` (for progress along an avenue). */
-export function chartXNear(p: Vec3, near: number): number {
-  const c = localToChart(p.x, p.y, p.z, v3());
-  return near + deltaX(c.x, near);
-}

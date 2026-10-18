@@ -1,6 +1,6 @@
 /**
  * SWING: the terrain height as a pure function of direction, for point queries without a mesh
- * (where the coast is, how high a hill is, what the flattened belt looks like from far away).
+ * (where the coast is, how high a hill is, what the flattened city looks like from far away).
  *
  * It repeats generateTerrain's height stack (generator.ts: noise instances, continents, mountains,
  * hills, craters, terraces and the flatten mask) for one direction. The noise instances are created
@@ -71,7 +71,7 @@ export function createHeightField(s: ShapeParams): HeightAt {
       const stepped = (fl + smoothstep(0.38, 0.62, t - fl)) * step;
       h = Math.fround(lerp(h, stepped, s.terraces));
     }
-    if (flatten) h = Math.fround(flattenHeight(h, flattenWeight(y, flatten), flatten));
+    if (flatten) h = Math.fround(flattenHeight(h, flattenWeight(x, y, z, flatten), flatten));
     return h;
   };
 }

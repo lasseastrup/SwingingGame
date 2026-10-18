@@ -2,13 +2,15 @@
  * Sparks for Free Swing (DESIGN §11): about 150 glowing pickups along good swing lines, on rooftops,
  * at the tops of landmarks, in the park and out in the countryside.
  *
- * - **Street** sparks hang over the avenues and streets at swing height, spread round the belt.
- * - **Roof** sparks sit just above a roof, one per stretch of the belt, so running across the
+ * - **Street** sparks hang over the Ring, the radials, the Edge Road and the streets at swing
+ *   height, spread along all of them by length.
+ * - **Roof** sparks sit just above a roof, one per sector of the city, so running across the
  *   rooftops (or landing on one) finds them.
  * - **Landmark** sparks crown the Needle (above its roof and above its spire's tip), the harbour's
  *   cranes and the water towers.
  * - **Park** sparks float over the park's lawns and its trees.
- * - **Countryside** sparks float over trees outside the belt, from the planet's tree anchors.
+ * - **Countryside** sparks float over trees in the forest round the city, from the planet's tree
+ *   anchors.
  *
  * Every spark is checked against the world (a 2 m sphere round it must be clear of buildings, trees
  * and the ground) and nudged or skipped if it is not. Ids are indices into the list, in the order
@@ -19,15 +21,16 @@ import type { CityLayout, Point2 } from '../../contracts/city';
 import type { AnchorFeature, Vec3, WorldQuery } from '../../contracts/world';
 import { newAnchorFeature, newGroundSample, newRayHit, newSphereContact } from '../../contracts/world';
 import { Rng, mixSeed } from '../../core/rng';
-import { BELT_HALF_WIDTH_Z, CIRCUMFERENCE, chartToLocal, localToChart, wrapX } from '../chart';
-import { avenueZs, streetXs } from './route';
+import { chartToLocal, localToChart } from '../chart';
+import { districtAt } from '../layout/index';
+import { pointAlong } from './route';
 import type { Spark, SparkKind } from './types';
 
 export interface SparkSource {
   seed: number;
   layout: CityLayout;
   query: WorldQuery;
-  /** The planet's countryside tree anchors (kind 'tree', outside the belt), for the countryside sparks. */
+  /** The planet's countryside tree anchors (kind 'tree', outside the city), for the countryside sparks. */
   countryside?: readonly AnchorFeature[];
 }
 
@@ -86,46 +89,39 @@ function firstClear(query: WorldQuery, tries: [number, number, number][]): Vec3 
 function streetSparks({ seed, layout, query }: SparkSource): Draft[] {
   const rng = new Rng(mixSeed(seed, 0x5a4c1));
   const out: Draft[] = [];
-  const zs = avenueZs(layout);
-  const perAvenue = Math.round((SPARK_TARGETS.street * 0.8) / zs.length);
-  const spacing = CIRCUMFERENCE / perAvenue;
-  zs.forEach((z, i) => {
-    // Each avenue's row starts at its own phase, so the rows do not line up across the city.
-    const phase = rng.range(0, spacing) + i * 37;
-    for (let k = 0; k < perAvenue; k++) {
-      const x = phase + k * spacing + rng.range(-20, 20);
-      const h = lowDistrict(layout, x) ? rng.range(7, 11) : rng.range(10, 20);
-      const off = rng.range(-3, 3);
-      const p = firstClear(query, [
-        [x, h, z + off],
-        [x, h - 3, z],
-        [x, h + 4, z],
-      ]);
-      if (p) out.push({ kind: 'street', position: p });
-    }
+  // Every street line, end to end, as one long walk: sparks every `step` of it, each nudged a
+  // little along and across its street.
+  const lines = layout.streets.map((l) => (l.closed ? [...l.points, l.points[0]] : l.points));
+  const lengths = lines.map((pts) => {
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    return len;
   });
-  // Some over the north–south streets, mid-block.
-  const xs = streetXs(layout);
-  const want = SPARK_TARGETS.street - out.length;
-  for (let k = 0; k < want; k++) {
-    const x = xs[Math.floor(((k + rng.next()) * xs.length) / Math.max(1, want)) % xs.length];
-    const row = rng.int(0, zs.length - 2);
-    const z = (zs[row] + zs[row + 1]) / 2 + rng.range(-25, 25);
-    const h = lowDistrict(layout, x) ? rng.range(6, 10) : rng.range(8, 15);
-    const p = firstClear(query, [
-      [x, h, z],
-      [x, h + 3, z],
-    ]);
-    if (p) out.push({ kind: 'street', position: p });
+  const total = lengths.reduce((a, b) => a + b, 0);
+  const step = total / SPARK_TARGETS.street;
+  let walked = rng.range(0, step);
+  for (let i = 0; i < lines.length; i++) {
+    for (; walked < lengths[i]; walked += step) {
+      const p = pointAlong(lines[i], Math.min(lengths[i], Math.max(0, walked + rng.range(-step * 0.2, step * 0.2))));
+      const h = lowDistrict(layout, p.x, p.z) ? rng.range(7, 11) : rng.range(10, 20);
+      const off = rng.range(-3, 3);
+      // Left of travel in the chart is (dz, −dx).
+      const q = firstClear(query, [
+        [p.x + p.dz * off, h, p.z - p.dx * off],
+        [p.x, h - 3, p.z],
+        [p.x, h + 4, p.z],
+      ]);
+      if (q) out.push({ kind: 'street', position: q });
+    }
+    walked -= lengths[i];
   }
   return out;
 }
 
 /** The old town and the harbour build low: sparks there hang lower. */
-function lowDistrict(layout: CityLayout, x: number): boolean {
-  const w = wrapX(x);
-  const d = layout.districts.find((s) => wrapX(w - s.x0) < s.x1 - s.x0);
-  return d?.id === 'oldtown' || d?.id === 'harbour';
+function lowDistrict(layout: CityLayout, x: number, z: number): boolean {
+  const d = districtAt(layout, x, z);
+  return d === 'oldtown' || d === 'harbour';
 }
 
 function centroid(outline: readonly Point2[]): Point2 {
@@ -151,12 +147,10 @@ export function roofAt(query: WorldQuery, x: number, z: number): { point: Vec3; 
 function roofSparks({ seed, layout, query }: SparkSource): Draft[] {
   const rng = new Rng(mixSeed(seed, 0x2007));
   const n = SPARK_TARGETS.roof;
-  const bins: Point2[][] = Array.from({ length: n }, () => []);
-  for (const lot of layout.lots) {
-    if (lot.landmark) continue;
-    const c = centroid(lot.outline);
-    bins[Math.min(n - 1, Math.floor((wrapX(c[0]) / CIRCUMFERENCE) * n))].push(c);
-  }
+  // Sectors of the city: lots in order round the centre, in n runs of about equal count.
+  const centres = layout.lots.filter((l) => !l.landmark).map((l) => centroid(l.outline));
+  centres.sort((a, b) => Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
+  const bins: Point2[][] = Array.from({ length: n }, (_, k) => centres.slice(Math.floor((k * centres.length) / n), Math.floor(((k + 1) * centres.length) / n)));
   const out: Draft[] = [];
   for (const bin of bins) {
     // Up to three tries per stretch: a lot whose centre is open sky (a courtyard) has no roof.
@@ -259,17 +253,21 @@ function inside(poly: readonly Point2[], x: number, z: number): boolean {
   return s;
 }
 
-function countrySparks({ seed, query, countryside }: SparkSource): Draft[] {
+function countrySparks({ seed, layout, query, countryside }: SparkSource): Draft[] {
   if (!countryside || countryside.length === 0) return [];
   const rng = new Rng(mixSeed(seed, 0xc0de));
   const n = SPARK_TARGETS.countryside;
-  // Trees outside the belt, by longitude, one spark per stretch where there is a tree.
+  // Trees in the forest round the city (within about 350 m of its edge), by their direction from
+  // the centre, one spark per sector where there is a tree.
+  const outline = layout.outline;
+  const reach = Math.max(...outline.map(([x, z]) => Math.hypot(x, z))) + 350;
   const bins: AnchorFeature[][] = Array.from({ length: n }, () => []);
   for (const a of countryside) {
     if (a.kind !== 'tree') continue;
     const c = localToChart(a.position.x, a.position.y, a.position.z, { x: 0, y: 0, z: 0 });
-    if (Math.abs(c.z) < BELT_HALF_WIDTH_Z + 40) continue;
-    bins[Math.min(n - 1, Math.floor((c.x / CIRCUMFERENCE) * n))].push(a);
+    if (!(Math.hypot(c.x, c.z) < reach)) continue;
+    const t = (Math.atan2(c.z, c.x) + Math.PI) / (2 * Math.PI);
+    bins[Math.min(n - 1, Math.floor(t * n))].push(a);
   }
   const out: Draft[] = [];
   for (const bin of bins) {

@@ -4,9 +4,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { newGroundSample, type Vec3 } from '../../src/contracts/world';
-import { BELT_FEATHER, BELT_HALF_LATITUDE, GROUND_RADIUS } from '../../src/world/chart';
+import { GROUND_RADIUS, chartToLocal } from '../../src/world/chart';
 import { StaticWorldQuery } from '../../src/world/physics/staticWorld';
-import { TERRAIN_BELOW_CITY, gamePlanetParams, planetScale } from '../../src/world/planet/config';
+import { PROP_MARGIN, TERRAIN_BELOW_CITY, gameCityOutline, gamePlanetParams, planetScale } from '../../src/world/planet/config';
+import { beyondOutlineAt, outlineRadiusToward } from '../../src/world/site';
 import { generatePlanetSync, planetRequest } from '../../src/world/planet/generate';
 import { PlanetWorld } from '../../src/world/planet/PlanetWorld';
 import { locatorFor, sampleAt } from '../../src/vendor/tinyplanet/planet/props';
@@ -18,6 +19,15 @@ const world = new PlanetWorld();
 world.install(p, res);
 const mesh = res.terrain!.mesh;
 const M = world.metresPerUnit;
+const outline = gameCityOutline(p);
+/** Chart metres beyond the city's outline of a planet-local point (negative inside). */
+const beyond = (x: number, y: number, z: number) => {
+  const r = Math.hypot(x, y, z);
+  return beyondOutlineAt(outline, x / r, y / r, z / r);
+};
+/** A deterministic sequence in [0, 1). */
+let state = 12345;
+const rand = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
 
 function dirAt(lat: number, lon: number): Vec3 {
   return { x: Math.cos(lat) * Math.cos(lon), y: Math.sin(lat), z: -Math.cos(lat) * Math.sin(lon) };
@@ -30,16 +40,18 @@ describe('planet scale', () => {
     expect(s.terrainCityRadius * s.metresPerUnit).toBeCloseTo(GROUND_RADIUS - TERRAIN_BELOW_CITY, 9);
     expect(M).toBeGreaterThan(680);
     expect(M).toBeLessThan(700);
-    // Every mesh vertex in the belt sits at 699.95 m (float32 positions: within a tenth of a millimetre).
+    // Every mesh vertex inside the city sits at 699.95 m (float32 positions: within a tenth of a
+    // millimetre).
     const P = mesh.positions;
     let n = 0;
     for (let v = 0; v < P.length / 3; v++) {
+      if (beyond(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]) > 0) continue;
       const r = Math.hypot(P[v * 3], P[v * 3 + 1], P[v * 3 + 2]);
-      if (Math.abs(P[v * 3 + 1] / r) > Math.sin(BELT_HALF_LATITUDE)) continue;
       expect(Math.abs(r * M - (GROUND_RADIUS - TERRAIN_BELOW_CITY))).toBeLessThan(1e-4);
       n++;
     }
-    expect(n).toBeGreaterThan(50000);
+    // The city covers about a seventh of the planet; the mesh has 144k vertices.
+    expect(n).toBeGreaterThan(15000);
   });
 
   it('puts the sea below the city', () => {
@@ -51,11 +63,14 @@ describe('planet scale', () => {
 describe('ground()', () => {
   const out = newGroundSample();
 
-  it('is the city sphere across the belt, at any altitude', () => {
+  it('is the city sphere inside the outline, at any altitude', () => {
+    const c = { x: 0, y: 0, z: 0 };
     for (let i = 0; i < 500; i++) {
-      const lat = (Math.random() * 2 - 1) * BELT_HALF_LATITUDE * 0.999;
-      const d = dirAt(lat, Math.random() * Math.PI * 2);
-      const r = GROUND_RADIUS + (Math.random() * 300 - 20);
+      const a = rand() * Math.PI * 2;
+      const rho = Math.sqrt(rand()) * (outlineRadiusToward(outline, Math.cos(a), Math.sin(a)) - 0.5);
+      chartToLocal(rho * Math.cos(a), 0, rho * Math.sin(a), c);
+      const d = { x: c.x / GROUND_RADIUS, y: c.y / GROUND_RADIUS, z: c.z / GROUND_RADIUS };
+      const r = GROUND_RADIUS + (rand() * 300 - 20);
       world.ground({ x: d.x * r, y: d.y * r, z: d.z * r }, out);
       expect(out.radius).toBe(GROUND_RADIUS);
       expect(out.surface).toBe('ground');
@@ -64,14 +79,14 @@ describe('ground()', () => {
     }
   });
 
-  it('is the drawn terrain mesh outside the belt, or the sea where that is under water', () => {
+  it('is the drawn terrain mesh outside the outline, or the sea where that is under water', () => {
     const loc = locatorFor(mesh);
     let land = 0;
     let sea = 0;
     for (let i = 0; i < 2000; i++) {
-      const sign = i % 2 ? 1 : -1;
-      const lat = sign * (BELT_HALF_LATITUDE + 1e-3 + Math.random() * (Math.PI / 2 - BELT_HALF_LATITUDE - 0.01));
-      const d = dirAt(lat, Math.random() * Math.PI * 2);
+      const lat = Math.asin(rand() * 2 - 1);
+      const d = dirAt(lat, rand() * Math.PI * 2);
+      if (beyondOutlineAt(outline, d.x, d.y, d.z) <= 0.01) continue;
       world.ground({ x: d.x * 800, y: d.y * 800, z: d.z * 800 }, out);
       const s = sampleAt(mesh, loc, d.x, d.y, d.z)!;
       const terrain = Math.hypot(s.x, s.y, s.z) * M;
@@ -103,13 +118,12 @@ describe('ground()', () => {
 });
 
 describe('countryside', () => {
-  it('has props and tree anchors only beyond the belt and its ramp', () => {
-    const minLat = BELT_HALF_LATITUDE + BELT_FEATHER - 1e-3;
+  it('has props and tree anchors only beyond the city', () => {
     let props = 0;
     for (const set of res.props!.sets) {
       for (let i = 0; i < set.count; i++) {
         const x = set.positions[i * 3], y = set.positions[i * 3 + 1], z = set.positions[i * 3 + 2];
-        expect(Math.abs(Math.asin(y / Math.hypot(x, y, z)))).toBeGreaterThanOrEqual(minLat);
+        expect(beyond(x, y, z)).toBeGreaterThanOrEqual(PROP_MARGIN - 1e-3);
         props++;
       }
     }
@@ -118,7 +132,9 @@ describe('countryside', () => {
     const sample = newGroundSample();
     for (const a of world.anchors) {
       const r = Math.hypot(a.position.x, a.position.y, a.position.z);
-      expect(Math.abs(Math.asin(a.position.y / r))).toBeGreaterThanOrEqual(minLat);
+      // The trunk keeps the margin; the crown leans a little with the ground it stands on (on the
+      // ramp up to the city, toward it), up to about a metre and a half for the tallest trees.
+      expect(beyond(a.position.x, a.position.y, a.position.z)).toBeGreaterThanOrEqual(PROP_MARGIN - 2);
       expect(a.kind).toBe('tree');
       // Crowns stand 4–14 m over the ground under them.
       world.ground(a.position, sample);
@@ -127,11 +143,10 @@ describe('countryside', () => {
     }
   });
 
-  it('gives a terrain collider outside the belt that rays can hit', () => {
+  it('gives a terrain collider outside the city that rays can hit', () => {
     const g = world.colliders[0];
     const P = g.getAttribute('position');
     const I = g.index!;
-    const sinBelt = Math.sin(BELT_HALF_LATITUDE);
     for (let t = 0; t < I.count; t += 3 * 97) {
       let outside = false;
       for (let k = 0; k < 3; k++) {
@@ -139,7 +154,7 @@ describe('countryside', () => {
         const r = Math.hypot(P.getX(v), P.getY(v), P.getZ(v));
         expect(r).toBeGreaterThan(680);
         expect(r).toBeLessThan(800);
-        if (Math.abs(P.getY(v) / r) > sinBelt - 1e-6) outside = true;
+        if (beyond(P.getX(v), P.getY(v), P.getZ(v)) > -0.02) outside = true;
       }
       expect(outside).toBe(true);
     }
@@ -150,6 +165,7 @@ describe('countryside', () => {
     let tested = 0;
     for (let i = 0; i < 400 && tested < 40; i++) {
       const d = dirAt(0.75 + (i % 40) * 0.015, i * 0.37);
+      if (beyondOutlineAt(outline, d.x, d.y, d.z) < 100) continue;
       world.ground({ x: d.x * 900, y: d.y * 900, z: d.z * 900 }, sample);
       if (sample.water) continue;
       tested++;

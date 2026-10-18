@@ -1,20 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS } from '../../src/contracts/game';
-import {
-  MemoryStore,
-  Preferences,
-  STORAGE_KEYS,
-  SETTINGS_VERSION,
-  type KeyValueStore,
-  browserStore,
-  loadProgress,
-  loadSettings,
-  newProgress,
-  sanitizeProgress,
-  sanitizeSettings,
-  saveProgress,
-  saveSettings,
-} from '../../src/ui/storage';
+import { browserStore, loadProgress, loadSettings, MemoryStore, newProgress, Preferences, PROGRESS_VERSION, sanitizeProgress, sanitizeSettings, saveProgress, saveSettings, SETTINGS_VERSION, STORAGE_KEYS, type KeyValueStore } from '../../src/ui/storage';
 
 /** A store that throws on every call, like Safari with storage blocked. */
 class ThrowingStore implements KeyValueStore {
@@ -133,7 +119,7 @@ describe('progress persistence', () => {
     p.suit = 'midnight';
     expect(saveProgress(store, p)).toBe(true);
     const back = loadProgress(store);
-    expect(back.version).toBe(1);
+    expect(back.version).toBe(PROGRESS_VERSION);
     expect(back.bestTimes).toEqual({ 'ring-1': 62.5 });
     expect(back.medals).toEqual({ 'ring-1': 'silver' });
     expect(back.sparks).toEqual({ '1': [1, 2, 3] });
@@ -143,7 +129,7 @@ describe('progress persistence', () => {
 
   it('drops entries that make no sense and keeps the rest', () => {
     const p = sanitizeProgress({
-      version: 1,
+      version: PROGRESS_VERSION,
       bestTimes: { a: 10, b: -1, c: 'fast', d: Infinity },
       medals: { a: 'gold', b: 'platinum' },
       sparks: { '1': [1, 1, 2.5, -3, 4], '2': 'all' },
@@ -155,6 +141,25 @@ describe('progress persistence', () => {
     expect(p.sparks).toEqual({ '1': [1, 4] });
     expect(p.unlocked).toEqual(['x']);
     expect(p.suit).toBe('classic');
+  });
+
+  it('drops the belt city’s times, medals and sparks from older progress, and keeps what they unlocked', () => {
+    const store = new MemoryStore();
+    store.setItem(
+      STORAGE_KEYS.progress,
+      JSON.stringify({ version: 1, bestTimes: { lap: 140, 'rings-avenue': 30 }, medals: { lap: 'gold' }, sparks: { '5150': [1, 2, 3] }, unlocked: ['lap:gold'], suit: 'midnight' }),
+    );
+    const back = loadProgress(store);
+    expect(back.version).toBe(PROGRESS_VERSION);
+    expect(back.bestTimes).toEqual({});
+    expect(back.medals).toEqual({});
+    expect(back.sparks).toEqual({});
+    expect(back.unlocked).toEqual(['lap:gold']);
+    expect(back.suit).toBe('midnight');
+    // Saved again, it is the new version's, and a later load keeps everything.
+    back.bestTimes.circuit = 52;
+    saveProgress(store, back);
+    expect(loadProgress(store).bestTimes).toEqual({ circuit: 52 });
   });
 
   it('falls back to empty progress on blocked or broken storage', () => {

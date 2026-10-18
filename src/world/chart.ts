@@ -1,32 +1,41 @@
 /**
- * The city belt chart: the flat plane the city is laid out on, and the map that wraps it round the
- * planet (DESIGN §9.2, §15.3).
+ * The city chart: the flat plane the city is laid out on, and the map that puts it on the planet
+ * (DESIGN §9.2, §15.3).
  *
- * **Chart coordinates** are metres. x runs east along the equator and wraps every CIRCUMFERENCE;
- * z runs *south*, so that (x, y, z) is right-handed like Three.js; y is height above the city ground.
- * A flat layout drawn the usual Three.js way (XZ ground plane, Y up) is already in chart coordinates.
+ * **Chart coordinates** are metres. The origin is the city's centre; x runs east and z runs *south*
+ * there, so that (x, y, z) is right-handed like Three.js; y is height above the city ground. A flat
+ * layout drawn the usual Three.js way (XZ ground plane, Y up) is already in chart coordinates.
  *
  * **Planet-local coordinates** are metres with the origin at the planet's centre and +Y through the
- * north pole. The equator is the XZ plane, and longitude 0 is +X.
+ * north pole. The equator is the XZ plane, and longitude 0 is +X; east at longitude λ is
+ * (−sin λ, 0, −cos λ).
  *
- * The map is Mercator, which is conformal: shapes are kept, and lengths scale by cos(latitude) the
- * same way in every direction. Height scales by the same factor, so at the ground the map is a
- * similarity, and the city at the belt's edges is a slightly smaller copy of the city at the equator
- * (0.9× at 26°). Above the ground, horizontal lengths also grow by (R + h) / R: a vertical wall in
- * the chart becomes a wall along the planet's radius.
+ * The map is a stereographic projection centred on the city. On the ground it is conformal: shapes
+ * are kept, and lengths scale the same way in every direction, by `scaleAt` (1.03 at the centre, 1
+ * about 250 m out, 0.9 at the city's edge), so a block on the edge of town is a slightly smaller copy
+ * of its chart outline. Height is not scaled: y is metres along the planet's radius, as the buildings'
+ * own heights are, so a ring 30 m up is 30 m up anywhere. Above the ground, horizontal lengths also
+ * grow by (R + h) / R: a vertical wall in the chart becomes a wall along the planet's radius. Nothing
+ * wraps: the chart covers the city's side of the planet, and is only ever used within a kilometre or
+ * so of its centre.
  *
- * Closed forms used throughout: with t = z / R, latitude φ = gd(−t), so sin φ = −tanh t and
- * cos φ = 1 / cosh t.
+ * Closed forms used throughout: with (u, v) = (x, z) / (2·R·K) and q = u² + v², the unit direction is
+ * n = (2u·E + 2v·S + (1 − q)·C) / (1 + q) for the centre C and the axes E, S there, and the scale is
+ * 1 / (K·(1 + q)). The other way, 1 + q = 2 / (1 + n·C).
  */
 
 /** Radius of the city ground, in metres. */
 export const GROUND_RADIUS = 700;
-/** Length of the equator at ground level; chart x wraps with this period. */
-export const CIRCUMFERENCE = 2 * Math.PI * GROUND_RADIUS;
-/** The belt reaches this far north and south of the equator (radians). */
-export const BELT_HALF_LATITUDE = (26 * Math.PI) / 180;
-/** Width of the ramp from the flattened belt back to the natural terrain (radians). */
-export const BELT_FEATHER = (8 * Math.PI) / 180;
+
+/** Latitude and longitude (radians) of the city's centre, the chart's origin (DESIGN §9.2). */
+export const CITY_LATITUDE = (21 * Math.PI) / 180;
+export const CITY_LONGITUDE = (-72 * Math.PI) / 180;
+
+/**
+ * Sphere metres per chart metre at the centre is 1 / CHART_K. Below 1, so the scale is exactly 1 on
+ * a circle about 250 m out and the city's extremes are as far either side of it as they can be.
+ */
+export const CHART_K = 0.968;
 
 /** Anything with x, y and z: a Three.js Vector3 works, so does a plain object. */
 export interface Vec3Like {
@@ -43,74 +52,84 @@ export interface LocalFrame {
 }
 
 const R = GROUND_RADIUS;
+/** Chart metres per unit of (u, v). */
+const D = 2 * R * CHART_K;
 
-/** Latitude (radians, north positive) of chart z. */
-export function latitudeOfZ(z: number): number {
-  return Math.asin(-Math.tanh(z / R));
+const cosLat = Math.cos(CITY_LATITUDE);
+const sinLat = Math.sin(CITY_LATITUDE);
+const cosLon = Math.cos(CITY_LONGITUDE);
+const sinLon = Math.sin(CITY_LONGITUDE);
+
+/** The city's centre and the chart's east and south there, as planet-local unit vectors. */
+export const CITY_CENTRE: Readonly<Vec3Like> = Object.freeze({ x: cosLat * cosLon, y: sinLat, z: -cosLat * sinLon });
+export const CITY_EAST: Readonly<Vec3Like> = Object.freeze({ x: -sinLon, y: 0, z: -cosLon });
+export const CITY_SOUTH: Readonly<Vec3Like> = Object.freeze({ x: sinLat * cosLon, y: -cosLat, z: -sinLat * sinLon });
+
+const C = CITY_CENTRE;
+const E = CITY_EAST;
+const S = CITY_SOUTH;
+
+/** Sphere metres per chart metre at chart (x, z). The same along x, along z and up. */
+export function scaleAt(x: number, z: number): number {
+  const u = x / D;
+  const v = z / D;
+  return 1 / (CHART_K * (1 + u * u + v * v));
 }
 
-/** Chart z of a latitude (radians, north positive). */
-export function zOfLatitude(latitude: number): number {
-  return -R * Math.atanh(Math.sin(latitude));
-}
-
-/** Chart z of the belt's northern edge (negative) and southern edge (positive) are ∓ this. */
-export const BELT_HALF_WIDTH_Z = -zOfLatitude(BELT_HALF_LATITUDE);
-
-/** Sphere metres per chart metre at chart z: cos(latitude). The same along x, along z and up. */
-export function scaleAtZ(z: number): number {
-  return 1 / Math.cosh(z / R);
-}
-
-/** Chart x wrapped into [0, CIRCUMFERENCE). */
-export function wrapX(x: number): number {
-  const w = x % CIRCUMFERENCE;
-  return w < 0 ? w + CIRCUMFERENCE : w;
-}
-
-/** The shortest signed east–west distance from x0 to x1 in chart metres, in [−C/2, C/2). */
-export function deltaX(x1: number, x0: number): number {
-  return wrapX(x1 - x0 + CIRCUMFERENCE / 2) - CIRCUMFERENCE / 2;
+/** Angle (radians) between the planet-local direction of chart (x, z) and the city's centre. */
+export function arcFromCentre(x: number, z: number): number {
+  return 2 * Math.atan(Math.hypot(x, z) / D);
 }
 
 /** Chart (x, y, z) → planet-local metres. Writes into `out` and returns it. */
 export function chartToLocal<T extends Vec3Like>(x: number, y: number, z: number, out: T): T {
-  const lon = x / R;
-  const t = z / R;
-  const cosLat = 1 / Math.cosh(t);
-  const sinLat = -Math.tanh(t);
-  const r = R + cosLat * y;
-  out.x = r * cosLat * Math.cos(lon);
-  out.y = r * sinLat;
-  out.z = -r * cosLat * Math.sin(lon);
+  const u = x / D;
+  const v = z / D;
+  const q = u * u + v * v;
+  const inv = 1 / (1 + q);
+  const r = R + y;
+  const a = 2 * u * inv;
+  const b = 2 * v * inv;
+  const c = (1 - q) * inv;
+  out.x = r * (a * E.x + b * S.x + c * C.x);
+  out.y = r * (a * E.y + b * S.y + c * C.y);
+  out.z = r * (a * E.z + b * S.z + c * C.z);
   return out;
 }
 
 /**
- * Planet-local metres → chart (x, y, z), with x in [0, CIRCUMFERENCE). Writes into `out` and
- * returns it. Undefined at the poles, which are far outside the belt.
+ * Planet-local metres → chart (x, y, z). Writes into `out` and returns it. Undefined at the point
+ * opposite the city, which is as far from anything the chart is used for as the planet allows.
  */
 export function localToChart<T extends Vec3Like>(px: number, py: number, pz: number, out: T): T {
-  const r = Math.hypot(px, py, pz);
-  const sinLat = Math.max(-1, Math.min(1, py / r));
-  const cosLat = Math.sqrt(1 - sinLat * sinLat);
-  out.x = wrapX(R * Math.atan2(-pz, px));
-  out.z = -R * Math.atanh(sinLat);
-  out.y = (r - R) / cosLat;
+  const r = Math.sqrt(px * px + py * py + pz * pz);
+  const nc = (px * C.x + py * C.y + pz * C.z) / r;
+  const k = D / (r * (1 + nc));
+  out.x = (px * E.x + py * E.y + pz * E.z) * k;
+  out.z = (px * S.x + py * S.y + pz * S.z) * k;
+  out.y = r - R;
   return out;
 }
 
 /** The chart's axes at chart (x, z) as planet-local unit vectors. Writes into `out`. */
 export function frameAt(x: number, z: number, out: LocalFrame): LocalFrame {
-  const lon = x / R;
-  const t = z / R;
-  const cosLat = 1 / Math.cosh(t);
-  const sinLat = -Math.tanh(t);
-  const cosLon = Math.cos(lon);
-  const sinLon = Math.sin(lon);
-  set(out.east, -sinLon, 0, -cosLon);
-  set(out.up, cosLat * cosLon, sinLat, -cosLat * sinLon);
-  set(out.south, sinLat * cosLon, -cosLat, -sinLat * sinLon);
+  const u = x / D;
+  const v = z / D;
+  const q = u * u + v * v;
+  const inv = 1 / (1 + q);
+  // ∂n/∂u and ∂n/∂v, each divided by their common length 2 / (1 + q).
+  const ee = (1 - u * u + v * v) * inv;
+  const es = -2 * u * v * inv;
+  const ec = -2 * u * inv;
+  const se = es;
+  const ss = (1 + u * u - v * v) * inv;
+  const sc = -2 * v * inv;
+  const a = 2 * u * inv;
+  const b = 2 * v * inv;
+  const c = (1 - q) * inv;
+  set(out.east, ee * E.x + es * S.x + ec * C.x, ee * E.y + es * S.y + ec * C.y, ee * E.z + es * S.z + ec * C.z);
+  set(out.south, se * E.x + ss * S.x + sc * C.x, se * E.y + ss * S.y + sc * C.y, se * E.z + ss * S.z + sc * C.z);
+  set(out.up, a * E.x + b * S.x + c * C.x, a * E.y + b * S.y + c * C.y, a * E.z + b * S.z + c * C.z);
   return out;
 }
 
@@ -146,7 +165,7 @@ export function placementMatrix(x: number, z: number, sink = 0, out: number[] = 
 export function chartToTangent(x: number, z: number, cx: number, cz: number): [number, number] {
   const f = frameAt(cx, cz, newFrame());
   const o = chartToLocal(cx, 0, cz, { x: 0, y: 0, z: 0 });
-  const p = chartToLocal(cx + deltaX(x, cx), 0, z, { x: 0, y: 0, z: 0 });
+  const p = chartToLocal(x, 0, z, { x: 0, y: 0, z: 0 });
   // Project the point on the sphere along the radial line onto the tangent plane at o, so a
   // footprint vertex stands exactly over its lot corner.
   const r = Math.hypot(p.x, p.y, p.z);

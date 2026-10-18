@@ -1,30 +1,27 @@
 /**
  * Where the hero starts (DESIGN §12.1: "Play dives the camera from orbit to the hero on a
- * rooftop"): a flat roof downtown near the equator, facing east along the avenues, where the aim
- * assist offers both hands an anchor (so the first press is a swing, not a fizzle) and nothing
- * blocks the view ahead or the chase camera's place behind. Found by casting rays at the finished
- * world, so it stands on whatever the buildings workstream built: points on a 6 m grid, nearest
- * the wanted spot first. Engine-free and deterministic per world.
+ * rooftop"): a flat roof downtown, facing the city's centre (the Needle and the tallest towers
+ * ahead), where the aim assist offers both hands an anchor (so the first press is a swing, not a
+ * fizzle) and nothing blocks the view ahead or the chase camera's place behind. Found by casting
+ * rays at the finished world, so it stands on whatever the buildings workstream built: points on a
+ * 6 m grid, nearest the wanted spot first. Engine-free and deterministic per world.
  */
 import type { CityLayout, DistrictId, Point2 } from '../contracts/city';
 import { STAND_HEIGHT, newPlayerSnapshot, type Hand } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import { newRayHit } from '../contracts/world';
 import { AimAssist, tuningFor, type AimState } from '../sim/index';
-import { CIRCUMFERENCE, GROUND_RADIUS, chartToLocal, frameAt, newFrame, wrapX } from '../world/chart';
+import { GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../world/chart';
+import { districtAt } from '../world/layout/index';
 
-/**
- * Chart x the start is looked for near: downtown, west of the Needle, which then stands ahead.
- * The time-of-day setting is about this longitude (DESIGN §9.7).
- */
-export const START_X = 220;
+/** Chart point the start is looked for near: downtown, out from the centre toward the Ring. */
+export const START_NEAR: Point2 = [0, 120];
 /** Roofs between these heights (m): high enough for a dive, low enough for anchors round about. */
 const ROOF_MIN = 30;
 const ROOF_MAX = 110;
-/** Grid spacing (m), how far east and west of the wanted spot to look, and how far from the equator. */
+/** Grid spacing (m), and how far from the wanted spot to look. */
 const STEP = 6;
-const REACH_X = 360;
-const REACH_Z = 138;
+const REACH = 240;
 /** A roof counts as flat if probes this far apart (m) all land on it at one height. */
 const PROBE = 3;
 /** Nothing in the way for this far ahead (m), nor in the chase camera's place behind. */
@@ -34,7 +31,7 @@ const VIEW_BEHIND = 9;
 export interface Spawn {
   /** Centre of mass, standing on the roof (planet-local metres). */
   position: Vec3;
-  /** East along the avenues. */
+  /** Toward the city's centre. */
   heading: Vec3;
   /** Chart position of the spot (m). */
   x: number;
@@ -47,45 +44,35 @@ export interface Spawn {
 }
 
 /**
- * The start near chart x `nearX`: downtown's, or with `anyDistrict` whichever district is there.
- * Falls back to an anchored roof with a blocked view, then any flat roof, then the avenue.
+ * The start near chart point `near`: downtown's, or with `anyDistrict` whichever district is there.
+ * Falls back to an anchored roof with a blocked view, then any flat roof, then the street.
  */
-export function findSpawn(query: WorldQuery, layout: CityLayout, nearX = START_X, anyDistrict = false): Spawn {
+export function findSpawn(query: WorldQuery, layout: CityLayout, near: Point2 = START_NEAR, anyDistrict = false): Spawn {
   const aim = new AimAssist(query, tuningFor('standard'));
   let anchored: Spawn | null = null;
   let flat: Spawn | null = null;
-  for (let i = 0; i <= (2 * REACH_X) / STEP; i++) {
-    const x = nearX + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * STEP;
-    const district = districtAt(layout, x);
+  // Grid points nearest the wanted spot first.
+  const points: Point2[] = [];
+  const n = Math.ceil(REACH / STEP);
+  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) if (Math.hypot(i, j) * STEP <= REACH) points.push([near[0] + i * STEP, near[1] + j * STEP]);
+  points.sort((a, b) => Math.hypot(a[0] - near[0], a[1] - near[1]) - Math.hypot(b[0] - near[0], b[1] - near[1]) || a[0] - b[0] || a[1] - b[1]);
+  for (const [x, z] of points) {
+    const district = districtAt(layout, x, z);
     if (!anyDistrict && district !== 'downtown') continue;
-    for (let j = 0; j <= (2 * REACH_Z) / STEP; j++) {
-      const z = (j % 2 ? 1 : -1) * Math.ceil(j / 2) * STEP;
-      const roof = probeRoof(query, x, z);
-      if (!roof || roof.height < ROOF_MIN || roof.height > ROOF_MAX) continue;
-      if (!flatAround(query, x, z, roof.height)) continue;
-      const spawn = standOn(roof.point, x, z, district, roof.height);
-      flat ??= spawn;
-      if (!anchorsForBoth(aim, spawn)) continue;
-      spawn.anchored = true;
-      anchored ??= spawn;
-      if (clearView(query, spawn)) return spawn;
-    }
+    const roof = probeRoof(query, x, z);
+    if (!roof || roof.height < ROOF_MIN || roof.height > ROOF_MAX) continue;
+    if (!flatAround(query, x, z, roof.height)) continue;
+    const spawn = standOn(roof.point, x, z, district, roof.height);
+    flat ??= spawn;
+    if (!anchorsForBoth(aim, spawn)) continue;
+    spawn.anchored = true;
+    anchored ??= spawn;
+    if (clearView(query, spawn)) return spawn;
   }
   const best = anchored ?? flat;
   if (best) return best;
-  // No roof at all (an empty world): on the central avenue.
-  return standOn(chartToLocal(nearX, 0, 0, { x: 0, y: 0, z: 0 }), nearX, 0, districtAt(layout, nearX), 0);
-}
-
-/** The district at chart x. */
-export function districtAt(layout: CityLayout, x: number): DistrictId | null {
-  const wx = wrapX(x);
-  for (const d of layout.districts) {
-    let dx = wx - d.x0;
-    if (dx < 0) dx += CIRCUMFERENCE;
-    if (dx < d.x1 - d.x0) return d.id;
-  }
-  return null;
+  // No roof at all (an empty world): on the ground at the spot.
+  return standOn(chartToLocal(near[0], 0, near[1], { x: 0, y: 0, z: 0 }), near[0], near[1], districtAt(layout, near[0], near[1]), 0);
 }
 
 const HANDS: readonly Hand[] = ['left', 'right'];
@@ -170,9 +157,16 @@ function clearView(query: WorldQuery, s: Spawn): boolean {
 function standOn(point: Vec3, x: number, z: number, district: DistrictId | null, height: number): Spawn {
   const f = frameAt(x, z, newFrame());
   const lift = STAND_HEIGHT + 0.02;
+  // Toward the centre (east at the centre itself).
+  const d = Math.hypot(x, z);
+  const [hx, hz] = d > 1 ? [-x / d, -z / d] : [1, 0];
   return {
     position: { x: point.x + f.up.x * lift, y: point.y + f.up.y * lift, z: point.z + f.up.z * lift },
-    heading: { x: f.east.x, y: f.east.y, z: f.east.z },
+    heading: {
+      x: f.east.x * hx + f.south.x * hz,
+      y: f.east.y * hx + f.south.y * hz,
+      z: f.east.z * hx + f.south.z * hz,
+    },
     x,
     z,
     district,

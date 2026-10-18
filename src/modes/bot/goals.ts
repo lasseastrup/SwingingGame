@@ -9,7 +9,6 @@ import type { GameEvent, PlayerSnapshot } from '../../contracts/game';
 import type { Vec3 } from '../../contracts/world';
 import { GROUND_RADIUS } from '../../world/chart';
 import type { Course, FlowCourse, LapCourse, RingCourse, SummitCourse } from '../../world/content/types';
-import { GATE_LATITUDE } from '../challenge';
 import { crossGate, crossRing, reachSphere } from '../crossing';
 import { CoursePath, newProjection } from './path';
 
@@ -144,7 +143,7 @@ export class LapGoal implements PlanGoal {
   advance(state: number, p0: Vec3, p1: Vec3, _events: readonly GameEvent[], t: number, reward: Reward): number {
     const gates = this.course.gates;
     if (state >= gates.length) return state;
-    if (crossGate(gates[state].longitude, GATE_LATITUDE, p0, p1) < 0) return state;
+    if (crossGate(gates[state], p0, p1) < 0) return state;
     reward.value += 100 - PER_SECOND * t;
     return state + 1;
   }
@@ -152,7 +151,7 @@ export class LapGoal implements PlanGoal {
   value(s: PlayerSnapshot, _state: number, hint: number): number {
     const pr = this.path.project(s.position, hint, 40, proj);
     let v = pr.along + 0.8 * (s.velocity.x * pr.tangent.x + s.velocity.y * pr.tangent.y + s.velocity.z * pr.tangent.z);
-    // Stay near the avenue: the route round is the bot's choice, the gates span the whole belt.
+    // Stay near the Ring: the route round is the bot's choice within the gates' stretch.
     v -= 1.0 * Math.max(0, pr.lateral - 12);
     const h = heightOf(s.position);
     v -= 0.4 * Math.max(0, h - 40);

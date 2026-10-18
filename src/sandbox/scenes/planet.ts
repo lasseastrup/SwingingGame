@@ -1,9 +1,9 @@
 /**
- * `?scene=planet`: the game's planet (workstream A) with the stand-in city on its belt.
+ * `?scene=planet`: the game's planet (workstream A) with the stand-in city at the city's site.
  *
  *   view=orbit|300|50|street|edge|edge50|shadows|park|zenith|grazing|moon
  *                                  camera (default street: 1.8 m up, looking east along an avenue;
- *                                  edge: at the belt's northern edge looking into the countryside)
+ *                                  edge: at the city's northern edge looking into the countryside)
  *   tod=morning|day|golden|night   time of day at the start district (default golden)
  *   quality=low|medium|high        graphics tier (default medium)
  *   seed=<n>                       planet seed (default 5150)
@@ -16,7 +16,10 @@ import * as THREE from 'three';
 import type { SandboxContext } from '../context';
 import type { TimeOfDay } from '../../contracts/game';
 import { newGroundSample } from '../../contracts/world';
-import { BELT_HALF_LATITUDE, GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../world/chart';
+import { CITY_CENTRE, CITY_LONGITUDE, CITY_SOUTH, GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../world/chart';
+import { defaultCityOutline } from '../../world/planet/config';
+import { outlineRadiusToward } from '../../world/site';
+import { STANDIN_AVENUES_Z, STANDIN_LOW_AVENUE_Z, STANDIN_STREETS_X } from '../../world/placeholder';
 import { buildPlaceholderWorld } from '../../world/placeholder';
 import { DEFAULT_LOOK, PlanetWorld, type CameraMode, type CameraPose, type PlanetLook } from '../../world/planet/PlanetWorld';
 import { gameQuality, type QualityTier } from '../../render/quality';
@@ -46,18 +49,18 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
   // The stand-in city, lit by the planet (its materials come from the lit-material factory).
   const city = buildPlaceholderWorld(1);
   const ground = city.group.getObjectByName('placeholder-ground') as THREE.Mesh;
-  // Its ground is a whole 700 m sphere; on the real planet only the belt is city. Keep its street
-  // grid on a band over the belt, which also shows that the city ground (700 m) and the flattened
-  // terrain 5 cm below never z-fight.
+  // Its ground is a whole 700 m sphere; on the real planet only the city is flat. Keep its street
+  // grid on a patch over the stand-in city, which also shows that the city ground (700 m) and the
+  // flattened terrain 5 cm below never z-fight.
   ground.geometry.dispose();
-  ground.geometry = beltBand(GROUND_RADIUS, BELT_HALF_LATITUDE, 1024, 96);
+  ground.geometry = standInPatch();
   ground.userData.castShadow = false;
   world.gameGroup.add(city.group);
   world.invalidateShadows();
 
   const startX = Number(params.get('x') ?? 300);
   const tod = (TODS.includes(params.get('tod') as TimeOfDay) ? params.get('tod') : 'golden') as TimeOfDay;
-  world.setTimeOfDay(tod, startX / GROUND_RADIUS);
+  world.setTimeOfDay(tod, CITY_LONGITUDE);
 
   // The would-be hero: on the avenue at the start; the near shadow cascade follows it.
   const hero = chartToLocal(startX, 1, 0, new THREE.Vector3());
@@ -90,7 +93,7 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
     current = { pose: { position: v(position), target: v(target), up: v(up), fov }, mode: m };
   });
   ctx.hook('view', (name: string) => void (current = viewPose(name, startX)));
-  ctx.hook('tod', (name: TimeOfDay) => world.setTimeOfDay(name, startX / GROUND_RADIUS));
+  ctx.hook('tod', (name: TimeOfDay) => world.setTimeOfDay(name, CITY_LONGITUDE));
   ctx.hook('quality', (t: QualityTier) => {
     const q = gameQuality(t);
     ctx.renderer.setPixelRatio(pixelRatioFor(q));
@@ -187,34 +190,39 @@ function viewPose(view: string, x: number): { pose: CameraPose; mode: CameraMode
   const upAt = (cx: number, cz: number) => frameAt(cx, cz, newFrame()).up;
   switch (view) {
     case 'orbit': {
-      // From space, over the start district at 25° north, with the pole up.
-      const p = at(x, 0, -316);
-      const r = Math.hypot(p.x, p.y, p.z);
+      // From space, over the city from a little south of it, with the pole up.
+      const t = (25 * Math.PI) / 180;
       const d = 2900; // metres from the centre: about 4.2 planet radii
-      return {
-        pose: { position: { x: (p.x / r) * d, y: (p.y / r) * d, z: (p.z / r) * d }, target: { x: 0, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 }, fov: 35 },
-        mode: 'orbit',
+      const p = {
+        x: (CITY_CENTRE.x * Math.cos(t) + CITY_SOUTH.x * Math.sin(t)) * d,
+        y: (CITY_CENTRE.y * Math.cos(t) + CITY_SOUTH.y * Math.sin(t)) * d,
+        z: (CITY_CENTRE.z * Math.cos(t) + CITY_SOUTH.z * Math.sin(t)) * d,
       };
+      return { pose: { position: p, target: { x: 0, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 }, fov: 35 }, mode: 'orbit' };
     }
     case 'moon':
       // 150 m over the start district, looking at the moon (the scene aims the target at it).
       return { pose: { position: at(x, 150, 0), target: at(x - 60, 300, -60), up: upAt(x, 0), fov: 50 }, mode: 'street' };
     case 'park':
-      // In the park district (no stand-in buildings): the open horizon at street level.
-      return { pose: { position: at(2500, 1.8, -40), target: at(2560, 3, -40), up: upAt(2500, -40), fov: 62 }, mode: 'street' };
+      // Past the stand-in's eastern end (no buildings): the open horizon at street level.
+      return { pose: { position: at(700, 1.8, -40), target: at(760, 3, -40), up: upAt(700, -40), fov: 62 }, mode: 'street' };
     case 'zenith':
       return { pose: { position: at(x, 1.8, 0), target: at(x + 1, 400, 0), up: frameAt(x, 0, newFrame()).east, fov: 62 }, mode: 'street' };
     case 'grazing':
-      // 120 m up over the park, looking along the belt to the horizon: city ground against terrain far away.
-      return { pose: { position: at(2300, 120, -200), target: at(2900, 0, -330), up: upAt(2300, -200), fov: 62 }, mode: 'street' };
+      // 120 m up over the stand-in's end, looking out to the horizon: city ground against terrain far away.
+      return { pose: { position: at(600, 120, -200), target: at(1100, 0, -330), up: upAt(600, -200), fov: 62 }, mode: 'street' };
     case 'shadows':
       // Looking down at about 45° on the avenue round the would-be hero, to judge the near cascade.
       return { pose: { position: at(x - 30, 30, 18), target: at(x, 0, 0), up: upAt(x - 30, 18), fov: 62 }, mode: 'street' };
-    case 'edge':
-      // At the northern edge of the belt, looking north over the ramp into the countryside.
-      return { pose: { position: at(x, 1.8, -330), target: at(x + 10, 0, -420), up: upAt(x, -330), fov: 62 }, mode: 'street' };
-    case 'edge50':
-      return { pose: { position: at(x - 60, 50, -250), target: at(x + 40, 0, -420), up: upAt(x - 60, -250), fov: 62 }, mode: 'street' };
+    case 'edge': {
+      // At the city's northern edge, looking north over the ramp into the countryside.
+      const r = outlineRadiusToward(defaultCityOutline(), 0, -1);
+      return { pose: { position: at(0, 1.8, -r + 8), target: at(10, 0, -r - 90), up: upAt(0, -r + 8), fov: 62 }, mode: 'street' };
+    }
+    case 'edge50': {
+      const r = outlineRadiusToward(defaultCityOutline(), 0, -1);
+      return { pose: { position: at(-60, 50, -r + 80), target: at(40, 0, -r - 90), up: upAt(-60, -r + 80), fov: 62 }, mode: 'street' };
+    }
     case '300':
       return { pose: { position: at(x - 420, 300, 260), target: at(x + 200, 0, 0), up: upAt(x - 420, 260), fov: 60 }, mode: 'street' };
     case '50':
@@ -224,31 +232,31 @@ function viewPose(view: string, x: number): { pose: CameraPose; mode: CameraMode
   }
 }
 
-/** A band of a sphere between latitudes ±halfLat, wound outwards, with normals. */
-function beltBand(radius: number, halfLat: number, lonSegments: number, latSegments: number): THREE.BufferGeometry {
+/** The stand-in city's ground: its chart rectangle, 5 m cells, on the 700 m sphere, wound outwards. */
+function standInPatch(): THREE.BufferGeometry {
+  const x0 = STANDIN_STREETS_X[0] - 30;
+  const x1 = STANDIN_STREETS_X[STANDIN_STREETS_X.length - 1] + 30;
+  const z0 = STANDIN_LOW_AVENUE_Z - 30;
+  const z1 = STANDIN_AVENUES_Z[STANDIN_AVENUES_Z.length - 1] + 30;
+  const nx = Math.ceil((x1 - x0) / 5);
+  const nz = Math.ceil((z1 - z0) / 5);
   const pos: number[] = [];
   const nrm: number[] = [];
   const idx: number[] = [];
-  for (let j = 0; j <= latSegments; j++) {
-    const lat = -halfLat + (2 * halfLat * j) / latSegments;
-    for (let i = 0; i <= lonSegments; i++) {
-      const lon = (i / lonSegments) * Math.PI * 2;
-      const nx = Math.cos(lat) * Math.cos(lon);
-      const ny = Math.sin(lat);
-      const nz = -Math.cos(lat) * Math.sin(lon);
-      pos.push(nx * radius, ny * radius, nz * radius);
-      nrm.push(nx, ny, nz);
+  const p = new THREE.Vector3();
+  for (let j = 0; j <= nz; j++) {
+    for (let i = 0; i <= nx; i++) {
+      chartToLocal(x0 + ((x1 - x0) * i) / nx, 0, z0 + ((z1 - z0) * j) / nz, p);
+      pos.push(p.x, p.y, p.z);
+      nrm.push(p.x / GROUND_RADIUS, p.y / GROUND_RADIUS, p.z / GROUND_RADIUS);
     }
   }
-  const row = lonSegments + 1;
-  for (let j = 0; j < latSegments; j++) {
-    for (let i = 0; i < lonSegments; i++) {
+  const row = nx + 1;
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
       const a = j * row + i;
-      const b = a + 1;
-      const c = a + row;
-      const d = c + 1;
-      // Longitude grows eastward (towards −z at lon 90°) and latitude northward: (a, b, d) is CCW from outside.
-      idx.push(a, b, d, a, d, c);
+      // x east, z south, y up: (a, a + row, a + 1) runs counter-clockwise seen from above.
+      idx.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
     }
   }
   const g = new THREE.BufferGeometry();

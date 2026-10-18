@@ -7,7 +7,9 @@
  *   - D's skilled bot following the course's path (src/sim/bots.ts), for reference;
  *   - D's masher, for reference: how far nonsense input gets in the same time.
  *
- *   node tools/modes/medals.mjs [--seed 1] [--assist standard] [--course id,id|all] [--write]
+ *   node tools/modes/medals.mjs [--seed 5150] [--assist standard] [--course id,id|all] [--write]
+ *
+ * The seed defaults to the game's own (the default planet's, which is its layout's seed too).
  *
  * `--write` stores the planner's times in src/modes/medals.json (and keeps the others' results there
  * as notes). A course the planner does not finish keeps an estimate from its length at 20 m/s,
@@ -20,9 +22,10 @@ import { runnerImport } from 'vite';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = parseArgs(process.argv.slice(2));
-const seed = Number(args.seed ?? 1);
-const assist = args.assist ?? 'standard';
 const imp = async (p) => (await runnerImport(resolve(root, p))).module;
+const planet = await imp('src/world/planet/config.ts');
+const seed = Number(args.seed ?? planet.DEFAULT_PLANET_SEED);
+const assist = args.assist ?? 'standard';
 const bot = await imp('src/modes/bot/index.ts');
 const modes = await imp('src/modes/index.ts');
 const content = await imp('src/world/content/index.ts');
@@ -79,6 +82,10 @@ for (const r of rows) {
 if (args.write) {
   const file = resolve(root, 'src/modes/medals.json');
   const json = JSON.parse(readFileSync(file, 'utf8'));
+  json.note =
+    `Written by \`node tools/modes/medals.mjs --write\`: the planner bot's time per course on the city of seed ${seed} (${assist} assist). ` +
+    'Medal times are gold = ceil(time), silver = ceil(1.25 × time), bronze = ceil(1.6 × time). ' +
+    'Entries with "estimate": true were not finished by a bot and come from the course length at an assumed speed.';
   json.seed = seed;
   json.assist = assist;
   for (const r of rows) {

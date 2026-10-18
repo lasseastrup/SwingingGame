@@ -1,6 +1,6 @@
 // A scripted session of the real game (PLAN §6, M3): menu → Play by touch → dive → about 25 s of
 // swinging with both thumbs (alternating holds of 0.6–1.2 s) → the tutorial's last steps (a zip, the
-// cut to its turning spot) → the night side → a spark collected and saved → pause → menu (Continue)
+// cut to its turning spot) → night on a midtown roof → a spark collected and saved → pause → menu (Continue)
 // → a challenge from the list (its dive, rings and clock, Restart) → a challenge's results and Retry
 // → menu → a lost and restored WebGL context, with screenshots on the way and the CPU cost of a
 // frame at street level.
@@ -155,8 +155,10 @@ export async function run(h) {
   }
   h.log(`tutorial at the end: ${JSON.stringify(await tutorial())}; settings ${JSON.stringify(await sb('settings', {}))}`);
 
-  // The night side: a roof about five hours east of the start (DESIGN §9.7), then a couple of swings.
-  await sb('teleportNear', 1150);
+  // Night (DESIGN §9.7): the time of day set to night, a roof in midtown, then a couple of swings.
+  const dayTime = (await sb('settings', {})).timeOfDay;
+  await sb('settings', { timeOfDay: 'night' });
+  await sb('teleportNear', 260, 0);
   const night = await sb('clock');
   await h.page.waitForFunction((t) => window.__sandbox.clock() >= t, night + 0.5, { timeout: 180000, polling: 40 });
   await shot('07-night-roof');
@@ -173,6 +175,7 @@ export async function run(h) {
     await untilGame(t0 + seconds + 0.2);
   }
   h.log(`night: ${await snap()}`);
+  await sb('settings', { timeOfDay: dayTime });
 
   // Free Swing's sparks: put the hero on one, and see it collected and saved on the device.
   const saved = (await sb('content')).saved;

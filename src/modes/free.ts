@@ -10,7 +10,8 @@
  * `status.objective` is the nearest uncollected spark within `objectiveRange` (for the off-screen
  * arrow; the HUD may leave it out in Free Swing). `stats` keeps the run's style points (each move's
  * points times one plus the flow level), top speed, longest chain of swings without touching the
- * ground, and laps of the planet, for the pause screen; they are not in `ModeStatus` yet.
+ * ground, and circuits of the city (whole turns round its centre), for the pause screen; they are not
+ * in `ModeStatus` yet.
  */
 import type { GameEvent, PlayerSnapshot } from '../contracts/game';
 import type { ModeRuntime, ModeStatus } from '../contracts/modes';
@@ -18,6 +19,7 @@ import type { Vec3 } from '../contracts/world';
 import { SPARK_RADIUS } from '../world/content/sparks';
 import type { Placement, Spark } from '../world/content/types';
 import { segmentDistanceSq } from './crossing';
+import { localToChart } from '../world/chart';
 
 export interface FreeSwingOptions {
   /** Spark ids already collected on this planet (`Progress.sparks[String(seed)]`). */
@@ -38,7 +40,7 @@ export interface FreeSwingStats {
   /** Swings since the hero last touched the ground, and the most in a row this run. */
   chain: number;
   longestChain: number;
-  /** Complete laps of the planet, either way round. */
+  /** Complete circuits of the city round its centre, either way round. */
   laps: number;
 }
 
@@ -63,9 +65,10 @@ export class FreeSwingMode implements ModeRuntime {
   private readonly spawn: Placement;
   private readonly prev: Vec3 = { x: 0, y: 0, z: 0 };
   private hasPrev = false;
-  /** Longitude travelled, unwrapped (rad): laps are whole turns of it. */
-  private longitude = 0;
-  private lastLongitude = 0;
+  /** The angle travelled round the city's centre, unwrapped (rad): circuits are whole turns of it. */
+  private circled = 0;
+  private readonly chartTmp = { x: 0, y: 0, z: 0 };
+  private lastAngle = 0;
 
   constructor(
     readonly sparks: readonly Spark[],
@@ -115,21 +118,23 @@ export class FreeSwingMode implements ModeRuntime {
       this.score(e, snap);
     }
     if (snap.speed > this.stats.topSpeed) this.stats.topSpeed = snap.speed;
-    const lon = Math.atan2(-p.z, p.x);
+    // The angle round the city's centre, in the chart.
+    localToChart(p.x, p.y, p.z, this.chartTmp);
+    const angle = Math.atan2(this.chartTmp.z, this.chartTmp.x);
     if (!this.hasPrev || teleported) {
       this.prev.x = p.x;
       this.prev.y = p.y;
       this.prev.z = p.z;
-      this.lastLongitude = lon;
+      this.lastAngle = angle;
       this.hasPrev = true;
     }
-    // Laps: the longitude travelled, unwrapped step by step.
-    let d = lon - this.lastLongitude;
+    // Circuits: the angle travelled, unwrapped step by step.
+    let d = angle - this.lastAngle;
     if (d > Math.PI) d -= 2 * Math.PI;
     else if (d < -Math.PI) d += 2 * Math.PI;
-    this.longitude += d;
-    this.lastLongitude = lon;
-    this.stats.laps = Math.floor(Math.abs(this.longitude) / (2 * Math.PI));
+    this.circled += d;
+    this.lastAngle = angle;
+    this.stats.laps = Math.floor(Math.abs(this.circled) / (2 * Math.PI));
 
     const r2 = this.radius * this.radius;
     const total = this.sparks.length;

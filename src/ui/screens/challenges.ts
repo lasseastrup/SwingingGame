@@ -11,7 +11,7 @@ import type { ChallengeDescriptor, ChallengeKind } from '../types';
 import { sheet } from './sheet';
 
 const KIND_ICON: Record<ChallengeKind, IconName> = { rings: 'rings', lap: 'lap', summit: 'summit', flow: 'flow' };
-const KIND_LABEL: Record<ChallengeKind, string> = { rings: 'Ring run', lap: 'The Lap', summit: 'Climb', flow: 'Flow trial' };
+const KIND_LABEL: Record<ChallengeKind, string> = { rings: 'Ring run', lap: 'Circuit', summit: 'Climb', flow: 'Flow trial' };
 
 export function kindLabel(kind: ChallengeKind): string {
   return KIND_LABEL[kind];

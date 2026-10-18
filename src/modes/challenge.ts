@@ -1,6 +1,6 @@
 /**
- * A running challenge (DESIGN §11, contract `ModeRuntime`): ring runs, the Lap, the Summit and the
- * flow trials, timed from the hero's first move.
+ * A running challenge (DESIGN §11, contract `ModeRuntime`): ring runs, the City Circuit, the Summit
+ * and the flow trials, timed from the hero's first move.
  *
  * **Start.** `start()` gives the course's start; the app spawns the hero there (standing still, as a
  * fresh spawn does until the first press). There is no countdown: the clock starts with the first
@@ -8,9 +8,10 @@
  * time measures only the run. `challengeStart` is emitted then.
  *
  * **Rings** count in order, only when crossed the right way within their radius; a missed ring stays
- * the next one (the arrow points back to it) and emits `ringMissed` for the HUD. **The Lap** counts its gates (the start line, a hidden
- * checkpoint every eighth of the way round, the start line again) in order, crossed eastward anywhere
- * across the belt, so it cannot be cut short. **The Summit** ends within the goal's radius of the
+ * the next one (the arrow points back to it) and emits `ringMissed` for the HUD. **The City Circuit**
+ * counts its gates (the start line, a hidden checkpoint in the middle of every side of the Ring, the
+ * start line again) in order, crossed the way the circuit runs near the Ring, so it cannot be cut
+ * short across downtown. **The Summit** ends within the goal's radius of the
  * spire's tip. **Flow trials** end when the snapshot shows flow level 3, or the streak of perfect
  * releases reaches the goal.
  *
@@ -20,21 +21,18 @@
  * `challengeEnd` is emitted. Recording the result in `Progress` is the app's (or the UI's
  * `results.finish`) job, once.
  *
- * **Progress** (`status.progress`) counts toward the goal for the HUD where rings do not: the Lap's
- * gates, the flow level, the perfect streak.
+ * **Progress** (`status.progress`) counts toward the goal for the HUD where rings do not: the
+ * circuit's gates, the flow level, the perfect streak.
  *
  * Times are simulation seconds from the snapshots, so a run does not depend on the frame rate.
  */
 import type { GameEvent, PlayerSnapshot } from '../contracts/game';
 import type { ChallengeDescriptor, ModeRuntime, ModeStatus } from '../contracts/modes';
 import type { Vec3 } from '../contracts/world';
-import { BELT_HALF_LATITUDE } from '../world/chart';
 import type { Course, Placement } from '../world/content/types';
 import { medalFor } from './challenges';
 import { crossGate, crossRing, crossingAt, reachSphere } from './crossing';
 
-/** Lap gates count up to this far north or south of the equator: the belt and a little more. */
-export const GATE_LATITUDE = BELT_HALF_LATITUDE + (4 * Math.PI) / 180;
 /** Moving this fast (m/s) or this far from the start (m) counts as the first move. */
 const MOVE_SPEED = 1;
 const MOVE_DISTANCE = 1;
@@ -165,7 +163,7 @@ export class ChallengeMode implements ModeRuntime {
       case 'lap': {
         const gates = c.gates;
         if (this.next >= gates.length) return 0;
-        const f = crossGate(gates[this.next].longitude, GATE_LATITUDE, p0, p1);
+        const f = crossGate(gates[this.next], p0, p1);
         if (f < 0) return -1;
         this.next++;
         if (this.status.progress) this.status.progress.value = this.next;

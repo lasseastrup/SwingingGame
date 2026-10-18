@@ -5,11 +5,11 @@
  * well it follows the course.
  *
  *   node tools/bots/diagnose.mjs [--bot masher|skilled|planner] [--seed 1] [--assist standard]
- *                                [--course loop|lap] [--seconds 120] [--world real|standin]
- *                                [--tune key=value,key=value] [--json]
+ *                                [--seconds 120] [--world real|standin] [--tune key=value,key=value] [--json]
  *
- * `real` (the default) is the city the game builds (tools/scripts/realbots.mjs, world seed 5150);
- * `standin` the placeholder world. `planner` is the modes' look-ahead bot (src/modes/bot) following
+ * `real` (the default) is the city the game builds (tools/scripts/realbots.mjs, world seed 5150),
+ * on the course once round the Ring (tools/bots/realCourse.mjs); `standin` the placeholder world, on
+ * D's city loop. `planner` is the modes' look-ahead bot (src/modes/bot) following
  * the course, as a reference for what the movement allows: it is slow (about real time).
  *
  * Energy is ½|v|² + g·r per kilogram (J/kg); a cause's rate is its total over the run's seconds
@@ -18,6 +18,7 @@
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { runnerImport } from 'vite';
+import { realCourse } from './realCourse.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = parseArgs(process.argv.slice(2));
@@ -25,7 +26,7 @@ const seconds = Number(args.seconds ?? 120);
 const assist = args.assist ?? 'standard';
 const seed = Number(args.seed ?? 1);
 const botName = args.bot ?? 'skilled';
-const courseName = args.course ?? 'loop';
+const courseName = (args.world ?? 'real') === 'real' ? 'ring' : 'loop';
 /** `--trace from,to[,every]`: print the state every `every` steps (and on events) between two times. */
 const trace = args.trace ? String(args.trace).split(',').map(Number) : null;
 if (trace && trace.length < 3) trace.push(6);
@@ -47,24 +48,21 @@ const chart = await imp('src/world/chart.ts');
 
 let query;
 let inBounds;
-if ((args.world ?? 'real') === 'real') {
+let course;
+let spawn;
+if (courseName === 'ring') {
   const worldSync = await imp('src/app/worldSync.ts');
-  query = worldSync.buildWorldSync(Number(args.planet ?? 5150)).query;
-  const tmp = { x: 0, y: 0, z: 0 };
-  inBounds = (p) => Math.abs(chart.localToChart(p.x, p.y, p.z, tmp).z) < 318;
+  const world = worldSync.buildWorldSync(Number(args.planet ?? 5150));
+  query = world.query;
+  ({ course, spawn, inBounds } = realCourse(world, bots, chart));
 } else {
   const placeholder = await imp('src/world/placeholder.ts');
   query = placeholder.buildPlaceholderWorld(1).query;
   inBounds = bots.standInCityBounds;
+  course = bots.courseFromChart(courseName, bots.CITY_LOOP);
+  spawn = bots.chartSpawn(bots.CITY_LOOP_START[0], bots.CITY_LOOP_START[1]);
 }
 
-const COURSES = {
-  loop: { points: bots.CITY_LOOP, start: bots.CITY_LOOP_START },
-  lap: { points: bots.AVENUE_LAP, start: [bots.AVENUE_LAP[0][0], 0] },
-};
-const def = COURSES[courseName];
-const course = bots.courseFromChart(courseName, def.points);
-const spawn = bots.chartSpawn(def.start[0], def.start[1]);
 
 let bot;
 if (botName === 'masher') bot = new bots.MasherBot({ seed });

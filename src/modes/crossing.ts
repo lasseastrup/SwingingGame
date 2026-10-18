@@ -1,10 +1,11 @@
 /**
- * When the hero has gone through something: a ring, a Lap gate, the Summit's goal. Each test takes
+ * When the hero has gone through something: a ring, a City Circuit gate, the Summit's goal. Each test takes
  * the hero's centre at the previous and the current update (a segment, so a fast hero cannot skip
  * through between frames) and reports where along the segment it happened, so finish times can be
  * placed between two updates. Plain maths on `{x, y, z}`; allocates nothing.
  */
 import type { Vec3 } from '../contracts/world';
+import { localToChart } from '../world/chart';
 
 export interface RingLike {
   center: Vec3;
@@ -45,27 +46,37 @@ export function crossRing(ring: RingLike, p0: Vec3, p1: Vec3): RingCrossing {
 }
 
 /**
- * A Lap gate: the meridian half-plane at `longitude` across the belt. Returns where along p0→p1 the
- * hero crossed it eastward (toward increasing longitude) at a latitude within ±`maxLatitude`
- * (radians), or −1. The meridian's plane also holds the opposite meridian, which never counts.
+ * A City Circuit gate (content/types.ts `Gate`): the line out from the city's centre at `gate.angle`
+ * between `minRadius` and `maxRadius` chart metres. Returns where along p0→p1 the hero crossed it
+ * the way the circuit runs (toward increasing angle round the centre), or −1. Measured in the chart,
+ * where the gate is a straight line; allocates nothing.
  */
-export function crossGate(longitude: number, maxLatitude: number, p0: Vec3, p1: Vec3): number {
-  // East at the gate's longitude, which is the plane's normal: chart x grows along it.
-  const ex = -Math.sin(longitude);
-  const ez = -Math.cos(longitude);
-  const d0 = p0.x * ex + p0.z * ez;
-  const d1 = p1.x * ex + p1.z * ez;
+export function crossGate(gate: GateLike, p0: Vec3, p1: Vec3): number {
+  localToChart(p0.x, p0.y, p0.z, c0);
+  localToChart(p1.x, p1.y, p1.z, c1);
+  // Signed distance from the gate's line through the centre: its normal points the way the angle grows.
+  const nx = -Math.sin(gate.angle);
+  const nz = Math.cos(gate.angle);
+  const d0 = c0.x * nx + c0.z * nz;
+  const d1 = c1.x * nx + c1.z * nz;
   if (!(d0 < 0 && d1 >= 0)) return -1;
   const f = d0 / (d0 - d1);
-  const x = p0.x + (p1.x - p0.x) * f;
-  const y = p0.y + (p1.y - p0.y) * f;
-  const z = p0.z + (p1.z - p0.z) * f;
-  // On the gate's side of the planet, not the opposite meridian.
-  if (x * Math.cos(longitude) - z * Math.sin(longitude) <= 0) return -1;
-  const r = Math.sqrt(x * x + y * y + z * z);
-  if (Math.abs(Math.asin(Math.max(-1, Math.min(1, y / r)))) > maxLatitude) return -1;
+  const x = c0.x + (c1.x - c0.x) * f;
+  const z = c0.z + (c1.z - c0.z) * f;
+  // On the gate's side of the centre, within its stretch.
+  const along = x * Math.cos(gate.angle) + z * Math.sin(gate.angle);
+  if (along < gate.minRadius || along > gate.maxRadius) return -1;
   return f;
 }
+
+/** What `crossGate` reads of a gate. */
+export interface GateLike {
+  angle: number;
+  minRadius: number;
+  maxRadius: number;
+}
+const c0 = { x: 0, y: 0, z: 0 };
+const c1 = { x: 0, y: 0, z: 0 };
 
 /**
  * Where along p0→p1 the hero first comes within `radius` of `goal`, or −1 if they do not (a start

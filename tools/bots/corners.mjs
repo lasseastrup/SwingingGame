@@ -3,12 +3,13 @@
  * How the swinging feels to steer, on the real city (the owner's playtest: going straight and
  * turning corners were a hassle, and swings yanked). Two tests, each played the way a player would:
  *
- * - **straight**: swing east along an avenue, alternating hands (a hold, a short gap, the other
- *   hand). Measures how far it gets, how far it strays from the avenue, time on the ground and
- *   stumbles.
+ * - **straight**: swing out along each radial avenue from the Ring, alternating hands (a hold, a
+ *   short gap, the other hand). Measures how far it gets, how far it strays from the avenue, time on
+ *   the ground and stumbles.
  * - **corners**: the same swinging toward a junction; there, let go and hold the side of the turn
- *   until facing down the cross street, then swing on. Tried at junctions all round the city, both
- *   ways, from several press points before the junction. A forgiving movement turns from most.
+ *   until facing down the cross street, then swing on. Tried at junctions all round the city (two
+ *   streets of 120 m or more meeting at 60–120°, from the street graph the courses use), both ways,
+ *   from several press points before the junction. A forgiving movement turns from most.
  *
  * Both count the yanks: steps where the acceleration other than gravity jumps by more than
  * 40 m/s² from the step before (a pull that starts or stops at once), and kicks, where the velocity
@@ -46,6 +47,8 @@ const bots = await imp('src/sim/bots.ts');
 const simMod = await imp('src/sim/simulation.ts');
 const chart = await imp('src/world/chart.ts');
 const worldSync = await imp('src/app/worldSync.ts');
+const route = await imp('src/world/content/route.ts');
+const layoutMod = await imp('src/world/layout/index.ts');
 
 const DT = 1 / 120;
 /** A player lets go about when the new street opens up ahead (degrees turned). */
@@ -67,26 +70,36 @@ const KICK = 2;
 const world = worldSync.buildWorldSync(Number(args.planet ?? 5150));
 const { query, layout } = world;
 
-const districtAt = (x) =>
-  layout.districts.find((d) => (x >= d.x0 && x < d.x1) || (x + chart.CIRCUMFERENCE >= d.x0 && x + chart.CIRCUMFERENCE < d.x1))?.id ?? '?';
+const districtAt = (x, z) => layoutMod.districtAt(layout, x, z) ?? '?';
+const graph = route.streetGraph(layout);
 
-// Junctions: where a north-south street crosses an avenue, with room to turn into it.
-const avenues = layout.streets.filter((s) => s.kind === 'avenue').map((s) => s.points[0][1]);
+/** Degrees from chart direction a to b, positive turning left (left of travel (dx, dz) is (dz, −dx)). */
+const turnFrom = (a, b) => (Math.atan2(b[0] * a[1] - b[1] * a[0], a[0] * b[0] + a[1] * b[1]) * 180) / Math.PI;
+
+// Junctions: two streets meeting at about a right angle, the one in straight for 125 m before it
+// (the approach, across other junctions if need be) and the one out for 60 m after it.
+const straightFor = (line, x, z, dir, d) => onLine(line.points, x + dir[0] * d, z + dir[1] * d).dist < 6;
 const junctions = [];
-for (const s of layout.streets) {
-  if (s.kind !== 'street') continue;
-  const x = s.points[0][0];
-  const zs = s.points.map((p) => p[1]);
-  const z0 = Math.min(...zs), z1 = Math.max(...zs);
-  for (const z of avenues) {
-    if (z < z0 - 1 || z > z1 + 1) continue;
-    if (z - z0 >= 120) junctions.push({ x, z, turn: 'left', district: districtAt(x) });
-    if (z1 - z >= 120) junctions.push({ x, z, turn: 'right', district: districtAt(x) });
+graph.nodes.forEach((node, n) => {
+  if (node.edges.length < 3) return;
+  for (const ein of node.edges) {
+    const [ox, oz] = route.leaveDirection(graph, ein, n);
+    const dir = [-ox, -oz];
+    if (!straightFor(graph.edges[ein].line, node.x, node.z, [ox, oz], 125)) continue;
+    for (const eout of node.edges) {
+      if (eout === ein) continue;
+      const out = route.leaveDirection(graph, eout, n);
+      const turn = turnFrom(dir, out);
+      if (Math.abs(turn) < 60 || Math.abs(turn) > 120) continue;
+      const line = graph.edges[eout].line;
+      if (!straightFor(line, node.x, node.z, out, 60)) continue;
+      junctions.push({ x: node.x, z: node.z, dir, out, turn: turn > 0 ? 'left' : 'right', district: districtAt(node.x, node.z), outLine: line.points });
+    }
   }
-}
-// A fixed, well-mixed sample: every avenue, both ways, all round the city.
+});
+// A fixed, well-mixed sample: all round the city, both ways.
 const mix = (j) => {
-  let h = Math.imul(Math.round(j.x * 10) ^ Math.imul(Math.round(j.z) + 1000, 0x9e3779b1), 0x85ebca6b) ^ (j.turn === 'left' ? 0x27d4eb2f : 0x165667b1);
+  let h = Math.imul(Math.round(j.x * 10) ^ Math.imul(Math.round(j.z * 10) + 100000, 0x9e3779b1), 0x85ebca6b) ^ Math.imul(Math.round(Math.atan2(j.dir[1], j.dir[0]) * 1000), 0x27d4eb2f) ^ (j.turn === 'left' ? 0x165667b1 : 0);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   return (h ^ (h >>> 16)) >>> 0;
 };
@@ -95,25 +108,44 @@ const chosen = junctions.slice(0, junctionCount);
 
 const tmp = { x: 0, y: 0, z: 0 };
 const tmp2 = { x: 0, y: 0, z: 0 };
-/** The hero's chart position and horizontal travel direction (degrees from east, + toward north). */
+/** The hero's chart position, horizontal travel direction (unit chart vector) and horizontal speed. */
 function chartState(sim) {
   const p = sim.player.p;
   const v = sim.player.v;
   const c = chart.localToChart(p.x, p.y, p.z, tmp);
   const cx = c.x, cz = c.z;
   const c2 = chart.localToChart(p.x + v.x * 0.01, p.y + v.y * 0.01, p.z + v.z * 0.01, tmp2);
-  const dx = chart.deltaX(c2.x, cx) * 100;
+  const dx = (c2.x - cx) * 100;
   const dz = (c2.z - cz) * 100;
-  return { x: cx, z: cz, angle: (Math.atan2(-dz, dx) * 180) / Math.PI, hspeed: Math.hypot(dx, dz) };
+  const h = Math.hypot(dx, dz) || 1;
+  return { x: cx, z: cz, dir: [dx / h, dz / h], hspeed: Math.hypot(dx, dz) };
+}
+
+/** Distance from chart (x, z) to a polyline, and the distance along it of the nearest point. */
+function onLine(points, x, z) {
+  let best = Infinity, at = 0, s = 0;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [ax, az] = points[i];
+    const [bx, bz] = points[i + 1];
+    const l = Math.hypot(bx - ax, bz - az);
+    const t = l > 0 ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (l * l))) : 0;
+    const d = Math.hypot(x - ax - (bx - ax) * t, z - az - (bz - az) * t);
+    if (d < best) {
+      best = d;
+      at = s + t * l;
+    }
+    s += l;
+  }
+  return { dist: best, along: at };
 }
 
 /** Yank and kick counters over every step the tests run. */
 const feel = { steps: 0, jerks: 0, kicks: 0, jerkCauses: {}, kickCauses: {} };
 const note = (m, k) => (m[k] = (m[k] ?? 0) + 1);
 
-/** A simulation spawned in the air at chart (x, z), moving east at the test's speed. */
-function launch(x, z) {
-  const spawn = bots.chartSpawn(x, z, height0);
+/** A simulation spawned in the air at chart (x, z), moving along chart direction (dx, dz) at the test's speed. */
+function launch(x, z, dx, dz) {
+  const spawn = bots.chartSpawn(x, z, height0, dx, dz);
   const sim = new simMod.Simulation(query, { assist, spawn });
   Object.assign(sim.tuning, tune);
   const e = spawn.heading;
@@ -182,38 +214,42 @@ function alternate(sim, state) {
 // ---------------------------------------------------------------------------------------------
 // straight
 
-function straight(x, z, first) {
-  const sim = launch(x, z);
+/** Out along a radial's centreline from `from` metres past the Ring, until near its end or STRAIGHT_SECONDS. */
+function straight(line, from, first) {
+  const total = route.chartLength(line);
+  const p0 = route.pointAlong(line, from);
+  const sim = launch(p0.x, p0.z, p0.dx, p0.dz);
   const memo = { has: false };
   const state = { held: null, next: 0, side: first === 'left' ? 'right' : 'left' };
-  let devSum = 0, devMax = 0, ground = 0, stumbles = 0, n = 0, lost = false;
+  let devSum = 0, devMax = 0, ground = 0, stumbles = 0, n = 0, lost = false, along = from;
   const steps = Math.round(STRAIGHT_SECONDS / DT);
-  for (let i = 0; i < steps; i++) {
+  for (let i = 0; i < steps && along < total - 30; i++) {
     alternate(sim, state);
     stepFeel(sim, memo);
     const s = chartState(sim);
-    const dev = Math.abs(s.z - z);
-    devSum += dev;
-    devMax = Math.max(devMax, dev);
-    if (dev > CORRIDOR) lost = true;
+    const at = onLine(line, s.x, s.z);
+    along = Math.max(along, at.along);
+    devSum += at.dist;
+    devMax = Math.max(devMax, at.dist);
+    if (at.dist > CORRIDOR) lost = true;
     if (sim.player.supported) ground += DT;
     for (const e of sim.events) if (e.type === 'stumble') stumbles++;
     n++;
     sim.clearEvents();
   }
-  const s = chartState(sim);
-  const progress = chart.deltaX(s.x, x);
-  return { progress, speed: progress / STRAIGHT_SECONDS, devMean: devSum / n, devMax, ground: ground / STRAIGHT_SECONDS, stumbles, lost };
+  const seconds = n * DT;
+  const progress = along - from;
+  return { progress, seconds, speed: progress / seconds, devMean: devSum / n, devMax, ground: ground / seconds, stumbles, lost };
 }
 
 // ---------------------------------------------------------------------------------------------
 // corners
 
 function corner(j, pressAt, approach) {
-  const sim = launch(j.x - pressAt - approach, j.z);
+  const back = pressAt + approach;
+  const sim = launch(j.x - j.dir[0] * back, j.z - j.dir[1] * back, j.dir[0], j.dir[1]);
   const memo = { has: false };
   const inner = j.turn;
-  const target = inner === 'left' ? 90 : -90;
   const state = { held: null, next: 0, side: inner };
   let phase = 'approach';
   let turnStart = 0, turnedAt = -1, releaseAt = 0, maxTurn = 0, stumbles = 0, ground = 0;
@@ -222,10 +258,12 @@ function corner(j, pressAt, approach) {
   for (let i = 0; i < limit; i++) {
     const t = sim.time;
     const s = chartState(sim);
+    // How far short of the junction along the approach, and how far off its line.
+    const ahead = (j.x - s.x) * j.dir[0] + (j.z - s.z) * j.dir[1];
     if (phase === 'approach') {
-      approachDev = Math.max(approachDev, Math.abs(s.z - j.z));
+      approachDev = Math.max(approachDev, Math.abs((s.x - j.x) * j.dir[1] - (s.z - j.z) * j.dir[0]));
       if (approachDev > CORRIDOR) break;
-      if (chart.deltaX(j.x, s.x) <= pressAt) {
+      if (ahead <= pressAt) {
         if (state.held) sim.pushInput({ hand: state.held, kind: 'release', time: sim.inputClockNow() });
         state.held = inner;
         sim.pushInput({ hand: inner, kind: 'press', time: sim.inputClockNow() });
@@ -236,7 +274,7 @@ function corner(j, pressAt, approach) {
         if (tg.valid) anchorDist = Math.hypot(tg.point.x - sim.player.p.x, tg.point.y - sim.player.p.y, tg.point.z - sim.player.p.z);
       } else alternate(sim, state);
     } else if (phase === 'turn') {
-      const turned = inner === 'left' ? s.angle : -s.angle;
+      const turned = inner === 'left' ? turnFrom(j.dir, s.dir) : -turnFrom(j.dir, s.dir);
       maxTurn = Math.max(maxTurn, turned);
       if (turned >= TURN_DONE || t - turnStart >= HOLD_MAX) {
         if (turned >= TURN_DONE) turnedAt = t - turnStart;
@@ -258,9 +296,9 @@ function corner(j, pressAt, approach) {
   }
   if (phase === 'approach') return { reached: false, approachDev };
   const s = chartState(sim);
-  const along = (inner === 'left' ? -1 : 1) * (s.z - j.z);
-  const across = Math.abs(chart.deltaX(s.x, j.x));
-  const headingErr = Math.abs(((s.angle - target + 540) % 360) - 180);
+  const along = (s.x - j.x) * j.out[0] + (s.z - j.z) * j.out[1];
+  const across = onLine(j.outLine, s.x, s.z).dist;
+  const headingErr = Math.abs(turnFrom(j.out, s.dir));
   const ok = phase === 'on' && headingErr < 35 && along > 40 && across < CORRIDOR && stumbles === 0;
   return { reached: true, ok, maxTurn, turnedAt, headingErr, along, across, speed: s.hspeed, stumbles, ground, anchorKind, anchorDist };
 }
@@ -273,15 +311,17 @@ const out = { assist, tune };
 const t0 = performance.now();
 
 if (which === 'straight' || which === 'both') {
-  // Starts spread round the city on every avenue but the edge ones, both first hands.
+  // Out along every radial avenue from the Ring, from two starts, both first hands.
   const runs = [];
-  for (const z of avenues.filter((z) => Math.abs(z) < 250)) {
-    for (let k = 0; k < 16; k++) {
-      const x = 60 + k * (chart.CIRCUMFERENCE / 16);
+  for (const line of layout.streets.filter((s) => s.role === 'radial')) {
+    for (const from of [30, 90]) {
+      // A shore radial can be short: at least 90 m of it to swing along.
+      if (route.chartLength(line.points) - from < 90) continue;
       for (const first of ['left', 'right']) {
-        const r = straight(x, z, first);
-        runs.push({ x, z, first, district: districtAt(x), ...r });
-        if (args.verbose) console.log(`straight ${districtAt(x).padEnd(11)} x${x.toFixed(0).padStart(5)} z${String(z).padStart(5)} ${first.padEnd(5)}: ${r.speed.toFixed(1).padStart(5)} m/s along, off by ${r.devMean.toFixed(1).padStart(5)} m (max ${r.devMax.toFixed(0).padStart(4)}), ground ${(100 * r.ground).toFixed(0).padStart(3)}%${r.stumbles ? ' stumbles ' + r.stumbles : ''}${r.lost ? ' LOST' : ''}`);
+        const r = straight(line.points, from, first);
+        const p = route.pointAlong(line.points, from);
+        runs.push({ x: p.x, z: p.z, first, district: districtAt(p.x, p.z), ...r });
+        if (args.verbose) console.log(`straight ${line.id.padEnd(10)} from ${String(from).padStart(3)} m ${first.padEnd(5)}: ${r.speed.toFixed(1).padStart(5)} m/s along, off by ${r.devMean.toFixed(1).padStart(5)} m (max ${r.devMax.toFixed(0).padStart(4)}), ground ${(100 * r.ground).toFixed(0).padStart(3)}%${r.stumbles ? ' stumbles ' + r.stumbles : ''}${r.lost ? ' LOST' : ''}`);
       }
     }
   }
@@ -291,7 +331,7 @@ if (which === 'straight' || which === 'both') {
     speedAlong: +mean(runs.map((r) => r.speed)).toFixed(1),
     devMean: +mean(runs.map((r) => r.devMean)).toFixed(1),
     ground: pct(mean(runs.map((r) => r.ground)) * 100, 100),
-    stumblesPerMin: +((runs.reduce((a, r) => a + r.stumbles, 0) / (runs.length * STRAIGHT_SECONDS)) * 60).toFixed(2),
+    stumblesPerMin: +((runs.reduce((a, r) => a + r.stumbles, 0) / runs.reduce((a, r) => a + r.seconds, 0)) * 60).toFixed(2),
   };
 }
 
@@ -301,12 +341,12 @@ if (which === 'corners' || which === 'both') {
     for (const pressAt of pressPoints) {
       for (const approach of APPROACH) {
         const r = corner(j, pressAt, approach);
-        rows.push({ ...j, pressAt, approach, ...r });
+        rows.push({ x: j.x, z: j.z, turn: j.turn, district: j.district, pressAt, approach, ...r });
         if (args.verbose) {
-          if (!r.reached) console.log(`corner ${j.district.padEnd(11)} x${j.x.toFixed(0).padStart(5)} z${String(j.z).padStart(5)} ${j.turn.padEnd(5)} press ${String(pressAt).padStart(2)} m: approach lost (off by ${r.approachDev.toFixed(0)} m)`);
+          if (!r.reached) console.log(`corner ${j.district.padEnd(11)} x${j.x.toFixed(0).padStart(5)} z${j.z.toFixed(0).padStart(5)} ${j.turn.padEnd(5)} press ${String(pressAt).padStart(2)} m: approach lost (off by ${r.approachDev.toFixed(0)} m)`);
           else
             console.log(
-              `corner ${j.district.padEnd(11)} x${j.x.toFixed(0).padStart(5)} z${String(j.z).padStart(5)} ${j.turn.padEnd(5)} press ${String(pressAt).padStart(2)} m: ${r.ok ? 'OK  ' : 'miss'} turned ${r.maxTurn.toFixed(0).padStart(4)}° in ${r.turnedAt >= 0 ? r.turnedAt.toFixed(2) + ' s' : '  —   '} err ${r.headingErr.toFixed(0).padStart(3)}° along ${r.along.toFixed(0).padStart(4)} across ${r.across.toFixed(0).padStart(3)} ${r.speed.toFixed(1).padStart(5)} m/s ${r.anchorKind}${r.anchorDist ? ' ' + r.anchorDist.toFixed(0) + ' m' : ''}${r.stumbles ? ' STUMBLE' : ''}`,
+              `corner ${j.district.padEnd(11)} x${j.x.toFixed(0).padStart(5)} z${j.z.toFixed(0).padStart(5)} ${j.turn.padEnd(5)} press ${String(pressAt).padStart(2)} m: ${r.ok ? 'OK  ' : 'miss'} turned ${r.maxTurn.toFixed(0).padStart(4)}° in ${r.turnedAt >= 0 ? r.turnedAt.toFixed(2) + ' s' : '  —   '} err ${r.headingErr.toFixed(0).padStart(3)}° along ${r.along.toFixed(0).padStart(4)} across ${r.across.toFixed(0).padStart(3)} ${r.speed.toFixed(1).padStart(5)} m/s ${r.anchorKind}${r.anchorDist ? ' ' + r.anchorDist.toFixed(0) + ' m' : ''}${r.stumbles ? ' STUMBLE' : ''}`,
             );
         }
       }

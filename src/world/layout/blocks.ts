@@ -1,22 +1,22 @@
 /**
  * City blocks: the ground between roads, set back from the back of every footway (DESIGN §9.3).
  *
- * The grid makes most blocks rectangles: between two avenues and two streets, each side moved in
- * from the road's centreline by that road's half-width (`buildCrossSection(profile).edgeRight`, the
- * outer edge of its footway) plus `LOT_SETBACK`. Where the boulevard runs through a block it splits
- * it in two along its own back edges, which is where the triangles and trapezoids that flatiron
- * buildings stand on come from: the boulevard is straight between its crossings, so every piece is
- * convex. The park takes its six blocks whole. Outside the two outer avenues a fringe of shallow
- * blocks runs to the edge of the flattened belt.
+ * The plan leaves the city cut into convex pieces along the roads' centrelines. A block is a piece
+ * with each side moved in by its road's half-width (`buildCrossSection(profile).edgeRight`, the
+ * back of its footway) plus `LOT_SETBACK`: the intersection of those half-planes, so it is convex
+ * too. Most blocks of a neighbourhood's grid come out rectangles; where a grid meets a radial or the
+ * Ring at an angle, trapezoids and the triangles that flatirons stand on. The park takes its piece
+ * whole. Along the shore, the quays: a strip between the Edge Road and the water, one row of lots
+ * deep.
  *
  * Every edge of a block remembers what it faces, so a lot knows which of its sides is its front.
  */
 import type { DistrictId, Point2 } from '../../contracts/city';
-import { CIRCUMFERENCE } from '../chart';
 import { buildCrossSection, type Profile } from '../../vendor/roads/model/Profile';
-import { AVENUE_Z, BELT_LIMIT_Z, FRINGE_DISTRICTS, LOT_SETBACK, PARK_AVENUES, type RoadClassId } from './params';
-import { districtAt, streetXAt, type StreetPlan } from './plan';
-import { area, type Polygon } from './polygon';
+import { sampleAt } from '../site';
+import { LOT_SETBACK, QUAY_DISTRICT, type RoadClassId } from './params';
+import type { RoadRole, StreetPlan } from './plan';
+import { area, interiorAngle, type Polygon } from './polygon';
 
 export type Facing = 'avenue' | 'boulevard' | 'street' | 'none';
 
@@ -25,15 +25,15 @@ export const FACING_RANK: Record<Facing, number> = { avenue: 3, boulevard: 3, st
 
 export interface Block {
   polygon: Polygon;
-  /** What edge i (outline[i] → outline[i + 1]) faces. */
+  /** What edge i (polygon[i] → polygon[i + 1]) faces. */
   facing: Facing[];
   district: DistrictId;
-  /** Axis-aligned rectangle with edges north, east, south, west (in that order). */
+  /** All four corners square: lots ring it round a courtyard, in its own frame. */
   rect: boolean;
-  /** Row between avenues (0–3), or −1 / 4 for the fringe north / south of the outer avenues. */
-  row: number;
-  /** Index of the street on its west side (into the plan's streets, periodic). */
-  column: number;
+  /** One row of lots deep, facing its road (the quays). */
+  single: boolean;
+  /** The plan piece it came from, or −1 for a quay. */
+  piece: number;
 }
 
 export interface Park {
@@ -42,6 +42,13 @@ export interface Park {
   lawn: Polygon;
 }
 
+/** The quays keep this far from the water's edge (the city's outline). */
+const QUAY_WATER = 3;
+/** A stretch of the Edge Road is quayside where the outline beyond it is at least this much shore. */
+const QUAY_SHORE = 0.6;
+/** Quays shallower than this are left as an open waterfront. */
+const QUAY_MIN_DEPTH = 14;
+
 /** Half-width (centreline to the back of the footway) of each road class, from its profile. */
 export function halfWidths(profiles: Record<RoadClassId, Profile>): Record<RoadClassId, number> {
   const out = {} as Record<RoadClassId, number>;
@@ -49,135 +56,54 @@ export function halfWidths(profiles: Record<RoadClassId, Profile>): Record<RoadC
   return out;
 }
 
+/** What a road of each role looks like to the lot facing it. */
+const FACING_OF: Record<RoadRole, Facing> = { ring: 'boulevard', radial: 'avenue', edge: 'avenue', grid: 'street' };
+
 export function buildBlocks(plan: StreetPlan, hw: Record<RoadClassId, number>): { blocks: Block[]; parks: Park[] } {
+  const roads = new Map(plan.roads.map((r) => [r.id, r]));
   const blocks: Block[] = [];
   const parks: Park[] = [];
-  const n = plan.streets.length;
-  const avenueHw = hw.avenue;
-  const s = LOT_SETBACK;
-  const [parkNorth, parkSouth] = PARK_AVENUES;
-
-  // The boulevard's runs, each with the row and column of the cell it crosses.
-  const runs = boulevardRuns(plan);
-
-  for (let i = 0; i < n; i++) {
-    // Cells between street i and the next street present in the row. Streets inside the park are
-    // missing from the park's rows, so the cells there span the park.
-    for (let row = -1; row <= AVENUE_Z.length - 1; row++) {
-      const fringe = row === -1 || row === AVENUE_Z.length - 1;
-      const present = (k: number) => fringe || coversRow(plan, k, row);
-      if (!present(i)) continue;
-      let j = i + 1;
-      while (!present(j)) j++;
-      const xa = streetXAt(plan, i);
-      const xb = streetXAt(plan, j);
-      const clsA = plan.streets[i % n].cls;
-      const clsB = plan.streets[j % n].cls;
-      let x0: number, x1: number, z0: number, z1: number;
-      const facing: Facing[] = [];
-      if (row === -1) {
-        // North fringe: from the belt's edge to the northern outer avenue. Its sides are not roads.
-        x0 = xa + 2;
-        x1 = xb - 2;
-        z0 = -BELT_LIMIT_Z;
-        z1 = AVENUE_Z[0] - avenueHw - s;
-        facing.push('none', 'none', 'avenue', 'none');
-      } else if (row === AVENUE_Z.length - 1) {
-        x0 = xa + 2;
-        x1 = xb - 2;
-        z0 = AVENUE_Z[row] + avenueHw + s;
-        z1 = BELT_LIMIT_Z;
-        facing.push('avenue', 'none', 'none', 'none');
-      } else {
-        x0 = xa + hw[clsA] + s;
-        x1 = xb - hw[clsB] - s;
-        z0 = AVENUE_Z[row] + avenueHw + s;
-        z1 = AVENUE_Z[row + 1] - avenueHw - s;
-        facing.push('avenue', 'street', 'avenue', 'street');
-      }
-      if (x1 - x0 < 6 || z1 - z0 < 6) continue;
-      const rect: Polygon = [
-        [x0, z0],
-        [x1, z0],
-        [x1, z1],
-        [x0, z1],
-      ];
-      const district = districtAt((x0 + x1) / 2);
-      if (fringe && !FRINGE_DISTRICTS.includes(district)) continue;
-
-      if (!fringe && i === plan.park.westStreet && row >= parkNorth && row < parkSouth) {
-        parks.push({
-          polygon: rect,
-          lawn: [
-            [xa + hw[clsA], AVENUE_Z[row] + avenueHw],
-            [xb - hw[clsB], AVENUE_Z[row] + avenueHw],
-            [xb - hw[clsB], AVENUE_Z[row + 1] - avenueHw],
-            [xa + hw[clsA], AVENUE_Z[row + 1] - avenueHw],
-          ],
-        });
-        continue;
-      }
-
-      const run = fringe ? undefined : runs.find((r) => r.row === row && r.column === i);
-      if (!run) {
-        blocks.push({ polygon: rect, facing, district, rect: true, row, column: i });
-        continue;
-      }
-      // Split along the boulevard's back edges, each side set back like any other road.
-      const reach = hw.boulevard + s;
-      for (const side of [1, -1]) {
-        const [poly, faces] = clipLabelled(rect, facing, run.nx * side, run.nz * side, run.c * side + reach, 'boulevard');
-        if (poly.length >= 3 && area(poly) > 30) blocks.push({ polygon: poly, facing: faces, district, rect: false, row, column: i });
-      }
+  plan.pieces.forEach((piece, index) => {
+    const widths = piece.roads.map((id) => hw[roads.get(id)!.cls]);
+    const facing = piece.roads.map((id) => FACING_OF[roads.get(id)!.role]);
+    if (index === plan.park) {
+      parks.push({ polygon: inset(piece.polygon, widths.map((w) => w + LOT_SETBACK), facing)[0], lawn: inset(piece.polygon, widths, facing)[0] });
+      return;
     }
-  }
+    const [polygon, faces] = inset(piece.polygon, widths.map((w) => w + LOT_SETBACK), facing);
+    if (polygon.length < 3 || area(polygon) < 60) return;
+    blocks.push({ polygon, facing: faces, district: piece.district, rect: isRect(polygon), single: false, piece: index });
+  });
+  blocks.push(...quays(plan, hw));
   return { blocks, parks };
 }
 
-/** Whether street k (any index, periodic) runs through avenue row `row`. */
-function coversRow(plan: StreetPlan, k: number, row: number): boolean {
-  const s = plan.streets[((k % plan.streets.length) + plan.streets.length) % plan.streets.length];
-  const z = (AVENUE_Z[row] + AVENUE_Z[row + 1]) / 2;
-  return s.spans.some(([z0, z1]) => z > z0 && z < z1);
-}
-
-interface Run {
-  row: number;
-  column: number;
-  /** The run's centreline as nx·x + nz·z = c, with (nx, nz) a unit normal. */
-  nx: number;
-  nz: number;
-  c: number;
-}
-
-/** The boulevard's straight runs and the cell each one crosses. */
-function boulevardRuns(plan: StreetPlan): Run[] {
-  const w = plan.boulevard;
-  const out: Run[] = [];
-  for (let k = 0; k + 1 < w.length; k++) {
-    const a = w[k];
-    const b = w[k + 1];
-    const mx = (a.x + b.x) / 2;
-    const mz = (a.z + b.z) / 2;
-    let row = 0;
-    while (row + 1 < AVENUE_Z.length && mz > AVENUE_Z[row + 1]) row++;
-    let column = 0;
-    while (column + 1 < plan.streets.length && mx > streetXAt(plan, column + 1)) column++;
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const l = Math.hypot(dx, dz);
-    const nx = -dz / l;
-    const nz = dx / l;
-    out.push({ row, column, nx, nz, c: nx * a.x + nz * a.z });
+/**
+ * A convex polygon with edge i moved in by d[i]: the intersection of the moved edges' half-planes,
+ * each new edge labelled with what its edge faced.
+ */
+function inset(poly: Polygon, d: readonly number[], labels: readonly Facing[]): [Polygon, Facing[]] {
+  let cur: Polygon = poly.slice();
+  let curLabels: Facing[] = labels.slice();
+  const n = poly.length;
+  for (let i = 0; i < n && cur.length >= 3; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 1e-9) continue;
+    // Inward normal of a polygon with positive area: (−dz, dx).
+    const nx = -(b[1] - a[1]) / l;
+    const nz = (b[0] - a[0]) / l;
+    [cur, curLabels] = clipLabelled(cur, curLabels, nx, nz, nx * a[0] + nz * a[1] + d[i], labels[i]);
   }
-  return out;
+  return cur.length >= 3 ? [cur, curLabels] : [[], []];
 }
 
 /**
  * Keep the part of a polygon where nx·x + nz·z ≥ c, carrying each edge's label through and giving
  * the new edge along the cut `cutLabel`.
  */
-function clipLabelled(p: Polygon, labels: Facing[], nx: number, nz: number, c: number, cutLabel: Facing): [Polygon, Facing[]] {
+export function clipLabelled(p: Polygon, labels: readonly Facing[], nx: number, nz: number, c: number, cutLabel: Facing): [Polygon, Facing[]] {
   const out: Polygon = [];
   const outLabels: Facing[] = [];
   const n = p.length;
@@ -206,7 +132,66 @@ function clipLabelled(p: Polygon, labels: Facing[], nx: number, nz: number, c: n
   return [out, outLabels];
 }
 
-/** Lots and blocks are generated once per period; this is where a block's x is taken back to. */
-export function periodOffset(x: number): number {
-  return Math.floor(x / CIRCUMFERENCE) * CIRCUMFERENCE;
+/** Four corners, each within 1.5° of square. */
+function isRect(p: Polygon): boolean {
+  if (p.length !== 4) return false;
+  for (let i = 0; i < 4; i++) if (Math.abs(interiorAngle(p, i) - 90) > 1.5) return false;
+  return true;
+}
+
+/**
+ * The quays: along every stretch of the Edge Road where the shore is beyond it, the strip from the
+ * back of its outer footway to a few metres short of the water, one block per stretch.
+ */
+function quays(plan: StreetPlan, hw: Record<RoadClassId, number>): Block[] {
+  const out: Block[] = [];
+  const near = hw.avenue + LOT_SETBACK;
+  for (const road of plan.roads) {
+    if (road.role !== 'edge') continue;
+    const pts = road.points;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const p = pts[i];
+      const q = pts[i + 1];
+      const ap = Math.atan2(p[1], p[0]);
+      const aq = Math.atan2(q[1], q[0]);
+      if (sampleAt(plan.outline.shore, ap) < QUAY_SHORE || sampleAt(plan.outline.shore, aq) < QUAY_SHORE) continue;
+      const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      // Outward: the side away from the centre.
+      let nx = (q[1] - p[1]) / l;
+      let nz = -(q[0] - p[0]) / l;
+      if (nx * (p[0] + q[0]) + nz * (p[1] + q[1]) < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      const rp = sampleAt(plan.outline.radius, ap) - QUAY_WATER;
+      const rq = sampleAt(plan.outline.radius, aq) - QUAY_WATER;
+      // Road side first, walking the way that keeps the area positive.
+      const poly: Polygon = [
+        [q[0] + nx * near, q[1] + nz * near],
+        [p[0] + nx * near, p[1] + nz * near],
+        [rp * Math.cos(ap), rp * Math.sin(ap)],
+        [rq * Math.cos(aq), rq * Math.sin(aq)],
+      ];
+      const facing: Facing[] = ['avenue', 'none', 'none', 'none'];
+      // Reversed, the road side is the third edge.
+      const [polygon, faces] = area(poly) > 0 ? [poly, facing] : [poly.slice().reverse(), ['none', 'none', 'avenue', 'none'] as Facing[]];
+      if (!convex(polygon)) continue;
+      // How deep it is: the far side's distance from the road side.
+      const depth = Math.max(...polygon.map(([x, z]) => (x - p[0]) * nx + (z - p[1]) * nz)) - near;
+      if (depth < QUAY_MIN_DEPTH) continue;
+      out.push({ polygon, facing: faces, district: QUAY_DISTRICT, rect: false, single: true, piece: -1 });
+    }
+  }
+  return out;
+}
+
+function convex(p: Polygon): boolean {
+  const n = p.length;
+  for (let i = 0; i < n; i++) {
+    const a = p[i];
+    const b = p[(i + 1) % n];
+    const c = p[(i + 2) % n];
+    if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) < -1e-9) return false;
+  }
+  return true;
 }

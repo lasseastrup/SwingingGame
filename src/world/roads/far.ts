@@ -41,7 +41,7 @@ export function buildFarRoads(city: CityPlan): { chunks: RoadChunkData[]; stats:
     setMaxStationRun(previousRun);
     network.settings = settings;
   }
-  for (const p of pieces) if (p.kept) keepUpwardPaving(p);
+  for (const p of pieces) keepUpwardPaving(p);
   const park = buildParkPieces(city);
   const median = buildMedianPieces(city);
   const { chunks, stats } = buildRoadChunks(pieces, [...park.pieces, ...median.pieces], {

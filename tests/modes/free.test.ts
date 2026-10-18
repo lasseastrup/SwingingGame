@@ -6,7 +6,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../src/contracts/game';
 import { FreeSwingMode } from '../../src/modes/free';
-import { CIRCUMFERENCE } from '../../src/world/chart';
 import type { Spark } from '../../src/world/content/types';
 import { at, placement, snapAt } from './helpers';
 
@@ -77,8 +76,11 @@ describe('FreeSwingMode', () => {
     expect(mode.stats.chain).toBe(1);
     // (10·2 + 25)·3 for the perfect at level 2, 15 for each half-quality release at level 0.
     expect(mode.stats.style).toBeCloseTo(135 + 15 + 15, 6);
-    // Once round eastward, in 50 m steps.
-    for (let x = 10; x <= CIRCUMFERENCE + 60; x += 50) mode.update(1 / 60, snapAt(x, 15, 0, x), [], out);
+    // Once round the city's centre, 300 m out, in 2° steps.
+    for (let k = 0; k <= 185; k++) {
+      const a = (k * 2 * Math.PI) / 180;
+      mode.update(1 / 60, snapAt(300 * Math.cos(a), 15, 300 * Math.sin(a), 1 + k), [], out);
+    }
     expect(mode.stats.laps).toBe(1);
   });
 });

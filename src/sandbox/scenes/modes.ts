@@ -4,15 +4,15 @@
  * buildings in their worker, a few seconds in software WebGL).
  *
  *   course=<id>|sparks   which course to show (default rings-avenue): rings-avenue, rings-corners,
- *                        rings-boulevard, rings-oldtown, rings-slalom, lap, summit, flow-level3,
+ *                        rings-ring, rings-oldtown, rings-slalom, circuit, summit, flow-level3,
  *                        flow-perfect10; `sparks` shows Free Swing's sparks
  *   view=<name>          the opening camera: overview (default), start, ring<N>, spark<N>, goal, line,
  *                        street, spawn
- *   seed=<n>             the planet (default 1)
+ *   seed=<n>             the city's seed, on the default planet (default 5150: the game's city)
  *   play=1               run the planner bot on the course at load and show the hero flying it
  *
  * Hooks (`h.sandbox(name, ...)`): `view(name)`; `flyAt(fraction)` puts the camera on the course's
- * fly-through line (through the rings, up the Needle, round the Lap) at that fraction;
+ * fly-through line (through the rings, up the Needle, round the City Circuit) at that fraction;
  * `fly(seconds)` flies the whole line in real time; `play(maxSeconds?)` runs the planner on the
  * course (blocking) and returns its result; `playAt(t)` shows the hero at time t of that run, with
  * the game's chase camera; `stats()`.
@@ -23,7 +23,9 @@ import { copyPlayerSnapshot, newPlayerSnapshot, DEFAULT_SETTINGS, type GameEvent
 import type { Vec3 } from '../../contracts/world';
 import { StandInLights } from '../../render/litMaterial';
 import { CameraRig } from '../../sim/camera';
-import { BELT_HALF_WIDTH_Z, GROUND_RADIUS, chartToLocal, frameAt, localToChart, newFrame } from '../../world/chart';
+import { GROUND_RADIUS, chartToLocal, frameAt, localToChart, newFrame } from '../../world/chart';
+import { DEFAULT_PLANET_SEED, defaultCityOutline } from '../../world/planet/config';
+import { beyondOutlineAt } from '../../world/site';
 import { generateCityBuildings } from '../../world/buildings/city';
 import { generateCityPlan } from '../../world/layout/index';
 import { StaticWorldQuery, sphereGround } from '../../world/physics/staticWorld';
@@ -43,7 +45,7 @@ import { runCourse, type CourseRun } from '../../modes/bot/run';
 import { SIM_DT } from '../../sim/simulation';
 
 export default async function modes(ctx: SandboxContext): Promise<void> {
-  const seed = Number(ctx.params.get('seed') ?? 1);
+  const seed = Number(ctx.params.get('seed') ?? DEFAULT_PLANET_SEED);
   const which = ctx.params.get('course') ?? 'rings-avenue';
   const t0 = performance.now();
 
@@ -359,17 +361,17 @@ function flyLine(course: Course | null, spawn: Vec3): { points: THREE.Vector3[];
   return { points: pts, length, at: (f: number) => curve.getPointAt(Math.max(0, Math.min(1, f))) };
 }
 
-/** The city ground under the roads: pavement in the belt, green beyond it. */
+/** The city ground under the roads: pavement inside the city's outline, green beyond it. */
 function groundSphere(): THREE.Mesh {
   const geometry = new THREE.SphereGeometry(GROUND_RADIUS - 0.12, 512, 256);
   const pos = geometry.getAttribute('position');
   const colors = new Float32Array(pos.count * 3);
-  const belt = new THREE.Color(0x8d8a84);
+  const city = new THREE.Color(0x8d8a84);
   const land = new THREE.Color(0x6f9a58);
+  const outline = defaultCityOutline();
   for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i) / (GROUND_RADIUS - 0.12);
-    const z = -GROUND_RADIUS * Math.atanh(Math.max(-0.999999, Math.min(0.999999, y)));
-    const c = Math.abs(z) <= BELT_HALF_WIDTH_Z ? belt : land;
+    const r = GROUND_RADIUS - 0.12;
+    const c = beyondOutlineAt(outline, pos.getX(i) / r, pos.getY(i) / r, pos.getZ(i) / r) <= 0 ? city : land;
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;

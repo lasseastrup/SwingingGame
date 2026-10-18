@@ -27,15 +27,15 @@ export function medalTimesFrom(seconds: number): Record<Medal, number> {
 export const MEDAL_BASIS: Readonly<Record<string, { seconds: number; estimate: boolean }>> = basis.courses;
 
 const LIST: Omit<ChallengeDescriptor, 'medalTimes' | 'unlockedBy'>[] = [
-  { id: 'rings-avenue', name: 'Avenue Run', description: 'Rings down the middle of midtown’s central avenue.', kind: 'rings' },
+  { id: 'rings-avenue', name: 'Avenue Run', description: 'Rings out along the longest avenue, from the Ring to the edge of town.', kind: 'rings' },
   { id: FLOW_LEVEL_ID, name: 'Find the Flow', description: 'Swing your way up to flow level 3.', kind: 'flow' },
-  { id: 'rings-corners', name: 'Corner Whip', description: 'Round four residential corners without losing a ring.', kind: 'rings' },
-  { id: 'rings-oldtown', name: 'Old Town Hop', description: 'Low rings over the old town and up one of its lanes.', kind: 'rings' },
+  { id: 'rings-corners', name: 'Corner Whip', description: 'Round the residential corners without losing a ring.', kind: 'rings' },
+  { id: 'rings-oldtown', name: 'Old Town Hop', description: 'Low rings through the old town’s narrow lanes.', kind: 'rings' },
   { id: FLOW_PERFECT_ID, name: 'Perfect Ten', description: 'Chain ten perfect releases in a row.', kind: 'flow' },
-  { id: 'rings-boulevard', name: 'Boulevard', description: 'Ride the boulevard’s bends from end to end.', kind: 'rings' },
+  { id: 'rings-ring', name: 'The Ring', description: 'Half way round downtown on the Ring’s bends.', kind: 'rings' },
   { id: 'rings-slalom', name: 'Downtown Slalom', description: 'Weave between the towers, past the Needle.', kind: 'rings' },
   { id: SUMMIT_ID, name: 'The Summit', description: 'From the street to the tip of the Needle.', kind: 'summit' },
-  { id: LAP_ID, name: 'The Lap', description: 'Once round the planet, start line to start line.', kind: 'lap' },
+  { id: LAP_ID, name: 'City Circuit', description: 'Once round downtown on the Ring, start line to start line.', kind: 'lap' },
 ];
 
 export const CHALLENGES: readonly ChallengeDescriptor[] = Object.freeze(

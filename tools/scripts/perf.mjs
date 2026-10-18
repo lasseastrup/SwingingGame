@@ -14,11 +14,11 @@
 // same sequence whatever the machine's speed):
 //   menu    the menu's orbit, the planet turning beside the menu column
 //   dive    the dive from orbit to the start roof, stepped through from 20 % to 100 %
-//   street  on the central avenue downtown, looking east along it toward the Needle
+//   street  on the longest radial avenue, looking in along it toward the Needle (the flow trials' start)
 //   roof    the start roof downtown (where the dive lands)
 //   swing   a swing off the start roof among the towers (one hand held for the whole measurement)
-//   night   a roof on the night side, five hours east of the start
-//   edge    the belt's southern edge, on the outer avenue, looking toward the countryside's hills
+//   night   the start roof at night (the time of day set to night, and back after)
+//   edge    the city's edge: on the Edge Road where it lies furthest out, looking at the countryside
 //
 // **How draws and triangles are counted.** The app keeps `renderer.info.autoReset` off, so a frame's
 // totals cover every pass. On top of that this script wraps `renderer.renderBufferDirect` (every
@@ -124,7 +124,6 @@ function install() {
   const r = app.renderer;
   const info = r.info.render;
   const DIVE_SECONDS = 2.8;
-  const R = 700;
 
   // --- Counting draws -----------------------------------------------------------------------
   const acc = { passes: {}, cats: {}, cascadeCats: {} };
@@ -221,23 +220,10 @@ function install() {
   const round = (o) => JSON.parse(JSON.stringify(o, (k, v) => (typeof v === 'number' ? +v.toFixed(3) : v)));
 
   // --- Views --------------------------------------------------------------------------------
-  const chartToLocal = (x, y, z) => {
-    const lon = x / R;
-    const t = z / R;
-    const cosLat = 1 / Math.cosh(t);
-    const sinLat = -Math.tanh(t);
-    const rr = R + cosLat * y;
-    return [rr * cosLat * Math.cos(lon), rr * sinLat, -rr * cosLat * Math.sin(lon)];
-  };
-  const east = (x) => [-Math.sin(x / R), 0, -Math.cos(x / R)];
-  const north = (x, z) => {
-    // Minus the chart's south at (x, z).
-    const lon = x / R;
-    const t = z / R;
-    const cosLat = 1 / Math.cosh(t);
-    const sinLat = -Math.tanh(t);
-    return [-sinLat * Math.cos(lon), cosLat, sinLat * Math.sin(lon)];
-  };
+  // The game's own chart, from the harness's dev server: the page has it loaded already.
+  const chart = () => import('/src/world/chart.ts');
+  const dayTime = app.settings.timeOfDay;
+  const place = (p) => sb.teleport([p.position.x, p.position.y, p.position.z], [p.heading.x, p.heading.y, p.heading.z]);
   const toMenu = () => {
     if (app.state !== 'menu') app.quit();
   };
@@ -285,7 +271,7 @@ function install() {
     },
     async street() {
       await toPlay();
-      sb.teleport(chartToLocal(300, 1.02, 0), east(300));
+      place(app.playable.content.courses['flow-level3'].start);
       return {};
     },
     async roof() {
@@ -306,17 +292,23 @@ function install() {
     },
     async night() {
       await toPlay();
-      sb.teleportNear(1150);
+      sb.settings({ timeOfDay: 'night' });
+      toSpawn();
       return {};
     },
     async edge() {
       await toPlay();
-      // The southern outer avenue in the old town, by the countryside's densest forest on the default
-      // planet, looking 35° off the avenue toward the ramp's hill and the trees beyond it.
-      const x = 3848, z = 300;
-      const e = east(x), s = north(x, z).map((v) => -v);
-      const a = (35 * Math.PI) / 180;
-      sb.teleport(chartToLocal(x, 1.02, z), e.map((v, i) => v * Math.cos(a) + s[i] * Math.sin(a)));
+      sb.settings({ timeOfDay: dayTime });
+      // The Edge Road where it lies furthest from the centre: inland, by the forest and the hills.
+      const { chartToLocal, frameAt, newFrame } = await chart();
+      const road = app.playable.layout.streets.find((l) => l.role === 'edge');
+      const [x, z] = road.points.reduce((a, b) => (Math.hypot(b[0], b[1]) > Math.hypot(a[0], a[1]) ? b : a));
+      const l = Math.hypot(x, z);
+      const f = frameAt(x, z, newFrame());
+      // Facing out of town, across the road.
+      const out = ['x', 'y', 'z'].map((k) => (f.east[k] * x + f.south[k] * z) / l);
+      const p = chartToLocal(x, 1.02, z, { x: 0, y: 0, z: 0 });
+      sb.teleport([p.x, p.y, p.z], out);
       return {};
     },
   };

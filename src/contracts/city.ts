@@ -1,7 +1,7 @@
 /**
  * The city layout: what the layout and roads workstream hands to the buildings workstream and to
  * gameplay (DESIGN §9.3–§9.5). All coordinates are **chart metres** (see `world/chart.ts`):
- * x east (wrapping every CIRCUMFERENCE), z south.
+ * the origin at the city's centre, x east, z south.
  *
  * Owned by the orchestrator: change requests go through it (PLAN §3).
  */
@@ -19,13 +19,12 @@ export interface Lot {
   /**
    * The lot's outline: a simple polygon in chart metres with a positive shoelace area
    * (Σ xᵢ·zᵢ₊₁ − xᵢ₊₁·zᵢ > 0), no repeated closing point, edges at least 0.3 m, and no interior
-   * angle under 70°. Its x values may run past CIRCUMFERENCE for a lot that straddles the seam:
-   * the chart map is periodic, so that is fine everywhere.
+   * angle under 70°.
    */
   outline: Point2[];
   /** Edge i (outline[i] → outline[i + 1]) faces the street: the front door goes on it. */
   frontEdge: number;
-  /** Storey range for the building, from its district and the fall-off toward the belt's edges. */
+  /** Storey range for the building, from its district and the fall-off toward the city's edge. */
   storeys: [min: number, max: number];
   /** Seed for everything random about the building on this lot. */
   seed: number;
@@ -35,32 +34,42 @@ export interface Lot {
 
 export type RoadKind = 'avenue' | 'street' | 'boulevard';
 
+/**
+ * What a road is in the city's plan (DESIGN §9.3): the Ring round downtown, a radial avenue, the
+ * Edge Road round the city, or a neighbourhood's street.
+ */
+export type RoadRole = 'ring' | 'radial' | 'edge' | 'street';
+
 /** A street's centreline, for gameplay: laying courses, placing sparks, reading the map. */
 export interface StreetLine {
   id: string;
   kind: RoadKind;
+  role: RoadRole;
   /** Centreline in chart metres, sampled at most 10 m apart. */
   points: Point2[];
-  /** True for the avenues that run all the way round. */
+  /** True for the loops: the Ring and the Edge Road. */
   closed: boolean;
   /** Kerb-to-kerb width in chart metres. */
   width: number;
+  /** For a neighbourhood's street, the district it runs through. */
+  district?: DistrictId;
 }
 
-export interface DistrictSpan {
+/** Where a district is: the pieces of the city between roads that belong to it, along the roads' centrelines. */
+export interface DistrictArea {
   id: DistrictId;
-  /** Chart x where the district starts and ends, eastward; x1 may exceed CIRCUMFERENCE. */
-  x0: number;
-  x1: number;
+  polygons: Point2[][];
 }
 
 export interface CityLayout {
   seed: number;
-  districts: DistrictSpan[];
+  districts: DistrictArea[];
   lots: Lot[];
   /** Open ground with no buildings (parks, plazas), as outlines in chart metres. */
   parks: Point2[][];
   streets: StreetLine[];
+  /** The edge of the city's flat ground, a closed outline in chart metres (positive area). */
+  outline: Point2[];
 }
 
 /** Twice the signed area of an outline by the shoelace formula (positive for a valid lot). */

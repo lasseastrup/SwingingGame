@@ -22,13 +22,14 @@
  *   // and world.dispose() at the end.
  *
  * **API** (positions in planet-local metres unless noted):
- * - `build(seed): Promise<void>` — Pocket with this seed, the belt flattened so the city ground is
- *   GROUND_RADIUS and the terrain mesh 5 cm under it; countryside props (none in the belt).
+ * - `build(seed): Promise<void>` — Pocket with this seed, flattened under the city's outline so the
+ *   city ground is GROUND_RADIUS and the terrain mesh 5 cm under it; countryside props (none in the
+ *   city).
  * - `gameGroup: THREE.Group`, `metresPerUnit: number`, `scale: PlanetScale` (sea radius etc.).
- * - `ground: GroundFunction` — city sphere in the belt, the drawn terrain mesh outside, the sea
+ * - `ground: GroundFunction` — city sphere inside the outline, the drawn terrain mesh outside, the sea
  *   where that is under water. `surface: PlanetSurface` answers per-direction terrain queries.
  * - `heightAt(dir): number` — the generator's terrain height (terrain units) at a direction.
- * - `colliders: BufferGeometry[]` — terrain outside the belt, StaticWorldQuery format.
+ * - `colliders: BufferGeometry[]` — terrain outside the city, StaticWorldQuery format.
  * - `anchors: AnchorFeature[]` — kind 'tree', at the crowns of the countryside's trees.
  * - `placeCamera(camera, pose, mode)` — pose in metres; near/far for 'street' or 'orbit'.
  * - `setTimeOfDay(tod, startLongitudeRad)`, `setSunDirection(dir)`, `sunDirection`,
@@ -64,7 +65,8 @@ import { PostFX } from '../../vendor/tinyplanet/render/PostFX';
 import { SpaceBackground } from '../../vendor/tinyplanet/render/SpaceBackground';
 import { CASCADE_LAYER, SHADOW_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
 import { terrainCollider, treeAnchors } from './colliders';
-import { DEFAULT_PLANET_SEED, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
+import { DEFAULT_PLANET_SEED, gameCityOutline, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
+import { beyondOutlineAt } from '../site';
 import { generatePlanet, planetRequest, type PlanetResponse } from './generate';
 import { PatchedMesh } from './patchedMesh';
 import { PropLod } from './propLod';
@@ -320,11 +322,11 @@ export class PlanetWorld {
 
     // The worker built the surface lookup for the props already: adopt it rather than rebuild it.
     if (res.locator) adoptLocator(this.mesh, res.locator);
-    this.surface = new PlanetSurface(this.mesh, this.scale);
+    this.surface = new PlanetSurface(this.mesh, this.scale, gameCityOutline(p));
     this.ground = this.surface.ground;
     this.heightField = createHeightField(gameShapeParams(p));
     for (const g of this.colliders) g.dispose();
-    this.colliders = [terrainCollider(this.mesh, this.scale)];
+    this.colliders = [terrainCollider(this.mesh, this.scale, gameCityOutline(p))];
     this.anchors = res.props ? treeAnchors(res.props.sets, this.scale) : [];
     this.stats.props = res.props ? res.props.sets.reduce((n, s) => n + s.count, 0) : 0;
     this.stats.colliderTriangles = this.colliders[0].index!.count / 3;
@@ -439,10 +441,11 @@ export class PlanetWorld {
     this.focus.set(p.x * k, p.y * k, p.z * k);
     this.view.setShadowFocus(this.focus);
     // The countryside casts into the cascade only when the cascade can reach it: hills from
-    // within about 130 m of the belt's edge, props (beyond the ramp) from a little further out.
-    const lat = Math.asin(Math.min(1, Math.abs(p.y) / (Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1)));
-    const props = lat > 20 * DEG;
-    const terrain = lat > 15 * DEG;
+    // within about 130 m of the city's edge, props (beyond the edge) from within about 75 m.
+    const r = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1;
+    const beyond = beyondOutlineAt(gameCityOutline(this.params), p.x / r, p.y / r, p.z / r);
+    const props = beyond > -75;
+    const terrain = beyond > -130;
     if (props !== this.propsInCascade) {
       this.propsInCascade = props;
       this.view.setPropsInCascade(props);

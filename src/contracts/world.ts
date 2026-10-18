@@ -77,7 +77,7 @@ export interface WorldQuery {
 
   /**
    * Contacts between a sphere and the static colliders: buildings, props, trees and terrain outside
-   * the belt, but not the city ground or the sea (use `groundAt`). Writes up to `out.length` contacts,
+   * the city, but not the city ground or the sea (use `groundAt`). Writes up to `out.length` contacts,
    * deepest first, and returns how many.
    */
   collideSphere(center: Vec3, radius: number, out: SphereContact[]): number;

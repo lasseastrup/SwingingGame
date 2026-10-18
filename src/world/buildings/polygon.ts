@@ -86,6 +86,44 @@ export function offsetPolygon(poly: readonly XZ[], d: number): XZ[] | null {
   return null;
 }
 
+/**
+ * The polygon with every edge shorter than `min` closed up by dropping one of its two corners: the convex one
+ * that cuts off less, so the result stays inside the polygon. Insetting a lot whose corner was cut back a little
+ * to clear the paving leaves a sliver of wall a few centimetres long, which Storey refuses (every edge 0.3 m or
+ * more) and which keeps the lot from counting as a quad. Gives up on an edge between two reflex corners.
+ */
+export function dropShortEdges(poly: readonly XZ[], min: number): XZ[] {
+  const p = poly.slice();
+  const sg = area2(p) > 0 ? 1 : -1;
+  while (p.length > 3) {
+    const n = p.length;
+    let edge = -1;
+    let shortest = min;
+    for (let i = 0; i < n; i++) {
+      const l = Math.hypot(p[(i + 1) % n].x - p[i].x, p[(i + 1) % n].z - p[i].z);
+      if (l < shortest) {
+        shortest = l;
+        edge = i;
+      }
+    }
+    if (edge < 0) break;
+    let drop = -1;
+    let cut = Infinity;
+    for (const v of [edge, (edge + 1) % n]) {
+      const a = p[(v + n - 1) % n], b = p[v], c = p[(v + 1) % n];
+      // Twice the area of the triangle dropping corner v cuts off; negative (for this winding) at a reflex corner.
+      const tri = ((b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x)) * sg;
+      if (tri > -1e-9 && tri < cut) {
+        cut = tri;
+        drop = v;
+      }
+    }
+    if (drop < 0) break;
+    p.splice(drop, 1);
+  }
+  return p;
+}
+
 /** Whether every vertex of `inner` lies inside or on `outer` and no edges cross (a containment check). */
 export function polygonInside(inner: readonly XZ[], outer: readonly XZ[], eps = 1e-6): boolean {
   for (const q of inner) if (!insideOrOn(outer, q.x, q.z, eps)) return false;

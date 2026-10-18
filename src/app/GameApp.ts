@@ -408,14 +408,13 @@ export class GameApp {
     }
   }
 
-  /** Run `mode`: its view, its start (the hero is put there) and the sun for it. */
+  /** Run `mode`: its view and its start (the hero is put there). */
   private setMode(mode: Mode): void {
     this.mode = mode;
     this.modesView?.setMode(mode);
     this.hudInfo.mode = mode.status.mode;
     const start = mode.start();
     this.sim?.teleport(start.position, start.heading);
-    this.world?.setStart(start.position);
   }
 
   private startDive(): void {
@@ -875,10 +874,10 @@ export class GameApp {
       this.sim.teleport({ x: position[0], y: position[1], z: position[2] }, { x: heading[0], y: heading[1], z: heading[2] });
       return true;
     };
-    // Onto a roof near chart x, facing east (other districts, the night side).
-    h.teleportNear = (x: number) => {
+    // Onto a roof near chart (x, z), facing the centre (other districts).
+    h.teleportNear = (x: number, z = 0) => {
       if (!this.sim || !this.playable) return null;
-      const s = this.playable.spawnNear(x);
+      const s = this.playable.spawnNear(x, z);
       this.sim.teleport(s.position, s.heading);
       return s.position;
     };

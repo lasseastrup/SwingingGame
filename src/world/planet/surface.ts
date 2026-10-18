@@ -1,6 +1,6 @@
 /**
  * The planet's surface as the simulation sees it (DESIGN §15.5–§15.6), in planet-local metres:
- * - the city ground, a sphere of GROUND_RADIUS, across the belt (|latitude| ≤ BELT_HALF_LATITUDE);
+ * - the city ground, a sphere of GROUND_RADIUS, inside the city's outline;
  * - the terrain mesh outside it, looked up under the query's direction on the very triangles that
  *   are drawn, so a foot never floats over or sinks into what the player sees;
  * - the sea wherever that terrain lies under water.
@@ -9,17 +9,11 @@
  * (`hypot3` is `Math.hypot` to the last bit, without the array V8 allocates for every call).
  */
 import type { GroundSample, Vec3 } from '../../contracts/world';
-import { BELT_HALF_LATITUDE, GROUND_RADIUS } from '../chart';
+import { GROUND_RADIUS } from '../chart';
+import { beyondOutlineAt, type CityOutline } from '../site';
 import { hypot3, type GroundFunction } from '../physics/staticWorld';
 import { locatorFor, type SurfaceMesh, type TriangleLocator } from '../../vendor/tinyplanet/planet/props';
 import type { PlanetScale } from './config';
-
-const SIN_BELT = Math.sin(BELT_HALF_LATITUDE);
-
-/** True when a unit direction's latitude is inside the city belt. */
-export function inBelt(dy: number): boolean {
-  return Math.abs(dy) <= SIN_BELT;
-}
 
 export class PlanetSurface {
   private readonly loc: TriangleLocator;
@@ -29,6 +23,7 @@ export class PlanetSurface {
   constructor(
     readonly mesh: SurfaceMesh,
     readonly scale: PlanetScale,
+    readonly outline: CityOutline,
   ) {
     this.loc = locatorFor(mesh);
     this.M = scale.metresPerUnit;
@@ -41,7 +36,7 @@ export class PlanetSurface {
     const dx = r > 0 ? p.x / r : 0;
     const dy = r > 0 ? p.y / r : 1;
     const dz = r > 0 ? p.z / r : 0;
-    if (inBelt(dy)) return this.write(out, GROUND_RADIUS, dx, dy, dz, false, 'ground');
+    if (this.inCity(dx, dy, dz)) return this.write(out, GROUND_RADIUS, dx, dy, dz, false, 'ground');
     const t = this.terrainRadius(dx, dy, dz, out.normal);
     if (t < this.seaR) return this.write(out, this.seaR, dx, dy, dz, true, 'water');
     out.radius = t;
@@ -50,9 +45,14 @@ export class PlanetSurface {
     return out;
   };
 
+  /** True when a unit direction is inside the city's outline, on the analytic city ground. */
+  inCity(dx: number, dy: number, dz: number): boolean {
+    return beyondOutlineAt(this.outline, dx, dy, dz) <= 0;
+  }
+
   /**
    * Radius (m) of the drawn terrain mesh under a unit direction; writes its interpolated unit
-   * normal into `normal` when given. Inside the belt this is the flattened terrain, 5 cm under the
+   * normal into `normal` when given. Inside the city this is the flattened terrain, 5 cm under the
    * city ground.
    */
   terrainRadius(dx: number, dy: number, dz: number, normal?: Vec3): number {

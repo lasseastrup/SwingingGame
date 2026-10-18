@@ -10,9 +10,10 @@ import { INTERSECTED, NOT_INTERSECTED } from 'three-mesh-bvh';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildWorldSync, type SyncWorld } from '../../src/app/worldSync';
 import { newGroundSample, newRayHit, type RayHit, type SphereContact, type SurfaceKind, type Vec3 } from '../../src/contracts/world';
-import { BELT_HALF_LATITUDE, GROUND_RADIUS } from '../../src/world/chart';
-import { SURFACE_KINDS, StaticWorldQuery, beltGroundRay, buildColliderBVH, colliderBVH, hypot3, mergeColliders, type GroundFunction } from '../../src/world/physics/staticWorld';
-import { gamePlanetParams, planetScale } from '../../src/world/planet/config';
+import { GROUND_RADIUS, chartToLocal } from '../../src/world/chart';
+import { SURFACE_KINDS, StaticWorldQuery, buildColliderBVH, cityGroundRay, colliderBVH, hypot3, mergeColliders, type GroundFunction } from '../../src/world/physics/staticWorld';
+import { gameCityOutline, gamePlanetParams, planetScale } from '../../src/world/planet/config';
+import { beyondOutlineAt } from '../../src/world/site';
 
 // The real world takes seconds to build, more on a busy machine.
 vi.setConfig({ testTimeout: 120_000 });
@@ -36,7 +37,7 @@ class Reference {
   private readonly surfaces: THREE.BufferAttribute;
 
   /** The real planet's analytic surfaces, as worldQuery.ts sets them up. */
-  private readonly groundRay = beltGroundRay(GROUND_RADIUS, BELT_HALF_LATITUDE, planetScale(gamePlanetParams(5150)).seaRadiusMetres);
+  private readonly groundRay = groundRay();
   private readonly groundHit = newRayHit();
 
   constructor(private readonly q: StaticWorldQuery) {
@@ -162,11 +163,24 @@ function sameVec(a: Vec3, b: Vec3): boolean {
   return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z);
 }
 
-/** A point round the planet: in the belt's city or over the countryside, from the ground to 220 m up. */
+/** The real planet's analytic surfaces, as worldQuery.ts sets them up: the city ground and the sea. */
+function groundRay(): ReturnType<typeof cityGroundRay> {
+  const params = gamePlanetParams(5150);
+  const outline = gameCityOutline(params);
+  return cityGroundRay(GROUND_RADIUS, (dx, dy, dz) => beyondOutlineAt(outline, dx, dy, dz) <= 0, planetScale(params).seaRadiusMetres);
+}
+
+/** A point in the city (most of them) or anywhere round the planet, from the ground to 220 m up. */
 function randomPoint(rnd: () => number): Vec3 {
+  const h = rnd() * 220 - 3;
+  if (rnd() < 0.8) {
+    const a = rnd() * Math.PI * 2;
+    const r = Math.sqrt(rnd()) * 560;
+    return chartToLocal(r * Math.cos(a), h, r * Math.sin(a), { x: 0, y: 0, z: 0 });
+  }
   const lon = rnd() * Math.PI * 2;
-  const lat = (rnd() < 0.8 ? rnd() * 2 - 1 : rnd() < 0.5 ? 1.4 : -1.4) * BELT_HALF_LATITUDE;
-  const r = GROUND_RADIUS + rnd() * 220 - 3;
+  const lat = Math.asin(rnd() * 2 - 1);
+  const r = GROUND_RADIUS + h;
   return { x: r * Math.cos(lat) * Math.cos(lon), y: r * Math.sin(lat), z: -r * Math.cos(lat) * Math.sin(lon) };
 }
 
@@ -199,7 +213,7 @@ describe('world queries without garbage', () => {
     const b = newRayHit();
     let hits = 0;
     let colliderHits = 0;
-    for (let i = 0; i < 6000; i++) {
+    for (let i = 0; i < 8000; i++) {
       const o = randomPoint(rnd);
       const d = randomDir(rnd);
       const max = 5 + rnd() * 400;
@@ -285,7 +299,7 @@ describe('the collision BVH built in a worker', () => {
       out.setIndex(src.index!.clone());
       return out;
     };
-    const options = { anchors: [], ground: (q as unknown as { ground: GroundFunction }).ground, groundSphereRadius: 0, groundRay: beltGroundRay(GROUND_RADIUS, BELT_HALF_LATITUDE, planetScale(gamePlanetParams(5150)).seaRadiusMetres) };
+    const options = { anchors: [], ground: (q as unknown as { ground: GroundFunction }).ground, groundSphereRadius: 0, groundRay: groundRay() };
     const inPlace = new StaticWorldQuery({ ...options, colliders: [copy(g)] });
     const merged = mergeColliders([copy(g)])!;
     const data = buildColliderBVH((merged.getAttribute('position').array as Float32Array).slice(), (merged.index!.array as Uint32Array).slice());

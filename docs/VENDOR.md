@@ -20,20 +20,26 @@ Rules:
 - **Licence:** Tiny Planet is the owner's own repository and has no licence file. The GLSL simplex
   noise in `render/shaders/noise.ts` is from webgl-noise (MIT); its notice is kept in that file.
 - **Patches** (each marked `// SWING:` in the code):
-  - **Belt flatten mask** (DESIGN §9.2). New `planet/flatten.ts`: `FlattenMask` (half-latitude,
-    feather, height) and the smoothstep weight. `ShapeParams.flatten` (optional, plain data so it
-    can be posted to the worker). `generator.ts` applies it right after the terraces, before the
-    climate pass, so normals, coast moisture, AO and the land fraction all follow the flattened
-    terrain; rockiness fades out with it. Without a mask the generator is unchanged.
+  - **City flatten mask** (DESIGN §9.2). New `planet/flatten.ts`: `FlattenMask` (the city's centre
+    and chart axes, the stereographic unit, the outline's radius and ramp length per direction, the
+    height), `outlineDistance` (chart metres beyond the outline) and the smoothstep weight.
+    `ShapeParams.flatten` (optional, plain data so it can be posted to the worker). `generator.ts`
+    applies it right after the terraces, before the climate pass, so normals, coast moisture, AO and
+    the land fraction all follow the flattened terrain; rockiness fades out with it. Without a mask
+    the generator is unchanged.
   - **Height query.** New `planet/heightField.ts`: `createHeightField(shape)` returns
     `heightAt(x, y, z)`, the generator's height stack for one direction (same noise instances in
     the same order, craters, terraces, the mask). It equals the mesh's `data.x` at the vertices up
     to float32 rounding (tests/planet/terrain.test.ts); keep it in step with `generateTerrain`.
   - **Props** (`planet/props.ts`). `placeProps(mesh, params, max, options)` takes `PropOptions`:
-    `scale` overrides `propScale(size)` (human-sized trees at the game's scale) and
-    `exclusionLatitude` keeps every prop out of the band `|latitude| < it`: the candidate pool is
-    filtered (a copy, the cached pool is shared), village sites whose fields would reach the band
-    are rejected, and so are house candidates in it. Without options the placement is unchanged.
+    `scale` overrides `propScale(size)` (human-sized trees at the game's scale) and `exclusion`
+    (the city's mask and a margin) keeps every prop out of the city: the candidate pool is filtered
+    (a copy, the cached pool is shared), village sites whose fields would reach the city are
+    rejected, and so are house candidates in it. `edgeForest` (`width`, `density`) grows a forest
+    round the city: within `width` chart metres beyond the margin a tree grows wherever one could
+    with at least `density` chance (fading to the climate's own chance over the outer half), and
+    those candidates are planted first, so the budget runs out elsewhere. Without options the
+    placement is unchanged.
     `TriangleLocator`, `locatorFor`, `sampleAt` and `Sample` are exported for surface queries by
     direction (the game's ground function).
   - **Worker** (`planet/protocol.ts`, `planet/worker.ts`). A `GenRequest` may carry `props`
@@ -85,7 +91,7 @@ Rules:
     graph under the planet (the game's city, matrixAutoUpdate off) is not recomputed every frame.
   - **No garbage in the ground lookup** (`planet/props.ts`). `TriangleLocator.locate` picks the
     direction's components without building an array per call (the game's ground lookup runs it
-    every simulation step outside the belt); the same arithmetic on the same numbers.
+    every simulation step outside the city); the same arithmetic on the same numbers.
   - **Fewer triangles** (`render/PlanetView.ts`). The ocean gets its own index with only the
     triangles that reach down to the sea (it redrew the whole terrain mesh and discarded most of it;
     on the game's planet that is mostly land and city). `setPropsVisible()` hides the props for a
