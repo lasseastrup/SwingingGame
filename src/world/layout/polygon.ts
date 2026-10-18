@@ -138,6 +138,21 @@ export function validOutline(p: Polygon, minAngle = 70): boolean {
   return simple(p);
 }
 
+/** The narrowest a convex polygon is: over its edges, the least of the furthest any corner stands from one. */
+export function minWidth(p: Polygon): number {
+  let w = Infinity;
+  for (let i = 0; i < p.length; i++) {
+    const [ax, az] = p[i];
+    const [bx, bz] = p[(i + 1) % p.length];
+    const l = Math.hypot(bx - ax, bz - az);
+    if (l < 1e-9) continue;
+    let far = 0;
+    for (const [x, z] of p) far = Math.max(far, Math.abs((x - ax) * (bz - az) - (z - az) * (bx - ax)) / l);
+    w = Math.min(w, far);
+  }
+  return w;
+}
+
 /** No two non-adjacent edges cross. */
 export function simple(p: Polygon): boolean {
   const n = p.length;

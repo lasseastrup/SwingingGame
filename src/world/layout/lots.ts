@@ -16,8 +16,8 @@
 import type { DistrictId, Point2 } from '../../contracts/city';
 import { Rng } from '../../core/rng';
 import { FACING_RANK, type Block, type Facing } from './blocks';
-import { LOT_STYLE, MIN_LOT_ANGLE_DEG } from './params';
-import { area, cleanPolygon, edgeLength, interiorAngle, validOutline, type Polygon } from './polygon';
+import { LOT_STYLE, MIN_LOT_ANGLE_DEG, MIN_LOT_WIDTH } from './params';
+import { area, cleanPolygon, edgeLength, interiorAngle, minWidth, validOutline, type Polygon } from './polygon';
 
 export interface LotDraft {
   outline: Polygon;
@@ -322,7 +322,7 @@ function applyGaps(piece: Piece, half: number): Piece | null {
 function finish(piece: Piece, district: DistrictId, block: number): LotDraft | null {
   // Clean up, keeping each surviving edge's frontage flag (by matching edges to the originals).
   const poly = cleanPolygon(piece.poly, 0.3, 0.5);
-  if (poly.length < 3 || area(poly) < 40) return null;
+  if (poly.length < 3 || area(poly) < 40 || minWidth(poly) < MIN_LOT_WIDTH) return null;
   let frontEdge = -1;
   let best = -1;
   for (let i = 0; i < poly.length; i++) {

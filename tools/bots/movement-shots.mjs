@@ -61,8 +61,9 @@ export async function run(h) {
   await h.sandbox('advance', 0.2);
   await snap(h, '05-zip', 'zipping');
 
-  // Old Town's low buildings: a zip to a facade lands perched on the roof edge.
-  await h.sandbox('spawn', 1600, 0, 9, 0, 8);
+  // Old Town's low buildings (the stand-in's northern row, south of its outermost avenue): a zip to
+  // a facade lands perched on the roof edge.
+  await h.sandbox('spawn', -200, -450, 9, 0, 8);
   await h.sandbox('advance', 0.1);
   await h.sandbox('press', 'right');
   await h.sandbox('advance', 0.05);

@@ -12,8 +12,8 @@ import type { StandInLights } from '../../render/litMaterial';
 
 /**
  * The stand-in layout (placeholder.ts) with landmarks on some of its lots: the Needle on the tallest downtown
- * lot nearest the equator, cranes along the harbour's southern edge, water towers on a few low old-town and
- * harbour blocks.
+ * lot nearest the central avenue, cranes along the harbour's northern edge (the stand-in's), water towers on
+ * a few low old-town and harbour blocks.
  */
 export function standInWithLandmarks(seed = 1): CityLayout {
   const layout = buildStandInLayout(seed);
@@ -24,8 +24,8 @@ export function standInWithLandmarks(seed = 1): CityLayout {
   downtown.sort((a, b) => b.storeys[1] - a.storeys[1] || Math.abs(zOf(a)) - Math.abs(zOf(b)));
   if (downtown[0]) downtown[0].landmark = 'needle';
   const harbour = lots.filter((l) => l.district === 'harbour');
-  const south = harbour.filter((l) => zOf(l) > 160).sort((a, b) => xOf(a) - xOf(b));
-  for (let i = 0; i < south.length; i += Math.max(1, Math.floor(south.length / 4))) south[i].landmark = 'crane';
+  const edge = harbour.filter((l) => zOf(l) < -390).sort((a, b) => xOf(a) - xOf(b));
+  for (let i = 0; i < edge.length; i += Math.max(1, Math.floor(edge.length / 4))) edge[i].landmark = 'crane';
   const low = lots.filter((l) => (l.district === 'oldtown' || l.district === 'harbour') && !l.landmark && l.storeys[1] <= 7);
   for (let i = 3; i < low.length; i += 14) low[i].landmark = 'waterTower';
   return { ...layout, lots };

@@ -199,3 +199,9 @@ export const FALLOFF_RADIUS = 520;
 /** Interior angles under this are cut off (contract: none under 70°). */
 export const MIN_LOT_ANGLE_DEG = 72;
 
+/**
+ * Lots narrower than this (m) are dropped: a building stands 1.45 m in from its lot on every side, so a
+ * narrower lot leaves a wall of a few metres or none at all.
+ */
+export const MIN_LOT_WIDTH = 7;
+

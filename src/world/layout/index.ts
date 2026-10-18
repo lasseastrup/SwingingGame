@@ -34,8 +34,8 @@ export interface CityPlan {
   timings: { planMs: number; networkMs: number; roadsMs: number; lotsMs: number; totalMs: number };
 }
 
-export function generateCityLayout(seed: number): CityLayout {
-  return generateCityPlan(seed).layout;
+export function generateCityLayout(seed: number, outline: CityOutline = defaultCityOutline()): CityLayout {
+  return generateCityPlan(seed, outline).layout;
 }
 
 /** The whole city for a seed, on the default planet's outline (or another outline, for tests). */
@@ -172,12 +172,13 @@ function finishLots(drafts: LotDraft[], seed: number, blocks: readonly Block[]):
     seed: mixSeed(seed, id + 1),
   }));
 
-  // Landmarks. The Needle: the biggest downtown lot near the centre.
-  const needle = pick(
-    lots,
-    (l) => l.district === 'downtown' && Math.hypot(...centroid(l.outline)) < 120,
-    (l) => area(l.outline),
-  );
+  // Landmarks. The Needle: the downtown lot nearest the centre that is big and square enough for a
+  // tower on a plaza (its recipe draws a square of 34 m or so on a rectangle-like lot); failing that,
+  // the biggest downtown lot near the centre.
+  const near = (l: Lot) => l.district === 'downtown' && Math.hypot(...centroid(l.outline)) < 120;
+  const needle =
+    pick(lots, (l) => near(l) && area(l.outline) >= NEEDLE_AREA && aspect(l.outline) <= NEEDLE_ASPECT, (l) => -Math.hypot(...centroid(l.outline))) ??
+    pick(lots, near, (l) => area(l.outline));
   if (needle) reserve(needle, 'needle', [44, 46]);
 
   // Cranes on the quays, water towers on the harbour's and the residential roofs inland.
@@ -216,6 +217,39 @@ function spread(lots: Lot[], count: number, rng: Rng): Lot[] {
     out.push(lots[a + rng.int(0, b - a - 1)]);
   }
   return out;
+}
+
+/** The Needle's lot: at least this big (m²) and no longer than this for its width. */
+const NEEDLE_AREA = 1500;
+const NEEDLE_ASPECT = 1.4;
+
+/** Length over width of a polygon's box along its longest edge. */
+function aspect(p: Polygon): number {
+  let ux = 1;
+  let uz = 0;
+  let longest = 0;
+  for (let i = 0; i < p.length; i++) {
+    const [x0, z0] = p[i];
+    const [x1, z1] = p[(i + 1) % p.length];
+    const l = Math.hypot(x1 - x0, z1 - z0);
+    if (l > longest) {
+      longest = l;
+      ux = (x1 - x0) / l;
+      uz = (z1 - z0) / l;
+    }
+  }
+  let s0 = Infinity, s1 = -Infinity, t0 = Infinity, t1 = -Infinity;
+  for (const [x, z] of p) {
+    const s = x * ux + z * uz;
+    const t = z * ux - x * uz;
+    s0 = Math.min(s0, s);
+    s1 = Math.max(s1, s);
+    t0 = Math.min(t0, t);
+    t1 = Math.max(t1, t);
+  }
+  const a = s1 - s0;
+  const b = t1 - t0;
+  return Math.max(a, b) / Math.max(1e-9, Math.min(a, b));
 }
 
 function reserve(l: Lot, kind: LandmarkKind, storeys: [number, number]): void {

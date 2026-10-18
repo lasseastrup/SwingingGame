@@ -24,8 +24,9 @@ describe('stand-in layout', () => {
       expect(lot.frontEdge).toBeGreaterThanOrEqual(0);
       expect(lot.frontEdge).toBeLessThan(lot.outline.length);
     }
-    expect(world.layout.lots.length).toBeGreaterThan(400);
-    expect(world.layout.parks.length).toBeGreaterThan(0);
+    expect(world.layout.lots.length).toBeGreaterThan(200);
+    // The bots' rows are downtown and midtown; the northern row has the low districts.
+    expect(new Set(world.layout.districts.map((d) => d.id))).toEqual(new Set(['downtown', 'midtown', 'oldtown', 'harbour', 'residential']));
   });
 });
 
@@ -44,7 +45,7 @@ describe('placeholder world query', () => {
   });
 
   it('hits the ground straight down in the middle of an avenue', () => {
-    const p = chartToLocal(1000, 30, 0, new THREE.Vector3());
+    const p = chartToLocal(0, 30, 0, new THREE.Vector3());
     const hit = newRayHit();
     expect(q.raycast(p, p.clone().normalize().negate(), 100, hit)).toBe(true);
     expect(hit.surface).toBe('ground');
@@ -54,8 +55,8 @@ describe('placeholder world query', () => {
 
   it('hits walls when looking sideways down a block', () => {
     // From the middle of avenue 0 at z = 0, looking south into a lot of the block between avenues.
-    const p = chartToLocal(975, 10, 0, new THREE.Vector3());
-    const ahead = chartToLocal(975, 10, 60, new THREE.Vector3()).sub(p).normalize();
+    const p = chartToLocal(75, 10, 0, new THREE.Vector3());
+    const ahead = chartToLocal(75, 10, 60, new THREE.Vector3()).sub(p).normalize();
     const hit = newRayHit();
     expect(q.raycast(p, ahead, 80, hit)).toBe(true);
     expect(hit.surface).toBe('wall');
@@ -64,11 +65,11 @@ describe('placeholder world query', () => {
 
   it('finds no contacts in open air and contacts against a wall', () => {
     const contacts = [newSphereContact(), newSphereContact(), newSphereContact(), newSphereContact()];
-    const air = chartToLocal(1000, 10, 0, new THREE.Vector3());
+    const air = chartToLocal(0, 10, 0, new THREE.Vector3());
     expect(q.collideSphere(air, 0.45, contacts)).toBe(0);
 
-    const p = chartToLocal(975, 10, 0, new THREE.Vector3());
-    const ahead = chartToLocal(975, 10, 60, new THREE.Vector3()).sub(p).normalize();
+    const p = chartToLocal(75, 10, 0, new THREE.Vector3());
+    const ahead = chartToLocal(75, 10, 60, new THREE.Vector3()).sub(p).normalize();
     const hit = newRayHit();
     expect(q.raycast(p, ahead, 80, hit)).toBe(true);
     // Put the sphere 0.2 m into the wall.

@@ -13,7 +13,8 @@ import { buildingForLot, lotFrame, planLot } from '../../src/world/buildings/lot
 import { buildCityData, unpackAnchors, type CityData } from '../../src/world/buildings/massing';
 import { hiddenByHorizon } from '../../src/world/buildings/lod';
 import { generateCityBuildingsSync } from '../../src/world/buildings/city';
-import { offsetPolygon, polygonInside } from '../../src/world/buildings/polygon';
+import { asQuad, dropShortEdges, offsetPolygon, polygonInside } from '../../src/world/buildings/polygon';
+import { generateCityLayout } from '../../src/world/layout/index';
 import { standInWithLandmarks } from '../../src/world/buildings/sandbox';
 
 const layout = standInWithLandmarks(1);
@@ -82,6 +83,42 @@ describe('buildingForLot', () => {
     }
   }, 60_000);
 
+  it('builds every lot of the real city, the Needle as a tower on a plaza', () => {
+    // The real lots have corners cut back a metre or so where they come near a junction's paving:
+    // the inset closes those up rather than leave a sliver of wall Storey refuses.
+    for (const seed of [1, 2]) {
+      for (const lot of generateCityLayout(seed).lots) {
+        if (lot.landmark === 'crane') continue;
+        const p = planLot(lot);
+        expect(p.building, `seed ${seed} lot ${lot.id} (${lot.district})`).not.toBeNull();
+        if (lot.landmark === 'needle') {
+          expect(asQuad(p.building!.footprint), 'the Needle’s footprint').not.toBeNull();
+          expect(p.landmark?.kind).toBe('spire');
+        }
+      }
+    }
+  }, 60_000);
+
+  it('closes up short edges by dropping a convex corner, staying inside', () => {
+    // A 40 × 30 rectangle with one corner cut 1.2 m across, inset as a building is.
+    const lot: XZ[] = [
+      { x: 0, z: 0 },
+      { x: 40, z: 0 },
+      { x: 40, z: 29.15 },
+      { x: 39.15, z: 30 },
+      { x: 0, z: 30 },
+    ];
+    const inset = offsetPolygon(lot, -1.45)!;
+    expect(inset).toHaveLength(5);
+    const closed = dropShortEdges(inset, 1);
+    expect(closed).toHaveLength(4);
+    expect(asQuad(closed)).not.toBeNull();
+    expect(polygonInside(closed, inset)).toBe(true);
+    // Nothing shorter than the limit: unchanged; and never fewer than three corners.
+    expect(dropShortEdges(lot, 0.5)).toEqual(lot);
+    expect(dropShortEdges(lot, 100)).toHaveLength(3);
+  });
+
   it('builds non-rectangular lots on their whole outline', () => {
     for (const lot of oddLots()) {
       const b = buildingForLot(lot);
@@ -115,9 +152,9 @@ describe('buildingForLot', () => {
 
 describe('city massing, colliders and anchors', () => {
   // A few blocks round one crossing in every district, landmarks included.
-  const near = (l: Lot, x: number) => Math.abs(l.outline[0][0] - x) < 120 && Math.abs(l.outline[0][1]) < 150;
-  const xs = [367, 1100, 1833, 3300, 4030, 2950];
-  const lots = layout.lots.filter((l) => xs.some((x) => near(l, x)) || l.landmark);
+  const near = (l: Lot, [x, z]: [number, number]) => Math.abs(l.outline[0][0] - x) < 120 && Math.abs(l.outline[0][1] - z) < 150;
+  const spots: [number, number][] = [[0, 0], [450, 75], [-200, -375], [100, -375], [-500, -375], [450, -375]];
+  const lots = layout.lots.filter((l) => spots.some((p) => near(l, p)) || l.landmark);
   const { data } = buildCityData({ lots });
   const anchors = unpackAnchors(data.anchors);
 
@@ -273,7 +310,8 @@ describe('LOD', () => {
   });
 
   it('streams shells nearest first and hides the massing of buildings that show one', () => {
-    const lots = layout.lots.filter((l) => Math.abs(l.outline[0][0] - 1833) < 120 && Math.abs(l.outline[0][1]) < 150);
+    // Old-town blocks along the stand-in's northern avenue.
+    const lots = layout.lots.filter((l) => l.district === 'oldtown' && Math.abs(l.outline[0][0] + 200) < 120);
     const city = generateCityBuildingsSync({ lots }, { lod: { shellPx: 5, inlineBudgetMs: 1000 } });
     const camera = new THREE.PerspectiveCamera(60, 844 / 390, 0.5, 5000);
     const r0 = city.records[0];
