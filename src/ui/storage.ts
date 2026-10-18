@@ -8,7 +8,7 @@
  *
  * Pure apart from the store it is given: tested in Node with a fake store (tests/ui/).
  */
-import type { AssistLevel, Medal, Progress, QualityLevel, Settings, TimeOfDay } from '../contracts/game';
+import type { AssistLevel, ControlScheme, Medal, Progress, QualityLevel, Settings, TimeOfDay } from '../contracts/game';
 import { DEFAULT_SETTINGS } from '../contracts/game';
 
 /** The part of the Web Storage API used here, so tests and other stores can stand in. */
@@ -64,6 +64,7 @@ export function browserStore(): KeyValueStore | null {
 const ASSIST: readonly AssistLevel[] = ['relaxed', 'standard', 'pro'];
 const QUALITY: readonly QualityLevel[] = ['auto', 'low', 'medium', 'high'];
 const TIME_OF_DAY: readonly TimeOfDay[] = ['morning', 'day', 'golden', 'night'];
+const CONTROLS: readonly ControlScheme[] = ['stick', 'hands'];
 
 export function defaultSettings(): Settings {
   return { ...DEFAULT_SETTINGS };
@@ -82,6 +83,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   s.reduceMotion = bool(raw.reduceMotion, s.reduceMotion);
   s.timeOfDay = oneOf(raw.timeOfDay, TIME_OF_DAY, s.timeOfDay);
   s.tutorialDone = bool(raw.tutorialDone, s.tutorialDone);
+  s.controls = oneOf(raw.controls, CONTROLS, s.controls);
   return s;
 }
 

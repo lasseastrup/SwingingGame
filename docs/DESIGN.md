@@ -20,9 +20,9 @@ sub-agent workstreams and the order they run in.
 3. **A whole world in your pocket.** The planet is small enough to swing round in about two and a
    half minutes. The horizon curves away, streets disappear over it, and from high up you see the
    whole globe.
-4. **Built for a phone held sideways.** Two big touch zones, no virtual stick, no camera control,
-   each hand's indicator showing whether it has an anchor before you commit, 60 fps where the
-   device can do it.
+4. **Built for a phone held sideways.** Two big touch zones, no virtual stick (Free Swing is
+   trying one: §2.4), no camera control, each hand's indicator showing whether it has an anchor
+   before you commit, 60 fps where the device can do it.
 
 ---
 
@@ -75,6 +75,27 @@ For development and for the automated harnesses: **← / A** is the left hand, *
 the mouse acts as one finger (click the left or right half), **P / Esc** pauses. Touch, mouse and
 keyboard all feed one `InputState`, so the simulation cannot tell them apart, and neither can the
 bots that drive it.
+
+### 2.4 The stick and the action button (Free Swing)
+
+An experiment the owner asked for: a virtual joystick and one button say what the player wants
+and where they want to go, and they move the hero on the ground as well. It is Free Swing's
+(Settings → Controls: Stick, the default, or Two hands; `?controls=` overrides it). Challenges keep
+two hands: their courses, medal times and tutorial are made for them.
+
+| Input | What happens |
+| --- | --- |
+| **Stick** (a thumb anywhere in the left half: it appears under the thumb, and follows it past its edge) | Where to go, as the camera sees it: up is where the camera looks, right its right. On the ground the hero turns to it and runs, as fast as it is pushed, and stops when it is let go. In the air it steers. |
+| **Action button** (the right half) | On the ground: a tap jumps, a hold jumps and swings. In the air: a hold swings, a tap zips. On a wall it jumps off; from a perch it leaps. |
+
+- **The line goes where the stick says.** Pushed to one side, the line goes to that side's hand;
+  pushed ahead or left centred, the hands take turns, as a swing down a street does.
+- **Swinging, the stick steers.** Along the way (within 12°) or centred, the swing follows the
+  street (§3.3). Pushed further, the swing turns toward the stick, harder the further off it is;
+  pushed well to one side (40° or more), it takes the next street that way round its corner when
+  one is within reach, as a held turn does (§3.3), and turns straight toward the stick when none
+  is. The release window and the boost are the hands'.
+- On a keyboard: **WASD** or the **arrows** are the stick, **Space** (or Enter, or J) the button.
 
 ---
 

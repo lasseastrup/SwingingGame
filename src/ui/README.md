@@ -60,6 +60,7 @@ memory), `challenges`, `seed`, `defaultSeed`, `insets` (simulated safe areas; de
 | `screen`, `back()` | the top screen; go back one page (also Escape) |
 | `update(dt, snapshot, info?)`, `onEvent(e)` | per frame and per game event: HUD and tutorial together |
 | `hud.update(snapshot, info?)`, `hud.onEvent(e)`, `hud.press(hand)`, `hud.visible` | the HUD on its own; `press` flashes a hand straight from raw input |
+| `hud.setControls(scheme)`, `hud.setStick(view, held)` | two hand indicators (`'hands'`) or the stick and the action button (`'stick'`, DESIGN §2.4); per frame in the stick scheme, the input's `StickView` and whether the button is held |
 | `menu.setContinue(on)`, `menu.setSeed(seed)` | Play ↔ Continue; the planet chip |
 | `pause.open({ restart?, subtitle?, stats? })` | Restart defaults to on when the HUD last showed a challenge; Free Swing's tallies default to the HUD's last ones |
 | `results.finish(id, time)` | records the run in progress (saved), works out medal, best and Next, shows the results; returns the `ResultsData` (null for an unknown id) |
@@ -94,6 +95,10 @@ reads `speed`, `flow`, `flowLevel`, the ropes, the targets and `slingshotCooldow
 `slingshotFired`, `flowLevel`, `collect`, `ringPassed` and `ringMissed` ("Missed" fades in under the
 ring count, the arrow's badge swells once; no flash).
 
+In the stick scheme the hand indicators give way to the stick (its base where the thumb landed,
+the knob at the thumb) and the action button, which lights when either hand has an anchor and
+fills while a line is attached.
+
 The objective arrow (`arrow.ts`, pure and tested) sits where a ray from the middle of the screen toward
 the objective meets a track inside the safe area: below the top row, cut back round the meter and the
 hand indicators. Behind the camera only the objective's bearing counts: straight behind is the bottom
@@ -121,7 +126,8 @@ the DESIGN §12.5 script against the contracts only; workstream H may replace it
 
 ## Persistence
 
-`localStorage` keys `pocketswing.settings` (`{ version: 1, settings }`) and
+`localStorage` keys `pocketswing.settings` (`{ version: 1, settings }`; `controls` picks the
+scheme Free Swing uses, Stick by default) and
 `pocketswing.progress` (`Progress`, `version: 1`). Reads go field by field with defaults for
 anything missing or invalid; unparsable data is kept aside under `<key>.corrupt`; every read and
 write is caught, so blocked or full storage leaves the game running from memory (the settings page

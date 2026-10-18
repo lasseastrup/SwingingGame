@@ -7,7 +7,7 @@
  */
 import type * as THREE from 'three';
 import type { CityLayout } from '../contracts/city';
-import type { GameEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
+import type { ControlScheme, GameEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
 import type { AudioListenerState } from '../contracts/systems';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import type { GameQuality } from '../render/quality';
@@ -120,4 +120,6 @@ export interface SimRuntime {
   /** Put the hero somewhere else at rest (planet-local metres), camera snapped: harness and tools. */
   teleport(position: Vec3, heading: Vec3): void;
   applySettings(s: Settings): void;
+  /** Two hands, or the stick and the action button (DESIGN §2.4). */
+  setControls(c: ControlScheme): void;
 }

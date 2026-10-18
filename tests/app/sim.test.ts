@@ -153,3 +153,80 @@ describe('the simulation behind the shell', () => {
     expect(d).toBeLessThan(12);
   });
 });
+
+describe('the stick behind the shell (DESIGN §2.4)', () => {
+  /** The camera's forward and right along the ground at the hero, as the adapter reads them. */
+  function cameraAxes(a: SimAdapter): { fwd: number[]; right: number[] } {
+    const p = a.rig.pose;
+    const up = a.current.up;
+    const f = [p.target.x - p.position.x, p.target.y - p.position.y, p.target.z - p.position.z];
+    const fu = f[0] * up.x + f[1] * up.y + f[2] * up.z;
+    const g = [f[0] - up.x * fu, f[1] - up.y * fu, f[2] - up.z * fu];
+    const l = Math.hypot(g[0], g[1], g[2]);
+    const fwd = g.map((c) => c / l);
+    // Right = forward × up.
+    const right = [fwd[1] * up.z - fwd[2] * up.y, fwd[2] * up.x - fwd[0] * up.z, fwd[0] * up.y - fwd[1] * up.x];
+    return { fwd, right };
+  }
+
+  /** On the ground, settled: the direction the simulation is given for the stick at (x, y), and the camera's axes then. */
+  function steerFor(x: number, y: number): { steer: number[]; axes: { fwd: number[]; right: number[] }; a: SimAdapter; wall: { ms: number } } {
+    const a = adapter();
+    a.setControls('stick');
+    const wall = { ms: 0 };
+    play(a, 1, [], wall);
+    const axes = cameraAxes(a);
+    wall.ms += 1000 / 60;
+    const f = newInputFrame();
+    f.stick.x = x;
+    f.stick.y = y;
+    a.advance(f, 1 / 60, wall.ms);
+    const d = (a.sim.player as unknown as { stickDir: { x: number; y: number; z: number } }).stickDir;
+    return { steer: [d.x, d.y, d.z], axes, a, wall };
+  }
+
+  const dot = (u: number[], w: number[]) => u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
+
+  it('turns the stick by the camera: up is where it looks along the ground, right its right', () => {
+    const up = steerFor(0, 1);
+    expect(dot(up.steer, up.axes.fwd)).toBeGreaterThan(0.999);
+    const right = steerFor(1, 0);
+    expect(dot(right.steer, right.axes.right)).toBeGreaterThan(0.999);
+    const diag = steerFor(-0.5, 0.5);
+    expect(dot(diag.steer, diag.axes.right)).toBeCloseTo(-Math.SQRT1_2, 3);
+    // Held up, the hero runs that way.
+    const { a, wall } = up;
+    for (let i = 0; i < 30; i++) {
+      wall.ms += 1000 / 60;
+      const f = newInputFrame();
+      f.stick.y = 1;
+      a.advance(f, 1 / 60, wall.ms);
+    }
+    const v = a.current.velocity;
+    const speed = Math.hypot(v.x, v.y, v.z);
+    expect(dot([v.x / speed, v.y / speed, v.z / speed], up.axes.fwd)).toBeGreaterThan(0.98);
+  });
+
+  it('jumps on a tap of the action button, through the frame timing like a hand', () => {
+    const a = adapter();
+    a.setControls('stick');
+    const wall = { ms: 0 };
+    const events: GameEvent[] = [];
+    play(a, 1, events, wall);
+    wall.ms += 1000 / 60;
+    const f = newInputFrame();
+    f.actions = [{ kind: 'press', time: wall.ms - 5 }];
+    f.action.down = true;
+    a.advance(f, 1 / 60, wall.ms);
+    events.push(...a.events);
+    wall.ms += 1000 / 60;
+    const g = newInputFrame();
+    g.actions = [{ kind: 'release', time: wall.ms - 5 }];
+    a.advance(g, 1 / 60, wall.ms);
+    events.push(...a.events);
+    play(a, 0.2, events, wall);
+    expect(events.some((e) => e.type === 'leap')).toBe(true);
+    expect(events.some((e) => e.type === 'lineFired')).toBe(false);
+    expect(a.current.supported).toBe(false);
+  });
+});

@@ -8,7 +8,7 @@
  * its value changed. Flashes use the Web Animations API, so retriggering one forces no reflow.
  * Everything but the pause button lets presses through to the hands.
  */
-import type { GameEvent, Hand, PlayerSnapshot, RopeSnapshot, TargetSnapshot } from '../contracts/game';
+import type { ControlScheme, GameEvent, Hand, PlayerSnapshot, RopeSnapshot, TargetSnapshot } from '../contracts/game';
 import { arrowZones, newArrowPlacement, placeArrow, type ArrowZones } from './arrow';
 import { blocking, h, text } from './dom';
 import { centiseconds, formatCount, formatDistance, formatTime, kmh } from './format';
@@ -117,6 +117,88 @@ class HandView {
   }
 }
 
+/** The stick as the input layer reports it (`InputController.stickView`): CSS px from the screen's top left. */
+export interface HudStick {
+  active: boolean;
+  baseX: number;
+  baseY: number;
+  dx: number;
+  dy: number;
+}
+
+/**
+ * The stick scheme's controls on screen (DESIGN §2.4): the stick, resting bottom left and under the
+ * thumb while it is held, its knob where the thumb is; and the action button bottom right, lit while
+ * an anchor is in reach, filled while a line is on, pressed while held.
+ */
+class StickControls {
+  readonly stick: HTMLElement;
+  readonly action: HTMLElement;
+  private readonly knob: HTMLElement;
+  private last = { active: false, bx: NaN, by: NaN, dx: NaN, dy: NaN, held: false, anchor: false, line: false };
+
+  constructor() {
+    this.knob = h('div', { class: 'ps-stick__knob' });
+    this.stick = h('div', { class: 'ps-stick', 'aria-hidden': 'true' }, h('div', { class: 'ps-stick__base' }), this.knob);
+    this.action = h(
+      'div',
+      { class: 'ps-action', 'aria-hidden': 'true' },
+      h('div', { class: 'ps-action__glow' }),
+      h('div', { class: 'ps-action__shape' }, h('div', { class: 'ps-action__fill' })),
+      h('div', { class: 'ps-action__glyph' }, icon('swing')),
+    );
+  }
+
+  setStick(v: HudStick, held: boolean): void {
+    const L = this.last;
+    if (v.active !== L.active) {
+      L.active = v.active;
+      this.stick.classList.toggle('is-active', v.active);
+      if (!v.active) {
+        L.bx = L.by = NaN;
+        this.stick.style.transform = '';
+      }
+    }
+    if (v.active && (v.baseX !== L.bx || v.baseY !== L.by)) {
+      L.bx = v.baseX;
+      L.by = v.baseY;
+      this.stick.style.transform = `translate(${v.baseX.toFixed(1)}px, ${v.baseY.toFixed(1)}px)`;
+    }
+    const dx = Math.round(v.dx);
+    const dy = Math.round(v.dy);
+    if (dx !== L.dx || dy !== L.dy) {
+      L.dx = dx;
+      L.dy = dy;
+      this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    }
+    if (held !== L.held) {
+      L.held = held;
+      this.action.classList.toggle('is-held', held);
+    }
+  }
+
+  update(s: PlayerSnapshot): void {
+    const L = this.last;
+    const anchor = s.targetLeft.valid || s.targetRight.valid;
+    const line = (s.left.active && s.left.phase === 'attached') || (s.right.active && s.right.phase === 'attached');
+    if (anchor !== L.anchor) {
+      L.anchor = anchor;
+      this.action.classList.toggle('is-anchor', anchor);
+    }
+    if (line !== L.line) {
+      L.line = line;
+      this.action.classList.toggle('is-line', line);
+    }
+  }
+
+  invalidate(): void {
+    const L = this.last;
+    L.dx = L.dy = NaN;
+    L.anchor = !L.anchor;
+    L.line = !L.line;
+  }
+}
+
 function animate(el: Element, frames: Keyframe[], opts: KeyframeAnimationOptions): Animation | null {
   return typeof el.animate === 'function' ? el.animate(frames, opts) : null;
 }
@@ -156,6 +238,8 @@ export class Hud {
   /** "Missed" under the ring count: a ring flown past (ringMissed). */
   private readonly missed: HTMLElement;
   private readonly hands: Record<Hand, HandView>;
+  private readonly stick = new StickControls();
+  private controls: ControlScheme = 'hands';
   private readonly arrow: HTMLElement;
   private readonly arrowDir: HTMLElement;
   private readonly arrowHead: HTMLElement;
@@ -260,8 +344,24 @@ export class Hud {
       ),
       this.hands.left.el,
       this.hands.right.el,
+      this.stick.stick,
+      this.stick.action,
       this.arrow,
     );
+    this.el.dataset.controls = this.controls;
+  }
+
+  /** Two hands' indicators, or the stick and the action button (DESIGN §2.4). */
+  setControls(c: ControlScheme): void {
+    if (c === this.controls) return;
+    this.controls = c;
+    this.el.dataset.controls = c;
+    this.stick.invalidate();
+  }
+
+  /** The stick scheme, every frame: where the stick is and whether the action button is held. */
+  setStick(v: HudStick, actionHeld: boolean): void {
+    if (this.visible && this.controls === 'stick') this.stick.setStick(v, actionHeld);
   }
 
   get isVisible(): boolean {
@@ -314,8 +414,11 @@ export class Hud {
       this.flowLevel.data = String(s.flowLevel);
     }
 
-    this.hands.left.update(s.left, s.targetLeft, s.slingshotCooldown, info.slingshotCooldown);
-    this.hands.right.update(s.right, s.targetRight, s.slingshotCooldown, info.slingshotCooldown);
+    if (this.controls === 'stick') this.stick.update(s);
+    else {
+      this.hands.left.update(s.left, s.targetLeft, s.slingshotCooldown, info.slingshotCooldown);
+      this.hands.right.update(s.right, s.targetRight, s.slingshotCooldown, info.slingshotCooldown);
+    }
 
     if (info.mode !== L.mode) {
       L.mode = info.mode;
@@ -438,6 +541,7 @@ export class Hud {
     this.arrowState.dist = -1;
     this.hands.left.invalidate();
     this.hands.right.invalidate();
+    this.stick.invalidate();
   }
 
   private pop(el: Element, scale: number): void {

@@ -94,8 +94,10 @@ try {
 
   const cdp = touchMode ? await context.newCDPSession(page) : null;
   const active = new Map();
-  const touchSend = (type) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...active.values()].map(({ x, y, id }) => ({ x, y, id })) });
+  // One finger per event, the one that changed (as Puppeteer's touch handles do): sent with every
+  // finger on the glass, a touchEnd lifted them all, and a finger left out of a touchMove was not
+  // lifted at all.
+  const touchSend = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x: p.x, y: p.y, id: p.id }] });
   const h = {
     page,
     wait: (ms) => page.waitForTimeout(ms),
@@ -109,16 +111,20 @@ try {
     sandbox: (fn, ...a) => page.evaluate(([f, a2]) => window.__sandbox[f](...a2), [fn, a]),
     touch: {
       down: async (id, x, y) => {
-        active.set(id, { id, x, y });
-        await touchSend('touchStart');
+        const p = { id, x, y };
+        active.set(id, p);
+        await touchSend('touchStart', p);
       },
       move: async (id, x, y) => {
-        active.set(id, { id, x, y });
-        await touchSend('touchMove');
+        const p = { id, x, y };
+        active.set(id, p);
+        await touchSend('touchMove', p);
       },
       up: async (id) => {
+        const p = active.get(id);
+        if (!p) return;
         active.delete(id);
-        await touchSend('touchEnd');
+        await touchSend('touchEnd', p);
       },
       tap: async (x, y, ms = 60) => {
         const id = 900 + active.size;

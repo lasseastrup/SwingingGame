@@ -13,10 +13,13 @@
  * the releases of a thumb lifted during the pause or of the hands the input layer lets go when the
  * app goes to the background. So each frame, a hand the simulation still holds whose finger was up
  * when the frame began is let go first: otherwise its line stays on after a resume, and the next
- * press on that side is ignored.
+ * press on that side is ignored. The stick scheme's action button is treated the same way.
+ *
+ * **The stick turns with the camera** (DESIGN §2.4): up on the stick is where the camera looks,
+ * along the ground at the hero, right is its right. The simulation gets that direction each frame.
  */
 import * as THREE from 'three';
-import type { GameEvent, Hand, InputEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
+import type { ActionEvent, ControlScheme, GameEvent, Hand, InputEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
 import { newInputFrame } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import { CameraRig, Simulation } from '../sim/index';
@@ -32,6 +35,13 @@ export class SimAdapter implements SimRuntime {
   private lastEventMs = 0;
   private readonly mapped: InputFrame = newInputFrame();
   private readonly pool: InputEvent[] = [];
+  private readonly actionPool: ActionEvent[] = [];
+  private controls: ControlScheme = 'hands';
+  // Scratch for the stick's direction: the camera's forward and right along the ground, and the result.
+  private readonly fwd = new THREE.Vector3();
+  private readonly right = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
+  private readonly steer = new THREE.Vector3();
 
   constructor(
     query: WorldQuery,
@@ -72,14 +82,25 @@ export class SimAdapter implements SimRuntime {
     m.right.down = input.right.down;
     m.pause = input.pause;
     m.events.length = 0;
-    for (let h = 0; h < HANDS.length; h++) {
-      const hand = HANDS[h];
-      if (this.sim.player.handDown(hand) && !downBefore(hand, input)) this.push(hand, 'release', Math.max(start, this.lastEventMs));
-    }
-    for (let i = 0; i < input.events.length; i++) {
-      const e = input.events[i];
-      const t = this.clockMs - Math.max(0, nowMs - e.time);
-      this.push(e.hand, e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastEventMs)));
+    m.actions.length = 0;
+    if (this.controls === 'stick') {
+      if (this.sim.player.actionDown() && !actionDownBefore(input)) this.pushAction('release', Math.max(start, this.lastEventMs));
+      for (let i = 0; i < input.actions.length; i++) {
+        const e = input.actions[i];
+        const t = this.clockMs - Math.max(0, nowMs - e.time);
+        this.pushAction(e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastEventMs)));
+      }
+      this.steerFrom(input.stick.x, input.stick.y);
+    } else {
+      for (let h = 0; h < HANDS.length; h++) {
+        const hand = HANDS[h];
+        if (this.sim.player.handDown(hand) && !downBefore(hand, input)) this.push(hand, 'release', Math.max(start, this.lastEventMs));
+      }
+      for (let i = 0; i < input.events.length; i++) {
+        const e = input.events[i];
+        const t = this.clockMs - Math.max(0, nowMs - e.time);
+        this.push(e.hand, e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastEventMs)));
+      }
     }
     this.sim.update(m, this.clockMs);
     this.rig.update(dt, this.sim.previous, this.sim.snapshot, this.sim.alpha, this.sim.events);
@@ -95,6 +116,45 @@ export class SimAdapter implements SimRuntime {
     out.time = t;
     this.lastEventMs = t;
     m.events.push(out);
+  }
+
+  /** Queue one press or release of the action button, at game-clock time `t` (ms). */
+  private pushAction(kind: ActionEvent['kind'], t: number): void {
+    const m = this.mapped;
+    const i = m.actions.length;
+    const out = this.actionPool[i] ?? (this.actionPool[i] = { kind: 'press', time: 0 });
+    out.kind = kind;
+    out.time = t;
+    this.lastEventMs = t;
+    m.actions.push(out);
+  }
+
+  /**
+   * The stick (x right, y up the screen) as a direction for the simulation: the camera's forward
+   * along the ground at the hero for up, its right for right.
+   */
+  private steerFrom(x: number, y: number): void {
+    const amount = Math.min(1, Math.hypot(x, y));
+    if (amount <= 0) {
+      this.sim.setStick(null, 0);
+      return;
+    }
+    const pose = this.rig.pose;
+    const up = this.up.set(this.sim.snapshot.up.x, this.sim.snapshot.up.y, this.sim.snapshot.up.z);
+    const fwd = this.fwd.set(pose.target.x - pose.position.x, pose.target.y - pose.position.y, pose.target.z - pose.position.z);
+    fwd.addScaledVector(up, -fwd.dot(up));
+    if (fwd.lengthSq() < 1e-8) fwd.set(this.sim.snapshot.heading.x, this.sim.snapshot.heading.y, this.sim.snapshot.heading.z);
+    fwd.normalize();
+    // Right = forward × up (left would be up × forward, as the simulation has it).
+    const right = this.right.crossVectors(fwd, up).normalize();
+    const steer = this.steer.copy(right).multiplyScalar(x).addScaledVector(fwd, y).normalize();
+    this.sim.setStick(steer, amount);
+  }
+
+  /** Two hands, or the stick and the action button (the shell picks: Free Swing's setting, or hands). */
+  setControls(c: ControlScheme): void {
+    this.controls = c;
+    this.sim.setControls(c);
   }
 
   idle(dt: number): void {
@@ -124,6 +184,11 @@ export class SimAdapter implements SimRuntime {
     this.sim.applySettings(s);
     this.rig.applySettings(s);
   }
+}
+
+/** Whether the action button was held when this frame began: its first event says, else its state now. */
+function actionDownBefore(input: InputFrame): boolean {
+  return input.actions.length > 0 ? input.actions[0].kind === 'release' : input.action.down;
 }
 
 /** Whether `hand`'s finger was down when this frame began: its first event says, else its state now. */

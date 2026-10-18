@@ -29,6 +29,25 @@ export interface HandState {
   since: number;
 }
 
+/**
+ * Which controls play uses (DESIGN §2.4): two hands, or a stick and one action button. The stick is
+ * Free Swing's only; challenges always use two hands.
+ */
+export type ControlScheme = 'hands' | 'stick';
+
+/** The stick's deflection as the player sees it: x to the right, y up the screen (away from the camera); length 0..1. */
+export interface StickState {
+  x: number;
+  y: number;
+}
+
+/** A press or release of the action button (the stick scheme), stamped like a hand's. */
+export interface ActionEvent {
+  kind: 'press' | 'release';
+  /** Milliseconds, `performance.now()` clock. */
+  time: number;
+}
+
 /** What the input layer hands the game each frame. */
 export interface InputFrame {
   left: HandState;
@@ -37,10 +56,23 @@ export interface InputFrame {
   events: InputEvent[];
   /** A pause was asked for since the previous frame (P, Esc, or the app going to the background). */
   pause: boolean;
+  /** The stick scheme: the stick (zero when centred, and always in the hands scheme). */
+  stick: StickState;
+  /** The stick scheme: the action button, and its presses and releases since the previous frame. */
+  action: HandState;
+  actions: ActionEvent[];
 }
 
 export function newInputFrame(): InputFrame {
-  return { left: { down: false, since: 0 }, right: { down: false, since: 0 }, events: [], pause: false };
+  return {
+    left: { down: false, since: 0 },
+    right: { down: false, since: 0 },
+    events: [],
+    pause: false,
+    stick: { x: 0, y: 0 },
+    action: { down: false, since: 0 },
+    actions: [],
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -292,6 +324,8 @@ export interface Settings {
   timeOfDay: TimeOfDay;
   /** The first-run tutorial has been completed or skipped. */
   tutorialDone: boolean;
+  /** Free Swing's controls (challenges always use two hands). */
+  controls: ControlScheme;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -304,6 +338,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   reduceMotion: false,
   timeOfDay: 'golden',
   tutorialDone: false,
+  controls: 'stick',
 });
 
 /** Everything saved on the device besides settings. */
