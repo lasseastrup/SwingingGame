@@ -14,6 +14,7 @@ import { DEFAULT_SETTINGS } from '../contracts/game';
 import type { AudioListenerState, AudioScene, AudioSystem } from '../contracts/systems';
 import { Rng } from '../core/rng';
 import { AmbienceLayers } from './ambience';
+import { CarLayers } from './car';
 import type { MusicStyle } from './composer';
 import { MAX_CUES, cuesForEvent, newCue, type Cue } from './eventmap';
 import { buildMixGraph, type MixGraph } from './graph';
@@ -67,6 +68,8 @@ export interface AudioInfo {
   layers: Record<string, number>;
   voices: number;
   fallCutoff: number;
+  /** The car: revs 0–1 (1.15 boosting), the engine's firing frequency (Hz), its gain, the slide. */
+  engine: { rpm: number; hz: number; gain: number; slide: number };
   bank: BankStats;
 }
 
@@ -119,6 +122,7 @@ class AudioSystemImpl implements GameAudio {
   private world: SfxPlayer | null = null;
   private ui: SfxPlayer | null = null;
   private amb: AmbienceLayers | null = null;
+  private car: CarLayers | null = null;
   private fall: SmoothParam | null = null;
   private readonly intensity = new Intensity();
   private scene: AudioScene = 'menu';
@@ -149,6 +153,8 @@ class AudioSystemImpl implements GameAudio {
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly cues: Cue[] = Array.from({ length: MAX_CUES }, newCue);
   private readonly lastVariant = new Int8Array(SFX_IDS.length).fill(-1);
+  /** When each sound last played (audio clock), for the ones with a minimum gap. */
+  private readonly lastPlayed = new Float64Array(SFX_IDS.length).fill(-Infinity);
   private readonly rng: Rng;
   private lastChime = -1;
   private readonly tmp = { buffer: null as AudioBuffer | null, rate: 1 };
@@ -164,7 +170,11 @@ class AudioSystemImpl implements GameAudio {
     this.autoUnlock = o.autoUnlock ?? true;
     this.rng = new Rng(this.seed ^ 0xe77ec7);
     this.bank = o.bank ?? new SoundBank({ sampleRate: o.sampleRate, seed: this.seed, offline: o.offlineClass });
-    if (!o.bank) this.bank.onBatch = () => this.amb?.attach();
+    if (!o.bank)
+      this.bank.onBatch = () => {
+        this.amb?.attach();
+        this.car?.attach();
+      };
     this.ready = this.bank.ready;
     this.offline = !!o.offlineContext;
     this.timeSource = o.timeSource ?? null;
@@ -274,6 +284,12 @@ class AudioSystemImpl implements GameAudio {
       l.diving = s.diving;
       l.wallProximity = s.wallProximity;
       l.daylight = s.daylight;
+      l.surroundings = s.surroundings;
+      l.grounded = s.grounded;
+      l.throttle = s.throttle;
+      l.drift = s.drift;
+      l.driftLevel = s.driftLevel;
+      l.boost = s.boost;
       const step = dt > 0 ? (dt < 0.25 ? dt : 0.25) : 0;
       this.clock += step;
       this.lastUpdateWall = wallClock();
@@ -288,6 +304,7 @@ class AudioSystemImpl implements GameAudio {
       this.fallCut = Math.exp(Math.log(this.fallCut) + (Math.log(target) - Math.log(this.fallCut)) * k);
       this.fall?.set(this.fallCut, now, this.clock);
       this.amb?.update(step, l, now, this.clock, this.ambienceLevel());
+      this.car?.update(step, l, now, this.clock, this.carLevel());
     } catch (e) {
       this.warn(e);
     }
@@ -338,6 +355,12 @@ class AudioSystemImpl implements GameAudio {
       layers,
       voices: (this.world?.active(now) ?? 0) + (this.ui?.active(now) ?? 0),
       fallCutoff: Math.round(this.fallCut),
+      engine: {
+        rpm: round(this.car?.model.rpm ?? 0, 3),
+        hz: round(this.car?.model.engineHz ?? 0, 1),
+        gain: round(this.car?.model.engineGain ?? 0, 4),
+        slide: round(this.car?.model.slide ?? 0, 3),
+      },
       bank: this.bank.stats,
     };
   }
@@ -397,6 +420,8 @@ class AudioSystemImpl implements GameAudio {
     this.world = new SfxPlayer(ctx, g.world, g.worldSend, 28, 20);
     this.ui = new SfxPlayer(ctx, g.ui, null, 6, 4);
     this.amb = new AmbienceLayers(ctx, g.ambience, this.bank, this.seed);
+    // The car is on the effects bus (dry, close): the effects volume and pause apply to it.
+    this.car = new CarLayers(ctx, g.world, this.bank, this.seed);
     this.fall = new SmoothParam(g.musicFall.frequency, 0.03, 0.03, 0.03, 5);
     this.applyScene(this.scene, true);
     // Keeps the music scheduled when the game loop stops calling update() (a stall, a menu that
@@ -436,6 +461,14 @@ class AudioSystemImpl implements GameAudio {
   private ambienceLevel(): number {
     const s = this.scene === 'pause' ? this.beforePause : this.scene;
     return s === 'play' || s === 'challenge' ? 1 : s === 'results' ? 0.5 : 0;
+  }
+
+  /**
+   * The car's layers play only while the car is driven: in the menu, on the results and in pause
+   * (where the world holds still) an engine left running would only drone.
+   */
+  private carLevel(): number {
+    return this.scene === 'play' || this.scene === 'challenge' ? 1 : 0;
   }
 
   /** Start the music if it has not started, update its layers, schedule what is due. */
@@ -511,6 +544,11 @@ class AudioSystemImpl implements GameAudio {
     const bufs = this.bank.sfx.get(id);
     if (!bufs || bufs.length === 0) return;
     const idx = SOUND_INDEX[id];
+    const mix = SFX_MIX[id];
+    if (mix.minGap > 0) {
+      if (now - this.lastPlayed[idx] < mix.minGap) return;
+      this.lastPlayed[idx] = now;
+    }
     const n = bufs.length;
     // A different variation from last time.
     let v = 0;
@@ -520,7 +558,6 @@ class AudioSystemImpl implements GameAudio {
       if (v >= n) v = 0;
     }
     this.lastVariant[idx] = v;
-    const mix = SFX_MIX[id];
     const r = rate * (1 + (this.rng.next() * 2 - 1) * mix.jitter);
     const player = mix.group === 'ui' ? this.ui : this.world;
     player?.play(idx, bufs[v], now, now + delay, dbToGain(mix.gainDb + gainDb), pan, r, mix.verb, mix.priority, mix.maxVoices);
@@ -573,6 +610,11 @@ class AudioSystemImpl implements GameAudio {
 }
 
 function noop(): void {}
+
+function round(x: number, digits: number): number {
+  const f = Math.pow(10, digits);
+  return Math.round(x * f) / f;
+}
 
 function wallClock(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();

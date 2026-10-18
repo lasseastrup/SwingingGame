@@ -28,15 +28,16 @@ export class SmoothParam {
 
   /**
    * Glide toward `value` from audio time `now`. `clock` is the caller's own clock (it advances
-   * with every update even where the audio clock does not).
+   * with every update even where the audio clock does not). Returns whether a new target was set.
    */
-  set(value: number, now: number, clock: number, force = false): void {
+  set(value: number, now: number, clock: number, force = false): boolean {
     const changed = !(Math.abs(value - this.last) <= this.absEps + this.relEps * Math.abs(this.last));
-    if (!changed) return;
-    if (!force && clock - this.lastClock < this.minInterval) return;
+    if (!changed) return false;
+    if (!force && clock - this.lastClock < this.minInterval) return false;
     this.param.setTargetAtTime(value, now, this.tc);
     this.last = value;
     this.lastClock = clock;
+    return true;
   }
 
   /** Jump straight to `value` (setting up, or after a restart). */
