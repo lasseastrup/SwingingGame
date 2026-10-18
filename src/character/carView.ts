@@ -14,7 +14,7 @@ import type { CharacterView } from '../contracts/systems';
 import type { GameEvent, Hand, PlayerSnapshot } from '../contracts/game';
 import type { HeroPoints } from '../fx/points';
 import { type ArmOptions, CarArms } from './arms';
-import { CAR, type CarMeshes, FACE, buildCarMeshes } from './carModel';
+import { CAR, type CarMeshes, FACE, LIGHTS, buildCarMeshes } from './carModel';
 import { CarPose, type CarPoseOptions } from './carPose';
 import { FrameState, isTeleport } from './frame';
 
@@ -89,7 +89,7 @@ export class CarView implements CharacterView, HeroPoints {
     this.arms.onEvent(e);
   }
 
-  /** The eyes become lit headlights as night falls (0 by day … 1 at night). */
+  /** The eyes become lit headlights, and the tail lights glow, as night falls (0 by day … 1 at night). */
   setNightGlow(amount: number): void {
     const a = Number.isFinite(amount) ? Math.min(1, Math.max(0, amount)) : 0;
     (this.meshes.eyeMaterial as THREE.MeshLambertMaterial).emissiveIntensity = a * 1.6;
@@ -151,7 +151,7 @@ export class CarView implements CharacterView, HeroPoints {
     for (let k = 0; k < 2; k++) {
       const side = k === 0 ? 1 : -1;
       const ex = side * CAR.eye.x;
-      eyes.setMatrixAt(k, m.compose(p.set(ex, CAR.eye.y, CAR.eye.z), q.identity(), s.set(r, r * open, d)));
+      eyes.setMatrixAt(k === 0 ? LIGHTS.eyeL : LIGHTS.eyeR, m.compose(p.set(ex, CAR.eye.y, CAR.eye.z), q.identity(), s.set(r, r * open, d)));
       // The pupil on the eye's dome, turned the way it looks.
       const yaw = pose.look.x * 0.62;
       const pitch = pose.look.y * 0.55;
@@ -162,12 +162,12 @@ export class CarView implements CharacterView, HeroPoints {
     }
     // The mouth opens downward from its top edge; the teeth hang from that edge.
     const mo = pose.mouth;
-    const hy = 0.045 + 0.075 * mo;
-    const top = CAR.mouth.y + 0.06;
-    face.setMatrixAt(FACE.mouth, m.compose(p.set(0, top - hy, CAR.mouth.z), q.identity(), s.set(0.115 + 0.035 * mo, hy, 0.026)));
+    const hy = 0.055 + 0.05 * mo;
+    const top = CAR.mouth.y + 0.075;
+    face.setMatrixAt(FACE.mouth, m.compose(p.set(0, top - hy, CAR.mouth.z), q.identity(), s.set(0.135 + 0.03 * mo, hy, 0.026)));
     for (let k = 0; k < 2; k++) {
-      p.set(k === 0 ? 0.046 : -0.046, top - 0.022, CAR.mouth.z + 0.014);
-      face.setMatrixAt(k === 0 ? FACE.toothL : FACE.toothR, m.compose(p, q.identity(), s.set(0.043, 0.03, 0.016)));
+      p.set(k === 0 ? 0.052 : -0.052, top - 0.026, CAR.mouth.z + 0.014);
+      face.setMatrixAt(k === 0 ? FACE.toothL : FACE.toothR, m.compose(p, q.identity(), s.set(0.05, 0.036, 0.016)));
     }
     eyes.instanceMatrix.needsUpdate = true;
     face.instanceMatrix.needsUpdate = true;

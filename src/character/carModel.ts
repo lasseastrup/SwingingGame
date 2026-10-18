@@ -67,7 +67,7 @@ export const CAR = {
   eyeRadius: 0.145,
   eyeDepth: 0.11,
   /** The mouth's centre and its half-size, shut and wide open. */
-  mouth: new THREE.Vector3(0, 0.455, FRONT + 0.057),
+  mouth: new THREE.Vector3(0, 0.48, FRONT + 0.057),
   /** The exhaust's mouth (x is the car's left) and the rear bumper's back. */
   exhaust: new THREE.Vector3(-0.38, 0.22, -FRONT - 0.12),
 } as const;
@@ -389,9 +389,9 @@ export function buildBodyGeometry(): THREE.BufferGeometry {
   const b = new MeshBuilder();
   // Lower body, with samples where the arches cut in.
   const archZ: number[] = [];
-  for (const wz of [CAR.wheelZ, -CAR.wheelZ]) for (let k = -6; k <= 6; k++) archZ.push(wz + (ARCH_R * k) / 6);
+  for (const wz of [CAR.wheelZ, -CAR.wheelZ]) for (let k = -4; k <= 4; k++) archZ.push(wz + (ARCH_R * k) / 4);
   b.addGrid(
-    roundedBox(LOWER.c, LOWER.hx, LOWER.hy, LOWER.hz, LOWER.r, { extraZ: archZ, extraX: [-0.46, -0.38, -0.3, 0.3, 0.38, 0.46], flat: 6, round: 5, deform: archDeform }),
+    roundedBox(LOWER.c, LOWER.hx, LOWER.hy, LOWER.hz, LOWER.r, { extraZ: archZ, extraX: [-0.46, -0.38, -0.3, 0.3, 0.38, 0.46], flat: 2, round: 3, deform: archDeform }),
     paint,
   );
   // The greenhouse, windows coloured per triangle; samples on the window edges keep them straight.
@@ -400,8 +400,8 @@ export function buildBodyGeometry(): THREE.BufferGeometry {
       extraY: [BELT - CABIN.c.y, BELT + 0.04 - CABIN.c.y, ROOF_LINE - CABIN.c.y],
       extraZ: [-0.6, -0.13, -0.03, 0.56],
       extraX: [-0.47, -0.45, 0.45, 0.47],
-      flat: 6,
-      round: 4,
+      flat: 2,
+      round: 3,
       deform: cabinDeform,
     }),
     cabinColor,
@@ -411,18 +411,18 @@ export function buildBodyGeometry(): THREE.BufferGeometry {
   const dome = (p: THREE.Vector3) => {
     p.y += 0.03 * (1 - ((p.x / 0.6) ** 2 + ((p.z + 0.42) / 0.72) ** 2) * 0.5);
   };
-  b.addGrid(roundedBox(new THREE.Vector3(0, 1.335, -0.42), 0.6, 0.068, 0.715, 0.066, { flat: 4, round: 4, deform: dome }), (_p, n, out) => {
+  b.addGrid(roundedBox(new THREE.Vector3(0, 1.335, -0.42), 0.6, 0.068, 0.715, 0.066, { flat: 2, round: 2, deform: dome }), (_p, n, out) => {
     mixHex(CAR_COLORS.cream, 0xd9d4a4, n.y < 0 ? 0.6 : 0, out);
   });
   // Bumpers, sills.
   const maroon = CAR_COLORS.maroon;
-  b.addGrid(roundedBox(new THREE.Vector3(0, 0.3, FRONT - 0.005), 0.745, 0.09, 0.105, 0.085, { flat: 4, round: 4 }), maroon);
-  b.addGrid(roundedBox(new THREE.Vector3(0, 0.3, -FRONT + 0.005), 0.745, 0.09, 0.105, 0.085, { flat: 4, round: 4 }), maroon);
-  for (const s of [1, -1]) b.addGrid(roundedBox(new THREE.Vector3(s * 0.69, 0.285, 0), 0.05, 0.055, 0.44, 0.045, { flat: 2, round: 3 }), maroon);
+  b.addGrid(roundedBox(new THREE.Vector3(0, 0.3, FRONT - 0.005), 0.745, 0.09, 0.105, 0.085, { flat: 2, round: 2 }), maroon);
+  b.addGrid(roundedBox(new THREE.Vector3(0, 0.3, -FRONT + 0.005), 0.745, 0.09, 0.105, 0.085, { flat: 2, round: 2 }), maroon);
+  for (const s of [1, -1]) b.addGrid(roundedBox(new THREE.Vector3(s * 0.69, 0.285, 0), 0.05, 0.055, 0.44, 0.045, { flat: 1, round: 2 }), maroon);
   // Wheel-arch lips: half tori round the top of each wheel, standing a little proud of the sides.
   for (const sx of [1, -1]) {
     for (const sz of [1, -1]) {
-      const g = new THREE.TorusGeometry(ARCH_R - 0.005, 0.058, 8, 18, Math.PI * 1.02);
+      const g = new THREE.TorusGeometry(ARCH_R - 0.005, 0.058, 7, 14, Math.PI * 1.02);
       const m = new THREE.Matrix4().compose(
         new THREE.Vector3(sx * 0.685, CAR.wheelRadius, sz * CAR.wheelZ),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, -Math.PI * 0.01)),
@@ -432,25 +432,26 @@ export function buildBodyGeometry(): THREE.BufferGeometry {
     }
   }
   // The face: the grille panel, the nose on it, bezels round the eyes.
-  b.addGrid(roundedBox(new THREE.Vector3(0, 0.5, FRONT - 0.004), 0.275, 0.165, 0.06, 0.05, { flat: 3, round: 3 }), maroon);
-  b.addGrid(roundedBox(new THREE.Vector3(0, 0.675, FRONT + 0.015), 0.085, 0.07, 0.07, 0.062, { flat: 2, round: 4 }), (_p, n, out) => {
+  b.addGrid(roundedBox(new THREE.Vector3(0, 0.505, FRONT - 0.004), 0.29, 0.175, 0.06, 0.05, { flat: 1, round: 2 }), maroon);
+  b.addGrid(roundedBox(new THREE.Vector3(0, 0.675, FRONT + 0.015), 0.085, 0.07, 0.07, 0.062, { flat: 1, round: 3 }), (_p, n, out) => {
     mixHex(CAR_COLORS.maroon, 0xa94a5c, smooth(0.2, 0.9, n.y + n.z * 0.3), out);
   });
   for (const s of [1, -1]) {
-    const g = new THREE.TorusGeometry(CAR.eyeRadius + 0.012, 0.026, 8, 28);
+    const g = new THREE.TorusGeometry(CAR.eyeRadius + 0.012, 0.026, 6, 22);
     const m = new THREE.Matrix4().makeTranslation(s * CAR.eye.x, CAR.eye.y, CAR.eye.z + 0.035);
     b.addGeometry(g, CAR_COLORS.orangeLight, m);
   }
   // Mirrors on stalks, just ahead of the side windows.
   for (const s of [1, -1]) {
-    b.addGrid(roundedBox(new THREE.Vector3(s * 0.79, 0.95, 0.36), 0.065, 0.075, 0.1, 0.06, { flat: 2, round: 3 }), (_p, n, out) => {
+    b.addGrid(roundedBox(new THREE.Vector3(s * 0.79, 0.95, 0.36), 0.065, 0.075, 0.1, 0.06, { flat: 1, round: 2 }), (_p, n, out) => {
       mixHex(CAR_COLORS.mirror, CAR_COLORS.orangeDeep, n.y < 0 ? 0.5 : 0, out);
     });
     b.addGrid(roundedBox(new THREE.Vector3(s * 0.69, 0.93, 0.36), 0.07, 0.02, 0.03, 0.018, { flat: 1, round: 2 }), CAR_COLORS.orangeDeep);
   }
   // The back: tail lights, a number plate, the exhaust.
-  for (const s of [1, -1]) b.addGrid(roundedBox(new THREE.Vector3(s * 0.52, 0.62, -FRONT + 0.015), 0.075, 0.08, 0.03, 0.028, { flat: 2, round: 3 }), CAR_COLORS.tail);
-  b.addGrid(roundedBox(new THREE.Vector3(0, 0.5, -FRONT - 0.005), 0.2, 0.07, 0.02, 0.018, { flat: 2, round: 2 }), CAR_COLORS.cream);
+  // Tail-light housings; the lenses are instances of the eyes' mesh, so they light up at night too.
+  for (const s of [1, -1]) b.addGrid(roundedBox(new THREE.Vector3(s * 0.52, 0.62, -FRONT + 0.015), 0.08, 0.085, 0.03, 0.028, { flat: 1, round: 2 }), CAR_COLORS.maroonDeep);
+  b.addGrid(roundedBox(new THREE.Vector3(0, 0.5, -FRONT - 0.005), 0.2, 0.07, 0.02, 0.018, { flat: 1, round: 2 }), CAR_COLORS.cream);
   {
     const g = new THREE.CylinderGeometry(0.05, 0.05, 0.16, 12, 1, false);
     const m = new THREE.Matrix4().compose(new THREE.Vector3(CAR.exhaust.x, CAR.exhaust.y, CAR.exhaust.z + 0.06), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)), new THREE.Vector3(1, 1, 1));
@@ -482,19 +483,19 @@ export function buildWheelGeometry(): THREE.BufferGeometry {
   }
   pts.push(new THREE.Vector2(inner, W - 0.02));
   // The lathe turns round +y, the profile's axle: lay it along +x afterwards.
-  const tyre = new THREE.LatheGeometry(pts, 28);
+  const tyre = new THREE.LatheGeometry(pts, 20);
   const toX = new THREE.Matrix4().makeRotationZ(-Math.PI / 2);
   b.addGeometry(fixLathe(tyre), CAR_COLORS.tyre, toX);
   // The hub: a disc a little in from the tyre's face, both sides.
   for (const s of [1, -1]) {
-    const hub = new THREE.CylinderGeometry(inner + 0.005, inner + 0.005, 0.02, 24, 1, false);
+    const hub = new THREE.CylinderGeometry(inner + 0.005, inner + 0.005, 0.02, 20, 1, false);
     b.addGeometry(hub, s > 0 ? CAR_COLORS.hub : CAR_COLORS.tyre, new THREE.Matrix4().makeRotationZ(-Math.PI / 2).premultiply(new THREE.Matrix4().makeTranslation(s * (W - 0.03), 0, 0)));
   }
-  const cap = new THREE.SphereGeometry(0.075, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const cap = new THREE.SphereGeometry(0.075, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2);
   b.addGeometry(cap, CAR_COLORS.hubLight, new THREE.Matrix4().compose(new THREE.Vector3(W - 0.02, 0, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -Math.PI / 2)), new THREE.Vector3(1, 0.55, 1)));
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
-    const nut = new THREE.SphereGeometry(0.022, 8, 6);
+    const nut = new THREE.SphereGeometry(0.022, 6, 4);
     b.addGeometry(nut, CAR_COLORS.hubLight, new THREE.Matrix4().makeTranslation(W - 0.015, Math.cos(a) * 0.125, Math.sin(a) * 0.125));
   }
   return b.build();
@@ -531,6 +532,10 @@ function fixLathe(g: THREE.BufferGeometry): THREE.BufferGeometry {
 
 /** Instances of the face mesh. */
 export const FACE = { pupilL: 0, pupilR: 1, mouth: 2, toothL: 3, toothR: 4, count: 5 } as const;
+/** Instances of the lights' mesh: the eyes (headlights) and the tail-light lenses. */
+export const LIGHTS = { eyeL: 0, eyeR: 1, tailL: 2, tailR: 3, count: 4 } as const;
+/** The tail-light lenses' centres (±x) and half-sizes. */
+export const TAIL = { at: new THREE.Vector3(0.52, 0.62, -FRONT - 0.012), size: new THREE.Vector3(0.066, 0.072, 0.022) } as const;
 
 export interface CarMeshes {
   body: THREE.Mesh;
@@ -557,15 +562,32 @@ export function buildCarMeshes(body: THREE.Object3D, chassis: THREE.Object3D): C
   wheels.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   chassis.add(wheels);
 
-  const eyeMat = createLitMaterial({ name: 'car-eyes', color: CAR_COLORS.eye, emissive: CAR_COLORS.glow, emissiveIntensity: 0 });
-  const eyes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 24, 16), eyeMat, 2);
-  eyes.name = 'car-eyes';
+  // The eyes and the tail lights glow at night: their emissive is tinted by each instance's colour
+  // (cream eyes, red tail lights), which three does not do by itself.
+  const eyeMat = createLitMaterial({ name: 'car-lights', color: CAR_COLORS.eye, emissive: CAR_COLORS.glow, emissiveIntensity: 0 });
+  eyeMat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n#ifdef USE_COLOR\ntotalEmissiveRadiance *= vColor.rgb;\n#endif',
+    );
+  };
+  const eyes = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 22, 14), eyeMat, LIGHTS.count);
+  eyes.name = 'car-lights';
   eyes.frustumCulled = false;
   eyes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const lc = new THREE.Color();
+  eyes.setColorAt(LIGHTS.eyeL, lc.set(0xffffff));
+  eyes.setColorAt(LIGHTS.eyeR, lc.set(0xffffff));
+  eyes.setColorAt(LIGHTS.tailL, lc.set(CAR_COLORS.tail));
+  eyes.setColorAt(LIGHTS.tailR, lc.set(CAR_COLORS.tail));
+  const m = new THREE.Matrix4();
+  for (const k of [LIGHTS.tailL, LIGHTS.tailR]) {
+    eyes.setMatrixAt(k, m.compose(new THREE.Vector3(k === LIGHTS.tailL ? TAIL.at.x : -TAIL.at.x, TAIL.at.y, TAIL.at.z), new THREE.Quaternion(), TAIL.size));
+  }
   body.add(eyes);
 
   const faceMat = createLitMaterial({ name: 'car-face' });
-  const face = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 10), faceMat, FACE.count);
+  const face = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 8), faceMat, FACE.count);
   face.name = 'car-face';
   face.frustumCulled = false;
   face.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

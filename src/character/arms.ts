@@ -22,7 +22,10 @@ import { type FrameState, type RopeFrame, smoothstep } from './frame';
 import { HERO_COLORS } from './model';
 import { Spring, VecSpring, hz } from './spring';
 
-/** Arm colours that were tried: the car's maroon, and cartoon black. */
+/**
+ * Arm colours that were tried: the car's maroon, and cartoon black. Black is the default: it reads
+ * against brick, glass and sky alike and is the rubber-hose look; maroon blends into brick.
+ */
 export const ARM_COLORS = { maroon: CAR_COLORS.maroon, black: 0x1f1d24 } as const;
 
 const SEG = 22;
@@ -244,7 +247,7 @@ export class CarArms {
   private time = 0;
 
   constructor(o: ArmOptions = {}) {
-    const armColor = new THREE.Color(o.color ?? ARM_COLORS.maroon);
+    const armColor = new THREE.Color(o.color ?? ARM_COLORS.black);
     this.glove = { left: buildGlove(HERO_COLORS.left), right: buildGlove(HERO_COLORS.right) };
     const gv = this.glove.left.part.length;
     this.gloveVerts = gv;

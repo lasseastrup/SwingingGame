@@ -444,7 +444,7 @@ export class CarPose {
     } else this.blink = 0;
 
     // The mouth: open a little, wider with speed, a boost, a fall, a crash.
-    let m = 0.22 + 0.4 * smoothstep(6, 28, f.speed);
+    let m = 0.38 + 0.35 * smoothstep(6, 28, f.speed);
     if (f.boost > 0) m += 0.4;
     if (!grounded && f.verticalSpeed < -8) m += 0.45;
     if (this.dizzy > 0) m += 0.3;
