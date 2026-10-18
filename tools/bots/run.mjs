@@ -4,7 +4,9 @@
  * stand-in world and prints their metrics against the targets.
  *
  *   node tools/bots/run.mjs [--seconds 180] [--assist standard|relaxed|pro|all] [--seeds 1,2,3]
- *                           [--course loop|lap] [--bot masher|skilled|both] [--json]
+ *                           [--bot masher|skilled|both] [--json]
+ *
+ * The skilled bot follows D's city loop (`CITY_LOOP` in src/sim/bots.ts).
  *
  * Targets (DESIGN §6): the masher averages at least 15 m/s and spends less than 30% of its time on
  * the ground; the skilled bot is at least 1.8× as fast as the masher.
@@ -23,10 +25,8 @@ const which = args.bot ?? 'both';
 const { module: bots } = await runnerImport(resolve(root, 'src/sim/bots.ts'));
 const { module: placeholder } = await runnerImport(resolve(root, 'src/world/placeholder.ts'));
 const world = placeholder.buildPlaceholderWorld(1);
-const course = bots.courseFromChart(args.course === 'lap' ? 'avenue lap' : 'city loop', args.course === 'lap' ? bots.AVENUE_LAP : bots.CITY_LOOP);
-const start = course.points[0];
-const spawn = bots.chartSpawn(args.course === 'lap' ? bots.AVENUE_LAP[0][0] : bots.CITY_LOOP_START[0], 0);
-void start;
+const course = bots.courseFromChart('city loop', bots.CITY_LOOP);
+const spawn = bots.chartSpawn(bots.CITY_LOOP_START[0], bots.CITY_LOOP_START[1]);
 
 const rows = [];
 for (const assist of assists) {

@@ -1092,17 +1092,17 @@ function tallRoof(world: WorldQuery, x0: number, x1: number, z0: number, z1: num
 }
 
 /**
- * Scenario scripts on the stand-in city (world/placeholder.ts, seed 1): midtown's central avenue
- * runs east along chart z = 0 from x ≈ 760 to 1440, with facades 15 m either side and cross
- * streets every 100 m. East is chart +x, so the hero's left is north (−z).
+ * Scenario scripts on the stand-in city (world/placeholder.ts, seed 1): its central avenue runs
+ * east along chart z = 0, here from x ≈ −140 (downtown) to 540 (midtown), with facades 15 m either
+ * side and cross streets every 100 m. East is chart +x, so the hero's left is north (−z).
  */
 function buildScenario(name: ScenarioName): Step[] {
   switch (name) {
     case 'idle':
-      return [at(800, 0, -4, 'running'), setRun(0), wait(6)];
+      return [at(-100, 0, -4, 'running'), setRun(0), wait(6)];
     case 'running':
       return [
-        at(780, 0, -3, 'running'),
+        at(-120, 0, -3, 'running'),
         setRun(0),
         wait(0.8),
         setRun(9),
@@ -1121,28 +1121,28 @@ function buildScenario(name: ScenarioName): Step[] {
         wait(2.2),
       ];
     case 'swinging':
-      return [at(770, 22, 0, 'airborne', 28, 1), lane(0), coast(0.2), swing('right'), coast(0.3), swing('left'), coast(0.3), swing('right', 42), coast(0.35), swing('left'), coast(0.3), swing('right'), coast(0.6)];
+      return [at(-130, 22, 0, 'airborne', 28, 1), lane(0), coast(0.2), swing('right'), coast(0.3), swing('left'), coast(0.3), swing('right', 42), coast(0.35), swing('left'), coast(0.3), swing('right'), coast(0.6)];
     case 'double':
-      return [at(770, 22, 0, 'airborne', 22, 0), lane(0), coast(0.15), doubleSwing(35), coast(0.6), doubleSwing(38), coast(0.8)];
+      return [at(-130, 22, 0, 'airborne', 22, 0), lane(0), coast(0.15), doubleSwing(35), coast(0.6), doubleSwing(38), coast(0.8)];
     case 'slingshot':
-      return [at(780, 0, 0, 'running'), setRun(3), wait(1.2), slingshot(), lane(0), coastUntilFalling(-2, 3), swing('auto'), coast(0.8)];
+      return [at(-120, 0, 0, 'running'), setRun(3), wait(1.2), slingshot(), lane(0), coastUntilFalling(-2, 3), swing('auto'), coast(0.8)];
     case 'zipping':
     case 'perched':
       return [...zipToRoofEdge(name === 'perched' ? 4 : 1.2), ...leapIntoSwing(), coast(0.8)];
     case 'airborne':
-      return [at(800, 0, -4, 'running'), setRun(3), wait(0.8), jumpStep(8.5, 1.5), coast(2), setRun(2), wait(1.0)];
+      return [at(-100, 0, -4, 'running'), setRun(3), wait(0.8), jumpStep(8.5, 1.5), coast(2), setRun(2), wait(1.0)];
     case 'diving':
       return [...roofRunOff(), coastUntilFalling(-26, 4), lane(0), swing('auto', 38), coast(0.4), swing('auto'), coast(1.5)];
     case 'wallrun':
       return [wallApproach(), coast(4), setRun(9), wait(1.2)];
     case 'landing':
-      return [at(800, 6, -3, 'airborne', 7, 2), coast(2), setRun(9), wait(1.5)];
+      return [at(-100, 6, -3, 'airborne', 7, 2), coast(2), setRun(9), wait(1.5)];
     case 'rolling':
-      return [at(800, 24, -3, 'airborne', 10, 3), coast(3), setRun(10), wait(1.5)];
+      return [at(-100, 24, -3, 'airborne', 10, 3), coast(3), setRun(10), wait(1.5)];
     case 'stumbling':
-      return [at(830, 0, -6, 'running', 0, 0, 0, 0.12, 1), setRun(10), wait(3.2), setRun(9), turn(1.6), wait(1.0), turn(0), wait(1)];
+      return [at(-70, 0, -6, 'running', 0, 0, 0, 0.12, 1), setRun(10), wait(3.2), setRun(9), turn(1.6), wait(1.0), turn(0), wait(1)];
     case 'waterRun':
-      return [at(790, 0, -3, 'running', 12), setRun(12), wait(0.4), water(3.5), setRun(6), wait(1)];
+      return [at(-110, 0, -3, 'running', 12), setRun(12), wait(0.4), water(3.5), setRun(6), wait(1)];
     case 'tour':
       return [
         // Zip up to a roof edge and perch, leap off into a swing chain down the avenue.
@@ -1188,7 +1188,7 @@ function zipToRoofEdge(perchSeconds: number): Step[] {
       name: 'climb',
       enter: (s) => {
         // A roof north of the avenue, just behind its southern edge (the facade is at z = −15).
-        const r = tallRoof(s.world, 880, 930, -24, -18);
+        const r = tallRoof(s.world, -20, 30, -24, -18);
         const edge = roofPoint(s.world, r.x, -16.0);
         s.memoV.copy(edge.point);
         s.memoN.copy(edge.normal);
@@ -1223,7 +1223,7 @@ function roofRunOff(): Step[] {
     {
       name: 'roof',
       enter: (s) => {
-        const r = tallRoof(s.world, 780, 1420, 26, 40);
+        const r = tallRoof(s.world, -120, 520, 26, 40);
         s.place(r.x, r.height + 0.5, 21, 'running', 0, 0, 0);
         s.face(0.2, -1);
         s.runSpeed = 0;
@@ -1244,7 +1244,7 @@ function wallApproach(): Step {
   return {
     name: 'approach',
     enter: (s) => {
-      const r = tallRoof(s.world, 820, 1400, 20, 28);
+      const r = tallRoof(s.world, -80, 500, 20, 28);
       const h = Math.min(r.height - 12, 26);
       s.place(r.x - 22, h, 8, 'airborne', 15, 4, 8);
       s.laneZ = null;

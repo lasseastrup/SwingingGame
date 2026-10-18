@@ -6,12 +6,11 @@
  * (src/app/worldSync.ts, src/app/worldQuery.ts).
  *
  *   node tools/scripts/realbots.mjs [--seconds 120] [--assist standard|relaxed|pro|all]
- *                                   [--seeds 1,2,3] [--world 5150] [--course loop|lap]
- *                                   [--bot masher|skilled|both] [--json]
+ *                                   [--seeds 1,2,3] [--world 5150] [--bot masher|skilled|both] [--json]
  *
- * `loop` is D's course on the stand-in world (the same chart points: downtown and the park
- * district), `lap` the central avenue round the planet. Both start on the ground at D's start.
- * A bot that leaves the belt for 3 s is put back at the start (counted as `out`).
+ * The course is once round the Ring, the boulevard round downtown (tools/bots/realCourse.mjs), from
+ * its carriageway. A bot that leaves the city's outline for 3 s is put back at the start (counted as
+ * `out`).
  *
  * Targets (DESIGN §6): the masher averages at least 15 m/s and spends less than 30% of its time on
  * the ground; the skilled bot is at least 1.8× as fast. D's numbers on the stand-in world
@@ -20,6 +19,7 @@
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { runnerImport } from 'vite';
+import { realCourse } from '../bots/realCourse.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = parseArgs(process.argv.slice(2));
@@ -28,7 +28,6 @@ const assists = args.assist === 'all' ? ['relaxed', 'standard', 'pro'] : [args.a
 const seeds = String(args.seeds ?? '1,2,3').split(',').map(Number);
 const worldSeed = Number(args.world ?? 5150);
 const which = args.bot ?? 'both';
-const courseName = args.course ?? 'loop';
 
 const { module: bots } = await runnerImport(resolve(root, 'src/sim/bots.ts'));
 const { module: chart } = await runnerImport(resolve(root, 'src/world/chart.ts'));
@@ -38,17 +37,7 @@ const t0 = performance.now();
 const world = worldSync.buildWorldSync(worldSeed);
 const buildMs = performance.now() - t0;
 
-const COURSES = {
-  loop: { points: bots.CITY_LOOP, start: bots.CITY_LOOP_START },
-  lap: { points: bots.AVENUE_LAP, start: [bots.AVENUE_LAP[0][0], 0] },
-};
-const def = COURSES[courseName];
-if (!def) throw new Error(`unknown course ${courseName}`);
-const course = bots.courseFromChart(courseName, def.points);
-const spawn = bots.chartSpawn(def.start[0], def.start[1]);
-const tmp = { x: 0, y: 0, z: 0 };
-// The belt is the city: off it (into the countryside) is out of bounds.
-const inBounds = (p) => Math.abs(chart.localToChart(p.x, p.y, p.z, tmp).z) < 318;
+const { course, spawn, inBounds } = realCourse(world, bots, chart);
 
 const rows = [];
 for (const assist of assists) {

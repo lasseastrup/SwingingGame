@@ -167,9 +167,12 @@ export class CourseTracker {
     const segStart = c.cumulative[this.segment];
     const segLen = this.segmentLength(this.segment);
     this.along = segStart + this.lastT * segLen;
+    // At the end of the closing segment `along` is the course's length: the start again.
+    const at = this.along >= c.length ? this.along - c.length : this.along;
     const lap = Math.floor(this.best / c.length);
-    let prog = lap * c.length + this.along;
+    let prog = lap * c.length + at;
     if (prog < this.best - c.length / 2) prog += c.length;
+    else if (prog > this.best + c.length / 2) prog -= c.length;
     if (prog > this.best) this.best = prog;
     this.progress = this.best;
   }
@@ -517,7 +520,7 @@ export interface RunOptions {
   onStep?: (sim: Simulation) => void;
   /**
    * Where the run counts: out of bounds for `outOfBoundsTime` the bot is put back at the spawn
-   * (counted in `respawns`). On the stand-in world a masher can wander off the city belt into
+   * (counted in `respawns`). On the stand-in world a masher can wander off the city into
    * empty countryside, which measures the stand-in rather than the movement.
    */
   inBounds?: (p: Vec3) => boolean;
@@ -614,12 +617,12 @@ export function runBot(world: WorldQuery, bot: Bot, o: RunOptions): BotMetrics {
   return m;
 }
 
-/** A start on the ground at chart (x, z), facing east along the avenue. */
-export function chartSpawn(x: number, z: number, height = 1): { position: Vec3; heading: Vec3 } {
+/** A start on the ground at chart (x, z), facing the chart direction (dx, dz): east along the stand-in's avenue by default. */
+export function chartSpawn(x: number, z: number, height = 1, dx = 1, dz = 0): { position: Vec3; heading: Vec3 } {
   const position = chartToLocal(x, height, z, v3());
-  const east = chartToLocal(x + 1, height, z, v3());
-  sub(east, east, position);
-  normalize(east, east);
-  return { position, heading: east };
+  const ahead = chartToLocal(x + dx, height, z + dz, v3());
+  sub(ahead, ahead, position);
+  normalize(ahead, ahead);
+  return { position, heading: ahead };
 }
 
