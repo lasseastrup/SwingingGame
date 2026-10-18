@@ -302,7 +302,7 @@ What an expert does that a beginner does not, roughly in the order players disco
 7. Fires slingshots from deep behind the anchors and aims them down long avenues.
 8. Releases late on purpose for height to reach rooftops and the next good anchors.
 9. Wall-runs and wall-jumps through tight streets.
-10. Plans a line round the whole planet: the fastest lap is a route, not a reaction.
+10. Plans a line round the whole city: the fastest circuit is a route, not a reaction.
 
 **It must be measurable.** The automated bots (PLAN.md §Verification) play the same course: a
 *masher* holds random sides for random times, a *skilled* bot releases in the sweet spot and picks
@@ -385,11 +385,11 @@ building stands on which lot.
 - Generated from Tiny Planet's **Pocket** preset: one or two continents, big soft hills, oceans,
   forests and puffy clouds. New planets reuse the preset with a new seed.
 - **The city's ground sits 700 m from the centre.** That is the scale where the curvature is always
-  in view and a lap still takes a few minutes:
+  in view and the whole planet is a few minutes round:
 
   | | |
   | --- | --- |
-  | Circumference | 4.4 km: a lap takes about 2.5 minutes at 30 m/s |
+  | Circumference | 4.4 km: about 2.5 minutes round at 30 m/s |
   | Horizon, standing / 30 m up / 100 m up | 50 m / 205 m / 375 m |
   | Ground drop | 7 m per 100 m |
   | Tallest building against the radius | about a quarter |
@@ -404,50 +404,63 @@ building stands on which lot.
   - the generator's procedural city-light speckles off, because the real city has lights.
 - The planet stops spinning: the game places the sun itself (§9.7).
 
-### 9.2 The city belt
+### 9.2 One city on the coast
 
-The city is a **belt round the planet's equator**, 26° of latitude either side: about 640 m wide
-and 4.4 km round. You can swing all the way round without leaving it.
+The city is **one round city on the coast of the planet's main continent**, about a kilometre
+across. The rest of the planet is nature: forests, hills, lakes and the sea.
 
-- The terrain under the belt is flattened to one level a little above the sea. An 8° ramp at each
-  edge blends it back into the natural terrain, as shore or as hillside.
-- Beyond the belt is countryside: hills, forests, villages, lakes and the sea, with snow at the
-  poles. From high up or from the menu, the planet reads as a green and blue world wearing a city
-  like a belt.
-- The city is **laid out flat and mapped onto the sphere**. In the flat layout (the *chart*), x runs
-  east along the equator and wraps after 4,398 m, z runs north–south, and y is up. The map is
-  Mercator, which is conformal: junctions and footprints keep their shapes, and scale shrinks only
-  to 0.9 at the belt's edges. Roads are bent onto the sphere vertex by vertex; buildings are placed
+- **Where.** On the default planet its centre is at 21° N, 72° W: low land, with the sea along its
+  north-western side. `tools/city/site.mjs` chose it by scoring sites on the natural terrain: a dry
+  core, one stretch of sea along the edge, as little hill to cut away as possible.
+- **Its outline** is a blob about 480 m in radius, a little different in every direction. Where the
+  sea is nearer, the city stops at the shore and its outer road runs along the quays. Inland it
+  stops at the foot of the hills. It never comes closer to the centre than 300 m: lakes and inlets
+  inside it are filled in.
+- **The ground.** Inside the outline the terrain is flattened to one level, 4.6 m above the sea.
+  Beyond it a ramp blends back into the natural terrain: about 80 m long inland, as a slope up into
+  the hills or down into a valley, and about 15 m at the shore, as a bank down into the water.
+- **From orbit** the planet reads as a green and blue world with one city on its shore.
+- **The map.** The city is laid out flat (the *chart*: origin at the city's centre, x east, z south,
+  y up) and mapped onto the sphere by a stereographic projection centred on the city. It is
+  conformal, so junctions and footprints keep their shapes; lengths are 1.03× at the centre and
+  fall to 0.9× at the edge. Roads are bent onto the sphere vertex by vertex; buildings are placed
   whole (§15.3).
 
 ### 9.3 Street plan
 
-- **Five avenues** run all the way round, 150 m apart. The outer two follow the belt's edges.
-- **Streets** cross them north–south every 80–130 m depending on the district: about 40 round the
-  planet. They end on the outer avenues in tees, so there are no dead ends and no L-corners.
-- **One boulevard** weaves diagonally across the grid through two districts. Its sharp crossings
-  make the triangular blocks that flatiron buildings stand on.
-- Road classes: **avenue** (two lanes each way, wide sidewalks, signals), **street** (one lane each
-  way), **boulevard** (two each way, a planted median).
+Like a real city that grew outward from its old centre, a few long roads tie it together, and the
+neighbourhoods between them each have their own grid.
+
+- **The Ring**, a boulevard with a planted median, circles downtown about 180 m from the centre.
+- **Radial avenues** run from the Ring out to the edge: six, about 60° apart, none quite regular.
+  A second ring avenue crosses them about 330 m out, and six more radials start from it, halfway
+  between the first six.
+- **The Shore Road and the Edge Road** close the city: along the quays on the sea side, along the
+  city's limit inland. Every street ends on another road in a tee: no dead ends.
+- **Neighbourhood grids.** Each cell between those roads is filled with a grid of streets, 80–120 m
+  apart depending on the district and turned to suit the cell. So the street direction changes from
+  one neighbourhood to the next, and where a grid meets a ring or a radial at an angle, its
+  triangular blocks hold flatiron buildings.
+- Road classes: **avenue** (two lanes each way, wide sidewalks), **street** (one lane each way), the
+  **Ring** (two each way, a planted median) and the old town's narrow **lane**.
 - The road generator makes the junctions, kerbs, sidewalks, crossings and lane markings. Street
   canyons are 16–30 m from facade to facade: wide enough to see down, narrow enough to swing across.
 
 ### 9.4 Districts
 
-Six districts round the belt, each about 730 m long, so swinging round the planet changes the
-scenery about every 25 seconds:
+The districts follow the rings and the shore:
 
-| District | Buildings | Height | Swinging |
-| --- | --- | --- | --- |
-| **Downtown** | glass and concrete towers with setbacks, round the Needle (the tallest tower, about 180 m to the tip of its spire) | 60–150 m | fast, high, long drops |
-| **Midtown** | office blocks, mixed facades | 25–80 m | the all-rounder |
-| **Old Town** | three- to seven-storey houses, pitched roofs, awnings and fire escapes, narrower streets | 9–25 m | low anchors: zips, rooftop runs, fire escapes |
-| **The Park** | a park two blocks by three, with trees and a lake, ringed by tall buildings | — | tree anchors, open space, a breather |
-| **Harbour** | warehouses with shed roofs, cranes and water towers, where the belt meets the sea | 8–20 m, cranes 40 m | sparse anchors: plan your line |
-| **Residential** | five- to fourteen-storey blocks | 15–45 m | steady rhythm |
+| District | Where | Buildings | Height | Swinging |
+| --- | --- | --- | --- | --- |
+| **Downtown** | inside the Ring | glass and concrete towers with setbacks, round the Needle (about 180 m to the tip of its spire) | 60–150 m | fast, high, long drops |
+| **Midtown** | between the rings, inland | office blocks, mixed facades | 25–80 m | the all-rounder |
+| **Old Town** | between the rings, toward the harbour | three- to seven-storey houses, pitched roofs, awnings and fire escapes, narrow lanes | 9–25 m | low anchors: zips, rooftop runs, fire escapes |
+| **The Park** | one cell between the rings | lawns, trees and a lake, ringed by tall buildings | — | tree anchors, open space, a breather |
+| **Harbour** | along the shore | warehouses with shed roofs, cranes and water towers on the quays | 8–20 m, cranes 40 m | sparse anchors: plan your line |
+| **Residential** | the outer cells inland | five- to fourteen-storey blocks, lower toward the edge | 15–45 m | steady rhythm |
 
-Heights fall off toward the belt's edges, so the city rises to a spine along the equator and the
-skyline has a shape from every angle.
+Heights fall off from the centre outward, so the skyline is a peak: downtown's towers can be seen
+from anywhere in the city, and its edge is low where it meets the forest.
 
 ### 9.5 Buildings
 
@@ -468,9 +481,9 @@ uses exterior shells only; interiors are out of scope.
 
 ### 9.6 Countryside and props
 
-- **Outside the belt**, Tiny Planet's own props: forests chosen by climate (conifers to palms),
-  rocks, villages of cottages round a chapel, puffy clouds. Trees are anchors, so the countryside is
-  swingable, just sparsely.
+- **Beyond the city**, Tiny Planet's own props: forests chosen by climate (conifers to palms),
+  rocks, villages of cottages round a chapel, puffy clouds. Trees are anchors, and the forest is
+  thickest round the city, so you can swing out of the streets into the trees.
 - **In the city**: street lamps along every road (lit on the night side), trees along the
   boulevard and in the park, harbour cranes and water towers as landmark anchors.
 - Ambient traffic and pedestrians from the road generator's own simulations are a later addition
@@ -479,20 +492,21 @@ uses exterior shells only; interiors are out of scope.
 ### 9.7 Day and night are places
 
 The planet does not turn and the sun stays put, so time of day is a matter of **where** you are.
-One side of the belt is in afternoon light, the far side is in night, and sunrise and sunset lie
-between. Swing round the planet and you pass through all of them, with the terminator sweeping
-across the streets.
+The city is at the time of day you choose; swing far enough out into the countryside and you reach
+sunset, then night on the far side of the planet.
 
 - At night, windows and street lamps light up, the hero's suit trim glows, and a cool moonlight fill
   keeps the streets readable.
-- The **time of day** setting moves the sun so that your starting district is at the chosen time.
-  Golden hour is the default.
+- The **time of day** setting moves the sun so that the city's centre is at the chosen time. Golden
+  hour is the default: the terminator is then near, and the shadows of the towers are long.
 
 ### 9.8 Finding your way
 
-- The belt is a loop and the planet is small, so you cannot get lost for long.
+- The city is round and small enough to cross in half a minute, so you cannot get lost for long.
+- Downtown's towers and the Needle stand at the centre and can be seen from everywhere; the sea
+  lies on one side, the hills on the others; the Ring and the radials always lead back in.
 - Landmarks visible from far off: the Needle, the harbour cranes, the park's open sky.
-- Each district has its own palette, and the light changes with the time of day as you go round.
+- Each district has its own palette, and the light changes with the time of day.
 - In challenges, the next ring and an arrow toward it.
 
 ### 9.9 Scale at a glance
@@ -500,8 +514,8 @@ across the streets.
 | | |
 | --- | --- |
 | Ground radius | 700 m |
-| City belt | ±26° latitude, about 640 m wide, about 2.7 km² |
-| Buildings | about 1,300 |
+| City | about 1 km across, about 0.7 km², a seventh of the planet |
+| Buildings | about 700 |
 | Street canyons | 16–30 m facade to facade |
 | Tallest | the Needle, about 180 m |
 | Hero | 1.8 m tall, runs 9–12 m/s, swings 20–45 m/s |
@@ -550,16 +564,17 @@ sags and wobbles when slack, and pulls straight when taut, with a small splat wh
 
 ## 11. Game modes and progression
 
-**Free Swing** (the default). The whole planet, no timer. Scattered through the city are about
+**Free Swing** (the default). The city and the planet round it, no timer. Scattered through the city are about
 150 **sparks**: glowing pickups placed along good swing lines, on rooftops, at the tops of
 landmarks and out in the countryside. Collecting them is the light, ongoing goal. The run tracks
-style points (flow-multiplied), top speed, longest chain and laps of the planet.
+style points (flow-multiplied), top speed, longest chain and circuits of the city.
 
 **Challenges** (unlocked one after another, each with bronze, silver and gold times):
 
 - **Ring runs**: fly through a chain of rings laid along a route through the city. Five to start,
   from a gentle avenue run to a downtown slalom.
-- **The Lap**: once round the planet along the city, start line to start line.
+- **The City Circuit**: once round the city along its second ring avenue, start line to start line,
+  through a hidden gate every eighth of the way (cutting across the middle does not count).
 - **The Summit**: from the street to the top of the tallest tower.
 - **Flow trials**: reach flow level 3 / chain ten perfect releases.
 
@@ -732,7 +747,7 @@ in and patched again.
 
 | Vendored | From | What is used | Patches |
 | --- | --- | --- | --- |
-| `vendor/tinyplanet` | Tinyplanet `src/` (core, planet, render) @ `ca47de3` | terrain generator and worker, props, the planet renderer (terrain, ocean, clouds, atmosphere, post-processing, shadows, sky) | flatten mask for the city belt and a height query; prop exclusion zone and prop scale; ground-level rendering (sky objects that follow the camera, stars that fade in daylight, clouds above the towers, a cheaper game quality preset, a shadow cascade round the hero); sun control |
+| `vendor/tinyplanet` | Tinyplanet `src/` (core, planet, render) @ `ca47de3` | terrain generator and worker, props, the planet renderer (terrain, ocean, clouds, atmosphere, post-processing, shadows, sky) | flatten mask under the city's outline and a height query; prop exclusion zone and prop scale; ground-level rendering (sky objects that follow the camera, stars that fade in daylight, clouds above the towers, a cheaper game quality preset, a shadow cascade round the hero); sun control |
 | `vendor/roads` | Spline-road-mesh `src/` (core, model, graph, mesh; later lanenet, walknet, traffic) @ `49f60e7` | splines → junctions → road, kerb, sidewalk, crossing and marking meshes, per material | shorter maximum station spacing, so geometry bends smoothly; the editor and its renderer are not copied |
 | `vendor/storey` | BuildingInterior `prototype/index.html` @ `b4210b9` | the generation part of the prototype: data model, facades, roofs and their straight skeleton, details, the three LODs | lifted out of the page into modules, with the page's globals passed in; locked by golden tests against BuildingInterior's own fixtures |
 
@@ -746,22 +761,21 @@ All three run on one Three.js version (0.186).
 - **Simulation.** Planet-local metres, with the origin at the planet's centre and +Y through the
   north pole, in double precision.
 - **City layout.** Laid out in flat chart metres (x east, y up, z south) and mapped onto the sphere
-  through the Mercator belt map (§9.2), the one function every system shares.
+  through the stereographic city map (§9.2), the one function every system shares.
   - **Roads** are subdivided to 2.5 m or less while flat, then bent vertex by vertex. A 50 m chord
     would otherwise sag 45 cm below the curved ground.
   - **Buildings** are generated in their own local frame and placed whole at their lot's centre,
     standing along the local up. Each gets a foundation skirt deep enough to meet the curved ground
     at its corners. Rigid buildings keep their render mesh, their collision mesh and their anchors
     exactly as the generator made them.
-- **The seam.** The chart wraps at x = 4,398 m. The street network is generated with a margin past
-  the seam on both sides, then each road piece and junction is kept once, by its centre. Pieces on
-  either side of the seam come from identical neighbourhoods, so they meet exactly.
+- **No seam.** The chart is one flat map of the city's side of the planet: nothing wraps, and the
+  layout never needs a second copy of anything.
 
 ### 15.4 Runtime pipeline
 
 1. **Boot.** Pick a device tier, create the renderer, show the loader.
 2. **Generate**, in workers, from one world seed:
-   1. planet terrain (with the belt flattened);
+   1. planet terrain (flattened under the city);
    2. city layout and road meshes;
    3. building massings, collision geometry and anchor features;
    4. countryside props;
@@ -790,7 +804,7 @@ Targets: menu interactive in under 3 s, playable in under 8 s on an iPhone 12.
 ### 15.6 Collision and queries
 
 - **Static colliders:** a three-mesh-bvh BVH over building massings and their skirts, landmark
-  colliders, and the terrain outside the belt.
+  colliders, and the terrain outside the city.
 - **Analytic surfaces:** the city ground (a sphere) and the sea (the ocean shell).
 - **Anchor features** live in a spatial hash.
 - **Budgets:**
