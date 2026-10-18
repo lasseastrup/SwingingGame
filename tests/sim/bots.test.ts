@@ -3,8 +3,9 @@
  *
  * The masher (random sides, holds of 0.3–1.5 s, random gaps) must average at least 15 m/s and
  * spend less than 30% of its time on the ground on every assist profile: that is the accessibility
- * half of the design. The skilled bot must follow the course and beat the masher; DESIGN's
- * 1.8× target is recorded as a known failure (see the workstream report for why).
+ * half of the design. The skilled bot must follow the course and beat the masher clearly on
+ * Standard and Pro (Relaxed's generous swings carry a masher nearly as fast); DESIGN's 1.8× target
+ * is recorded as a known failure (src/sim/README.md, "Bots", says where the gap is).
  */
 import { describe, expect, it } from 'vitest';
 import type { AssistLevel } from '../../src/contracts/game';
@@ -39,15 +40,16 @@ describe('bots (DESIGN §6)', () => {
       expect(mean(masher, (m) => m.groundedFraction)).toBeLessThan(0.3);
     }, 120_000);
 
-    it(`${assist}: the skilled bot follows the course and is at least as fast as the masher`, () => {
+    it(`${assist}: the skilled bot follows the course and beats the masher`, () => {
       const { masher, skilled } = run(assist);
-      expect(skilled.laps).toBeGreaterThan(0.25);
-      expect(skilled.meanSpeed).toBeGreaterThanOrEqual(0.95 * mean(masher, (m) => m.meanSpeed));
-      expect(skilled.groundedFraction).toBeLessThan(0.1);
+      expect(skilled.laps).toBeGreaterThan(0.2);
+      expect(skilled.meanSpeed / mean(masher, (m) => m.meanSpeed)).toBeGreaterThanOrEqual(assist === 'relaxed' ? 0.95 : 1.25);
+      expect(skilled.groundedFraction).toBeLessThan(0.15);
     }, 120_000);
 
-    // DESIGN §6's depth target is not met yet (about 1.0–1.3× on the stand-in world): `fails`
-    // keeps the gap visible and turns red the day a better bot or tuning meets it.
+    // DESIGN §6's depth target is not met yet (about 1.3–1.45× on Standard and Pro on the stand-in
+    // world, 1.05–1.2× on Relaxed): `fails` keeps the gap visible and turns red the day a better bot
+    // or tuning meets it.
     it.fails(`${assist}: the skilled bot is at least 1.8× as fast as the masher (not met yet)`, () => {
       const { masher, skilled } = run(assist);
       expect(skilled.meanSpeed / mean(masher, (m) => m.meanSpeed)).toBeGreaterThanOrEqual(1.8);

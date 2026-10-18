@@ -7,7 +7,7 @@
  *
  *   node tools/scripts/realbots.mjs [--seconds 120] [--assist standard|relaxed|pro|all]
  *                                   [--seeds 1,2,3] [--world 5150] [--course loop|lap]
- *                                   [--bot masher|skilled|both] [--json]
+ *                                   [--bot masher|skilled|both] [--tune key=value,...] [--json]
  *
  * `loop` is D's course on the stand-in world (the same chart points: downtown and the park
  * district), `lap` the central avenue round the planet. Both start on the ground at D's start.
@@ -29,6 +29,16 @@ const seeds = String(args.seeds ?? '1,2,3').split(',').map(Number);
 const worldSeed = Number(args.world ?? 5150);
 const which = args.bot ?? 'both';
 const courseName = args.course ?? 'loop';
+/** `--tune key=value,key=value`: tuning on top of every assist profile (for sweeps). */
+const tune = Object.fromEntries(
+  String(args.tune ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map((kv) => {
+      const [k, v] = kv.split('=');
+      return [k, v === 'true' ? true : v === 'false' ? false : isNaN(Number(v)) ? v : Number(v)];
+    }),
+);
 
 const { module: bots } = await runnerImport(resolve(root, 'src/sim/bots.ts'));
 const { module: chart } = await runnerImport(resolve(root, 'src/world/chart.ts'));
@@ -56,16 +66,16 @@ for (const assist of assists) {
   const skilled = [];
   for (const seed of seeds) {
     const a = performance.now();
-    if (which !== 'skilled') masher.push({ ...bots.runBot(world.query, new bots.MasherBot({ seed }), { seconds, assist, spawn, inBounds }), wallMs: performance.now() - a });
+    if (which !== 'skilled') masher.push({ ...bots.runBot(world.query, new bots.MasherBot({ seed }), { seconds, assist, spawn, inBounds, tune }), wallMs: performance.now() - a });
     const b = performance.now();
-    if (which !== 'masher') skilled.push({ ...bots.runBot(world.query, new bots.SkilledBot({ course, seed }), { seconds, assist, spawn, inBounds }), wallMs: performance.now() - b });
+    if (which !== 'masher') skilled.push({ ...bots.runBot(world.query, new bots.SkilledBot({ course, seed }), { seconds, assist, spawn, inBounds, tune }), wallMs: performance.now() - b });
   }
   rows.push({ assist, masher, skilled });
 }
 
 const mean = (a, f) => a.reduce((s, m) => s + f(m), 0) / Math.max(1, a.length);
 if (args.json) {
-  console.log(JSON.stringify({ world: { seed: worldSeed, buildMs, timings: world.timings, counts: world.counts }, course: { name: courseName, length: course.length }, rows }, null, 2));
+  console.log(JSON.stringify({ world: { seed: worldSeed, buildMs, timings: world.timings, counts: world.counts }, course: { name: courseName, length: course.length }, tune, rows }, null, 2));
 } else {
   console.log(`world ${worldSeed}: built in ${(buildMs / 1000).toFixed(1)} s ${JSON.stringify(roundAll(world.timings))}, ${JSON.stringify(world.counts)}`);
   for (const { assist, masher, skilled } of rows) {

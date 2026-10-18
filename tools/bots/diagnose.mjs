@@ -6,7 +6,7 @@
  *
  *   node tools/bots/diagnose.mjs [--bot masher|skilled|planner] [--seed 1] [--assist standard]
  *                                [--course loop|lap] [--seconds 120] [--world real|standin]
- *                                [--tune key=value,key=value] [--json]
+ *                                [--tune key=value,key=value] [--json] [--trace from,to[,every]] [--log]
  *
  * `real` (the default) is the city the game builds (tools/scripts/realbots.mjs, world seed 5150);
  * `standin` the placeholder world. `planner` is the modes' look-ahead bot (src/modes/bot) following
@@ -68,7 +68,7 @@ const spawn = bots.chartSpawn(def.start[0], def.start[1]);
 
 let bot;
 if (botName === 'masher') bot = new bots.MasherBot({ seed });
-else if (botName === 'skilled') bot = new bots.SkilledBot({ course, seed });
+else if (botName === 'skilled') bot = new bots.SkilledBot({ course, seed, log: args.log ? (l) => console.log('  > ' + l) : undefined });
 else if (botName === 'planner') bot = await plannerFor(course);
 else throw new Error(`unknown bot ${botName}`);
 

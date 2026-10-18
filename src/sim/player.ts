@@ -625,6 +625,7 @@ export class Player {
     const d = Math.max(0.01, this.distanceTo(rope.pivot));
     rope.length = d;
     rope.touchedGround = this.supported;
+    copy(rope.carryHeading, this.heading);
     this.emit({
       type: 'lineAttached',
       hand: rope.hand,
@@ -1006,7 +1007,7 @@ export class Player {
     projectOnPlane(this.t2, this.v, this.t0);
     const vt = normalize(this.t2, this.t2);
     if (vt < 1) return 0;
-    const cap = T.swingSoftCap * (1 + this.flowLevel * T.flowLevelBonus);
+    const cap = T.swingSoftCap * (1 + this.flowLevel * T.flowCapBonus);
     const capFactor = clamp((cap - len(this.v)) / T.capBand, 0, 1);
     const push = T.pump * cosT * capFactor;
     addScaled(a, a, this.t2, push);
@@ -1120,6 +1121,7 @@ export class Player {
     this.shrinkLeft = hardL ? this.shrink(rl, dt) : 0;
     this.shrinkRight = hardR ? this.shrink(rr, dt) : 0;
     const motor = this.shrinkLeft > 0 || this.shrinkRight > 0;
+    const speedBefore = motor ? len(this.v) : 0;
 
     for (const rope of this.ropes()) {
       if (!rope.attached || rope.elastic) continue;
@@ -1142,11 +1144,12 @@ export class Player {
       if (hardL) this.radialVelocity(rl, this.shrinkLeft, dt);
       if (hardR) this.radialVelocity(rr, this.shrinkRight, dt);
     }
+    if (motor) this.capReel(speedBefore);
     // A reel-in that just finished leaves the hero flying at the anchor: swing instead (attachCarry).
     for (const rope of this.ropes()) {
       if (rope.reelDone) {
         rope.reelDone = false;
-        if (rope.attached && !rope.elastic) this.carryIntoSwing(rope);
+        if (rope.attached && !rope.elastic) this.carryIntoSwing(rope, true);
       }
     }
     if (!motor) {
@@ -1223,27 +1226,64 @@ export class Player {
   }
 
   /**
+   * A reel-in brings a slow hero up to cruise speed and no further (tuning: reelCap). Past it, the
+   * reel still pulls the hero in along the line at its speed (the yank is felt), but what it adds
+   * comes out of the motion across the line: it turns a fast hero toward the anchor rather than
+   * handing out speed. Uncapped, every reel added up to the reel speed in quadrature (a hero at
+   * 20 m/s left a reel at 32), and a masher low in the street lived on it.
+   */
+  private capReel(speedBefore: number): void {
+    const cap = Math.max(speedBefore, this.tuning.reelCap);
+    const s2 = dot(this.v, this.v);
+    if (s2 <= cap * cap) return;
+    const rope = this.shrinkLeft >= this.shrinkRight ? this.left : this.right;
+    const n = this.t0;
+    sub(n, this.p, rope.pivot);
+    const k = cap / Math.sqrt(s2);
+    if (normalize(n, n) < 1e-6) {
+      this.v.x *= k;
+      this.v.y *= k;
+      this.v.z *= k;
+      return;
+    }
+    const vr = dot(this.v, n);
+    if (vr * vr >= cap * cap) {
+      set(this.v, n.x * Math.sign(vr) * cap, n.y * Math.sign(vr) * cap, n.z * Math.sign(vr) * cap);
+      return;
+    }
+    // Keep the speed along the line; shrink the rest to bring |v| down to the cap.
+    const across = Math.sqrt((cap * cap - vr * vr) / (s2 - vr * vr));
+    this.v.x = n.x * vr + (this.v.x - n.x * vr) * across;
+    this.v.y = n.y * vr + (this.v.y - n.y * vr) * across;
+    this.v.z = n.z * vr + (this.v.z - n.z * vr) * across;
+  }
+
+  /**
    * Turn velocity toward the anchor into velocity along the arc, keeping the speed (attachCarry).
    * The arc direction is the velocity's own sideways part, or the heading's when that is tiny.
+   * `afterReel`: the reel-in has just finished. Its own pull toward the anchor (up, usually) is not
+   * a climb: only the motion across the line counts as rising. And it has turned the heading toward
+   * the anchor: the swing goes the way the hero was heading when the line landed.
    */
-  private carryIntoSwing(rope: Rope): void {
+  private carryIntoSwing(rope: Rope, afterReel = false): void {
     const T = this.tuning;
-    // Full carry for a line that catches a fall; less for one fired while still climbing.
-    const rising = clamp(dot(this.v, this.up) / T.carryRiseSpeed, 0, 1);
-    const carry = T.attachCarry * (1 - rising * (1 - T.carryWhenRising));
-    if (carry <= 0) return;
     const n = this.t0;
     sub(n, this.p, rope.pivot);
     if (normalize(n, n) < 1e-6) return;
     const vr = dot(this.v, n);
     if (vr >= 0) return; // moving away: the soft catch takes it
+    // Full carry for a line that catches a fall; less for one fired while still climbing.
+    const climb = dot(this.v, this.up) - (afterReel ? vr * dot(n, this.up) : 0);
+    const rising = clamp(climb / T.carryRiseSpeed, 0, 1);
+    const carry = T.attachCarry * (1 - rising * (1 - T.carryWhenRising));
+    if (carry <= 0) return;
     // The arc direction: the velocity's own sideways part, plus the heading (on the arc's tangent
     // plane) weighted by the speed being converted. A lift-off or a long reel is almost all pull
     // toward the anchor, and its small sideways part is noise; the heading is where the hero meant
     // to go, so the swing starts forward rather than up and back.
     const t = this.t1;
     projectOnPlane(t, this.v, n);
-    projectOnPlane(this.t2, this.heading, n);
+    projectOnPlane(this.t2, afterReel ? rope.carryHeading : this.heading, n);
     addScaled(t, t, this.t2, -vr);
     if (normalize(t, t) < 0.1) return;
     // Keep |v|: the inward part shrinks by `carry`, the arc part grows to make up the speed.

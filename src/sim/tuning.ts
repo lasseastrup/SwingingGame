@@ -3,8 +3,9 @@
  * table, so the debug panel (`?debug`) can edit a live copy and the bots can compare profiles.
  *
  * Units: metres, seconds, m/s, m/s², degrees for angles (converted where they are used).
- * The starting values are DESIGN's; where it gives none, the comment says what the number does so
- * it can be tuned against the bots (DESIGN §6) and on a phone.
+ * The values started as DESIGN's and were tuned against the bots on the real city in M5
+ * (src/sim/README.md lists what changed and why); where DESIGN gives none, the comment says what
+ * the number does so it can be tuned against the bots (DESIGN §6) and on a phone.
  */
 import type { AssistLevel } from '../contracts/game';
 
@@ -36,6 +37,11 @@ export interface Tuning {
   catchMinSpeed: number;
   /** Reel-in speed when the chosen length is shorter than the distance on attach (m/s). */
   reelSpeed: number;
+  /**
+   * A reel-in brings the hero up to this speed and no further (m/s): past it, the reel turns the
+   * hero toward the anchor without adding speed. Speed above it is earned (DESIGN §6).
+   */
+  reelCap: number;
   /** How fast the stretch left over after a soft catch is taken back up (m/s). */
   stretchTakeUp: number;
   /** Shortest line (m). */
@@ -46,7 +52,10 @@ export interface Tuning {
   clearance: number;
   /** Push along the travel direction at the bottom of a swing (m/s²), fading to 0 at horizontal. */
   pump: number;
-  /** Swing speed soft cap (m/s): the pump fades out over `capBand` below it. */
+  /**
+   * Swing speed soft cap (m/s): the pump fades out over `capBand` below it. It is the cruise speed
+   * pumping alone keeps; each flow level raises it by `flowCapBonus`.
+   */
   swingSoftCap: number;
   /** Width of the soft cap's fade (m/s). */
   capBand: number;
@@ -217,8 +226,10 @@ export interface Tuning {
   flowDecayPerPoint: number;
   /** Standing still this long empties the meter (s); 0 = never (Relaxed). */
   flowStillReset: number;
-  /** Each flow level raises the soft cap and the release boost by this fraction. */
+  /** Each flow level raises the release boost by this fraction. */
   flowLevelBonus: number;
+  /** Each flow level raises the swing's soft cap (the pump's cruise speed) by this fraction. */
+  flowCapBonus: number;
   nearMissDistance: number;
   nearMissSpeed: number;
 }
@@ -226,7 +237,7 @@ export interface Tuning {
 /** Standard: DESIGN's middle column. */
 const STANDARD: Tuning = {
   gravity: 20,
-  terminalSpeed: 55,
+  terminalSpeed: 65,
   bodyRadius: 0.45,
   standHeight: 1.0,
 
@@ -237,13 +248,14 @@ const STANDARD: Tuning = {
   catchDamping: 18,
   catchMinSpeed: 2,
   reelSpeed: 25,
+  reelCap: 16,
   stretchTakeUp: 6,
   minLength: 5,
 
   clearance: 2.5,
-  pump: 6,
-  swingSoftCap: 45,
-  capBand: 12,
+  pump: 7,
+  swingSoftCap: 18,
+  capBand: 6,
   liftOffJump: 6,
   liftOffReel: 0.8,
   attachCarry: 1,
@@ -251,7 +263,7 @@ const STANDARD: Tuning = {
   carryRiseSpeed: 8,
   pivotShift: 0.65,
 
-  releaseBoost: 6,
+  releaseBoost: 8,
   windowMin: 25,
   windowMax: 55,
   perfectMin: 34,
@@ -322,16 +334,17 @@ const STANDARD: Tuning = {
   aimCornerBonus: 0.15,
   aimWrongSide: 0.1,
 
-  flowSwing: 8,
-  flowPerfect: 15,
+  flowSwing: 4,
+  flowPerfect: 25,
   flowNearMiss: 10,
   flowSling: 12,
   flowZip: 5,
   flowDecayAir: 3,
   flowDecayGround: 12,
-  flowDecayPerPoint: 0.1,
+  flowDecayPerPoint: 0.05,
   flowStillReset: 1,
-  flowLevelBonus: 0.1,
+  flowLevelBonus: 0.25,
+  flowCapBonus: 0.5,
   nearMissDistance: 1.5,
   nearMissSpeed: 25,
 };
@@ -341,12 +354,13 @@ const RELAXED: Tuning = {
   ...STANDARD,
   pivotShift: 0.75,
   carryWhenRising: 0.6,
-  flowDecayPerPoint: 0.06,
+  flowDecayPerPoint: 0.03,
   gravity: 18,
-  terminalSpeed: 50,
+  terminalSpeed: 60,
   pump: 9,
-  swingSoftCap: 38,
-  releaseBoost: 5,
+  swingSoftCap: 26,
+  reelCap: 20,
+  releaseBoost: 7,
   windowMin: 15,
   windowMax: 65,
   perfectMin: 30,
@@ -360,6 +374,8 @@ const RELAXED: Tuning = {
   aimCornerBonus: 0.3,
   flowDecayGround: 5,
   flowStillReset: 0,
+  flowSwing: 8,
+  flowCapBonus: 0.35,
 };
 
 /** Pro: players chasing times (DESIGN §7). */
@@ -368,10 +384,11 @@ const PRO: Tuning = {
   pivotShift: 0.5,
   carryWhenRising: 0,
   gravity: 22,
-  terminalSpeed: 60,
+  terminalSpeed: 65,
   pump: 3,
-  swingSoftCap: 55,
-  releaseBoost: 9,
+  swingSoftCap: 24,
+  reelCap: 20,
+  releaseBoost: 10,
   windowMin: 32,
   windowMax: 48,
   perfectMin: 38,

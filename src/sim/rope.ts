@@ -47,6 +47,11 @@ export class Rope {
   liftOff = false;
   /** The reel-in finished this step (the player turns the pull into a swing). */
   reelDone = false;
+  /**
+   * Where the hero was heading when the line landed: a reel-in's pull turns the heading toward the
+   * anchor, and the swing it is carried into at the end should go where the hero meant to go.
+   */
+  readonly carryHeading = v3();
   /** How long the hero had been diving when this line was fired (s): the dive bonus. */
   diveTime = 0;
   /** At the end of its length (or beyond it, in the soft catch). */
