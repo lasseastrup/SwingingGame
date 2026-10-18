@@ -71,7 +71,8 @@ export async function run(h) {
   const results = { label, date: new Date().toISOString(), viewport: h.page.viewportSize(), load, rows: [] };
   for (const tier of tiers) {
     const t = await h.page.evaluate((q) => window.__perf.setTier(q), tier);
-    h.log(`tier ${tier}: switched in ${t.ms} ms (pixel ratio ${t.pixelRatio})`);
+    h.log(`tier ${tier}: switched in ${t.ms} ms (the Settings call ${t.settingsMs} ms) over ${t.frames} frames, longest frame ${t.worstFrame} ms (pixel ratio ${t.pixelRatio}, parallel compile ${t.parallelCompile}, programs ${t.programsBefore} -> ${t.programs})`);
+    results.switches = [...(results.switches ?? []), { tier, ...t }];
     for (const view of views) {
       const row = await h.page.evaluate(([v, n, g]) => window.__perf.view(v, n, g), [view, frames, gap]);
       row.tier = tier;
@@ -195,7 +196,7 @@ function install() {
   const stopLoop = () => r.setAnimationLoop(null);
   const startLoop = () => {
     app.last = performance.now();
-    r.setAnimationLoop(() => app.frame());
+    r.setAnimationLoop((t) => app.frame(t));
   };
   /** One frame of 1/60 s of game time; `before` runs first (to pin the dive's clock). */
   const step = (before) => {
@@ -324,16 +325,40 @@ function install() {
   app.ui.tutorial.stop();
 
   window.__perf = {
+    /**
+     * Switch the tier in Settings and step frames until the world has switched (at once: the tiers
+     * share their shader programs), then three more: how long the switch took, the Settings call
+     * alone (it resizes the canvas, which waits on a software GPU), and the longest frame on the way.
+     */
     async setTier(q) {
       stopLoop();
+      gl.finish();
+      const programsBefore = r.info.programs?.length ?? 0;
       const t0 = performance.now();
       sb.settings({ quality: q });
-      // The next frame recompiles what the tier changed; count it as the switch.
-      step();
+      const settingsMs = performance.now() - t0;
+      let worst = 0;
+      let frames = 0;
+      const timed = () => {
+        gl.finish();
+        const f0 = performance.now();
+        step();
+        worst = Math.max(worst, performance.now() - f0);
+        frames++;
+      };
+      for (let i = 0; i < 3000; i++) {
+        timed();
+        if (app.world.quality.tier === q) break;
+        await sleep(20);
+      }
       const ms = performance.now() - t0;
+      for (let i = 0; i < 3; i++) {
+        await sleep(20);
+        timed();
+      }
       startLoop();
       await sleep(300);
-      return { ms: Math.round(ms), pixelRatio: r.getPixelRatio() };
+      return { ms: Math.round(ms), settingsMs: Math.round(settingsMs), worstFrame: Math.round(worst), frames, pixelRatio: r.getPixelRatio(), parallelCompile: r.extensions.has('KHR_parallel_shader_compile'), programsBefore, programs: r.info.programs?.length ?? 0 };
     },
     async view(name, frames, gapMs) {
       stopLoop();
@@ -392,8 +417,11 @@ function install() {
         startLoop();
       }
     },
-    /** Hold a view still for a screenshot (the loop then only renders it again); the dive half way. */
-    hold(view) {
+    /**
+     * Hold a view still for a screenshot: the app steps on with no time passing (the menu's orbit at
+     * its pinned clock), so it draws exactly what was measured; the dive half way down.
+     */
+    async hold(view) {
       held = true;
       stopLoop();
       if (view === 'dive') {
@@ -401,10 +429,18 @@ function install() {
         app.time = 0;
         step();
         app.play();
-        app.stateTime = DIVE_SECONDS * 0.6 - 1 / 60;
-        step();
       }
-      r.setAnimationLoop(() => app.world.render(r, app.camera, 0));
+      // One frame, drawn in an animation frame so it is presented, then nothing: a software GPU kept
+      // busy drawing frame after frame never lets the screenshot through.
+      await new Promise((res) =>
+        requestAnimationFrame(() => {
+          if (view === 'menu') app.time = 0;
+          if (view === 'dive') app.stateTime = DIVE_SECONDS * 0.6;
+          app.step(0, performance.now());
+          res();
+        }),
+      );
+      gl.finish();
     },
     release() {
       held = false;
