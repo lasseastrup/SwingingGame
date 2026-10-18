@@ -236,6 +236,26 @@ export interface Tuning {
   /** Sideways lean when holding a side with no line in the air (m/s²). */
   airSteer: number;
 
+  // --- The stick and the action button (§2.4) ---------------------------------------------------
+  /** A tap of the action button on the ground jumps this fast (m/s up). */
+  stickJump: number;
+  /** On the ground the hero turns to face the stick this fast (deg/s). */
+  stickGroundTurn: number;
+  /** In the air with no line, the travel turns toward the stick at up to this, at full stick (deg/s). */
+  stickAirTurn: number;
+  /**
+   * The stick this far off the travel (deg) gives the next line to that side's hand; nearer it,
+   * the hands take turns, as a swing down a street does.
+   */
+  stickSide: number;
+  /**
+   * Swinging, a stick within `stickStreet` of the travel (deg) leaves the swing to the street
+   * (street steering); past it the swing turns toward the stick, and past `stickCorner` the turn
+   * takes the next street that way, round its corner, when there is one within reach.
+   */
+  stickStreet: number;
+  stickCorner: number;
+
   // --- Aim assist (§5) ------------------------------------------------------------------------
   /** Half-angle of the aim cone round the ideal line (deg). */
   aimCone: number;
@@ -385,6 +405,13 @@ const STANDARD: Tuning = {
   waterDecel: 6,
 
   airSteer: 3,
+
+  stickJump: 8,
+  stickGroundTurn: 720,
+  stickAirTurn: 90,
+  stickSide: 15,
+  stickStreet: 12,
+  stickCorner: 40,
 
   aimCone: 38,
   aimRange: 70,

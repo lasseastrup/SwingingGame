@@ -7,7 +7,7 @@
  * spawn, the tuning and the input stream (each event's simulation time). A recording of
  * `(hand, kind, time)` replays exactly, whatever the frame timing was (a ghost is just its input).
  */
-import type { AssistLevel, GameEvent, Hand, InputEvent, InputFrame, PlayerSnapshot, Settings, TargetSnapshot } from '../contracts/game';
+import type { ActionEvent, AssistLevel, ControlScheme, GameEvent, Hand, InputEvent, InputFrame, PlayerSnapshot, Settings, TargetSnapshot } from '../contracts/game';
 import { copyPlayerSnapshot, newPlayerSnapshot } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import { AimAssist, type AimState } from './aim';
@@ -28,7 +28,8 @@ const MAX_CATCH_UP = 0.25;
 const PAIR_WINDOW = 0.3;
 
 interface QueuedInput {
-  hand: Hand;
+  /** A hand, or the action button of the stick scheme. */
+  hand: Hand | 'action';
   kind: 'press' | 'release';
   /** Simulation time (s). */
   t: number;
@@ -70,6 +71,8 @@ export class Simulation {
   alpha = 0;
   tuning: Tuning;
   assist: AssistLevel;
+  /** Two hands, or the stick and the action button (DESIGN §2.4): `setControls`. */
+  controls: ControlScheme = 'hands';
   readonly extras: SimExtras = { altitude: 0, gaitPhase: 0, perfectStreak: 0, diveTime: 0, supported: false };
 
   private readonly targetLeft: TargetSnapshot = newPlayerSnapshot().targetLeft;
@@ -132,6 +135,24 @@ export class Simulation {
     Object.assign(this.tuning, TUNING_PROFILES[level]);
   }
 
+  /**
+   * Two hands, or the stick and the action button (DESIGN §2.4). With the stick, the frame's action
+   * presses and releases are applied (its hand events are not expected) and `setStick` steers.
+   */
+  setControls(c: ControlScheme): void {
+    this.controls = c;
+    this.player.setStickMode(c === 'stick');
+  }
+
+  /**
+   * The stick scheme's stick: where the player wants to go, a planet-local direction of which the
+   * part along the ground at the hero counts (the shell turns the stick by the camera), and how far
+   * it is pushed (0..1; null or 0 when centred). It holds until set again: once a frame.
+   */
+  setStick(dir: Vec3 | null, amount: number): void {
+    this.player.setStick(dir, amount);
+  }
+
   /** Use a tuning table (e.g. one edited live in the debug panel). */
   setTuning(t: Tuning): void {
     this.tuning = t;
@@ -153,7 +174,10 @@ export class Simulation {
     // A broken clock reading runs nothing (a NaN here would freeze the clock for good); this
     // frame's input waits for the next good one.
     if (!Number.isFinite(nowMs)) {
-      if (this.synced) for (const e of input.events) this.pushInput(e);
+      if (this.synced) {
+        for (const e of input.events) this.pushInput(e);
+        for (const e of input.actions) this.pushAction(e);
+      }
       return 0;
     }
     if (!this.synced) this.syncClock(nowMs);
@@ -171,6 +195,7 @@ export class Simulation {
     }
     const queued = this.queue.length;
     for (const e of input.events) this.pushInput(e);
+    for (const e of input.actions) this.pushAction(e);
     // Input from the part of the hitch that was skipped: at once, in the order it happened.
     if (clamped) for (let i = queued; i < this.queue.length; i++) this.queue[i].t = Math.max(this.time, this.queue[i].t);
     let steps = 0;
@@ -195,11 +220,20 @@ export class Simulation {
 
   /** Queue one press or release (time on the input clock, ms). Bots and tests may call this directly. */
   pushInput(e: InputEvent): void {
+    this.enqueue(e.hand, e.kind, e.time);
+  }
+
+  /** Queue a press or release of the stick scheme's action button (time on the input clock, ms). */
+  pushAction(e: ActionEvent): void {
+    this.enqueue('action', e.kind, e.time);
+  }
+
+  private enqueue(hand: Hand | 'action', kind: 'press' | 'release', time: number): void {
     const q = this.spare.pop() ?? { hand: 'left', kind: 'press', t: 0 };
-    q.hand = e.hand;
-    q.kind = e.kind;
+    q.hand = hand;
+    q.kind = kind;
     // An event with no usable time happens now (a NaN would never come due and block the queue).
-    q.t = Number.isFinite(e.time) ? (e.time - this.originMs) / 1000 : this.time;
+    q.t = Number.isFinite(time) ? (time - this.originMs) / 1000 : this.time;
     this.queue.push(q);
   }
 
@@ -213,7 +247,10 @@ export class Simulation {
       for (let i = 0; i < this.queue.length; i++) {
         const q = this.queue[i];
         if (q.t < end) {
-          if (q.kind === 'press') p.press(q.hand, q.t);
+          if (q.hand === 'action') {
+            if (q.kind === 'press') p.actionPress(q.t);
+            else p.actionRelease(q.t);
+          } else if (q.kind === 'press') p.press(q.hand, q.t);
           else p.release(q.hand, q.t);
           this.spare.push(q);
         } else this.queue[kept++] = q;

@@ -218,6 +218,14 @@ const CORNER_LEAD = 55 * DEG;
 const CORNER_EASE = 0.15;
 /** Cosine of the widest angle between a cross street and the turn's side (50°). */
 const GUIDE_SIDE_COS = Math.cos(50 * DEG);
+/**
+ * The stick (DESIGN §2.4): the gain from the angle between the travel and the stick to the turn
+ * rate (1/s), the fastest a swing turns toward the stick (rad/s), and how near the stick a corner's
+ * street must run for the turn to take it (cos 60°).
+ */
+const STICK_GAIN = 3;
+const STICK_MAX_RATE = 4;
+const STICK_CORNER_COS = Math.cos(60 * DEG);
 /** A hero this close to a street's line, running within this angle of it, is in that street (m, °). */
 const IN_STREET_MARGIN = 8;
 const IN_STREET_COS = Math.cos(30 * DEG);
@@ -323,6 +331,26 @@ export class Player {
   private guideLook = 0;
   private readonly guideSample: StreetSample = newStreetSample();
   private readonly probe = v3();
+
+  // --- The stick and the action button (DESIGN §2.4) ------------------------------------------
+  /** The stick scheme is on: the stick steers and runs, the action button fires (Simulation.setControls). */
+  stickMode = false;
+  /** Where the stick points (planet-local; its part along the ground counts) and how far (0..1). */
+  private readonly stickDir = v3();
+  private stickAmount = 0;
+  /** The stick's direction along the ground at the hero, worked out where it is needed. */
+  private readonly stickHere = v3();
+  /** Scratch for `angleTo` alone: its callers hold directions in the other scratch vectors. */
+  private readonly angleAxis = v3();
+  /**
+   * The hand the action button is holding (null: up); whether its press was a jump from the ground
+   * whose line is not out yet, and when the line goes out if the button is still held.
+   */
+  private actionHand: Hand | null = null;
+  private actionJump = false;
+  private actionFireAt = 0;
+  /** The hand of the action button's last line: going straight on, the next is the other one. */
+  private lastActionHand: Hand = 'right';
   private readonly turnIn = v3();
   private readonly arcFrom = v3();
   private readonly arcTo = v3();
@@ -404,6 +432,8 @@ export class Player {
     this.streetRate = 0;
     this.guiding = false;
     this.guideCheckAt = -1;
+    this.actionHand = null;
+    this.actionJump = false;
     this.turnRadius = 0;
     this.turnCheckAt = -1;
     // Settle onto whatever is underneath so a spawn on a roof starts running, not falling.
@@ -505,6 +535,106 @@ export class Player {
       rotateAround(this.heading, this.heading, this.up, angle);
       rotateAround(this.v, this.v, this.up, angle);
     }
+  }
+
+  // --- The stick and the action button (DESIGN §2.4) ----------------------------------------
+
+  /** The stick scheme on or off (Simulation.setControls). Off, the stick is centred and the button up. */
+  setStickMode(on: boolean): void {
+    this.stickMode = on;
+    if (!on) {
+      this.stickAmount = 0;
+      this.actionHand = null;
+      this.actionJump = false;
+    }
+  }
+
+  /**
+   * The stick (Simulation.setStick): a planet-local direction, of which the part along the ground
+   * at the hero counts, and how far the stick is pushed (0..1; null or 0 for centred).
+   */
+  setStick(dir: Vec3 | null, amount: number): void {
+    if (!dir || !(amount > 0)) {
+      this.stickAmount = 0;
+      return;
+    }
+    copy(this.stickDir, dir);
+    this.stickAmount = Math.min(1, amount);
+  }
+
+  /** Whether the action button is held, as the simulation knows it. */
+  actionDown(): boolean {
+    return this.actionHand !== null;
+  }
+
+  /**
+   * The action button pressed. On the ground it jumps at once, and a line goes out only if the
+   * button is still held a tap later: a tap is a jump, a hold a swing from the ground. Anywhere
+   * else it is a press of the hand the stick asks for (`actionHandFor`): a line at once, a tap of
+   * it a zip, a hold a swing; a leap from a perch, a jump off a wall.
+   */
+  actionPress(t: number): void {
+    if (this.actionHand) return;
+    const hand = this.actionHandFor();
+    this.actionHand = hand;
+    this.lastActionHand = hand;
+    if (this.supported && (this.mode === 'running' || this.mode === 'waterRun' || this.mode === 'rolling')) {
+      this.mark('other');
+      this.standing = false;
+      addScaled(this.v, this.v, this.up, this.tuning.stickJump);
+      this.supported = false;
+      this.mark('jump');
+      this.emit({ type: 'leap' });
+      this.actionJump = true;
+      this.actionFireAt = t + this.tuning.tapTime;
+      return;
+    }
+    this.press(hand, t);
+  }
+
+  /** The action button let go: the end of the swing, a zip if it was a tap, nothing after a jump. */
+  actionRelease(t: number): void {
+    const hand = this.actionHand;
+    if (!hand) return;
+    this.actionHand = null;
+    if (this.actionJump) {
+      this.actionJump = false;
+      return;
+    }
+    this.release(hand, t);
+  }
+
+  /**
+   * The hand for the action button's next line: running on a wall, the one away from it (a jump off
+   * it); else the side the stick points to, or, with the stick along the way or centred, the other
+   * hand from last time, as a swing down a street takes turns. A hand with no anchor gives way to
+   * one with.
+   */
+  private actionHandFor(): Hand {
+    if (this.mode === 'wallrun') return this.isAwayFromWall('left') ? 'left' : 'right';
+    let hand: Hand = this.lastActionHand === 'left' ? 'right' : 'left';
+    if (this.stickAmount > 0 && this.stickAlong()) {
+      const f = this.t2;
+      projectOnPlane(f, this.v, this.up);
+      if (normalize(f, f) < 2) copy(f, this.heading);
+      const off = this.angleTo(f, this.stickHere);
+      if (Math.abs(off) > this.tuning.stickSide * DEG) hand = off > 0 ? 'left' : 'right';
+    }
+    const other: Hand = hand === 'left' ? 'right' : 'left';
+    if (!this.targets.target(hand).valid && this.targets.target(other).valid) hand = other;
+    return hand;
+  }
+
+  /** The stick's direction along the ground at the hero, into `stickHere`; false if it has none. */
+  private stickAlong(): boolean {
+    projectOnPlane(this.stickHere, this.stickDir, this.up);
+    return normalize(this.stickHere, this.stickHere) > 1e-3;
+  }
+
+  /** The signed angle from horizontal unit vector `a` to `b` about the hero's up (+ to the left). */
+  private angleTo(a: Vec3, b: Vec3): number {
+    cross(this.angleAxis, a, b);
+    return Math.atan2(dot(this.angleAxis, this.up), dot(a, b));
   }
 
   /** What a press does besides firing: leap from a perch, wall-jump, lift-off; then fire or buffer. */
@@ -628,6 +758,17 @@ export class Player {
   // --- Timers, buffered presses -------------------------------------------------------------
 
   private tickTimers(dt: number): void {
+    // The action button held past a tap since a jump from the ground: the line goes out now, from
+    // the hand the stick asks for now, and reels in like a lift-off's.
+    if (this.actionJump && this.actionHand && this.time >= this.actionFireAt) {
+      this.actionJump = false;
+      const hand = this.actionHandFor();
+      this.actionHand = hand;
+      this.lastActionHand = hand;
+      this.press(hand, this.time);
+      const rope = this.rope(hand);
+      if (rope.active && rope.phase === 'flying') rope.liftOff = true;
+    }
     this.slingCooldown = Math.max(0, this.slingCooldown - dt);
     this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
     this.zipLeft = Math.max(0, this.zipLeft - dt);
@@ -1088,7 +1229,8 @@ export class Player {
     }
 
     this.workPump = this.pump(a);
-    this.steer(a, dt);
+    if (this.stickMode) this.stickSteer(dt);
+    else this.steer(a, dt);
 
     // Ground movement: run along the heading (DESIGN §3.7).
     if (this.supported && !this.left.attached && !this.right.attached) {
@@ -1121,6 +1263,32 @@ export class Player {
     const push = T.pump * cosT * capFactor;
     addScaled(a, a, this.t2, push);
     return push * vt;
+  }
+
+  /**
+   * The stick on the ground and in the air with no line (DESIGN §2.4). On the ground the hero turns
+   * to face it, quickly, and runs that way (`groundDrive`); in the air the travel turns toward it,
+   * keeping its speed. Swinging, `steerSwing` turns.
+   */
+  private stickSteer(dt: number): void {
+    if (this.stickAmount <= 0 || this.mode === 'stumbling' || this.mode === 'slingshot' || this.mode === 'wallrun' || this.mode === 'perched') return;
+    if (this.left.attached || this.right.attached || !this.stickAlong()) return;
+    const T = this.tuning;
+    const up = this.up;
+    if (this.supported) {
+      const off = this.angleTo(this.heading, this.stickHere);
+      const max = T.stickGroundTurn * DEG * dt;
+      const turn = clamp(off, -max, max);
+      rotateAround(this.heading, this.heading, up, turn);
+      rotateAround(this.v, this.v, up, turn);
+      return;
+    }
+    const f = this.t2;
+    projectOnPlane(f, this.v, up);
+    if (normalize(f, f) < 2) return;
+    const max = T.stickAirTurn * DEG * this.stickAmount;
+    const rate = clamp(this.angleTo(f, this.stickHere) * STICK_GAIN, -max, max);
+    rotateAround(this.v, this.v, up, rate * dt);
   }
 
   /** Holding a side with no line: turn on the ground, lean in the air (DESIGN §2.1). */
@@ -1180,9 +1348,13 @@ export class Player {
       along = Math.max(0, along - ROLL_DECEL * dt);
     } else {
       const water = this.supportWater;
-      const target = this.standing ? 0 : water ? T.waterJogSpeed : this.runTime > T.sprintAfter ? T.sprintSpeed : T.runSpeed + (T.sprintSpeed - T.runSpeed) * smoothstep(T.sprintAfter - 0.5, T.sprintAfter, this.runTime);
+      // With the stick, the run is as fast as the stick is pushed, and stops when it is let go.
+      if (this.stickMode && this.stickAmount <= 0) this.runTime = 0;
+      const full = water ? T.waterJogSpeed : this.runTime > T.sprintAfter ? T.sprintSpeed : T.runSpeed + (T.sprintSpeed - T.runSpeed) * smoothstep(T.sprintAfter - 0.5, T.sprintAfter, this.runTime);
+      const target = this.stickMode ? full * this.stickAmount : this.standing ? 0 : full;
+      const brake = this.stickMode && this.stickAmount <= 0 ? T.runAccel : water ? T.waterDecel : T.runDecel;
       if (along < target) along = Math.min(target, along + T.runAccel * dt);
-      else along = Math.max(target, along - (water ? T.waterDecel : T.runDecel) * dt);
+      else along = Math.max(target, along - brake * dt);
     }
     this.v.x = h.x * along + lx * grip + up.x * vu;
     this.v.y = h.y * along + ly * grip + up.y * vu;
@@ -1418,7 +1590,9 @@ export class Player {
       return;
     }
     const rope = l.attached ? l : r;
-    const k = smoothstep(T.turnDelay, T.turnDelay + T.turnRamp, this.time - rope.attachedAt);
+    // With the stick, the swing turns toward it from the start; with the hands, a line held past
+    // `turnDelay` turns to its own side.
+    const k = this.stickMode ? 1 : smoothstep(T.turnDelay, T.turnDelay + T.turnRamp, this.time - rope.attachedAt);
     if (k <= 0) {
       this.turnRate = 0;
       this.turnAngle = 0;
@@ -1432,24 +1606,29 @@ export class Player {
     const speed = len(vh);
     if (speed < 3) return;
     normalize(this.t3, vh);
-    const side = rope.hand === 'left' ? 1 : -1;
-    // In the city the turn takes the next street on its side; off the streets, the tightest clear
-    // circle (round a tree, a plaza, back the way you came).
-    let want = this.guideTurn(this.t3, speed, side);
-    if (Number.isNaN(want)) {
-      const radius = this.turnRoom(vh, side, Math.max(T.turnRadius, (speed * speed) / T.turnAccel));
-      want = radius > 0 ? side * (speed / radius) : 0;
+    let want: number;
+    if (this.stickMode) want = this.stickTurn(this.t3, speed);
+    else {
+      const side = rope.hand === 'left' ? 1 : -1;
+      // In the city the turn takes the next street on its side; off the streets, the tightest
+      // clear circle (round a tree, a plaza, back the way you came).
+      want = this.guideTurn(this.t3, speed, side);
+      if (Number.isNaN(want)) {
+        const radius = this.turnRoom(vh, side, Math.max(T.turnRadius, (speed * speed) / T.turnAccel));
+        want = radius > 0 ? side * (speed / radius) : 0;
+      }
+      want *= k;
     }
-    // The turn rate eases toward what the corner or the room asks (a few hundredths of a second),
-    // so finding room, or losing it, does not jolt the hero sideways.
-    want *= k;
+    // The turn rate eases toward what the corner, the room or the stick asks (a few hundredths of a
+    // second), so finding room, or losing it, does not jolt the hero sideways.
     this.turnRate += (want - this.turnRate) * (1 - Math.exp(-dt / TURN_EASE));
     // Once it is a real turn (not the S-line's few degrees), the swing settles to the bottom of its
     // arc: the hero orbits round the corner at the height the turn found them, instead of swinging
     // on up and stalling. It never unsettles while held: easing back down swung the hero back the
     // way they came. A hold that is not turning is a swing like any other (a long one, for a
     // perfect release); one waiting for its corner hangs from over it (hangOverCorner).
-    const settleTo = smoothstep(SETTLE_FROM, SETTLE_TO, this.turnAngle);
+    // (The stick steers all the time: its swings never settle.)
+    const settleTo = this.stickMode ? 0 : smoothstep(SETTLE_FROM, SETTLE_TO, this.turnAngle);
     if (settleTo > this.settle) this.settle += (settleTo - this.settle) * (1 - Math.exp(-dt / SETTLE_EASE));
     const settle = T.turnSettle * this.settle;
     if (Math.abs(this.turnRate) < 1e-4 && settle < 1e-3 && !this.guiding) return;
@@ -1475,6 +1654,37 @@ export class Player {
       rope.length = d;
       rope.targetLength = Math.min(d, rope.maxLength);
     }
+  }
+
+  /**
+   * The swing's turn rate toward the stick (rad/s, + to the left) for a hero moving along `f` (unit,
+   * horizontal) at `speed` (DESIGN §2.4). A stick along the way (within `stickStreet`) or centred
+   * leaves the swing to the street. Pushed well to one side (past `stickCorner`) in the city, it
+   * takes the next street that way within reach, round its corner (`guideTurn`), if that street
+   * runs about where the stick points. Otherwise the swing turns toward the stick, faster the
+   * further off it is, as far as `turnAccel` allows.
+   */
+  private stickTurn(f: Vec3, speed: number): number {
+    const T = this.tuning;
+    if (this.stickAmount <= 0 || !this.stickAlong()) {
+      this.guiding = false;
+      return 0;
+    }
+    const off = this.angleTo(f, this.stickHere);
+    const abs = Math.abs(off);
+    if (abs < T.stickStreet * DEG) {
+      this.guiding = false;
+      return 0;
+    }
+    const side = off > 0 ? 1 : -1;
+    // A corner once found is kept round to the end, while the stick still points down its street.
+    if (this.guiding || abs >= T.stickCorner * DEG) {
+      const g = this.guideTurn(f, speed, side);
+      if (this.guiding && dot(this.guideDir, this.stickHere) < STICK_CORNER_COS) this.guiding = false;
+      else if (this.guiding) return g;
+    }
+    const max = Math.min(STICK_MAX_RATE, (T.turnAccel * GUIDE_ACCEL) / speed) * this.stickAmount;
+    return side * Math.min(max, abs * STICK_GAIN);
   }
 
   /**
