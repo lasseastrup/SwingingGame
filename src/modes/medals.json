@@ -4,16 +4,16 @@
   "assist": "standard",
   "courses": {
     "rings-avenue": {
-      "seconds": 28.87,
+      "seconds": 27.31,
       "estimate": false,
       "reference": {
         "lengthM": 640,
-        "skilledBot": "2 of 8 in 120 s",
+        "skilledBot": "1 of 8 in 120 s",
         "masher": "0 of 8 in 120 s"
       }
     },
     "flow-level3": {
-      "seconds": 7.94,
+      "seconds": 12.61,
       "estimate": false,
       "reference": {
         "lengthM": 2750,
@@ -22,25 +22,25 @@
       }
     },
     "rings-corners": {
-      "seconds": 37.84,
+      "seconds": 43.31,
       "estimate": false,
       "reference": {
         "lengthM": 863,
-        "skilledBot": "0 of 12 in 120 s",
-        "masher": "0 of 12 in 120 s"
+        "skilledBot": "0 of 12 in 130 s",
+        "masher": "0 of 12 in 130 s"
       }
     },
     "rings-oldtown": {
-      "seconds": 46.41,
+      "seconds": 50.34,
       "estimate": false,
       "reference": {
         "lengthM": 802,
-        "skilledBot": "0 of 12 in 139 s",
-        "masher": "0 of 12 in 139 s"
+        "skilledBot": "1 of 12 in 151 s",
+        "masher": "0 of 12 in 151 s"
       }
     },
     "flow-perfect10": {
-      "seconds": 14.67,
+      "seconds": 17.24,
       "estimate": false,
       "reference": {
         "lengthM": 2750,
@@ -49,39 +49,39 @@
       }
     },
     "rings-boulevard": {
-      "seconds": 48.34,
+      "seconds": 49.77,
       "estimate": false,
       "reference": {
         "lengthM": 1049,
-        "skilledBot": "0 of 12 in 145 s",
-        "masher": "0 of 12 in 145 s"
+        "skilledBot": "0 of 12 in 149 s",
+        "masher": "0 of 12 in 149 s"
       }
     },
     "rings-slalom": {
-      "seconds": 55.01,
+      "seconds": 42.41,
       "estimate": false,
       "reference": {
         "lengthM": 966,
-        "skilledBot": "0 of 13 in 165 s",
-        "masher": "0 of 13 in 165 s"
+        "skilledBot": "0 of 13 in 127 s",
+        "masher": "0 of 13 in 127 s"
       }
     },
     "summit": {
-      "seconds": 41.6,
+      "seconds": 66.29,
       "estimate": false,
       "reference": {
         "lengthM": 203,
-        "skilledBot": "0 of 1 in 125 s",
-        "masher": "0 of 1 in 125 s"
+        "skilledBot": "0 of 1 in 199 s",
+        "masher": "0 of 1 in 199 s"
       }
     },
     "lap": {
-      "seconds": 141.38,
+      "seconds": 131.79,
       "estimate": false,
       "reference": {
         "lengthM": 4340,
-        "skilledBot": "1 of 9 in 400 s",
-        "masher": "2 of 9 in 400 s"
+        "skilledBot": "8 of 9 in 395 s",
+        "masher": "2 of 9 in 395 s"
       }
     }
   }
