@@ -1,8 +1,12 @@
-# Pocket Swing — game design
+# CAR WITH ARMS? — game design
 
-*Working title.* A web-swinging game on a tiny planet. You swing through a city that wraps all the
-way round a pocket-sized world, steering with two thumbs: the left side of the screen fires a line
-from the left hand, the right side from the right hand. Landscape, iPhone first.
+A cartoon car with arms on a tiny planet. You drive it like a kart round a city that wraps all the
+way round a pocket-sized world, drifting through its corners, and at the press of a button an arm
+shoots out of a window, super long, grabs a building and you swing. Landscape, iPhone first.
+
+The game began as *Pocket Swing*, a web-swinging hero, and most of this document was written for
+it: where it says the hero, read the car; where it says a line, read an arm (the physics is the
+same). The car, its driving and its controls are §2.4, §3.10 and §10.
 
 This document is the design. [`PLAN.md`](PLAN.md) is how it gets built: the milestones, the
 sub-agent workstreams and the order they run in.
@@ -85,11 +89,11 @@ two hands: their courses, medal times and tutorial are made for them.
 
 | Input | What happens |
 | --- | --- |
-| **Stick** (a thumb anywhere in the left half: it appears under the thumb, and follows it past its edge) | Where to go, as the camera sees it: up is where the camera looks, right its right. On the ground the hero turns to it and runs, as fast as it is pushed, and stops when it is let go. In the air it steers. |
-| **Action button** (the right half) | On the ground: a tap jumps, a hold jumps and swings. In the air: a hold swings, a tap zips. On a wall it jumps off; from a perch it leaps. |
+| **Stick** (a thumb anywhere in the left half: it appears under the thumb, and follows it past its edge) | Where to go, as the camera sees it: up is where the camera looks, right its right. On the ground the car drives there like a kart, as fast as the stick is pushed, drifting round hard turns (§3.10), and rolls to a stop when it is let go. In the air it steers. |
+| **Action button** (the right half) | An arm shoots out of a window and grabs the marked building. On the ground: a tap hops, a hold hops and swings. In the air: a hold swings, a tap zips. On a wall it jumps off; from a perch it leaps. |
 
-- **The line goes where the stick says.** Pushed to one side, the line goes to that side's hand;
-  pushed ahead or left centred, the hands take turns, as a swing down a street does.
+- **The arm goes where the stick says.** Pushed to one side, that side's arm goes; pushed ahead
+  or left centred, the arms take turns, as a swing down a street does.
 - **Swinging, the stick steers.** Along the way (within 12°) or centred, the swing follows the
   street (§3.3). Pushed further, the swing turns toward the stick, harder the further off it is;
   pushed well to one side (40° or more), it takes the next street that way round its corner when
@@ -257,6 +261,28 @@ the debug panel (`?debug`). Starting values:
 
 The values are a starting point. They are tuned with the bot playtests (PLAN.md) and then by hand
 on a phone.
+
+### 3.10 Driving (the car)
+
+With the stick (§2.4) the car drives like a kart. Every number is in the tuning table (`drive*`,
+`drift*`, `boost*`).
+
+- **Throttle and steering.** The stick's push is the throttle: flat out is 21 m/s, reached in about
+  a second; let go and the car rolls to a stop. The car turns its nose toward the stick at up to
+  115°/s (less at a crawl: it needs to be moving to turn), easing onto it rather than overshooting.
+  The tyres grip: the sideways slip dies away fast, so the car goes where its nose points a moment
+  later. A stick straight behind turns it about.
+- **Drifting.** Pushed 55° or more off the nose at 11 m/s or faster, the car drifts: the nose turns
+  a quarter faster, the tyres grip far less, and the car slides round the turn nose first, about
+  25–30° sideways, at full speed. It keeps its side to the end, through a hop too.
+- **Mini-turbo.** A drift charges as it goes: sparks turn blue after 0.55 s, orange after 1.2 s,
+  purple after 2 s. When the nose comes round to the stick the drift ends and fires a boost of
+  0.5, 0.9 or 1.4 s that drives the car up to 29 m/s. A drift that is let go, turned the other way
+  or stopped by a line ends too; slowed to a crawl it ends with no boost.
+- **Hop.** A tap of the button on the ground hops (8 m/s up); held, the hop becomes a grab and a
+  swing (§2.4). Driving off a roof is a leap that keeps the speed (§3.7).
+- With two hands (the challenges) the car runs as the hero did (§3.7): automatically, turning with
+  a held side.
 
 ---
 
