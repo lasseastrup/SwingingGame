@@ -47,6 +47,8 @@ export const DEFAULT_BODY_RADIUS = 0.45;
 const HANG = 0.5;
 /** A barrel roll after a hard landing lasts this long (the simulation's roll time). */
 const ROLL_TIME = 0.55;
+/** A trick after a perfect release: a corkscrew (or a front flip, released rising steeply) this long. */
+const TRICK_TIME = 0.65;
 const MAX_STEER = 0.45;
 
 const tmp = new Vector3();
@@ -131,6 +133,11 @@ export class CarPose {
   private blinkT = -1;
   private rollDir = 1;
   private latSign = 1;
+  /** A trick in progress: seconds into it (−1: none), about which axis and which way. */
+  private trickT = -1;
+  private trickFlip = false;
+  private trickDir = 1;
+  private rising = 0;
   private first = true;
   private readonly rand: () => number;
 
@@ -177,6 +184,15 @@ export class CarPose {
         break;
       case 'lineAttached':
         this.squash.v -= 0.5;
+        break;
+      case 'lineReleased':
+        // A perfect release throws in a trick: a corkscrew away from the arm that let go, or a
+        // front flip when the release sends the car up steeply.
+        if (e.perfect && !this.grounded && this.trickT < 0) {
+          this.trickT = 0;
+          this.trickFlip = this.rising > 0.6;
+          this.trickDir = e.hand === 'left' ? -1 : 1;
+        }
         break;
       default:
         break;
@@ -263,6 +279,20 @@ export class CarPose {
     else this.orient.step(qT, dt);
     if (!Number.isFinite(this.orient.q.x + this.orient.q.y + this.orient.q.z + this.orient.q.w)) this.orient.snap(qT);
     this.carQ.copy(this.orient.q);
+    this.rising = f.speed > 1 ? f.verticalSpeed / f.speed : 0;
+    if (this.trickT >= 0) {
+      this.trickT += dt;
+      const u = Math.min(1, this.trickT / TRICK_TIME);
+      const angle = Math.PI * 2 * u * u * (3 - 2 * u);
+      // About the car's own nose (a corkscrew) or its left (a front flip: nose down and over).
+      this.carQ.multiply(qa.setFromAxisAngle(this.trickFlip ? tmp.set(1, 0, 0) : tmp.set(0, 0, 1), this.trickFlip ? angle : this.trickDir * angle));
+      if (u >= 1 || snap) this.trickT = -1;
+      else if (grounded) {
+        // Landed mid-trick: the spring takes the car the rest of the way upright from where it is.
+        this.orient.q.copy(this.carQ);
+        this.trickT = -1;
+      }
+    }
     this.left.set(1, 0, 0).applyQuaternion(this.carQ);
     this.up.set(0, 1, 0).applyQuaternion(this.carQ);
     this.forward.set(0, 0, 1).applyQuaternion(this.carQ);
