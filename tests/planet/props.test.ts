@@ -1,8 +1,9 @@
 /**
- * Prop placement patches: the belt exclusion and the prop-scale override (DESIGN §9.1, §9.6).
+ * Prop placement patches: the city exclusion and the prop-scale override (DESIGN §9.1, §9.6).
  */
 import { describe, expect, it } from 'vitest';
-import { BELT_FEATHER, BELT_HALF_LATITUDE } from '../../src/world/chart';
+import { cityFlattenMask, gamePlanetParams } from '../../src/world/planet/config';
+import { outlineDistance } from '../../src/vendor/tinyplanet/planet/flatten';
 import { generateTerrain } from '../../src/vendor/tinyplanet/planet/generator';
 import { shapeParamsOf } from '../../src/vendor/tinyplanet/planet/params';
 import { getPreset } from '../../src/vendor/tinyplanet/planet/presets';
@@ -10,16 +11,21 @@ import { locatorFor, placeProps, sampleAt, type PropPlacement } from '../../src/
 
 const p = { ...getPreset('pocket')!.params, seed: 5150 };
 const shape = shapeParamsOf(p, 120);
-shape.flatten = { halfLatitude: BELT_HALF_LATITUDE, feather: BELT_FEATHER, height: 0.17 };
+const mask = { ...cityFlattenMask(gamePlanetParams(5150)), height: 0.17 };
+shape.flatten = mask;
 const mesh = generateTerrain(shape, false, 80).mesh;
-const EXCLUDE = BELT_HALF_LATITUDE + BELT_FEATHER;
+const MARGIN = 3;
+/** Metres per planet radius, as the game passes it (about 690). */
+const M = 690;
 
-function latitudes(placement: PropPlacement): number[] {
+/** Chart metres beyond the city's outline of every prop (negative inside). */
+function beyond(placement: PropPlacement): number[] {
   const out: number[] = [];
   for (const set of placement.sets) {
     for (let i = 0; i < set.count; i++) {
       const x = set.positions[i * 3], y = set.positions[i * 3 + 1], z = set.positions[i * 3 + 2];
-      out.push(Math.asin(y / Math.hypot(x, y, z)));
+      const r = Math.hypot(x, y, z);
+      out.push(outlineDistance(x / r, y / r, z / r, mask));
     }
   }
   return out;
@@ -27,16 +33,15 @@ function latitudes(placement: PropPlacement): number[] {
 
 describe('prop placement', () => {
   const upstream = placeProps(mesh, p, 3000);
-  const game = placeProps(mesh, p, 3000, { scale: 0.0145, exclusionLatitude: EXCLUDE });
+  const game = placeProps(mesh, p, 3000, { scale: 0.0145, exclusion: { mask, margin: MARGIN, metresPerRadius: M } });
 
-  it('places nothing in the belt or its ramp', () => {
-    const lats = latitudes(game);
-    expect(lats.length).toBeGreaterThan(500);
-    for (const lat of lats) expect(Math.abs(lat)).toBeGreaterThanOrEqual(EXCLUDE - 1e-3);
+  it('places nothing in the city, and no village whose fields reach it', () => {
+    const d = beyond(game);
+    expect(d.length).toBeGreaterThan(500);
+    for (const x of d) expect(x).toBeGreaterThanOrEqual(MARGIN - 1e-3);
     for (const v of game.villages) {
-      const lat = Math.abs(Math.asin(v.dir[1]));
       // The village's fields reach about 1.75 × its radius.
-      expect(lat - v.radius * 1.75).toBeGreaterThanOrEqual(EXCLUDE - 1e-6);
+      expect(outlineDistance(v.dir[0], v.dir[1], v.dir[2], mask) - v.radius * 1.75 * M).toBeGreaterThanOrEqual(MARGIN - 1e-6);
     }
   });
 
@@ -48,9 +53,9 @@ describe('prop placement', () => {
 
   it('is unchanged without options (upstream behaviour)', () => {
     const again = placeProps(mesh, p, 3000, {});
-    expect(latitudes(again)).toEqual(latitudes(upstream));
-    // Upstream Pocket props are big (about 0.056 planet radii for a tree), and some sit in the belt.
-    expect(latitudes(upstream).some((lat) => Math.abs(lat) < BELT_HALF_LATITUDE)).toBe(true);
+    expect(beyond(again)).toEqual(beyond(upstream));
+    // Upstream Pocket props are big (about 0.056 planet radii for a tree), and some sit in the city.
+    expect(beyond(upstream).some((x) => x < 0)).toBe(true);
   });
 
   it('sampleAt finds the drawn surface under any direction', () => {

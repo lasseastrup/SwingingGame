@@ -412,10 +412,10 @@ across. The rest of the planet is nature: forests, hills, lakes and the sea.
 - **Where.** On the default planet its centre is at 21° N, 72° W: low land, with the sea along its
   north-western side. `tools/city/site.mjs` chose it by scoring sites on the natural terrain: a dry
   core, one stretch of sea along the edge, as little hill to cut away as possible.
-- **Its outline** is a blob about 480 m in radius, a little different in every direction. Where the
-  sea is nearer, the city stops at the shore and its outer road runs along the quays. Inland it
-  stops at the foot of the hills. It never comes closer to the centre than 300 m: lakes and inlets
-  inside it are filled in.
+- **Its outline** is a blob about 520 m in radius, a little different in every direction. Where the
+  sea is nearer, the city stops at the shore and its outer road runs along the quays: about two
+  fifths of its edge. Inland it stops at the foot of the hills. It never comes closer to the centre
+  than 330 m: lakes and inlets inside it are filled in.
 - **The ground.** Inside the outline the terrain is flattened to one level, 4.6 m above the sea.
   Beyond it a ramp blends back into the natural terrain: about 80 m long inland, as a slope up into
   the hills or down into a valley, and about 15 m at the shore, as a bank down into the water.
@@ -423,7 +423,7 @@ across. The rest of the planet is nature: forests, hills, lakes and the sea.
 - **The map.** The city is laid out flat (the *chart*: origin at the city's centre, x east, z south,
   y up) and mapped onto the sphere by a stereographic projection centred on the city. It is
   conformal, so junctions and footprints keep their shapes; lengths are 1.03× at the centre and
-  fall to 0.9× at the edge. Roads are bent onto the sphere vertex by vertex; buildings are placed
+  fall to 0.88× at the farthest edge. Roads are bent onto the sphere vertex by vertex; buildings are placed
   whole (§15.3).
 
 ### 9.3 Street plan
@@ -514,7 +514,7 @@ sunset, then night on the far side of the planet.
 | | |
 | --- | --- |
 | Ground radius | 700 m |
-| City | about 1 km across, about 0.7 km², a seventh of the planet |
+| City | about 1 km across, about 0.65 km², a tenth of the planet |
 | Buildings | about 700 |
 | Street canyons | 16–30 m facade to facade |
 | Tallest | the Needle, about 180 m |

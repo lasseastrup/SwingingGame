@@ -8,6 +8,7 @@ import { clamp, hexToLinear, lerp, smoothstep } from '../core/math';
 import { Simplex3 } from '../core/noise';
 import { Rng, mixSeed } from '../core/rng';
 import { propScale, type PlanetParams } from './params';
+import { outlineDistance, type FlattenMask } from './flatten'; // SWING: city exclusion
 
 export type PropKind = 'conifer' | 'broadleaf' | 'jungle' | 'palm' | 'cactus' | 'bush' | 'rock' | 'house' | 'tower';
 export const PROP_KINDS: readonly PropKind[] = ['conifer', 'broadleaf', 'jungle', 'palm', 'cactus', 'bush', 'rock', 'house', 'tower'];
@@ -72,10 +73,10 @@ export interface PropOptions {
   /** Height of a typical tree in planet radii, instead of propScale(p.size). */
   scale?: number;
   /**
-   * Keep everything out of a band round the planet's equator (+Y is north): no tree, rock, bush,
-   * house or village field where |latitude| < this (radians).
+   * Keep everything out of the city: no tree, rock, bush or house nearer its outline than
+   * `margin` chart metres (inside counts as nearer), and no village whose fields reach that far.
    */
-  exclusionLatitude?: number;
+  exclusion?: { mask: FlattenMask; margin: number; metresPerRadius: number };
 }
 
 // SWING: exported for surface queries by direction (the game's ground function).
@@ -211,7 +212,7 @@ export class TriangleLocator { // SWING: exported
     else if (ay >= az) f = dy >= 0 ? 2 : 3;
     else f = dz >= 0 ? 4 : 5;
     // SWING: components picked without building an array per call (the game's ground lookup runs
-    // this every simulation step outside the belt); the same arithmetic on the same numbers.
+    // this every simulation step outside the city); the same arithmetic on the same numbers.
     const face = FACES[f];
     const axis = face[0], ua = face[2], va = face[3];
     const major = (axis === 0 ? dx : axis === 1 ? dy : dz) * face[1];
@@ -575,11 +576,12 @@ export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: num
   const scale = opts.scale ?? propScale(p.size); // SWING: prop scale override
   // Enough candidates to fill dense forests at this prop size.
   const poolSize = Math.min(42000, Math.max(3000, Math.round((4 * Math.PI * 1.3) / (scale * scale))));
-  // SWING: nothing in the excluded band. Filter a copy: the cached pool is shared between calls.
-  const minAbsY = Math.sin(opts.exclusionLatitude ?? 0);
-  const excluded = (s: Sample) => Math.abs(s.ry) < minAbsY;
+  // SWING: nothing in the city. Filter a copy: the cached pool is shared between calls.
+  const ex = opts.exclusion;
+  const beyond = (s: Sample) => (ex ? outlineDistance(s.rx, s.ry, s.rz, ex.mask) - ex.margin : Infinity);
+  const excluded = (s: Sample) => beyond(s) < 0;
   const allSamples = samplePool(mesh, p, poolSize);
-  const pool = minAbsY > 0 ? allSamples.filter((s) => !excluded(s)) : allSamples;
+  const pool = ex ? allSamples.filter((s) => !excluded(s)) : allSamples;
   for (const s of pool) derive(s, p, hasOcean);
 
   const colors = {
@@ -604,8 +606,8 @@ export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: num
     for (const s of pool) {
       if (villages.length >= wanted) break;
       if (!isLand(s, 0.03) || s.slope > 0.1 || s.rock > 0.35 || s.elev > 0.45) continue;
-      // SWING: the village's fields (out to about 1.75 × its radius) stay clear of the excluded band.
-      if (minAbsY > 0 && Math.asin(Math.min(1, Math.abs(s.ry))) - villageR * 1.75 < (opts.exclusionLatitude ?? 0)) continue;
+      // SWING: the village's fields (out to about 1.75 × its radius) stay clear of the city.
+      if (ex && beyond(s) < villageR * 1.75 * ex.metresPerRadius) continue;
       if (villages.some((v) => dist2(v, s) < (villageR * 3.2) ** 2)) continue;
       villages.push(s);
     }
@@ -644,7 +646,7 @@ export function placeProps(mesh: SurfaceMesh, p: PlanetParams, maxInstances: num
       for (const { s, d } of cands) {
         if (placed >= target || budget <= 0) break;
         if (!isLand(s, 0.025) || s.slope > 0.16 || s.rock > 0.5) continue;
-        if (excluded(s)) continue; // SWING: belt exclusion
+        if (excluded(s)) continue; // SWING: city exclusion
         const r = new Rng(s.seed);
         // Town houses near the square, long houses and cottages further out.
         const pick = r.next();

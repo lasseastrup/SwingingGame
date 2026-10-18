@@ -27,16 +27,18 @@ import type { Vec3 } from '../contracts/world';
 import { newGroundSample } from '../contracts/world';
 import { mergeBySector } from '../render/farMerge';
 import type { GameQuality } from '../render/quality';
-import { BELT_HALF_LATITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
+import { CITY_LONGITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
+import { beyondOutlineAt } from '../world/site';
 import { generateCityBuildings, type CityBuildings } from '../world/buildings/index';
 import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
+import { defaultCityOutline } from '../world/planet/config';
 import { behindHorizon } from '../world/planet/patches';
 import { FurnitureView, RoadsView, chunkGeometry, treeAnchors, treeColliders, type RoadChunkData } from '../world/roads/index';
 import { generateContent } from '../world/content/index';
 import { generateCity, type CityGeneration } from './city';
 import type { CityRoadsData } from './cityData';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, WorldRuntime } from './runtime';
-import { START_X, findSpawn, type Spawn } from './spawn';
+import { findSpawn, type Spawn } from './spawn';
 import { buildWorldQueryOffThread } from './worldQuery';
 
 export interface GameWorldOptions {
@@ -116,8 +118,6 @@ const CASCADE_REACH = 700;
 const CASCADE_ACROSS = 128 * Math.SQRT2 + 20;
 /** Parks are open ground for this far round them (m), for the ambience. */
 const PARK_MARGIN = 25;
-/** A start this close (m) to the last one keeps the sun where it is (a grid step: 2 minutes of sun time). */
-const SPAWN_SUN_TOLERANCE = 6;
 
 interface Cullable {
   object: THREE.Object3D;
@@ -193,6 +193,9 @@ export class GameWorld implements WorldRuntime {
   private readonly city: CityGeneration;
   private readonly cullables: Cullable[] = [];
   private parkBoxes: [number, number, number, number][] = [];
+  /** Whether a unit direction is inside the city's outline (the analytic city ground). */
+  private readonly inCity = (dx: number, dy: number, dz: number): boolean => beyondOutlineAt(this.outline, dx, dy, dz) <= 0;
+  private readonly outline = defaultCityOutline();
   private timeOfDay: TimeOfDay;
   private quality: GameQuality;
   /** The camera of the last frame (shaders are compiled ahead with it; a stand-in before the first). */
@@ -201,7 +204,8 @@ export class GameWorld implements WorldRuntime {
   private staticShadowsPending = true;
   private disposed = false;
   /** The longitude the time-of-day setting is about: the start district's, then the spawn's. */
-  private startLongitude = START_X / GROUND_RADIUS;
+  /** The time-of-day setting is about the city's centre (DESIGN §9.7). */
+  private readonly startLongitude = CITY_LONGITUDE;
   private readonly drawSize = new THREE.Vector2();
   private readonly ground = newGroundSample();
   private readonly chart = { x: 0, y: 0, z: 0 };
@@ -313,7 +317,13 @@ export class GameWorld implements WorldRuntime {
     const query = await buildWorldQueryOffThread({
       buildings: { colliders: city.colliders, anchors: city.anchors },
       cityTrees: { colliders: treeColliders(trees), anchors: treeAnchors(trees) },
-      planet: { ground: this.planet.ground, colliders: this.planet.colliders, anchors: this.planet.anchors, seaRadiusMetres: this.planet.scale.seaRadiusMetres },
+      planet: {
+        ground: this.planet.ground,
+        colliders: this.planet.colliders,
+        anchors: this.planet.anchors,
+        seaRadiusMetres: this.planet.scale.seaRadiusMetres,
+        inCity: this.inCity,
+      },
     });
     if (this.disposed) throw new Error('world disposed');
     t.bvh = performance.now() - b0;
@@ -324,9 +334,6 @@ export class GameWorld implements WorldRuntime {
     const spawn = findSpawn(query, layout);
     this.spawn = spawn;
     t.spawn = performance.now() - s0;
-    // The setting is about where play starts (DESIGN §9.7). The menu already shows the sun for the
-    // start district: it moves once, now, if the spawn is elsewhere.
-    this.setStart(spawn.position);
     this.finish('spawn');
     await nextTask();
     if (this.disposed) throw new Error('world disposed');
@@ -599,7 +606,7 @@ export class GameWorld implements WorldRuntime {
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'] {
     if (this.planet.ground(p, this.ground).water) return 'water';
     const r = Math.hypot(p.x, p.y, p.z) || 1;
-    if (Math.abs(Math.asin(Math.max(-1, Math.min(1, p.y / r)))) > BELT_HALF_LATITUDE) return 'countryside';
+    if (!this.inCity(p.x / r, p.y / r, p.z / r)) return 'countryside';
     const c = localToChart(p.x, p.y, p.z, this.chart);
     for (const [x0, x1, z0, z1] of this.parkBoxes) {
       if (c.x > x0 - PARK_MARGIN && c.x < x1 + PARK_MARGIN && c.z > z0 - PARK_MARGIN && c.z < z1 + PARK_MARGIN) return 'park';
@@ -617,21 +624,7 @@ export class GameWorld implements WorldRuntime {
     }
   }
 
-  /**
-   * Put the time of day's longitude where play starts. Not in steps: every move of the sun redraws
-   * the planet-wide shadow map, so it moves once per start (a mode, a challenge).
-   */
-  setStart(p: Vec3): void {
-    const x = localToChart(p.x, p.y, p.z, this.chart).x;
-    const lon = x / GROUND_RADIUS;
-    let d = Math.abs(lon - this.startLongitude) % (2 * Math.PI);
-    if (d > Math.PI) d = 2 * Math.PI - d;
-    if (d * GROUND_RADIUS <= SPAWN_SUN_TOLERANCE) return;
-    this.startLongitude = lon;
-    this.placeSun();
-  }
-
-  /** The sun for the time-of-day setting at the start longitude; lamps and shadows follow it. */
+  /** The sun for the time-of-day setting at the city's centre; lamps and shadows follow it. */
   private placeSun(): void {
     if (!this.planet.ready) return;
     this.planet.setTimeOfDay(this.timeOfDay, this.startLongitude);

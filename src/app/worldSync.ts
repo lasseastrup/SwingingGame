@@ -7,7 +7,7 @@ import type { AnchorFeature } from '../contracts/world';
 import { generateCityBuildingsSync } from '../world/buildings/index';
 import { generateCityPlan } from '../world/layout/index';
 import { terrainCollider, treeAnchors as countrysideTrees } from '../world/planet/colliders';
-import { gamePlanetParams, planetScale } from '../world/planet/config';
+import { gameCityOutline, gamePlanetParams, planetScale } from '../world/planet/config';
 import { generatePlanetSync, planetRequest } from '../world/planet/generate';
 import { PlanetSurface } from '../world/planet/surface';
 import type { StaticWorldQuery } from '../world/physics/staticWorld';
@@ -38,8 +38,9 @@ export function buildWorldSync(seed: number): SyncWorld {
   const res = generatePlanetSync(planetRequest(params, { patches: false }));
   if (!res.terrain) throw new Error('buildWorldSync: no terrain');
   const scale = planetScale(params);
-  const surface = new PlanetSurface(res.terrain.mesh, scale);
-  const terrain = terrainCollider(res.terrain.mesh, scale);
+  const outline = gameCityOutline(params);
+  const surface = new PlanetSurface(res.terrain.mesh, scale, outline);
+  const terrain = terrainCollider(res.terrain.mesh, scale, outline);
   const countryside = res.props ? countrysideTrees(res.props.sets, scale) : [];
   const planet = lap();
   const plan = generateCityPlan(seed);
@@ -53,7 +54,13 @@ export function buildWorldSync(seed: number): SyncWorld {
   const query = buildWorldQuery({
     buildings: { colliders: city.colliders, anchors: city.anchors },
     cityTrees: { colliders: treeColliders(trees), anchors: cityTrees },
-    planet: { ground: surface.ground, colliders: [terrain], anchors: countryside, seaRadiusMetres: scale.seaRadiusMetres },
+    planet: {
+      ground: surface.ground,
+      colliders: [terrain],
+      anchors: countryside,
+      seaRadiusMetres: scale.seaRadiusMetres,
+      inCity: (dx, dy, dz) => surface.inCity(dx, dy, dz),
+    },
   });
   const bvh = lap();
   const spawn = findSpawn(query, plan.layout);

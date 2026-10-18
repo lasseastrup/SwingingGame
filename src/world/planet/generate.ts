@@ -1,6 +1,6 @@
 /**
  * Planet generation off the main thread (DESIGN §15.4 step 2): one request to the planet worker
- * (`worker.ts`) makes the terrain (belt flattened), the moon, the countryside props and the render
+ * (`worker.ts`) makes the terrain (flattened under the city), the moon, the countryside props and the render
  * patches of the terrain and the sea (`patches.ts`). Where workers are unavailable (Node tests, old
  * browsers) the same code runs inline.
  */
@@ -32,7 +32,7 @@ export function planetRequest(p: PlanetParams, opts: { patches?: boolean } = {})
     terrain: true,
     moons: p.moons > 0,
     preview: false,
-    props: { params: p, maxInstances: PROP_BUDGET, options: gamePropOptions(scale) },
+    props: { params: p, maxInstances: PROP_BUDGET, options: gamePropOptions(p, scale) },
     patches: opts.patches === false ? undefined : { seaLevel: p.seaLevel, seaRadius: scale.seaRadius },
   };
 }

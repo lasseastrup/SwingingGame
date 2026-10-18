@@ -408,14 +408,13 @@ export class GameApp {
     }
   }
 
-  /** Run `mode`: its view, its start (the hero is put there) and the sun for it. */
+  /** Run `mode`: its view and its start (the hero is put there). */
   private setMode(mode: Mode): void {
     this.mode = mode;
     this.modesView?.setMode(mode);
     this.hudInfo.mode = mode.status.mode;
     const start = mode.start();
     this.sim?.teleport(start.position, start.heading);
-    this.world?.setStart(start.position);
   }
 
   private startDive(): void {

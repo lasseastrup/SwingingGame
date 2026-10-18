@@ -5,7 +5,10 @@
  * Nothing here depends on the graphics quality: the mesh frequency and the prop budget are fixed,
  * so the ground, the colliders and the tree anchors the simulation sees are the same everywhere.
  */
-import { BELT_FEATHER, BELT_HALF_LATITUDE, GROUND_RADIUS } from '../chart';
+import { CITY_CENTRE, CITY_EAST, CITY_SOUTH, GROUND_RADIUS } from '../chart';
+import { CHART_UNIT, computeCityOutline, type CityOutline } from '../site';
+import type { FlattenMask } from '../../vendor/tinyplanet/planet/flatten';
+import { createHeightField } from '../../vendor/tinyplanet/planet/heightField';
 import { effectiveHeightScale, shapeParamsOf, type PlanetParams, type ShapeParams } from '../../vendor/tinyplanet/planet/params';
 import { getPreset } from '../../vendor/tinyplanet/planet/presets';
 import type { PropOptions } from '../../vendor/tinyplanet/planet/props';
@@ -20,8 +23,13 @@ export const TERRAIN_BELOW_CITY = 0.05;
 export const TREE_HEIGHT = 10;
 /** Countryside props (trees, rocks, bushes, houses): one budget on every device. */
 export const PROP_BUDGET = 3000;
-/** No props within the belt or its ramp. */
-export const PROP_EXCLUSION_LATITUDE = BELT_HALF_LATITUDE + BELT_FEATHER;
+/**
+ * Props keep this far beyond the city's outline (chart metres): the forest comes down the ramp to
+ * the city's edge, but not onto the Edge Road.
+ */
+export const PROP_MARGIN = 3;
+/** Seed of the city outline's own shape (DESIGN §9.2), apart from the planet's and the streets'. */
+export const OUTLINE_SEED = 21;
 
 /** The default planet: the same for everyone, so times compare (DESIGN §11). */
 export const DEFAULT_PLANET_SEED = 5150;
@@ -54,11 +62,50 @@ export function gamePlanetParams(seed: number): PlanetParams {
   };
 }
 
-/** Shape parameters for the generator: Pocket's, at the fixed frequency, with the belt flattened. */
+/** Shape parameters for the generator: Pocket's, at the fixed frequency, flattened under the city. */
 export function gameShapeParams(p: PlanetParams): ShapeParams {
   const s = shapeParamsOf(p, PLANET_FREQUENCY);
-  s.flatten = { halfLatitude: BELT_HALF_LATITUDE, feather: BELT_FEATHER, height: cityHeight(p) };
+  s.flatten = cityFlattenMask(p);
   return s;
+}
+
+const outlines = new Map<number, CityOutline>();
+
+/**
+ * The city's outline on this planet (DESIGN §9.2), read off its natural terrain; computed once per
+ * planet seed and thread (about 10 000 height samples).
+ */
+export function gameCityOutline(p: PlanetParams): CityOutline {
+  let o = outlines.get(p.seed);
+  if (!o) {
+    const natural = shapeParamsOf(p, PLANET_FREQUENCY);
+    const heightAt = createHeightField(natural);
+    const scale = planetScale(p);
+    const metresPerTerrainUnit = scale.heightScale * scale.metresPerUnit;
+    o = computeCityOutline((x, y, z) => (heightAt(x, y, z) - p.seaLevel) * metresPerTerrainUnit, OUTLINE_SEED);
+    outlines.set(p.seed, o);
+  }
+  return o;
+}
+
+/** The default planet's city outline: the one the layout and the world queries use. */
+export function defaultCityOutline(): CityOutline {
+  return gameCityOutline(gamePlanetParams(DEFAULT_PLANET_SEED));
+}
+
+/** The flatten mask for the terrain generator: the city's outline at the city's height. */
+export function cityFlattenMask(p: PlanetParams): FlattenMask {
+  const o = gameCityOutline(p);
+  const v = (a: { x: number; y: number; z: number }): [number, number, number] => [a.x, a.y, a.z];
+  return {
+    centre: v(CITY_CENTRE),
+    east: v(CITY_EAST),
+    south: v(CITY_SOUTH),
+    unit: CHART_UNIT,
+    radius: o.radius.slice(),
+    feather: o.feather.slice(),
+    height: cityHeight(p),
+  };
 }
 
 /** Terrain height of the flattened belt (terrain units, rounded like the generator's Float32Array). */
@@ -97,7 +144,10 @@ export function planetScale(p: PlanetParams): PlanetScale {
   };
 }
 
-/** Prop options for the generator: human-sized, and none in the belt. */
-export function gamePropOptions(scale: PlanetScale): PropOptions {
-  return { scale: TREE_HEIGHT / scale.metresPerUnit, exclusionLatitude: PROP_EXCLUSION_LATITUDE };
+/** Prop options for the generator: human-sized, and none in the city. */
+export function gamePropOptions(p: PlanetParams, scale: PlanetScale): PropOptions {
+  return {
+    scale: TREE_HEIGHT / scale.metresPerUnit,
+    exclusion: { mask: cityFlattenMask(p), margin: PROP_MARGIN, metresPerRadius: scale.metresPerUnit },
+  };
 }

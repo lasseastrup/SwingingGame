@@ -80,8 +80,6 @@ export interface WorldRuntime {
   /** What is around `p`, for the ambience. */
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'];
   applySettings(s: Settings): void;
-  /** Where play starts now (a mode's start): the time-of-day setting is about its longitude. */
-  setStart(p: Vec3): void;
   setQuality(q: GameQuality): void;
   /** Compile the shader programs the world draws with, a frame at a time, ahead of their first draw. */
   precompile(camera: THREE.Camera): Promise<void>;
