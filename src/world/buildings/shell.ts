@@ -6,6 +6,7 @@
  */
 import { host, lod0Steps, lod1Steps, partyMemo, type GB } from '../../vendor/storey/storey.js';
 import type { LotPlan } from './lot';
+import { installWindowHooks } from './windows';
 
 export interface ShellArrays {
   index: number;
@@ -13,6 +14,8 @@ export interface ShellArrays {
   pos: Float32Array;
   nrm: Int8Array;
   col: Uint8Array;
+  /** Per vertex: a window pane's light tag (windows.ts: 1 + the window's hash), 0 elsewhere. */
+  win: Float32Array;
   idx: Uint16Array | Uint32Array;
   tris: number;
   /** Time spent generating and packing it (ms). */
@@ -38,6 +41,7 @@ export function* shellJob(plan: LotPlan, index: number, lod: 0 | 1, flat = true)
   if (!b) return null;
   let ms = 0;
   let t = performance.now();
+  installWindowHooks();
   const it = lod === 0 ? lod0Steps(b, index) : lod1Steps(b, index);
   // The switch is module state: set it around every step, since another job may run between steps.
   const step = () => {
@@ -63,13 +67,14 @@ export function* shellJob(plan: LotPlan, index: number, lod: 0 | 1, flat = true)
   return { index, lod, ...out, ms };
 }
 
-function pack(op: GB): { pos: Float32Array; nrm: Int8Array; col: Uint8Array; idx: Uint16Array | Uint32Array; tris: number } {
+function pack(op: GB): { pos: Float32Array; nrm: Int8Array; col: Uint8Array; win: Float32Array; idx: Uint16Array | Uint32Array; tris: number } {
   const nv = op.p.length / 3;
   const pos = new Float32Array(op.p);
   const nrm = new Int8Array(op.n.length);
   for (let i = 0; i < nrm.length; i++) nrm[i] = Math.round(op.n[i] * 127);
   const col = new Uint8Array(op.c.length);
   for (let i = 0; i < col.length; i++) col[i] = Math.round(Math.min(1, Math.max(0, op.c[i])) * 255);
+  const win = Float32Array.from(op.wl);
   const idx = nv > 65535 ? new Uint32Array(op.i) : new Uint16Array(op.i);
-  return { pos, nrm, col, idx, tris: op.i.length / 3 };
+  return { pos, nrm, col, win, idx, tris: op.i.length / 3 };
 }

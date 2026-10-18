@@ -12,7 +12,13 @@ export const MASS_FRAG_DECL = `
 uniform highp sampler2D uParams;
 varying vec4 vFac; varying vec2 vFac2; varying float vSlot;
 vec4 sParam(int i){ int t = int(vSlot + 0.5) * 8 + i; return texelFetch(uParams, ivec2(t % 256, t / 256), 0); }
+// SWING: the window under the fragment, for the game's night lights (src/world/buildings/material.ts). facadeWin: x
+// its coverage across (0 between windows), y the windows' share of the run's width, z its coverage up the storey, w
+// the windows' share of a storey's height. facadeCell: x its bay along the facade, y its storey in the run, z and w
+// the pixels a bay and a storey cover on screen. All zero where there are no windows.
+vec4 facadeWin; vec4 facadeCell;
 vec3 facadeColor(){
+  facadeWin = vec4(0.0); facadeCell = vec4(0.0);   // SWING: nothing found yet
   float fu = fwidth(vFac.x), fv = fwidth(vFac.y);
   vec3 wall = sParam(0).rgb, trim = sParam(1).rgb, glass = sParam(2).rgb, roof = sParam(3).rgb;
   float kind = vFac2.y;                            // 1 facade, 2 roof, 3 trim, 4 plain wall
@@ -32,8 +38,9 @@ vec3 facadeColor(){
       float cover = (ww / bay) * (sp.w - sp.z) / h;                 // average glass coverage
       float px = min(bay / max(fu, 1e-4), h / max(fv, 1e-4));      // pixels per bay / per storey
       c = mix(wall, glass, mix(cover, mu * mv, smoothstep(3.0, 8.0, px)) * inU);   // sub-pixel windows fade to their average
+      facadeWin = vec4(mu * inU, ww / bay * inU, mv, (sp.w - sp.z) / h); facadeCell = vec4(max(floor((u - uS) / bay), 0.0), fl, bay / max(fu, 1e-4), h / max(fv, 1e-4));   // SWING: record the window for the night lights
     }
   }
-  if (fl < run.y - 0.5 && lv > h - 0.22) c = trim;
+  if (fl < run.y - 0.5 && lv > h - 0.22) { c = trim; facadeWin.z = 0.0; }   // SWING: no light through the band (the shells' band covers the pane there too)
   return c;
 }`;

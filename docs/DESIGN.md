@@ -21,7 +21,8 @@ sub-agent workstreams and the order they run in.
    half minutes. The horizon curves away, streets disappear over it, and from high up you see the
    whole globe.
 4. **Built for a phone held sideways.** Two big touch zones, no virtual stick, no camera control,
-   every anchor visible before you commit to it, 60 fps where the device can do it.
+   each hand's indicator showing whether it has an anchor before you commit, 60 fps where the
+   device can do it.
 
 ---
 
@@ -99,6 +100,9 @@ A line is an anchor point `A` on solid geometry and a length `L`.
 - **Reel-in on attach.** The length is chosen when the line lands (§3.3). If that is shorter than
   the current distance, the line reels in at 25 m/s: the yank you feel when you web from far away
   or from the ground.
+- **A line holds through corners.** Swinging round a building can carry the line through its
+  corner. It neither breaks nor wraps: the anchor was valid when the line fired, and dropping it
+  would punish the very turn that caused it. (Measured on the real city: 1–4% of attached time.)
 
 ### 3.3 Swing assists (the "easy" half)
 
@@ -317,17 +321,28 @@ speed lines, gentler camera roll), separate music and effects volumes, and colou
 
 There is no camera input, so the camera has to be right on its own.
 
-- **Chase.** Behind the hero along a smoothed velocity direction, 6.5 m back (9 m at top speed),
-  1.5–2.5 m above. Up is the planet's up at the camera.
-- **Look-ahead.** Aims ahead of the hero in proportion to speed, so you see where you are going,
-  not where you are.
-- **Bank.** Rolls up to 8° into a turn.
-- **FOV.** 62° at rest, widening to 80° at top speed; a short kick on perfect releases and
+- **It follows the hero, not the anchors.** The rig turns rigidly about the hero, so the hero holds
+  its place on screen (centre, lower third) and the horizon stays steady. It does not lean toward
+  the lines' anchors or the markers: the first playtest found that made it wander. Markers high on
+  a facade may sit above the frame; the hand indicators always say whether a hand has an anchor.
+- **Chase.** Behind the hero along the direction of travel (the horizontal velocity, with the
+  heading counting for 4 m/s so a slow or vertical moment does not swing it round), 6.5 m back
+  (9 m at top speed), 1.5–2.5 m above. Up is the planet's up at the camera.
+- **Springs.** Three critically damped springs, exact for any frame time: yaw (4 rad/s), pitch
+  (1.6 rad/s, 3 when diving) and speed (2 rad/s, driving distance, height, look-ahead and FOV),
+  so landings and boosts ease rather than zoom.
+- **Look-ahead.** 0.3 s of travel along the chase direction, at most 10 m, so you see where you are
+  going. Not along the full velocity: the view would nod with every arc.
+- **Pitch.** Follows the vertical speed gently, 0.8° per m/s between −8° and +35°, slower than a
+  swing.
+- **Bank.** Rolls up to 6° into a turn.
+- **FOV.** 62° at rest, widening to 80° at top speed; a 4° kick on perfect releases, 7° on
   slingshots.
-- **Never inside a wall.** A sphere-cast from the hero to the wanted position pulls the camera in
-  when something is in the way; recovery is slower than pull-in so it does not pump.
-- **Swing framing.** While swinging, the camera biases toward the side of the active line so the
-  anchor and the line stay in frame.
+- **Never inside a wall.** Rays from the hero test where the camera is going (now, after 0.4 s of
+  a fall, after 0.12 s of a turn). With no room behind, the camera climbs over the hero (25° or
+  50°); otherwise it slides in along the line of sight, quickly but continuously, and eases back
+  out more slowly so it does not pump. A sphere push-out keeps walls off the near plane. Trees and
+  street furniture are passed through rather than dodged.
 - **Shake** on hard landings, crashes and slingshots (off with the camera-shake setting).
 - **Set pieces.** The menu orbits the planet; Play dives the camera from orbit down to the hero;
   challenge starts and results frame the course.
@@ -857,7 +872,10 @@ can collide with.
 
 **Later, roughly in order:**
 
-1. Ghost replays of your best challenge runs.
+1. Ghost replays of your best challenge runs. The simulation is deterministic within one browser
+   engine, but `Math.sin`, `Math.cos` and `Math.exp` may round differently in Safari's
+   JavaScriptCore and in Chrome's V8. Ghosts shared between browsers (and a leaderboard that replays
+   runs to check them) need the simulation's maths made engine-independent first.
 2. Ambient traffic and pedestrians from the road generator's simulations.
 3. The native iOS wrapper with haptics.
 4. A daily planet.

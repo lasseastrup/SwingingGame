@@ -44,6 +44,8 @@ export class FakeGame {
   readonly info: HudInfo = newHudInfo();
   readonly events: GameEvent[] = [];
   time = 0;
+  /** Leave `info.target` as the harness set it (the arrow pinned to a known place). */
+  pinTarget = false;
   private cooldownLeft = 0;
   private flowValue = 34;
   // Input mode
@@ -60,6 +62,13 @@ export class FakeGame {
     this.info.sparks = 23;
     this.info.sparksTotal = 150;
     this.info.ringsTotal = kind === 'challenge' ? 12 : 0;
+    // Free Swing's tallies, as a run some way in would have them.
+    const st = this.info.stats;
+    st.show = kind === 'free';
+    st.style = 1480;
+    st.topSpeed = 39.4;
+    st.longestChain = 9;
+    st.laps = 1;
     this.snapshot.mode = 'swinging';
   }
 
@@ -79,6 +88,9 @@ export class FakeGame {
     s.flowLevel = (this.flowValue >= 90 ? 3 : this.flowValue >= 60 ? 2 : this.flowValue >= 30 ? 1 : 0) as FlowLevel;
     if (s.flowLevel !== prevLevel) this.events.push({ type: 'flowLevel', level: s.flowLevel, previous: prevLevel });
 
+    if (s.speed > this.info.stats.topSpeed) this.info.stats.topSpeed = s.speed;
+    if (this.kind === 'challenge') this.info.time = this.time + 12.4;
+    if (this.pinTarget) return;
     // The next ring circles round the screen, out of view, so the arrow has something to do.
     const a = this.time * 0.35;
     const t = this.info.target;
@@ -87,7 +99,6 @@ export class FakeGame {
     t.y = height / 2 + Math.sin(a) * height * 1.1;
     t.behind = Math.cos(a) < -0.8;
     t.distance = 140 + 60 * Math.sin(a * 1.7);
-    if (this.kind === 'challenge') this.info.time = this.time + 12.4;
   }
 
   /** Switch between the script and live input, starting from a clean state (no lines held). */
@@ -207,6 +218,7 @@ export class FakeGame {
 
   private release(hand: Hand, perfect: boolean, boost = perfect ? 6 : 2): void {
     if (perfect) this.flowValue = Math.min(100, this.flowValue + 15);
+    this.info.stats.style += (perfect ? 45 : 15) * (1 + this.snapshot.flowLevel);
     this.events.push({ type: 'lineReleased', hand, quality: perfect ? 1 : 0.5, perfect, boost, streak: perfect ? 1 : 0 });
   }
 }

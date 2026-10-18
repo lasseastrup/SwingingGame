@@ -17,7 +17,9 @@
  * `isUiTarget` as its ignore option) counts hand presses, so the harness can check that UI never
  * presses a hand and the play area always does.
  *
- * Hooks: `state()`, `show(screen)`, `results(medal)`, `seek(t)`, `tutorialStart()`.
+ * Hooks: `state()`, `show(screen)`, `results(medal)`, `seek(t)`, `tutorialStart()`, `info(patch)` (merge
+ * into the HUD data: progress, stats, rings; a `target` in it pins the objective arrow there), `event(e)`
+ * (a game event to the UI, e.g. `{ type: 'ringMissed', index: 2 }`).
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
@@ -28,7 +30,7 @@ import { createUI, standardTutorial, type ScreenName, type UI } from '../../ui';
 import { browserStore, STORAGE_KEYS, saveProgress } from '../../ui/storage';
 import { FAKE_CHALLENGES, FakeGame, fakeProgress } from '../../ui/dev/fake';
 import { parseInsets } from '../../ui/safeArea';
-import type { Medal, Settings } from '../../contracts/game';
+import type { GameEvent, Medal, Settings } from '../../contracts/game';
 
 type SandboxScreen = ScreenName | 'hud' | 'tutorial' | 'rotate' | 'loader';
 const ORBIT_SCREENS = new Set<SandboxScreen>(['menu', 'challenges', 'settings', 'newplanet', 'credits', 'loader', 'rotate', 'none']);
@@ -259,6 +261,16 @@ export default function uiScene(ctx: SandboxContext): void {
   ctx.hook('results', (medal: Medal | 'none') => ui.results.open(resultsFor(medal)));
   ctx.hook('seek', (t: number) => game.seek(t, w(), hgt()));
   ctx.hook('tutorialStart', () => open('tutorial'));
+  ctx.hook('info', (patch: Partial<Record<string, unknown>>) => {
+    const info = game.info as unknown as Record<string, unknown>;
+    for (const [k, v] of Object.entries(patch)) {
+      if (v && typeof v === 'object' && info[k] && typeof info[k] === 'object') Object.assign(info[k] as object, v);
+      else info[k] = v;
+    }
+    if (patch.target) game.pinTarget = true;
+    ui.update(0, game.snapshot, game.info);
+  });
+  ctx.hook('event', (e: GameEvent) => ui.onEvent(e));
 
   open(screen);
   if (orbit) frameOrbit();

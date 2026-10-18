@@ -12,7 +12,7 @@ import type { Insets } from './safeArea';
 
 // The challenge types are the contract's (src/contracts/modes.ts), shared with the game modes.
 export type { ChallengeDescriptor, ChallengeKind } from '../contracts/modes';
-import type { ChallengeDescriptor } from '../contracts/modes';
+import type { ChallengeDescriptor, ModeStatus } from '../contracts/modes';
 
 /** Seconds to beat for each medal: gold < silver < bronze (lower is better). */
 export type MedalTimes = Record<Medal, number>;
@@ -36,7 +36,8 @@ export interface ResultsData {
 
 /**
  * Everything the HUD shows besides the player snapshot. The app keeps one (`newHudInfo()`) and
- * mutates it each frame, so nothing is allocated per frame.
+ * mutates it each frame, so nothing is allocated per frame. `hudInfoFromStatus` fills the mode's
+ * part of it from the running mode's `ModeStatus`.
  */
 export interface HudInfo {
   /** Top centre: sparks in Free Swing, the clock (and rings) in a challenge, nothing otherwise. */
@@ -49,9 +50,23 @@ export interface HudInfo {
   rings: number;
   ringsTotal: number;
   /**
+   * Any other count toward a challenge's goal (`ModeStatus.progress`): the Lap's gates, a streak of
+   * perfect releases. A chip beside the clock; `progressTotal` 0 hides it. `progressLabel` is what
+   * it counts ("gates", "perfect"): it picks the chip's icon and shows small where there is room.
+   */
+  progress: number;
+  progressTotal: number;
+  progressLabel: string;
+  /**
+   * Free Swing's running tallies (`ModeStatus.stats`, DESIGN §11), shown on the pause screen and as
+   * the style count beside the sparks. `show` is false when the mode keeps none. Top speed in m/s.
+   */
+  stats: { show: boolean; style: number; topSpeed: number; longestChain: number; laps: number };
+  /**
    * The world point the off-screen arrow points at (the next ring), projected by the app to CSS
    * pixels in the viewport. `behind` is true when the point is behind the camera (its projection
-   * is then mirrored, and the arrow flips it back). `distance` in metres, 0 to hide the label.
+   * is then mirrored, and the arrow reads only which side it lies on). `distance` in metres, 0 to
+   * hide the label.
    */
   target: { show: boolean; x: number; y: number; behind: boolean; distance: number };
   /** The slingshot cooldown's full length (s): the indicators' ring fills over it. Default 3 (DESIGN §3.6). */
@@ -67,8 +82,42 @@ export function newHudInfo(): HudInfo {
     time: 0,
     rings: 0,
     ringsTotal: 0,
+    progress: 0,
+    progressTotal: 0,
+    progressLabel: '',
+    stats: { show: false, style: 0, topSpeed: 0, longestChain: 0, laps: 0 },
     target: { show: false, x: 0, y: 0, behind: false, distance: 0 },
   };
+}
+
+/**
+ * The mode's part of the HUD from the running mode's status (contracts/modes.ts): which read-outs
+ * show, sparks, clock, rings, progress and Free Swing's tallies. Writes into `info` without
+ * allocating; leaves the objective's arrow (`target`) to the app, which projects it.
+ */
+export function hudInfoFromStatus(status: Readonly<ModeStatus>, info: HudInfo): HudInfo {
+  info.mode = status.mode;
+  if (status.sparks) {
+    info.sparks = status.sparks.count;
+    info.sparksTotal = status.sparks.total;
+  }
+  info.time = status.timer ?? 0;
+  info.rings = status.rings?.passed ?? 0;
+  info.ringsTotal = status.rings?.total ?? 0;
+  const p = status.progress;
+  info.progress = p?.value ?? 0;
+  info.progressTotal = p?.total ?? 0;
+  info.progressLabel = p?.label ?? '';
+  const s = status.stats;
+  const out = info.stats;
+  out.show = s !== undefined;
+  if (s) {
+    out.style = s.style;
+    out.topSpeed = s.topSpeed;
+    out.longestChain = s.longestChain;
+    out.laps = s.laps;
+  }
+  return info;
 }
 
 // ---------------------------------------------------------------------------------------------

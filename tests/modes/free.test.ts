@@ -71,6 +71,8 @@ describe('FreeSwingMode', () => {
     mode.update(1 / 60, snapAt(5, 15, 0, 0.1, { speed: 20 }), [release(false), { type: 'landed', impact: 3, surface: 'ground', roll: false }], out);
     mode.update(1 / 60, snapAt(10, 15, 0, 0.2), [release(false)], out);
     expect(mode.stats.topSpeed).toBe(31);
+    // The status carries the same tallies, live, for the HUD and the pause screen.
+    expect(mode.status.stats).toBe(mode.stats);
     expect(mode.stats.longestChain).toBe(2);
     expect(mode.stats.chain).toBe(1);
     // (10·2 + 25)·3 for the perfect at level 2, 15 for each half-quality release at level 0.

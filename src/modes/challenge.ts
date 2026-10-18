@@ -8,7 +8,7 @@
  * time measures only the run. `challengeStart` is emitted then.
  *
  * **Rings** count in order, only when crossed the right way within their radius; a missed ring stays
- * the next one (the arrow points back to it). **The Lap** counts its gates (the start line, a hidden
+ * the next one (the arrow points back to it) and emits `ringMissed` for the HUD. **The Lap** counts its gates (the start line, a hidden
  * checkpoint every eighth of the way round, the start line again) in order, crossed eastward anywhere
  * across the belt, so it cannot be cut short. **The Summit** ends within the goal's radius of the
  * spire's tip. **Flow trials** end when the snapshot shows flow level 3, or the streak of perfect
@@ -19,6 +19,9 @@
  * earns it) and whether it beats `best` (the player's best so far, from `Progress.bestTimes`);
  * `challengeEnd` is emitted. Recording the result in `Progress` is the app's (or the UI's
  * `results.finish`) job, once.
+ *
+ * **Progress** (`status.progress`) counts toward the goal for the HUD where rings do not: the Lap's
+ * gates, the flow level, the perfect streak.
  *
  * Times are simulation seconds from the snapshots, so a run does not depend on the frame rate.
  */
@@ -96,6 +99,7 @@ export class ChallengeMode implements ModeRuntime {
     s.timer = 0;
     s.result = undefined;
     if (this.course.kind === 'rings') s.rings = { passed: 0, total: this.course.rings.length };
+    s.progress = progressFor(this.course);
     this.updateObjective();
   }
 
@@ -147,7 +151,10 @@ export class ChallengeMode implements ModeRuntime {
         const total = c.rings.length;
         if (this.next >= total) return 0;
         const r = crossRing(c.rings[this.next], p0, p1);
-        if (r === 'miss') this.misses++;
+        if (r === 'miss') {
+          this.misses++;
+          out.push({ type: 'ringMissed', index: this.next });
+        }
         if (r !== 'pass') return -1;
         out.push({ type: 'ringPassed', index: this.next, total });
         this.next++;
@@ -161,6 +168,7 @@ export class ChallengeMode implements ModeRuntime {
         const f = crossGate(gates[this.next].longitude, GATE_LATITUDE, p0, p1);
         if (f < 0) return -1;
         this.next++;
+        if (this.status.progress) this.status.progress.value = this.next;
         this.updateObjective();
         return this.next >= gates.length ? f : -1;
       }
@@ -168,8 +176,10 @@ export class ChallengeMode implements ModeRuntime {
         return reachSphere(c.goal, c.goalRadius, p0, p1);
       case 'flow': {
         const g = c.goal;
-        if (g.kind === 'flowLevel') return snap.flowLevel >= g.level ? 1 : -1;
-        return Math.max(snap.perfectStreak, this.streak) >= g.count ? 1 : -1;
+        const value = g.kind === 'flowLevel' ? snap.flowLevel : Math.max(snap.perfectStreak, this.streak);
+        const goal = g.kind === 'flowLevel' ? g.level : g.count;
+        if (this.status.progress) this.status.progress.value = Math.min(value, goal);
+        return value >= goal ? 1 : -1;
       }
     }
   }
@@ -211,5 +221,17 @@ export class ChallengeMode implements ModeRuntime {
     this.prev.z = p.z;
     this.prevTime = time;
     this.hasPrev = true;
+  }
+}
+
+/** The count toward the goal the HUD shows beside the clock, for the courses that have no rings. */
+function progressFor(c: Course): ModeStatus['progress'] {
+  switch (c.kind) {
+    case 'lap':
+      return { value: 0, total: c.gates.length, label: 'gates' };
+    case 'flow':
+      return c.goal.kind === 'flowLevel' ? { value: 0, total: c.goal.level, label: 'flow level' } : { value: 0, total: c.goal.count, label: 'perfect streak' };
+    default:
+      return undefined;
   }
 }

@@ -22,11 +22,21 @@ beforeAll(() => {
  * The app's frame for the modes (GameApp.step in play): the adapter's steps, then the mode with the
  * simulation's events; returns the mode's events. One 60 Hz frame of game time, the wall clock in step.
  */
-function frame(sim: SimAdapter, mode: ChallengeMode | FreeSwingMode, wall: { ms: number }, press?: Hand, release?: Hand): GameEvent[] {
+function frame(sim: SimAdapter, mode: ChallengeMode | FreeSwingMode, wall: { ms: number; held?: Partial<Record<Hand, boolean>> }, press?: Hand, release?: Hand): GameEvent[] {
   wall.ms += 1000 / 60;
   const f: InputFrame = newInputFrame();
-  if (press) f.events.push({ hand: press, kind: 'press', time: wall.ms });
-  if (release) f.events.push({ hand: release, kind: 'release', time: wall.ms });
+  // The fingers down after this frame's events, as the input layer reports them.
+  const held = (wall.held ??= {});
+  if (press) {
+    f.events.push({ hand: press, kind: 'press', time: wall.ms });
+    held[press] = true;
+  }
+  if (release) {
+    f.events.push({ hand: release, kind: 'release', time: wall.ms });
+    held[release] = false;
+  }
+  f.left.down = held.left ?? false;
+  f.right.down = held.right ?? false;
   sim.advance(f, 1 / 60, wall.ms);
   const out: GameEvent[] = [];
   mode.update(1 / 60, sim.current, sim.events, out);
