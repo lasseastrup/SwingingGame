@@ -23,17 +23,29 @@ import { StandInLights } from '../../render/litMaterial';
 import { buildPlaceholderWorld } from '../../world/placeholder';
 import { copyPlayerSnapshot, newPlayerSnapshot } from '../../contracts/game';
 import { DEFAULT_SETTINGS } from '../../contracts/game';
-import { createCharacterView, type HeroView } from '../../character/view';
+import { createCharacterView, HeroView } from '../../character/view';
+import { createCarView } from '../../character/carView';
+import { DEFAULT_BODY_RADIUS } from '../../character/carPose';
+import type { FrameState } from '../../character/frame';
 import { SCENARIO_NAMES, SIM_DT, type ScenarioName, SyntheticSim } from '../../character/synthetic';
+import type { CharacterView } from '../../contracts/systems';
+import type { HeroPoints } from '../../fx/points';
 import { createEffectsView, type FxView } from '../../fx/view';
 import { newRayHit } from '../../contracts/world';
+
+/** What playback drives: the biped (`HeroView`) or the car (`CarView`). */
+export type PlaybackView = CharacterView & HeroPoints & { readonly frame: FrameState };
 
 export interface PlaybackOptions {
   scenario: ScenarioName;
   /** Force the flow level (effects: the trail shows from level 2). */
   flowLevel?: 0 | 1 | 2 | 3;
   /** Called once per frame after the views update (for extra effect triggers). */
-  onFrame?: (fx: FxView | null, hero: HeroView, dt: number) => void;
+  onFrame?: (fx: FxView | null, hero: PlaybackView, dt: number) => void;
+  /** The car instead of the biped. */
+  car?: boolean;
+  /** A line under the state readout (the car's driving state, say). */
+  hud?: (view: PlaybackView) => string;
 }
 
 export default function character(ctx: SandboxContext): void {
@@ -62,9 +74,10 @@ export function playback(ctx: SandboxContext, o: PlaybackOptions): void {
   ctx.camera.near = 0.05;
   ctx.camera.updateProjectionMatrix();
 
-  let hero: HeroView = createCharacterView();
+  const make = (): PlaybackView => (o.car ? createCarView() : createCharacterView());
+  let hero: PlaybackView = make();
   ctx.scene.add(hero.root);
-  if (p.get('night') === '1') hero.setNightGlow(1);
+  if (p.get('night') === '1') hero.setNightGlow?.(1);
   let fx: FxView | null = null;
   if (withFx) {
     fx = createEffectsView({ hero });
@@ -72,7 +85,8 @@ export function playback(ctx: SandboxContext, o: PlaybackOptions): void {
     fx.applySettings({ ...DEFAULT_SETTINGS, reduceMotion: p.get('reduceMotion') === '1' });
   }
 
-  const simOptions = { flowLevel: o.flowLevel };
+  // The car's wall-run keeps the collision sphere against the wall, as the real simulation does.
+  const simOptions = { flowLevel: o.flowLevel, wallDistance: o.car ? DEFAULT_BODY_RADIUS : undefined };
   let sim = new SyntheticSim(world.query, scenarioName, simOptions);
   const prev = newPlayerSnapshot();
   const next = newPlayerSnapshot();
@@ -88,9 +102,9 @@ export function playback(ctx: SandboxContext, o: PlaybackOptions): void {
     simTime = 0;
     hero.root.removeFromParent();
     hero.dispose();
-    hero = createCharacterView();
+    hero = make();
     ctx.scene.add(hero.root);
-    if (p.get('night') === '1') hero.setNightGlow(1);
+    if (p.get('night') === '1') hero.setNightGlow?.(1);
     if (fx) {
       fx.root.removeFromParent();
       fx.dispose();
@@ -148,8 +162,8 @@ export function playback(ctx: SandboxContext, o: PlaybackOptions): void {
     else camFwd.lerp(tmp, Math.min(1, dt * 2.5));
     camFwd.addScaledVector(up, -camFwd.dot(up)).normalize();
     const left = tmp.crossVectors(up, camFwd).normalize();
-    // Look at the body's middle: between the pelvis and the chest.
-    look.copy(hero.solver.wp[1]);
+    // Look at the body's middle.
+    hero.bodyPoint(look);
     if (turntable) orbit += dt * 0.7;
     switch (camMode) {
       case 'front':
@@ -216,12 +230,15 @@ export function playback(ctx: SandboxContext, o: PlaybackOptions): void {
   if (p.get('hud') !== '0') document.body.appendChild(hud);
   const writeHud = () => {
     const f = hero.frame;
-    const w = hero.solver.weights;
-    const layers = Object.entries(w)
-      .filter(([, v]) => v > 0.02)
-      .map(([k, v]) => `${k} ${v.toFixed(2)}`)
-      .join('  ');
-    hud.textContent = `${scenarioName}  t=${simTime.toFixed(2)}  ${f.mode} (${sim.stepName})  ${f.speed.toFixed(1)} m/s  θ=${((f.swingAngle * 180) / Math.PI).toFixed(0)}°  flow ${f.flowLevel}\n${layers}  ${hero.solver.currentMove}`;
+    let detail = o.hud?.(hero) ?? '';
+    if (hero instanceof HeroView) {
+      detail = Object.entries(hero.solver.weights)
+        .filter(([, v]) => v > 0.02)
+        .map(([k, v]) => `${k} ${v.toFixed(2)}`)
+        .join('  ');
+      detail += `  ${hero.solver.currentMove}`;
+    }
+    hud.textContent = `${scenarioName}  t=${simTime.toFixed(2)}  ${f.mode} (${sim.stepName})  ${f.speed.toFixed(1)} m/s  θ=${((f.swingAngle * 180) / Math.PI).toFixed(0)}°  flow ${f.flowLevel}\n${detail}`;
   };
 
   const seek = (t: number) => {
@@ -242,8 +259,10 @@ export function playback(ctx: SandboxContext, o: PlaybackOptions): void {
     mode: hero.frame.mode,
     step: sim.stepName,
     speed: hero.frame.speed,
-    weights: { ...hero.solver.weights },
-    move: hero.solver.currentMove,
+    drift: hero.frame.drift,
+    driftLevel: hero.frame.driftLevel,
+    boost: hero.frame.boost,
+    ...(hero instanceof HeroView ? { weights: { ...hero.solver.weights }, move: hero.solver.currentMove } : {}),
   }));
   ctx.hook('perf', () => {
     const a = [...perf].sort((x, y) => x - y);

@@ -1,5 +1,6 @@
 /**
- * `?scene=fx`: the effects (DESIGN §14) on the stand-in city, each in the situation that makes it.
+ * `?scene=fx`: the effects (DESIGN §14) on the stand-in city, each in the situation that makes it,
+ * round the car (`biped=1`: round the biped hero).
  *
  *   show=speed     a fast swing chain at flow level 3: speed lines, trail, motes (default)
  *   show=markers   standing in the avenue: the two anchor markers against sky and walls
@@ -8,6 +9,7 @@
  *   show=spray     running on water
  *   show=wall      a wall-run kicking dust off the facade
  *   show=sparks    lines landing (splats and sparks)
+ *   show=drift     drifts: sparks in the mini-turbo's colours, tyre smoke, boost flames
  *   reduceMotion=1 the reduce-motion versions
  *   lines=<0..1>   force the speed lines' intensity (to look at them at any speed)
  *
@@ -26,6 +28,7 @@ const SHOWS: Record<string, { scenario: ScenarioName; flow?: 0 | 1 | 2 | 3; cam?
   spray: { scenario: 'waterRun', cam: 'side' },
   wall: { scenario: 'wallrun', cam: 'chase' },
   sparks: { scenario: 'swinging', cam: 'chase' },
+  drift: { scenario: 'drifting', cam: 'chase' },
 };
 
 export default function fx(ctx: SandboxContext): void {
@@ -37,6 +40,7 @@ export default function fx(ctx: SandboxContext): void {
   playback(ctx, {
     scenario: s.scenario,
     flowLevel: s.flow,
+    car: ctx.params.get('biped') !== '1',
     onFrame: (fxView, hero, dt) => {
       if (fxView && ctx.params.has('lines')) fxView.speedLines.force = Number(ctx.params.get('lines'));
       if (!fxView || show !== 'ring') return;
@@ -44,7 +48,7 @@ export default function fx(ctx: SandboxContext): void {
       timer += dt;
       if (timer > 1) {
         timer = 0;
-        fxView.glow.ring(tmp.copy(hero.solver.wp[1]), hero.frame.velDir, 1);
+        fxView.glow.ring(hero.bodyPoint(tmp), hero.frame.velDir, 1);
       }
     },
   });

@@ -1,6 +1,6 @@
 /**
  * Starts the game: the interface (workstream G), the renderer and quality (A), the world (A, B, C,
- * `world.ts`), the simulation (D, `sim.ts`), the hero and effects (E) and the audio (F), wired into
+ * `world.ts`), the simulation (D, `sim.ts`), the car and effects (E) and the audio (F), wired into
  * the shell (`GameApp.ts`).
  *
  * URL parameters for development and the harness (session only, never saved): `seed=<n>` the
@@ -10,7 +10,7 @@
  */
 import type { QualityLevel, Settings, TimeOfDay } from '../contracts/game';
 import { createAudioSystem } from '../audio';
-import { createCharacterView, createEffectsView } from '../character';
+import { createCarView, createEffectsView } from '../character';
 import { createGameRenderer } from '../render/renderer';
 import { createUI, registerServiceWorker } from '../ui';
 import { DEFAULT_PLANET_SEED } from '../world/planet/config';
@@ -46,7 +46,7 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
       return renderer;
     },
     createViews: (settings) => {
-      const character = createCharacterView();
+      const character = createCarView();
       const effects = createEffectsView({ hero: character });
       effects.applySettings(settings);
       // Synthesis starts now, offline; the context waits for the first gesture.
