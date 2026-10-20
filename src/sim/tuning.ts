@@ -241,8 +241,13 @@ export interface Tuning {
   stickJump: number;
   /** On the ground the hero turns to face the stick this fast (deg/s). */
   stickGroundTurn: number;
-  /** In the air with no line, the travel turns toward the stick at up to this, at full stick (deg/s). */
+  /**
+   * In the air with no line, the travel turns toward the stick at up to `stickAirTurn` at full
+   * stick (deg/s), and never pulls sideways harder than `stickAirAccel` (m/s²): fast, it turns
+   * slower, as a flying car would.
+   */
   stickAirTurn: number;
+  stickAirAccel: number;
   /**
    * The stick this far off the travel (deg) gives the next line to that side's hand; nearer it,
    * the hands take turns, as a swing down a street does.
@@ -437,7 +442,8 @@ const STANDARD: Tuning = {
 
   stickJump: 8,
   stickGroundTurn: 720,
-  stickAirTurn: 90,
+  stickAirTurn: 45,
+  stickAirAccel: 15,
   stickSide: 15,
   stickStreet: 12,
   stickCorner: 40,

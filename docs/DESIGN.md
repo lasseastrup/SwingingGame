@@ -89,7 +89,7 @@ two hands: their courses, medal times and tutorial are made for them.
 
 | Input | What happens |
 | --- | --- |
-| **Stick** (a thumb anywhere in the left half: it appears under the thumb, and follows it past its edge) | Where to go, as the camera sees it: up is where the camera looks, right its right. On the ground the car drives there like a kart, as fast as the stick is pushed, drifting round hard turns (§3.10), and rolls to a stop when it is let go. In the air it steers. |
+| **Stick** (a thumb anywhere in the left half: it appears under the thumb, and follows it past its edge) | Where to go, as the camera sees it: up is where the camera looks, right its right. On the ground the car drives there like a kart, as fast as the stick is pushed, drifting round hard turns (§3.10), and rolls to a stop when it is let go. In the air it steers a little: at most 45°/s, and less the faster the car flies. |
 | **Action button** (the right half) | An arm shoots out of a window and grabs the marked building. On the ground: a tap hops, a hold hops and swings. In the air: a hold swings, a tap zips. On a wall it jumps off; from a perch it leaps. |
 
 - **The arm goes where the stick says.** Pushed to one side, that side's arm goes; pushed ahead

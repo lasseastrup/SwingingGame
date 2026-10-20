@@ -138,6 +138,24 @@ describe('the action button in the air (DESIGN §2.4)', () => {
   });
 });
 
+describe('the stick in the air (DESIGN §2.4)', () => {
+  it('turns the flight a little, less the faster it goes', () => {
+    // Half a second of flight with the stick square to the travel, at a hop's speed and a swing's.
+    const turned = (speed: number): number => {
+      const sim = launch(-560, 40, 0, 0, speed);
+      sim.setStick(chartDir(-560, 0, 90 * DEG), 1);
+      run(sim, 0.5);
+      return chartState(sim).angle;
+    };
+    const slow = turned(10);
+    const fast = turned(30);
+    expect(slow).toBeGreaterThan(10);
+    expect(slow).toBeLessThanOrEqual(0.5 * launch(0, 40, 0, 0, 0).tuning.stickAirTurn + 0.5);
+    expect(fast).toBeGreaterThan(5);
+    expect(fast).toBeLessThan(slow);
+  });
+});
+
 describe('the stick turns a swing (DESIGN §2.4)', () => {
   it('toward where it points; pointed along the way, the swing runs straight', () => {
     const swing = (stickAngle: number): number => {

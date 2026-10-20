@@ -75,7 +75,7 @@ button's presses and releases (`input.actions`, or `sim.pushAction`), timed like
 player turns these into the hands' machinery: a press picks a hand (the stick's side, or the other
 one from last time) and presses it; on the ground it jumps first (`stickJump`) and fires a line only
 if the button is still held a tap later. The stick runs the hero on the ground (`groundDrive`: as
-fast as it is pushed, braking when centred), turns them in the air (`stickAirTurn`), and turns a
+fast as it is pushed, braking when centred), turns them gently in the air (`stickAirTurn`, less when fast: `stickAirAccel`), and turns a
 swing (`stickTurn`: toward the stick, or round the next street's corner past `stickCorner`). The
 numbers are the `stick*` values in `tuning.ts`; `tests/sim/stick.test.ts` plays them on the
 stand-in grid.
