@@ -23,8 +23,11 @@ export function createGameRenderer(container: HTMLElement, quality: GameQuality)
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setPixelRatio(pixelRatioFor(quality));
-  renderer.setSize(container.clientWidth, container.clientHeight);
-  renderer.domElement.style.display = 'block';
+  // The canvas fills its container by CSS and the drawing buffer follows the container's measured
+  // size (GameApp.resize): a size measured too early can never leave the canvas a different shape
+  // from the screen.
+  renderer.setSize(container.clientWidth, container.clientHeight, false);
+  Object.assign(renderer.domElement.style, { display: 'block', width: '100%', height: '100%' });
   container.appendChild(renderer.domElement);
   return renderer;
 }
