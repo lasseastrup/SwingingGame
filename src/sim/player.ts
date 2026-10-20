@@ -1324,8 +1324,9 @@ export class Player {
     const up = this.up;
     const f = this.t2;
     projectOnPlane(f, this.v, up);
-    if (normalize(f, f) < 2) return;
-    const max = T.stickAirTurn * DEG * this.stickAmount;
+    const speed = normalize(f, f);
+    if (speed < 2) return;
+    const max = Math.min(T.stickAirTurn * DEG, T.stickAirAccel / speed) * this.stickAmount;
     const rate = clamp(this.angleTo(f, this.stickHere) * STICK_GAIN, -max, max);
     rotateAround(this.v, this.v, up, rate * dt);
   }
