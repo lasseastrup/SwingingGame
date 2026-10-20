@@ -925,6 +925,12 @@ Targets: menu interactive in under 3 s, playable in under 8 s on an iPhone 12.
   - A lost WebGL context is rebuilt.
 - **Safe areas.** The HUD stays clear of the notch or Dynamic Island, which sits at the side in
   landscape.
+- **Any screen.** The canvas fills the game's box by CSS, and the picture follows that box's size
+  as observed after layout (and checked twice a second), never the window's resize event alone:
+  iOS can report a rotation before the rotated layout is in, which left the picture portrait-shaped
+  with the car below the screen. Views narrower than 3:2 (a 4:3 tablet, a window stood on end)
+  widen the field of view to keep what a 3:2 screen shows across. `?stats=1` shows the sizes the
+  browser reports, for a screen that still looks wrong.
 - **Memory.** iOS drops the WebGL context under memory pressure, so GPU memory stays at or below
   250 MB.
 

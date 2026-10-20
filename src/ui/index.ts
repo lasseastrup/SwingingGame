@@ -234,6 +234,13 @@ class UIShell implements UI {
     this.listen(window, 'pointerdown', () => (this.keyboardUser = false), true);
     this.listen(window, 'resize', () => this.onResize());
     this.listen(window, 'orientationchange', () => this.onResize());
+    // The interface's own size, reported after layout: iOS can send the window's resize and the
+    // rotation before the rotated layout is in.
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => this.onResize());
+      observer.observe(this.root);
+      this.cleanups.push(() => observer.disconnect());
+    }
     this.listen(document, 'visibilitychange', () => {
       if (document.visibilityState === 'hidden') this.prefs.flush();
     });
@@ -629,9 +636,17 @@ class UIShell implements UI {
     this.hudView.setReducedMotion(on);
   }
 
+  /** The interface's size: the root fills the screen, and its box is right once the layout is. */
+  private viewSize(): { width: number; height: number } {
+    const width = this.root.clientWidth || window.innerWidth;
+    const height = this.root.clientHeight || window.innerHeight;
+    return { width, height };
+  }
+
   private onResize(): void {
     const insets: Insets = measureInsets(this.probe);
-    this.hudView.layout(window.innerWidth, window.innerHeight, insets);
+    const { width, height } = this.viewSize();
+    this.hudView.layout(width, height, insets);
     this.checkRotate();
   }
 
@@ -639,7 +654,8 @@ class UIShell implements UI {
     const mode = this.options.rotateCard ?? 'touch';
     const touch = (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0) || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
     const applies = mode === 'always' || (mode === 'touch' && touch);
-    const blocked = applies && window.innerHeight > window.innerWidth;
+    const { width, height } = this.viewSize();
+    const blocked = applies && height > width;
     if (blocked === this.blocked) return;
     this.blocked = blocked;
     this.rotateCard.set(blocked);

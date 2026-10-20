@@ -11,6 +11,11 @@
  *   LOAD menu 2.6 s · play 5.9 s · shaders async   for 10 s after the city is playable (s since
  *                                   navigation); "async" when the browser compiles shaders in the
  *                                   background (KHR_parallel_shader_compile), else "sync"
+ *   VIEW 874×402 · canvas 874×402 · DPR 3   the game's box, the canvas's box (CSS px) and the
+ *                                   device pixel ratio, then
+ *   WIN 874×402 · VV 874×402 +0,0 · SAFE 62,0,62,21   the window's inner size, the visual
+ *                                   viewport's size and offset, and the safe-area insets (l,t,r,b):
+ *                                   what the browser says the screen is, when the view looks wrong
  *
  * It reads counters the shell keeps anyway (`GameApp.recentFrameMs`, `lastFrame`, `frameCount`,
  * `takeLongestFrame()`), so it costs nothing per frame; without the option this module is never
@@ -44,6 +49,18 @@ export function startStatsOverlay(app: GameApp, container: HTMLElement): () => v
     contain: 'layout paint',
   } satisfies Partial<CSSStyleDeclaration>);
   container.appendChild(el);
+  // The safe-area insets as the page sees them: a box padded by them, measured.
+  const probe = document.createElement('div');
+  Object.assign(probe.style, {
+    position: 'absolute',
+    visibility: 'hidden',
+    pointerEvents: 'none',
+    paddingLeft: 'env(safe-area-inset-left, 0px)',
+    paddingTop: 'env(safe-area-inset-top, 0px)',
+    paddingRight: 'env(safe-area-inset-right, 0px)',
+    paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+  } satisfies Partial<CSSStyleDeclaration>);
+  container.appendChild(probe);
 
   const shaders = app.renderer.extensions.has('KHR_parallel_shader_compile') ? 'async' : 'sync';
   let lastFrames = app.frameCount;
@@ -83,6 +100,12 @@ export function startStatsOverlay(app: GameApp, container: HTMLElement): () => v
     } else if (load.playableAt === null && load.menuAt !== null) {
       lines.push(`LOAD menu ${(load.menuAt / 1000).toFixed(1)} s · city loading`);
     }
+    const canvas = app.renderer.domElement;
+    const vv = window.visualViewport;
+    const ps = getComputedStyle(probe);
+    const inset = [ps.paddingLeft, ps.paddingTop, ps.paddingRight, ps.paddingBottom].map((v) => Math.round(parseFloat(v) || 0)).join(',');
+    lines.push(`VIEW ${container.clientWidth}×${container.clientHeight} · canvas ${canvas.clientWidth}×${canvas.clientHeight} · DPR ${window.devicePixelRatio}`);
+    lines.push(`WIN ${window.innerWidth}×${window.innerHeight} · VV ${vv ? `${Math.round(vv.width)}×${Math.round(vv.height)} +${Math.round(vv.offsetLeft)},${Math.round(vv.offsetTop)}` : 'none'} · SAFE ${inset}`);
     el.textContent = lines.join('\n');
   };
   tick();
@@ -90,5 +113,6 @@ export function startStatsOverlay(app: GameApp, container: HTMLElement): () => v
   return () => {
     clearInterval(timer);
     el.remove();
+    probe.remove();
   };
 }

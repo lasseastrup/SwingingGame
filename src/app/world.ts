@@ -115,6 +115,20 @@ const ORBIT_LEAD = -0.4;
 const ORBIT_SWING = 0.35;
 const ORBIT_RATE = 0.05;
 const ORBIT_FOV = 35;
+/**
+ * Views narrower than this (a tablet's 4:3, a window stood on end) keep the width of the scene a
+ * 3:2 screen shows: the vertical field of view widens instead of the sides being cut, up to
+ * FIT_FOV_MAX (deg). Wider views keep the rig's vertical field of view and see more at the sides.
+ */
+const FIT_ASPECT = 1.5;
+const FIT_FOV_MAX = 100;
+
+/** The vertical field of view (deg) that shows at least what `fov` shows at FIT_ASPECT across. */
+export function fitFov(fov: number, aspect: number): number {
+  if (!(aspect > 0) || aspect >= FIT_ASPECT) return fov;
+  const t = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * (FIT_ASPECT / aspect);
+  return Math.min(FIT_FOV_MAX, Math.max(fov, THREE.MathUtils.radToDeg(2 * Math.atan(t))));
+}
 /** The near cascade's reach toward the sun and half-width across it (PlanetWorld's), plus a margin (m). */
 const CASCADE_REACH = 700;
 const CASCADE_ACROSS = 128 * Math.SQRT2 + 20;
@@ -436,6 +450,11 @@ export class GameWorld implements WorldRuntime {
 
   applyCamera(camera: THREE.PerspectiveCamera, pose: CameraPose, mode: 'orbit' | 'street'): void {
     this.planet.placeCamera(camera, pose, mode);
+    const fov = fitFov(pose.fov, camera.aspect);
+    if (fov !== camera.fov) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
     // The offset in units of the viewport's height: its full size must keep the camera's aspect
     // (setViewOffset sets the aspect from it), and then it needs no pixel sizes.
     const a = camera.aspect;
@@ -447,7 +466,7 @@ export class GameWorld implements WorldRuntime {
     // Fit the planet into the free part of the screen, then shift the image to centre it there.
     const free = Math.max(160, frame.width - frame.left);
     const radiusPx = Math.min(frame.height * 0.42, free * 0.44);
-    const halfFov = THREE.MathUtils.degToRad(ORBIT_FOV / 2);
+    const halfFov = THREE.MathUtils.degToRad(fitFov(ORBIT_FOV, frame.width / Math.max(1, frame.height)) / 2);
     const theta = Math.atan((radiusPx / (frame.height / 2)) * Math.tan(halfFov));
     const distance = ORBIT_FIT_RADIUS / Math.sin(theta);
     const lon = this.cityLongitude + ORBIT_LEAD + ORBIT_SWING * Math.sin(time * ORBIT_RATE);

@@ -150,6 +150,9 @@ export class InputController {
   holdStick(x: number, y: number): void {
     const v = this.stickView;
     v.active = x !== 0 || y !== 0;
+    // Where a left thumb would have put it, so screenshots show the stick as a player sees it.
+    v.baseX = this.el.clientWidth * 0.18;
+    v.baseY = this.el.clientHeight * 0.68;
     v.dx = x * STICK_RADIUS;
     v.dy = -y * STICK_RADIUS;
     this.stickPointer = v.active ? -2 : -1;

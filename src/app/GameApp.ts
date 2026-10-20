@@ -79,6 +79,9 @@ interface FrameProfile {
   mainTriangles: number;
 }
 
+/** How often the view's size is checked against the container's, whatever the events said (s). */
+const FIT_EVERY = 0.5;
+
 export class GameApp {
   state: AppState = 'loading';
   readonly renderer: THREE.WebGLRenderer;
@@ -119,6 +122,8 @@ export class GameApp {
   private readonly diveFrom: CameraPose = newPose();
   private readonly orbitFrame: OrbitFrame = { width: 1, height: 1, left: 0 };
   private orbitMeasureIn = 0;
+  /** When the view's size is next checked against the container's (s; `fitView`). */
+  private fitIn = 0;
   private wallProximity = 0;
   private readonly listener: AudioListenerState = {
     speed: 0,
@@ -186,7 +191,16 @@ export class GameApp {
     this.views = options.createViews(this.settings);
 
     this.installHooks();
-    window.addEventListener('resize', () => this.resize());
+    // The view follows the container's size however it learns of a change: the container's own
+    // observer reports every new size after layout; the window's resize, a rotation and the
+    // visual viewport's resize ask for a check now and over the next frames, because iOS can send
+    // them before the rotated layout is in (the view kept its portrait shape, the car below the
+    // screen); and a check every half second catches anything none of them reported.
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.fitView()).observe(container);
+    const soon = () => this.fitSoon();
+    window.addEventListener('resize', soon);
+    window.addEventListener('orientationchange', soon);
+    window.visualViewport?.addEventListener('resize', soon);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         this.pause();
@@ -532,6 +546,11 @@ export class GameApp {
    * refresh intervals (the pacer), input keeps its wall clock, and Auto reads the frame's own time.
    */
   private frame(time = performance.now()): void {
+    this.fitIn -= this.pacer.raw;
+    if (this.fitIn <= 0) {
+      this.fitIn = FIT_EVERY;
+      this.fitView();
+    }
     this.step(this.pacer.next(time), performance.now());
     if (this.pacer.raw * 1000 > this.longestFrameMs) this.longestFrameMs = this.pacer.raw * 1000;
     if (this.state === 'menu' || this.state === 'dive' || this.state === 'play') {
@@ -775,12 +794,30 @@ export class GameApp {
     }
   }
 
+  /** Resize the view if the container's size has changed. */
+  private fitView(): void {
+    const c = this.container;
+    if (c.clientWidth !== this.viewWidth || c.clientHeight !== this.viewHeight) this.resize();
+  }
+
+  /** Check the view's size now and over the next frames (a rotation's layout can arrive late). */
+  private fitSoon(): void {
+    // iOS may leave the page scrolled after a rotation, which shifts the fixed view off the screen.
+    if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
+    this.fitView();
+    this.fitIn = 0;
+    window.setTimeout(() => this.fitView(), 250);
+    window.setTimeout(() => this.fitView(), 1000);
+  }
+
   private resize(): void {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     this.viewWidth = w;
     this.viewHeight = h;
-    this.renderer.setSize(w, h);
+    // The canvas fills the container by CSS (renderer.ts), so a size read too early only blurs or
+    // stretches the picture for a moment; it never leaves it the wrong shape on the screen.
+    this.renderer.setSize(w, h, false);
     this.camera.aspect = w / Math.max(1, h);
     this.camera.updateProjectionMatrix();
     this.orbitMeasureIn = 0;
