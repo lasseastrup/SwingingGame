@@ -43,9 +43,11 @@ export class HeroUniforms {
   readonly uHose = { value: [new THREE.Vector4(1, 0, 0, 0), new THREE.Vector4(1, 0, 0, 0)] };
   /** Gloves: weave (0 cotton, 1 knit, 2 none), gloss, coat, metal. */
   readonly uGlove = { value: new THREE.Vector4(0, 0.2, 0, 0) };
-  /** The arms' colour (linear) and the gloves' own light; a knitted sleeve's second colour, and whether it is one. */
+  /** The arms' colour (linear) and the gloves' own light. */
   readonly uArm = { value: new THREE.Vector4(0.018, 0.017, 0.023, 0) };
-  readonly uSleeve = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** The stripes of a knitted sleeve in turn; how many there are (0: a rubber hose), a heart on each glove. */
+  readonly uSleeve = { value: Array.from({ length: 6 }, () => new THREE.Color()) };
+  readonly uKnit = { value: new THREE.Vector2(0, 0) };
   /** The hero's own clock (s), white walls on the tyres, rain on the paint, night (0 … 1). */
   readonly uMisc = { value: new THREE.Vector4(0, 1, 0, 0) };
   /** Where the gloves are (car frame), for keeping distant ones big enough to see. */
@@ -114,6 +116,12 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   float graze = pow(1.0 - nov, 5.0);
   float ndl = max(dot(N, W.toSun), 0.0);
   const vec3 third = vec3(0.3333);
+  // Blue skylight turns warm paint to mud. A painter keeps the hue in the shade, and so does this:
+  // the more colour a surface has of its own, the less of the sky's it takes.
+  float most = max(S.color.r, max(S.color.g, S.color.b));
+  float vivid = (most - min(S.color.r, min(S.color.g, S.color.b))) / max(most, 1e-3);
+  float warm = clamp((S.color.r - S.color.b) / max(most, 1e-3), 0.0, 1.0);
+  skyE = mix(skyE, dot(skyE, third) * mix(vec3(1.0), vec3(1.16, 0.98, 0.84), warm), 0.75 * vivid);
   float shown = ndl > 0.02 ? clamp(dot(sunE, third) / max(dot(W.sun, third) * ndl, 1e-4), 0.0, 1.0) : 0.0;
   float ao = S.ao;
   // A crevice mirrors other bodywork, not sky.
@@ -131,7 +139,10 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   vec3 f0 = mix(vec3(0.035), S.color, S.metal);
   vec3 f1 = f0 + (max(vec3(S.gloss * S.gloss), f0) - f0) * graze;
   float body = mix(S.gloss, 1.0, S.metal);
-  c += (heroEnv(R, rough) * open + heroSun(R, rough) * shown) * f1 * body;
+  vec3 mirrored = heroEnv(R, rough);
+  // (Gold mirrors a golden world: a blue sky in it would come out olive.)
+  mirrored = mix(mirrored, vec3(dot(mirrored, third)) * 1.06, 0.8 * S.metal * vivid);
+  c += (mirrored * open + heroSun(R, rough) * shown) * f1 * body;
 
   // Flakes in the paint: tiny mirrors, each its own way, too small to see from afar.
   if (S.flake > 0.0) {
