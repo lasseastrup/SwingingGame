@@ -56,6 +56,12 @@ export interface SayOptions {
   at?: Vec3 | (() => Vec3);
   channel?: VoiceChannel;
   volume?: number;
+  /** No subtitle: it is on the screen in letters a storey high already. */
+  unwritten?: boolean;
+  /** Say it only if the floor is free within this long (s): news gets old. */
+  patience?: number;
+  /** The pause after it (s). */
+  gap?: number;
 }
 
 interface Spoken {
@@ -73,6 +79,7 @@ export class Speech {
   private readonly spoken: Spoken[] = [];
   private current: Spoken | null = null;
   private quiet = 0;
+  private clock = 0;
   private readonly p = v3();
   private readonly right = v3();
   private readonly d = v3();
@@ -98,8 +105,12 @@ export class Speech {
 
   /** Say a line and wait until it is said. A line already under way is waited for first. */
   *say(id: string, o: SayOptions = {}): Flow {
-    while (this.current) yield;
-    const s = this.start(id, o);
+    const asked = this.clock;
+    while (this.current) {
+      yield;
+      if (o.patience !== undefined && this.clock - asked > o.patience) return;
+    }
+    const s = this.start(id, o, !o.unwritten);
     if (!s) return;
     this.current = s;
     try {
@@ -137,6 +148,7 @@ export class Speech {
 
   /** Once a frame, `dt` in the seconds the voices run on. */
   update(dt: number): void {
+    this.clock += dt;
     if (!this.current) this.quiet += dt;
     for (let i = this.spoken.length - 1; i >= 0; i--) {
       const s = this.spoken[i];

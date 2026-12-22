@@ -63,6 +63,8 @@ export interface VoicePlayer {
   /** Where the speaker of a `world` line is relative to the listener: −1 left … 1 right, and metres away. */
   place(handle: VoiceHandle, pan: number, distance: number): void;
   stopAll(): void;
+  /** Hold every voice where it is (the game is paused), or let it go on. */
+  pause?(on: boolean): void;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1,0 +1,128 @@
+/**
+ * Somebody to play the story when nobody is there: grants every wish the story has, one after another.
+ * It goes to whatever is marked, meets every hand, slaps every thing, throws to every catcher and
+ * turns every page. It is no test of whether a mission is fun, only of whether it can be finished, in
+ * Node on every run of the tests and in the real game when its pictures are being looked at.
+ */
+import type { CarryId } from '../contracts/story';
+import type { Vec3 } from '../contracts/world';
+import { addScaled, copy, normalize, projectOnPlane, sub, v3 } from '../sim/vec';
+import type { Story } from './story';
+
+export interface RobotOptions {
+  /** Hold the button through every scene. */
+  skip?: boolean;
+  /** Seconds between two good deeds. */
+  pace?: number;
+  /** Put the car at a place, at rest. */
+  teleport(p: Vec3, ahead: Vec3): void;
+}
+
+export class Robot {
+  private since = 0;
+  private n = 0;
+  /** What the interface was given to press, by whoever wraps it (`watch`). */
+  skipScene: (() => void) | null = null;
+  turnPage: (() => void) | null = null;
+  /** Deeds done, for the curious. */
+  readonly log: string[] = [];
+  private readonly p = v3();
+  private readonly up = v3();
+  private readonly d = v3();
+
+  constructor(
+    private readonly story: Story,
+    private readonly o: RobotOptions,
+  ) {
+    const ui = story.host.ui;
+    const cinema = ui.cinema.bind(ui);
+    ui.cinema = (on, skip) => {
+      cinema(on, skip);
+      this.skipScene = on ? (skip ?? null) : null;
+    };
+    const result = ui.result.bind(ui);
+    ui.result = (r) => {
+      result(r);
+      this.turnPage = r?.next ?? null;
+    };
+  }
+
+  /** Which buttons to hold this frame. */
+  fingers = { hand: false, slap: false };
+
+  update(dt: number): void {
+    this.since += dt;
+    this.n++;
+    // Prompts want buttons: press them all, now and then.
+    const beat = Math.floor(this.n / 24) % 3;
+    this.fingers.hand = beat === 0;
+    this.fingers.slap = beat !== 2;
+    if (this.turnPage) {
+      const turn = this.turnPage;
+      this.turnPage = null;
+      this.done('page');
+      turn();
+      return;
+    }
+    if (this.skipScene) {
+      if (!this.o.skip) return;
+      const skip = this.skipScene;
+      this.skipScene = null;
+      this.done('skip');
+      skip();
+      return;
+    }
+    if (this.story.s.hero.held || this.since < (this.o.pace ?? 0.4)) return;
+    const { play } = this.story.host;
+    for (const offer of play.hands.offers) {
+      this.be(offer.palm(this.p), 4);
+      play.hands.offers.delete(offer);
+      this.story.host.emit({ type: 'highFive', hand: 'right', position: { ...this.p }, quality: 0.9, chain: 1, who: offer.who });
+      offer.met(0.9, 'right');
+      return this.done(`five ${offer.who}`);
+    }
+    for (const thing of play.hands.things) {
+      if (!thing.at(this.p)) continue;
+      this.story.host.emit({ type: 'slap', hand: 'left', position: { ...this.p }, hit: thing.kind });
+      thing.slapped('left', this.d);
+      return this.done(`slap ${thing.kind}`);
+    }
+    for (const c of play.throws.catchers) {
+      if (!c.at(this.p)) continue;
+      const item: CarryId = c.wants ?? play.carry.item ?? 'pizza';
+      if (play.carry.item !== null) play.carry.use();
+      this.story.host.emit({ type: 'caught', item, position: { ...this.p }, good: true });
+      c.caught(12, true);
+      return this.done('delivery');
+    }
+    let best: Vec3 | null = null;
+    for (const m of this.story.s.markers) {
+      if (m.hidden?.()) continue;
+      best = typeof m.at === 'function' ? m.at() : m.at;
+      if (this.n % 2) break;
+    }
+    if (best) {
+      this.be(best, 0.8);
+      return this.done('go');
+    }
+    // Nothing in particular wanted: whoever is out there with a hand up will do.
+    this.story.host.emit({ type: 'highFive', hand: 'left', position: { ...this.story.s.hero.at }, quality: 0.7, chain: 2 });
+    this.done('five');
+  }
+
+  private done(what: string): void {
+    this.since = 0;
+    this.log.push(`${this.story.s.time.toFixed(1)} ${what}`);
+  }
+
+  /** Stand near a place, on whatever there is to stand on. */
+  private be(at: Vec3, away: number): void {
+    const { hero } = this.story.s;
+    normalize(this.up, at);
+    projectOnPlane(this.d, sub(this.d, at, hero.at), this.up);
+    if (normalize(this.d, this.d) === 0) copy(this.d, hero.ahead);
+    const p = addScaled(v3(), at, this.d, -away);
+    const s = this.story.host.places.floor(p, this.d);
+    this.o.teleport(this.story.host.places.stand(s), { ...this.d });
+  }
+}

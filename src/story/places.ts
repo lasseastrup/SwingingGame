@@ -67,6 +67,18 @@ export class Places {
     return { point, ahead: chartDirection(x, z, dx, dz), x, z };
   }
 
+  /** On whatever floor there is just below a point (street, roof, quay), facing `ahead`. */
+  floor(p: Vec3, ahead: Vec3): Spot {
+    const r = Math.hypot(p.x, p.y, p.z);
+    const [x, z] = this.chart(p);
+    const from = { x: p.x * (1 + 2.5 / r), y: p.y * (1 + 2.5 / r), z: p.z * (1 + 2.5 / r) };
+    const down = { x: -p.x / r, y: -p.y / r, z: -p.z / r };
+    const s = this.spot(x, z);
+    if (this.query.raycast(from, down, 9, this.hit)) s.point = { x: this.hit.point.x, y: this.hit.point.y, z: this.hit.point.z };
+    s.ahead = { x: ahead.x, y: ahead.y, z: ahead.z };
+    return s;
+  }
+
   /** Turned to face chart (x, z). */
   facing(s: Spot, x: number, z: number): Spot {
     return { ...s, ahead: chartDirection(s.x, s.z, x - s.x, z - s.z) };
