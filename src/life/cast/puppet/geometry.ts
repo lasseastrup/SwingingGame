@@ -140,15 +140,15 @@ export class PuppetGeometryBuilder {
     palm.on(node).ink(ink, gloss).blob({ at: [0, 0.062, 0], r: [0.071, 0.07, 0.036], rings: 7, e: 2.5, ev: 2.3 });
     // The heel of the hand narrows into the arm.
     if (detail >= 1) palm.blob({ at: [0, 0.012, 0], r: [0.041, 0.036, 0.034], rings: 4 });
-    if (palmInk !== ink) palm.ink(palmInk, gloss).blob({ at: [0, 0.066, 0.021], r: [0.056, 0.055, 0.0185], rings: detail >= 1 ? 5 : 4, e: 2.3 });
+    if (palmInk !== ink) palm.ink(palmInk, gloss).blob({ at: [0, 0.066, 0.021], r: [0.0625, 0.061, 0.0172], rings: detail >= 1 ? 6 : 4, e: 2.5 });
     this.shape(palm, segments);
     // Fingers: each along +y from its own knuckle; the shader turns them.
     const near = detail >= 1;
     const fingers = near ? Math.max(5, segments - 3) : 4;
     for (let f = 0; f < 4; f++) {
       const thumb = f === 3;
-      const len = thumb ? 0.05 : f === 1 ? 0.074 : 0.066;
-      const r = (thumb ? 0.0245 : 0.0235) * (near ? 1 : 1.12);
+      const len = thumb ? 0.05 : f === 1 ? 0.072 : 0.063;
+      const r = (thumb ? 0.026 : 0.0255) * (near ? 1 : 1.12);
       const g = new Shape(1).on(0).ink(ink, gloss).tube(near ? [[0, 0, 0], [0, len * 0.55, 0], [0, len, 0]] : [[0, 0, 0], [0, len, 0]], near ? [r * 0.94, r * 1.06, r] : r, { cap: near ? 2 : 1 }).bake(fingers);
       const base = this.vertices;
       for (let i = 0; i < g.rings; i++) {
@@ -184,7 +184,7 @@ export class PuppetGeometryBuilder {
         const r = Math.max(0, bodyRadius(y)) * grow;
         const dr = (bodyRadius(y + 0.004) - bodyRadius(y - 0.004)) / 0.008;
         const ny = y >= BODY_TOP - 1e-4 ? 1 : y <= BODY_BOTTOM + 1e-4 ? -1 : -dr / Math.hypot(1, dr);
-        const ao = half ? 0.72 + 0.28 * smooth(0.36, 0.5, y) : 1 - 0.34 * smooth(0.86, 0.95, y);
+        const ao = half ? 0.66 + 0.3 * smooth(0.36, 0.46, y) : 1 - 0.4 * smooth(0.84, 0.95, y);
         const b = ring(y, r, half, ny, ao);
         if (last >= 0) {
           for (let s = 0; s < segments; s++) {
@@ -197,9 +197,9 @@ export class PuppetGeometryBuilder {
       }
     };
     const near = detail >= 1;
-    loft(near ? [BODY_BOTTOM, 0.355, 0.39, 0.45, 0.52, 0.6, 0.62] : [BODY_BOTTOM, 0.38, 0.48, 0.61], 1, 1);
+    loft(near ? [BODY_BOTTOM, 0.366, 0.385, 0.42, 0.47, 0.52] : [BODY_BOTTOM, 0.375, 0.43, 0.52], 1, 0.965);
     // The shirt hangs just outside the trousers, and turns in at its hem.
-    loft(near ? [0.59, 0.592, 0.64, 0.7, 0.76, 0.82, 0.87, 0.905, 0.93, 0.945, BODY_TOP] : [0.59, 0.592, 0.7, 0.82, 0.9, BODY_TOP], 0, 1.045);
+    loft(near ? [0.488, 0.49, 0.55, 0.62, 0.69, 0.75, 0.81, 0.86, 0.9, 0.93, 0.948, BODY_TOP] : [0.488, 0.49, 0.62, 0.76, 0.86, 0.925, BODY_TOP], 0, 1.03);
     return this;
   }
 
@@ -207,7 +207,7 @@ export class PuppetGeometryBuilder {
   skirt(segments: number, rings: number): this {
     const ring = (lining: number, w: number): number => {
       const base = this.vertices;
-      const r = bodyRadius(REST.waistY + 0.03);
+      const r = bodyRadius(REST.waistY + 0.045);
       for (let s = 0; s < segments; s++) {
         const f = (s / segments) * Math.PI * 2;
         const x = Math.sin(f);
@@ -302,17 +302,16 @@ function sameRing(g: BakedShape, i: number, j: number): boolean {
   return true;
 }
 
-export const BODY_BOTTOM = 0.335;
+export const BODY_BOTTOM = 0.36;
 export const BODY_TOP = 0.955;
 
-/** The bean's radius at a height (m), before the build: a peg with soft ends, a little fuller below. */
+/** The body's radius at a height (m), before the build: a gumdrop, narrow at the neck and full at the hem. */
 export function bodyRadius(y: number): number {
   const t = (y - BODY_BOTTOM) / (BODY_TOP - BODY_BOTTOM);
   if (t <= 0 || t >= 1) return 0;
-  // A superellipse profile, tapered towards the neck.
-  const k = Math.abs(2 * t - 1);
-  const round = (1 - k ** 2.7) ** (1 / 2.3);
-  return round * (0.205 - 0.035 * t - 0.03 * smooth(0.72, 1, t));
+  const below = 1 - Math.max(0, 1 - t / 0.2) ** 2.6;
+  const above = (1 - Math.max(0, (t - 0.35) / 0.65) ** 2.5) ** 0.62;
+  return Math.max(0, below) ** 0.5 * above * (0.206 - 0.012 * t);
 }
 
 function smooth(a: number, b: number, x: number): number {

@@ -43,6 +43,8 @@ interface Ring {
   style: Style;
   /** First ring of a piece. */
   start: boolean;
+  /** Push along an axis by angle (0 at the front, + to the left): hairlines, hems. */
+  wave?: { x: number; y: number; z: number; at: (angle: number) => number; k: number };
 }
 
 export interface BlobOptions {
@@ -57,6 +59,8 @@ export interface BlobOptions {
   /** Only the part between these heights, −1 (bottom pole) to 1 (top pole); the cut is closed flat. */
   from?: number;
   to?: number;
+  /** Shape of the lower cut edge: metres up the axis by angle (0 front, + left). Fades out over the blob. */
+  hem?: (angle: number) => number;
 }
 
 export interface TubeOptions {
@@ -130,11 +134,17 @@ export class Shape {
       if (k === n - 1 && to < 1) rings.push([...at]);
     }
     if (to < 1) rings.push([0, sgnPow(Math.sin(p1), ev)]);
+    const axis = d.set(0, 1, 0).applyQuaternion(q).clone();
+    const y0 = rings[1]?.[1] ?? 0;
     rings.forEach(([r, y], k) => {
       const at = a.set(0, y * o.r[1], 0).applyQuaternion(q);
       const u = b.set(0, 0, o.r[2]).applyQuaternion(q);
       const v = c.set(o.r[0], 0, 0).applyQuaternion(q);
       this.push(k === 0, o.at[0] + at.x, o.at[1] + at.y, o.at[2] + at.z, u, v, r, o.e ?? 2);
+      if (o.hem && r > 0) {
+        const fade = Math.max(0, 1 - (y - y0) / 0.75) ** 2;
+        if (fade > 0) this.rings[this.rings.length - 1].wave = { x: axis.x, y: axis.y, z: axis.z, at: o.hem, k: fade };
+      }
     });
     return this;
   }
@@ -173,6 +183,12 @@ export class Shape {
       ],
       { at, rot: o.rot, sx: size[0] / 2, sz: size[2] / 2, e: o.e ?? 7 },
     );
+  }
+
+  /** A plain box in four rings, square-edged (cards, sticks): cheap, and its faces are flat. */
+  slab(at: V3, size: V3, rot?: V3): this {
+    const h = size[1] / 2;
+    return this.lathe([[0, -h], [1, -h], [1, h], [0, h]], { at, rot, sx: size[0] / 2, sz: size[2] / 2, e: 60 });
   }
 
   /** A tube through points, with a radius at each, round at both ends. */
@@ -312,9 +328,14 @@ function layRings(rings: Ring[], i0: number, i1: number, S: number, pos: Float32
       const cs = sgnPow(Math.cos(f), p);
       const sn = sgnPow(Math.sin(f), p);
       const o = (i * S + s) * 3;
-      pos[o] = r.cx + r.ux * cs + r.vx * sn;
-      pos[o + 1] = r.cy + r.uy * cs + r.vy * sn;
-      pos[o + 2] = r.cz + r.uz * cs + r.vz * sn;
+      let w = 0;
+      if (r.wave) {
+        const turn = f > Math.PI ? f - Math.PI * 2 : f < -Math.PI ? f + Math.PI * 2 : f;
+        w = r.wave.at(turn) * r.wave.k;
+      }
+      pos[o] = r.cx + r.ux * cs + r.vx * sn + (r.wave ? r.wave.x * w : 0);
+      pos[o + 1] = r.cy + r.uy * cs + r.vy * sn + (r.wave ? r.wave.y * w : 0);
+      pos[o + 2] = r.cz + r.uz * cs + r.vz * sn + (r.wave ? r.wave.z * w : 0);
     }
   }
 }

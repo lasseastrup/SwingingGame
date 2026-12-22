@@ -49,8 +49,9 @@ export const FOOT_STRIDE = P.frx - P.flx;
 export interface Build {
   /** Metres per body-space metre (a child is about 0.68). */
   scale: number;
-  /** Extra leg length (m) and arm length factor. */
+  /** Extra leg length and trunk length (m), and arm length factor. */
   legs: number;
+  trunk: number;
   arms: number;
   chest: number;
   hips: number;
@@ -69,8 +70,8 @@ export interface Build {
 }
 
 export const DEFAULT_BUILD: Build = {
-  scale: 1, legs: 0, arms: 1, chest: 1, hips: 1, headW: 1, headH: 1, headD: 1,
-  armR: 0.04, legR: 0.052, sleeve: 1.32, sleeveCut: 0.42, trouser: 1.3, trouserCut: 0.86, handSize: 1.12, shoeSize: 1,
+  scale: 1, legs: 0, trunk: 0, arms: 1, chest: 1, hips: 1, headW: 1, headH: 1, headD: 1,
+  armR: 0.037, legR: 0.05, sleeve: 1.3, sleeveCut: 0.36, trouser: 1.34, trouserCut: 0.86, handSize: 1.15, shoeSize: 1.24,
 };
 
 /** Where a puppet stands: feet and an orthonormal frame, in the mesh's space. */
@@ -182,7 +183,8 @@ export function writePuppet(out: Float32Array, row: number, p: Float32Array, at:
   euler(nodes, HIPS, p[at + P.hipYaw], p[at + P.hipPitch], p[at + P.hipRoll]);
   pivot(nodes, HIPS, 0, REST.hipY, 0, p[at + P.hipX], REST.hipY + b.legs + p[at + P.hipY], p[at + P.hipZ]);
   euler(nodes, CHEST, p[at + P.cheYaw], p[at + P.chePitch], p[at + P.cheRoll]);
-  pivot(nodes, CHEST, 0, REST.chestY, 0, 0, REST.chestY, 0);
+  // A longer trunk is the chest set higher: the torso between the two stretches.
+  pivot(nodes, CHEST, 0, REST.chestY, 0, 0, REST.chestY + b.trunk, 0);
   under(nodes, CHEST, nodes, HIPS);
   euler(nodes, HEAD, p[at + P.headYaw], p[at + P.headPitch], p[at + P.headRoll]);
   nodes[HEAD + 3] = 0;
@@ -245,7 +247,7 @@ function foot(p: Float32Array, h: number, b: Build, side: number, o: number): vo
 
 /** The arm's Bézier: out of the shoulder, bowed by its slack, into the wrist along the hand. */
 function arm(out: Float32Array, l: number, p: Float32Array, h: number, b: Build, side: number, H: number): void {
-  const sx = side * REST.shoulderX * (0.35 + 0.65 * b.chest);
+  const sx = side * REST.shoulderX * b.chest;
   const sy = REST.shoulderY;
   const ax = nodes[CHEST] * sx + nodes[CHEST + 1] * sy + nodes[CHEST + 3];
   const ay = nodes[CHEST + 4] * sx + nodes[CHEST + 5] * sy + nodes[CHEST + 7];
@@ -374,26 +376,28 @@ export function restPose(p: Float32Array, at: number, b: Build): void {
   p.fill(0, at, at + POSE_SIZE);
   p[at + P.squash] = 1;
   for (const h of [P.lx, P.rx]) {
-    p[at + h] = 0.285 + 0.05 * (b.hips - 1) + 0.02;
-    p[at + h + 1] = 0.44;
-    p[at + h + 2] = 0.02;
-    p[at + h + 4] = Math.PI - 0.12;
-    p[at + h + 5] = -0.12;
-    p[at + h + 6] = 1.1;
+    p[at + h] = 0.205 * Math.max(b.hips, b.chest) + 0.062;
+    p[at + h + 1] = 0.425;
+    p[at + h + 2] = 0.03;
+    p[at + h + 4] = Math.PI - 0.1;
+    p[at + h + 5] = -0.05;
+    p[at + h + 6] = 1.15;
     p[at + h + 7] = 0.1;
     p[at + h + 8] = 0.42;
     p[at + h + 9] = 0.5;
     p[at + h + 10] = 0.35;
     p[at + h + 11] = 1;
-    p[at + h + 12] = 0.02;
-    p[at + h + 13] = 0.2;
+    p[at + h + 12] = -0.02;
+    p[at + h + 13] = 0.35;
   }
   for (const h of [P.flx, P.frx]) {
-    p[at + h] = REST.legX * b.hips + 0.018;
-    p[at + h + 4] = 0.28;
+    p[at + h] = REST.legX * b.hips + 0.012;
+    p[at + h + 4] = 0.24;
   }
   p[at + P.wide] = 1;
-  p[at + P.curve] = 0.45;
+  p[at + P.curve] = 0.5;
+  p[at + P.browA] = 0.22;
+  p[at + P.browH] = 0.1;
   p[at + P.blush] = 0.35;
   p[at + P.teeth] = 0.8;
   p[at + P.tongue] = 1;

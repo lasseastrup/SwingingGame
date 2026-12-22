@@ -18,7 +18,8 @@ import { createPuppetMaterials, lookTexture, pixelSize, poseTexture } from '../.
 import { personGeometry } from '../../life/cast/puppet/person';
 import { wardrobe } from '../../life/cast/puppet/wardrobe';
 import { P, POSE_SIZE, newStand, restPose, writePuppet, type Stand } from '../../life/cast/puppet/rig';
-import { baseLook, writeLook, type Look } from '../../life/cast/puppet/look';
+import { writeLook } from '../../life/cast/puppet/look';
+import { makePerson, type Person } from '../../life/crowd/people';
 
 export default async function cast(ctx: SandboxContext): Promise<void> {
   const params = ctx.params;
@@ -68,32 +69,36 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
   for (let i = 0; i < N; i++) rows.setX(i, i);
   geometry.instanceCount = N;
 
-  const looks: Look[] = [];
+  const people: Person[] = [];
   const poses = new Float32Array(POSE_SIZE * N);
   const stands: Stand[] = [];
-  for (let i = 0; i < N; i++) {
-    const l = baseLook();
-    l.hair = 1 + (i % 17);
-    looks.push(l);
-    writeLook(look.data, i, l);
-    restPose(poses, i * POSE_SIZE, l.build);
-    const s = newStand();
-    s.x = (i - (N - 1) / 2) * -0.95;
-    stands.push(s);
-    if (i % 3 === 1) {
-      const o = i * POSE_SIZE;
-      poses[o + P.rx] = 0.36;
-      poses[o + P.ry] = 1.3;
-      poses[o + P.rz] = 0.12;
-      poses[o + P.rPitch] = 0.1;
-      poses[o + P.rTwist] = 0;
-      poses[o + P.rSpread] = 1;
-      poses[o + P.rCurl] = poses[o + P.rIndex] = poses[o + P.rThumb] = 0;
-      poses[o + P.rSize] = 1.35;
-      poses[o + P.open] = 0.8;
-      poses[o + P.curve] = 1;
+  const recast = (first: number) => {
+    for (let i = 0; i < N; i++) {
+      const who = makePerson(first + i);
+      people[i] = who;
+      writeLook(look.data, i, who.look);
+      restPose(poses, i * POSE_SIZE, who.look.build);
+      const s = newStand();
+      s.x = (i - (N - 1) / 2) * -0.92;
+      stands[i] = s;
+      if (i % 3 === 1) {
+        const o = i * POSE_SIZE;
+        poses[o + P.rx] = 0.44;
+        poses[o + P.ry] = 1.36;
+        poses[o + P.rz] = 0.12;
+        poses[o + P.rPitch] = 0.1;
+        poses[o + P.rRoll] = 0.12;
+        poses[o + P.rTwist] = 0;
+        poses[o + P.rSpread] = 1;
+        poses[o + P.rCurl] = poses[o + P.rIndex] = poses[o + P.rThumb] = 0;
+        poses[o + P.rSize] = 1.5;
+        poses[o + P.open] = 0.8;
+        poses[o + P.curve] = 1;
+      }
     }
-  }
+    look.texture.needsUpdate = true;
+  };
+  recast(Number(params.get('seed') ?? 1));
 
   const view: CameraPose = { position: at.clone(), target: at.clone(), up, fov: 34 };
   const place = (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov = 34) => {
@@ -109,7 +114,7 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
   ctx.onFrame((d) => {
     dt = d;
     world.update(d);
-    for (let i = 0; i < N; i++) writePuppet(pose.data, i, poses, i * POSE_SIZE, looks[i].build, stands[i]);
+    for (let i = 0; i < N; i++) writePuppet(pose.data, i, poses, i * POSE_SIZE, people[i].look.build, stands[i]);
     pose.texture.needsUpdate = true;
     mats.uniforms.uPixel.value = pixelSize(view.fov, ctx.renderer.domElement.height, world.metresPerUnit);
   });
@@ -118,6 +123,7 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
     world.render(renderer, camera, dt);
   });
   ctx.hook('eye', place);
+  ctx.hook('recast', recast);
   ctx.hook('tod', (name: TimeOfDay) => world.setTimeOfDay(name, CITY_LONGITUDE));
   ctx.ready({ buildMs: Math.round(buildMs), triangles: geometry.index!.count / 3 });
 }

@@ -141,13 +141,14 @@ export const KIND = {
 
 /** Rest measurements of a grown-up (body space, m). */
 export const REST = {
-  hipY: 0.44,
-  waistY: 0.6,
-  chestY: 0.66,
-  neckY: 0.93,
-  shoulderX: 0.185,
-  shoulderY: 0.865,
-  legX: 0.092,
+  hipY: 0.42,
+  /** The hem of the shirt. */
+  waistY: 0.5,
+  chestY: 0.62,
+  neckY: 0.915,
+  shoulderX: 0.142,
+  shoulderY: 0.825,
+  legX: 0.09,
   /** Centre of the head above the neck, and its half sizes. */
   headUp: 0.285,
   headW: 0.285,

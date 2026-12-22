@@ -38,7 +38,7 @@ void ppAffine(int row, int i, inout vec3 p, inout vec3 n) {
 }
 // How far the build pushes the body out at a height, and its slope.
 float ppGirthAt(float y, vec3 b) {
-  vec3 w = exp(-pow((vec3(y) - vec3(0.86, 0.63, 0.45)) / vec3(0.17, 0.14, 0.13), vec3(2.0)));
+  vec3 w = exp(-pow((vec3(y) - vec3(0.84, 0.6, 0.42)) / vec3(0.17, 0.13, 0.12), vec3(2.0)));
   return dot(w, b) / (w.x + w.y + w.z);
 }
 void ppHead(int row, inout vec3 p, inout vec3 n) {
@@ -84,7 +84,7 @@ Puppet ppPlace(int row) {
       vec4 cuts = PP_LOOK(row, ${LOOK.cuts});
       float flare = aPart.y < 1.5 ? cuts.x : cuts.y;
       r *= cut < 0.02 ? 0.0 : (w > 1.5 ? 0.92 : C.w * (1.0 + flare * w * w));
-      if (w > 1.5) o.ao *= 0.6;
+      if (w > 1.5) o.ao *= 0.72;
     } else if (w > 1.0) {
       float cap = (w - 1.0) * 1.5708;
       P += T * r * sin(cap);
@@ -109,12 +109,12 @@ Puppet ppPlace(int row) {
     o.p.xz *= g;
     o.p.z *= body.w;
     o.n.z /= body.w;
-    float belly = exp(-pow((y - 0.62) / 0.15, 2.0));
+    float belly = exp(-pow((y - 0.59) / 0.15, 2.0));
     float ahead = r0 > 1e-4 ? smoothstep(-0.4, 1.0, position.z / r0) : 0.0;
     o.p.z += cuts.z * belly * ahead;
-    o.n.y += cuts.z * ahead * belly * (y - 0.62) * 40.0 * max(0.0, o.n.z);
+    o.n.y += cuts.z * ahead * belly * (y - 0.59) * 40.0 * max(0.0, o.n.z);
     vec3 p2 = o.p, n2 = o.n;
-    float w = smoothstep(0.5, 0.84, y);
+    float w = smoothstep(0.46, 0.82, y);
     ppAffine(row, ${T_NODES + NODE.hips * 3}, o.p, o.n);
     ppAffine(row, ${T_NODES + NODE.chest * 3}, p2, n2);
     o.p = mix(o.p, p2, w);

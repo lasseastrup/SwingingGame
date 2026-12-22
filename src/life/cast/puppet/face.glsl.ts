@@ -94,8 +94,8 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
     col = mix(col, hair, beard * paint.y);
   }
   // Cheeks.
-  vec2 ck = vec2(abs(g.x) - 0.60, g.y + 0.235) / vec2(0.17, 0.115);
-  float cheek = exp(-dot(ck, ck));
+  vec2 ck = vec2(abs(g.x) - 0.63, g.y + 0.245) / vec2(0.16, 0.105);
+  float cheek = exp(-pow(dot(ck, ck), 1.5));
   col = mix(col, mix(col, lip, 0.62) * vec3(1.12, 0.9, 0.9), clamp(cheek * f3.x, 0.0, 0.85));
   if (paint.z > 0.02) {
     vec2 c = vec2(abs(g.x) - 0.48, g.y + 0.16);
@@ -111,21 +111,21 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
   ppEye(col, g - vec2(-e0.x, e0.y), -1.0, aa, eyes, f0, f1, f3, paint, lineInk, lid, white);
 
   // Brows: two strokes in the hair's colour that do half of the acting.
-  float reach = eyes.x * 1.75 + 0.035;
-  float lift = eyes.x * (1.9 + 0.9 * max(eyes.w, f1.w)) + 0.05 + f1.x * 0.15;
+  float reach = eyes.x * 1.15 + 0.03;
+  float lift = eyes.x * (1.9 + 0.9 * max(eyes.w, f1.w)) + 0.075 + f1.x * 0.15;
   for (int i = 0; i < 2; i++) {
     float s = i == 0 ? 1.0 : -1.0;
     vec2 p = vec2((g.x - s * e0.x) * s, g.y - e0.y - lift - f1.z * s * 0.10);
-    float bend = -0.10 * (p.x / reach) * (p.x / reach) * reach + 0.02;
+    float bend = -0.22 * (p.x / reach) * (p.x / reach) * reach + 0.02;
     // Angle: + lifts the inner ends (worried), − drops them (cross).
-    float d = ppSegment(vec2(p.x, p.y - bend), vec2(-reach, f1.y * 0.115), vec2(reach, -f1.y * 0.085)) - max(0.026 + 0.35 * max(0.0, eyes.x - 0.09), aa * 0.55);
+    float d = ppSegment(vec2(p.x, p.y - bend), vec2(-reach, f1.y * 0.115), vec2(reach, -f1.y * 0.085)) - max(0.03 + 0.35 * max(0.0, eyes.x - 0.105), aa * 0.55);
     col = mix(col, mix(hair, lineInk, 0.35), ppFill(d, aa));
   }
 
   // The mouth: between an upper and a lower curve; closed, a stroke.
   {
     float open = clamp(f2.x, 0.0, 1.3), curve = f2.y, wide = f2.z * mix(0.185, 0.105, clamp(f2.w, 0.0, 1.0)), round = clamp(f2.w, 0.0, 1.0);
-    vec2 p = g - vec2(0.0, -0.355 - 0.03 * open);
+    vec2 p = g - vec2(0.0, -0.335 - 0.03 * open);
     float kx = p.x / max(wide, 0.02);
     float smile = curve * 0.105 * (kx * kx - 0.5);
     float hTop = open * mix(0.045, 0.13, round) * max(0.0, 1.0 - kx * kx);
@@ -237,9 +237,11 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     vec2 c = abs(fract(g) - 0.5);
     n = 0.85 * ppFill((c.x + c.y - 0.40) * 0.08, px * 1.4) * step(0.0, r.z);
   } else if (id == 12) {
-    vec2 p = vec2(u, v - 0.755) / (0.062 * k);
-    float f = atan(p.x, p.y);
-    n = ppFill((length(p) - 0.62 - 0.34 * cos(f * 5.0)) * 0.05 * k, px * 1.4) * step(0.0, r.z);
+    // A five-pointed star: fold the plane into one point, then one edge.
+    vec2 p = vec2(u, v - 0.755) / (0.06 * k);
+    float f = abs(mod(atan(p.x, p.y) + 0.62832, 1.25664) - 0.62832);
+    vec2 s = length(p) * vec2(cos(f), sin(f));
+    n = ppFill(dot(s - vec2(1.0, 0.0), vec2(0.5257, 0.8507)) * 0.06 * k, px * 1.4) * step(0.0, r.z);
   } else if (id == 13) {
     float d = max(abs(u) - 0.125 - 0.07 * smoothstep(0.76, 0.66, v), v - 0.85);
     n = max(ppFill(d, px * 1.4) * step(0.0, r.z), ppFill(abs(v - 0.655) - 0.012, px * 1.4));
