@@ -21,6 +21,8 @@ export interface Mission {
   /** The scenes of the script it speaks, to have their voices ready. */
   scenes: readonly string[];
   play(k: Stage, giver: Actor | null): Flow;
+  /** The next one follows at once: no front page between them, and no city to go home to. */
+  leadsOn?: boolean;
   /** Later, back on the street: a call from Nana, usually. Once. */
   after?(k: Stage): Flow;
 }
