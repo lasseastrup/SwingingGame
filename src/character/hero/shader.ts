@@ -166,10 +166,11 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
 /** What the lighting in use knows, put into `W`. */
 const PLANET_WORLD = /* glsl */ `
   W.up = normalize(vLitWorldPos - uPlanetCenter);
-  W.toSun = uSunDir;
+  // Whatever casts the shadows makes the highlights: the sun, or the Moon once it is dark.
+  W.toSun = uKeyDir;
   W.s = dot(W.up, uSunDir);
-  W.sun = uSunColor * mix(uSunsetTint, vec3(1.0), smoothstep(0.0, 0.4, W.s)) * smoothstep(-0.07, 0.12, W.s) * 0.86;
-  W.sky = uSkyLight * smoothstep(-0.18, 0.3, W.s);
+  W.sun = (uKeyMoon > 0.5 ? uMoonlight : uSunColor * sunTransmittance(vLitWorldPos)) * (0.86 * (1.0 - 0.94 * uOvercast));
+  W.sky = skyLight(W.up, W.up, W.s);
   W.night = 1.0 - smoothstep(-0.2, 0.08, W.s);
   W.at = (vLitWorldPos - uPlanetCenter) / max(length(modelScale), 1e-9);
 `;

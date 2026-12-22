@@ -35,6 +35,7 @@ const RUBBER = 0x24232a;
 
 export const GLOVE_FINISH: Readonly<Record<GlovesId, GloveFinish>> = {
   white: { weave: 0, gloss: 0.18, coat: 0, metal: 0, arm: RUBBER },
+  wool: { weave: 1, gloss: 0.03, coat: 0, metal: 0, arm: 0xfff3dc, sleeve: 0xff6b57 },
   mittens: { weave: 1, gloss: 0.05, coat: 0, metal: 0, arm: 0xf3e3c4, sleeve: 0xd2433f },
   boxing: { weave: 2, gloss: 0.62, coat: 0.75, metal: 0, arm: RUBBER },
   dish: { weave: 2, gloss: 0.6, coat: 0.5, metal: 0, arm: RUBBER },
