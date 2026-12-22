@@ -48,6 +48,9 @@ export interface ChainFrame {
   metre: number;
   /** How far into the view the hero is (world units), or 0 when nobody is there: motion blur leaves it sharp. */
   subject: number;
+  /** Where the hero is (world units) and how large a ball it is to the light round it; size 0: nobody there. */
+  hero: THREE.Vector3;
+  heroSize: number;
   /** Real seconds since the last picture. */
   dt: number;
   /** Whether the street's beams are worth looking for: a key light that casts shadows. */
@@ -86,9 +89,9 @@ export class PostChain {
   private readonly wetRT = renderTarget('wet');
   private readonly pictureRT = renderTarget('picture');
   private readonly softRT = renderTarget('bokeh');
+  private readonly tmp = new THREE.Vector3();
   private width = 1;
   private height = 1;
-  private frame = 0;
   private upscale = 1;
 
   constructor(
@@ -184,7 +187,7 @@ export class PostChain {
     if (q.bloom) this.bloom.setSize(w, h, 6);
 
     this.contact.uniforms.uTexel.value.set(1 / w, 1 / h, 1 / hw, 1 / hh);
-    this.contact.uniforms.uContact.value.set(q.contact.slices, q.contact.steps, 3.4, 1);
+    this.contact.uniforms.uContact.value.set(q.contact.slices, q.contact.steps, 3.6, 1.7);
     this.blur.uniforms.uTexel.value.set(1 / hw, 1 / hh);
     this.composite.uniforms.uLitTexel.value.set(1 / hw, 1 / hh, hw, hh);
     this.composite.uniforms.uCloudsOver.value.set(0, 1 / cw, 1 / ch, 0);
@@ -198,7 +201,6 @@ export class PostChain {
     const q = this.quality;
     const look = f.look;
     const screen = this.screen;
-    this.frame = (this.frame + 1) & 1023;
     updateRays(this.rays, camera, look.cut);
     const w = this.width, h = this.height;
     for (const k in this.passes) this.passes[k] = 0;
@@ -245,6 +247,9 @@ export class PostChain {
       u.uShafts.value.set(q.beams, 230, beams ? 1 : 0, 0);
       u.uToView.value.setFromMatrix4(camera.matrixWorldInverse);
       u.uFocal.value = (p[5] * (h >> 1)) / 2;
+      const hero = u.uHero.value;
+      this.tmp.copy(f.hero).applyMatrix4(camera.matrixWorldInverse);
+      hero.set(this.tmp.x, this.tmp.y, this.tmp.z, f.heroSize);
       this.pass(renderer, 'screen light', this.contact.material, this.litRT);
       this.pass(renderer, 'even', this.blur.material, this.litBlurRT);
     }

@@ -111,7 +111,7 @@ const TERRAIN_SHARE = 75_000;
 const NIGHTFALL = -0.13;
 const DAYBREAK = -0.1;
 /** Moonlight on a white wall (linear): enough to swing by. */
-const MOONLIGHT = [0.16, 0.225, 0.39] as const;
+const MOONLIGHT = [0.185, 0.24, 0.37] as const;
 /** The wind's way over the city: from the south-west, along the avenues' slant. */
 const WIND_EAST = 0.86;
 const WIND_SOUTH = -0.51;
@@ -184,6 +184,11 @@ export class PlanetWorld {
   readonly cityGlow = new CityGlow();
   /** 0…1: curtains of light in the night sky (a hook: no `LookState` field drives it yet). */
   aurora = 0;
+  /**
+   * How large a ball the hero is to the light round it (metres): it stands in a soft shadow of its own,
+   * wherever the camera looks from. 0 when what `update` is told to focus on is not the hero.
+   */
+  heroSize = 0.95;
   /** The sky dome and the passes after the scene (made with the first renderer it draws with). */
   chain: PostChain | null = null;
 
@@ -230,7 +235,7 @@ export class PlanetWorld {
   private wakeStrength = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly shadowFrame: ShadowFrame;
-  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, space: 0, metre: 1 / 689, subject: 0, dt: 1 / 60, beams: true };
+  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, space: 0, metre: 1 / 689, subject: 0, hero: this.focus, heroSize: 0, dt: 1 / 60, beams: true };
   /** The uniforms lit materials take (one object for the planet's life: their programs are cached by it). */
   private readonly lightingUniforms: Record<string, THREE.IUniform>;
 
@@ -638,6 +643,7 @@ export class PlanetWorld {
     c.space = space;
     c.dt = passed;
     // How far into the view the hero is: what motion blur keeps still.
+    c.heroSize = this.hasFocus && air > 0 ? this.heroSize * u.uMetre.value : 0;
     c.subject = this.hasFocus ? Math.max(0, this.tmp.copy(this.focus).sub(eye).dot(f.ahead)) : 0;
     c.beams = u.uOvercast.value < 0.9 && (this.night ? this.moonFade > 0.05 : sunHere > -0.02);
     const haze = chain.haze;
@@ -656,7 +662,7 @@ export class PlanetWorld {
       localToChart(p.x, p.y, p.z, this.chart);
       const over = Math.max(0, this.cityGlow.heightAt(this.chart.x, this.chart.z) - altitude) * 0.042;
       // Less at midday, when the sun gets down there too.
-      const most = 0.55 - 0.35 * smooth(0.25, 0.7, sunHere);
+      const most = 0.55 - 0.43 * smooth(0.25, 0.7, sunHere);
       const day = smooth(-0.08, 0.06, sunHere);
       want = 1 + most * (1 - 1 / Math.sqrt(1 + over * over)) * day;
       // And under a closed sky, though a rainy day should still look like one.
