@@ -144,8 +144,9 @@ function install() {
     else if (object === view.ocean) c = 'ocean';
     else if (name.startsWith('Props_') || name.startsWith('PropsFar_')) c = 'props';
     else if (name.startsWith('PropShadows_')) c = 'propDiscs';
-    else if (name === 'CloudPuffs' || object === view.clouds || object === view.cirrus) c = 'clouds';
-    else if (name.startsWith('Moon')) c = 'moon';
+    else if (name === 'SkyDome') c = 'sky';
+    else if (name === 'Precipitation') c = 'weather';
+    else if (name.startsWith('PropsCast_')) c = 'props';
     else {
       for (let o = object; o; o = o.parent) {
         if (o === w.buildings?.group) { c = 'buildings'; break; }
@@ -153,7 +154,6 @@ function install() {
         if (name.startsWith('far-cells')) { c = 'buildings'; break; }
         if (o === w.furniture?.group) { c = 'furniture'; break; }
         if (o === w.dynamicGroup) { c = 'dynamic'; break; }
-        if (o === w.planet.space.group) { c = 'sky'; break; }
       }
     }
     catCache.set(object, c);
@@ -170,8 +170,8 @@ function install() {
     const dt = info.triangles - t0;
     let pass = 'post';
     const target = r.getRenderTarget();
-    if (camera === app.camera) pass = target === app.world.planet.post?.sceneRT ? 'main' : 'upload';
-    else if (camera.isOrthographicCamera && camera.layers.mask === 1 << 2) pass = 'map';
+    if (camera === app.camera) pass = target === app.world.planet.chain?.scene ? 'main' : 'upload';
+    else if (camera.isOrthographicCamera && (camera.layers.mask === 1 << 4 || camera.layers.mask === 1 << 2)) pass = 'map';
     else if (camera.isOrthographicCamera && camera.layers.mask === 1 << 3) pass = 'cascade';
     bump(acc.passes, pass, dc, dt);
     if (pass === 'main') bump(acc.cats, category(object), dc, dt);

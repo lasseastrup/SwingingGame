@@ -39,7 +39,6 @@ uniform float uCityLights;
 uniform vec3 uCityColor;
 uniform float uLava;
 uniform vec3 uLavaColor;
-uniform vec3 uMoonColor;
 uniform vec4 uVillages[16];
 uniform int uVillageCount;
 uniform float uFineDetail; // SWING: 0..1, metre-scale grass and soil detail for street level
@@ -50,7 +49,6 @@ varying vec3 vLocalPos;
 varying vec4 vData;
 varying float vAO;
 
-#ifndef MOON
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.zyx + 31.32);
@@ -112,7 +110,6 @@ float villageGlow(vec3 dir) {
   }
   return g;
 }
-#endif
 
 void main() {
   vec3 up = normalize(vWorldPos - uPlanetCenter);
@@ -125,12 +122,7 @@ void main() {
   float n2 = 0.0;
 #else
   vec3 N = normalize(vWorldNormal);
-#ifdef MOON
-  // Moons are small on screen: much lower detail frequency to avoid aliasing.
-  vec3 np = vLocalPos * 5.0;
-#else
   vec3 np = vLocalPos * uDetailFreq;
-#endif
   float n1 = snoise(np);
   float n2 = snoise(np * 2.9 + 13.0);
   // Extra micro detail fades in as the camera gets close.
@@ -142,7 +134,7 @@ void main() {
   // SWING: at street level the coarsest octave above is about 7 m across; add metre-scale detail,
   // faded out before it gets smaller than a pixel.
   float fine = 0.0;
-#if !defined(MOON) && !defined(FLAT_SHADED)
+#ifndef FLAT_SHADED
   if (uFineDetail > 0.0) {
     vec3 fp = vLocalPos * uDetailFreq * 48.0;
     float fade = clamp(1.5 - length(fwidth(fp)) * 1.2, 0.0, 1.0) * uFineDetail;
@@ -160,11 +152,6 @@ void main() {
   float wet = 0.0;
   float caustic = 0.0;
 
-#ifdef MOON
-  float mare = vData.z;
-  albedo = uMoonColor * 0.62 * mix(1.0, 0.45, mare) * (0.85 + 0.3 * (n1 * 0.5 + 0.5));
-  albedo *= 1.0 + vData.w * 0.4;
-#else
   float h = vData.x;
   elev = h - uSeaLevel;
   underwater = uHasOcean > 0.5 && elev < 0.0;
@@ -217,58 +204,31 @@ void main() {
 #endif
   }
   albedo = mix(albedo, uSnowColor, snow);
-#endif
 
 #ifndef FLAT_SHADED
-#ifdef MOON
-  // Moons are small on screen: low-frequency bump only, to avoid aliasing.
-  float bump = n1 * uDetailBump;
-#else
   float bump = (n1 * 0.6 + n2 * 0.4) * uDetailBump * (underwater ? 0.3 : 1.0) * (1.0 - snow * 0.5);
   bump += fine * uDetailBump * 0.08; // SWING: fine detail
-#endif
   N = perturbNormal(vWorldPos, N, bump);
 #endif
 
   // --- lighting ---
-  vec3 L = uSunDir;
-  float sunDot = dot(up, L);
-  float dayMask = smoothstep(-0.07, 0.12, sunDot);
-  float shadow = ringShadow(vWorldPos) * moonShadow(vWorldPos);
-#ifdef MOON
-  shadow *= sphereShadow(vWorldPos, uPlanetCenter, uPlanetRadius, 0.01);
-  // SWING: a moon is lit by its own normal (the diffuse term); "up" here is measured from the
-  // planet's centre, and gating on it darkened any moon over the planet's night side, sunlit or not.
-  dayMask = 1.0;
-#else
-  shadow *= sunShadowMap(vWorldPos, normalize(vWorldNormal));
-#ifndef FLAT_SHADED
-  shadow *= cloudShadow(vWorldPos);
-#endif
-#endif
-  vec3 sunLight = uSunColor * sunTransmittance(vWorldPos) * dayMask * shadow;
-  float diff = max(dot(N, L), 0.0);
-  vec3 ambient = uAmbient * (0.12 + 0.88 * smoothstep(-0.25, 0.5, sunDot)) + nightLight(sunDot); // SWING: night fill
-#ifdef MOON
-  // Planetshine: faint light reflected from the planet onto the moon's night side.
-  vec3 toPlanet = normalize(uPlanetCenter - vWorldPos);
-  ambient = uAmbient * 0.25 + vec3(0.03, 0.045, 0.07) * max(dot(N, toPlanet), 0.0);
-#endif
-#ifdef MOON
-  vec3 sky = vec3(0.0);
-#else
-  vec3 sky = skyLight(N, up, sunDot);
-#endif
+  // SWING: the game's light (src/render/shaders/light.ts): the key light through the shadow maps, the
+  // sky by the normal, the lamps' glow, the weather.
+  vec3 L = uKeyDir;
+  float sunDot = dot(up, uSunDir);
+  Light light = lightAt(vWorldPos, N, sunShadowMap(vWorldPos, normalize(vWorldNormal)));
+  float soaked = weatherOn(albedo, vWorldPos, N, up, light.open);
+  vec3 sunLight = light.key;
   // Baked cavity occlusion: darker valleys, slightly brighter ridges.
-  vec3 col = albedo * (sunLight * diff * mix(1.0, vAO, 0.45) + (ambient + sky) * vAO);
+  vec3 fill = albedo * light.fill * vAO;
+  vec3 col = albedo * directOn(light, N) * mix(1.0, vAO, 0.45) + fill;
 
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 H = normalize(L + V);
-  float spec = pow(max(dot(N, H), 0.0), 40.0) * (0.22 * snow + 0.03) + pow(max(dot(N, H), 0.0), 90.0) * wet * 0.5;
+  float spec = pow(max(dot(N, H), 0.0), 40.0) * (0.22 * snow + 0.03) + pow(max(dot(N, H), 0.0), 90.0) * max(wet, soaked) * 0.5; // SWING: soaked
   col += sunLight * spec;
   col += albedo * sunLight * caustic * 1.6;
 
-#ifndef MOON
   // Snow glitters when you get close.
   if (snow > 0.5 && uDetailBoost > 0.0) {
     float g = step(0.9975, hash13(floor(vLocalPos * 1400.0)));
@@ -295,18 +255,16 @@ void main() {
     float glow = smoothstep(0.9, 0.995, crack) * nearLava;
     col += uLavaColor * glow * uLava * 1.4;
   }
-#endif
 
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  // SWING: alpha is the share of the light that is fill, for the ambient occlusion (litMaterial.ts).
+  gl_FragColor = vec4(col, clamp(dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4), 0.0, 1.0));
 }
 `;
 
 export function createTerrainMaterial(
   shared: Record<string, THREE.IUniform>,
   quality: QualityDefines,
-  opts: { flat: boolean; moon: boolean },
+  opts: { flat: boolean }, // SWING: the moon variant is gone
 ): THREE.ShaderMaterial {
   const uniforms: Record<string, THREE.IUniform> = {
     ...shared,
@@ -322,16 +280,14 @@ export function createTerrainMaterial(
     uCityColor: { value: new THREE.Color() },
     uLava: { value: 0 },
     uLavaColor: { value: new THREE.Color() },
-    uMoonColor: { value: new THREE.Color() },
     uVillages: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
     uVillageCount: { value: 0 },
     uFineDetail: { value: 0 },
   };
   const defines: Record<string, string | number | boolean> = { ...quality };
   if (opts.flat) defines.FLAT_SHADED = '';
-  if (opts.moon) defines.MOON = '';
   return new THREE.ShaderMaterial({
-    name: opts.moon ? 'MoonMaterial' : 'TerrainMaterial',
+    name: 'TerrainMaterial',
     uniforms,
     defines,
     vertexShader: VERT,

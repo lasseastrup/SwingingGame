@@ -20,6 +20,12 @@ void main() {
 }
 `;
 
+/** SWING: points of the wake behind whatever skims the water (see PlanetWorld.setWake). */
+export const WAKE_POINTS = 10;
+
+// SWING: rewritten for the game: slopes from a tiling noise volume instead of a dozen simplex calls,
+// the real sky in its reflections, a glitter that widens with distance, foam that breaks up, a wake,
+// rain. Lava, sea ice, the flat-shaded and the glowing sea of other planets are gone.
 const FRAG = /* glsl */ `
 ${NOISE_GLSL}
 ${COMMON_GLSL}
@@ -29,10 +35,10 @@ uniform vec3 uDeep;
 uniform float uClarity;
 uniform float uFoam;
 uniform float uWaves;
-uniform float uGlow;
-uniform float uLava;
-uniform vec3 uIceColor;
-uniform vec3 uSkyTint;
+uniform float uDepthMetres;
+uniform highp sampler3D uFlow;
+uniform vec4 uWake[${WAKE_POINTS}];
+uniform float uWakeOn;
 
 varying vec3 vWorldPos;
 varying vec3 vLocalDir;
@@ -41,156 +47,130 @@ varying vec4 vData;
 void main() {
   float depth = uSeaLevel - vData.x;
   if (depth < -0.004) discard;
-  float dz = max(depth, 0.0);
+  float deep = max(depth, 0.0) * uDepthMetres;
 
-  vec3 dir = normalize(vLocalDir);
-  vec3 up = normalize(vWorldPos - uPlanetCenter);
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 L = uSunDir;
-  float sunDot = dot(up, L);
-  float dayMask = smoothstep(-0.07, 0.12, sunDot);
-#ifdef FLAT_SHADED
-  float shadow = ringShadow(vWorldPos) * moonShadow(vWorldPos);
-#else
-  float shadow = cloudShadow(vWorldPos) * ringShadow(vWorldPos) * moonShadow(vWorldPos);
-#endif
-  shadow *= sunShadowMap(vWorldPos, up);
-  vec3 sunLight = uSunColor * sunTransmittance(vWorldPos) * dayMask * shadow;
-  vec3 ambient = uAmbient * (0.12 + 0.88 * smoothstep(-0.25, 0.5, sunDot)) + nightLight(sunDot); // SWING: night fill
-  float NdotL = max(sunDot, 0.0);
+  vec3 q = vWorldPos - uPlanetCenter;
+  float r = length(q);
+  vec3 up = q / r;
+  vec3 toEye = cameraPosition - vWorldPos;
+  float dist = length(toEye) / uMetre;
+  vec3 V = normalize(toEye);
+  vec3 m = q / uMetre;
+  float t = uTime;
+  float wind = uWaves * (0.6 + length(uWindVel) / uMetre * 0.09);
 
-  if (uLava > 0.5) {
-    float t = uTime * 0.02;
-    vec3 q = dir * 4.5 + vec3(t, -t * 0.6, t * 0.3);
-    float plates = fbm(q, 4);
-    float n2 = snoise(dir * 30.0 - vec3(0.0, t * 3.0, 0.0));
-    float cracks = pow(1.0 - abs(snoise(dir * 15.0 + vec3(0.0, t * 2.0, 0.0))), 12.0);
-    float shore = 1.0 - smoothstep(0.0, 0.05, dz);
-    float f = plates + n2 * 0.04 - shore * 0.3;
-    // Dark crust plates; molten pools glow orange at their edges and yellow in the core.
-    float crust = smoothstep(-0.14, -0.03, f);
-    float core = 1.0 - smoothstep(-0.38, -0.05, f);
-    float heat = clamp((1.0 - crust) * (0.45 + 0.55 * core) + cracks * crust * 0.6, 0.0, 1.0);
-    vec3 molten = mix(uDeep * 0.7, uDeep, smoothstep(0.0, 0.45, heat));
-    molten = mix(molten, uShallow, smoothstep(0.55, 1.0, heat + n2 * 0.08));
-    vec3 crustCol = vec3(0.04, 0.03, 0.028) * (sunLight * NdotL + ambient);
-    vec3 H = normalize(L + V);
-    crustCol += sunLight * pow(max(dot(up, H), 0.0), 60.0) * 0.06;
-    vec3 col = mix(crustCol, molten * (0.5 + 1.3 * heat), max(heat, 1.0 - crust));
-    gl_FragColor = vec4(col, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-    return;
-  }
+  // Slopes: four sizes of wave, each its own way across the water; the noise's mipmaps calm the far
+  // sea, and what they take away widens the glitter instead.
+  vec3 g = (texture(uFlow, m * 0.0061 + t * vec3(0.0052, 0.0021, -0.0034)).xyz - 0.5) * 0.85;
+  g += (texture(uFlow, m.yzx * 0.0173 + t * vec3(-0.0081, 0.0094, 0.0043)).xyz - 0.5) * 0.8;
+  vec3 fine = texture(uFlow, m.zxy * 0.051 + t * vec3(0.017, -0.021, 0.013)).xyz - 0.5;
+  vec3 finest = texture(uFlow, m * 0.163 + t * vec3(-0.034, 0.029, 0.041)).xyz - 0.5;
+  float close = 1.0 - smoothstep(40.0, 260.0, dist);
+  g += fine * 0.75 + finest * 0.55 * close;
+  // Waves lie down in the shallows.
+  float swell = wind * mix(0.35, 1.0, smoothstep(0.0, 2.5, deep));
+  float crest = fine.x + g.y * 0.6;
 
-#ifdef FLAT_SHADED
-  vec3 N = faceNormal(vWorldPos, up);
-#else
-  vec3 N = up;
-  if (uWaves > 0.001) {
-    float t = uTime * 0.5;
-    vec3 wp = dir * 64.0;
-    vec3 g = vec3(snoise(wp + vec3(t, 0.0, 0.0)), snoise(wp + vec3(0.0, t, 31.0)), snoise(wp + vec3(57.0, 0.0, t)));
-#if CLOUD_OCTAVES > 4
-    vec3 wp2 = dir * 150.0;
-    g += 0.5 * vec3(snoise(wp2 - vec3(t, 0.0, 9.0)), snoise(wp2 + vec3(4.0, -t, 0.0)), snoise(wp2 + vec3(0.0, 17.0, -t)));
-#endif
-    // Fine ripples when zoomed in.
-    if (uDetailBoost > 0.0) {
-      vec3 wp3 = dir * 420.0;
-      float t3 = t * 1.6;
-      g += 0.3 * min(uDetailBoost, 1.0) * vec3(snoise(wp3 + vec3(t3, 3.0, 0.0)), snoise(wp3 + vec3(0.0, t3, -5.0)), snoise(wp3 + vec3(11.0, 0.0, t3)));
+  // The wake: a foaming V that spreads and fades behind whoever skims the water.
+  float wakeFoam = 0.0;
+  if (uWakeOn > 0.001) {
+    for (int i = 0; i + 1 < ${WAKE_POINTS}; i++) {
+      vec4 a = uWake[i], b = uWake[i + 1];
+      if (b.w <= 0.0) break;
+      vec3 ab = b.xyz - a.xyz, ap = vWorldPos - a.xyz;
+      float k = clamp(dot(ap, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+      float strength = mix(a.w, b.w, k);
+      float age = (float(i) + k) / float(${WAKE_POINTS} - 1);
+      float d = length(ap - ab * k) / uMetre;
+      float width = 0.5 + 5.5 * sqrt(age);
+      float arm = exp(-pow((d - width) / (0.35 + 0.9 * age), 2.0)) + 0.8 * exp(-pow(d / (0.6 + 1.2 * age), 2.0)) * (1.0 - age);
+      wakeFoam = max(wakeFoam, arm * strength * (1.0 - age));
     }
-    N = normalize(up + (g - up * dot(g, up)) * 0.03 * uWaves);
+    wakeFoam *= uWakeOn;
+    g += finest * wakeFoam * 3.0;
   }
-#endif
+  // Rain pocks the surface.
+  if (uWeather.x > 0.01) {
+    vec3 drop = texture(uFlow, m * 0.61 + vec3(0.0, t * 0.55, 0.0)).xyz - 0.5;
+    g += drop * uWeather.x * 0.9 * close;
+  }
+  vec3 N = normalize(up + (g - up * dot(g, up)) * swell * 0.42);
 
-  // Water body colour: absorption with depth.
-#ifdef FLAT_SHADED
-  // Two clean tones (coastal shelf / open sea) suit the faceted look better than gradients.
-  float deepT = smoothstep(0.03, 0.09, dz);
-#else
-  float deepT = 1.0 - exp(-dz * 7.0);
-#endif
-  vec3 water = mix(uShallow, uDeep, deepT);
-  vec3 col = water * (sunLight * (0.3 + 0.7 * NdotL) + ambient + skyLight(up, up, sunDot) * 0.5);
+  float shadow = sunShadowMap(vWorldPos, up);
+  Light light = lightAt(vWorldPos, up, shadow);
+  float horizon = airHorizon(r);
+  float mu = dot(up, uSunDir);
+  float s = airSunSine(mu, horizon);
 
-  // Fresnel reflection of the sky: paler towards the horizon, deeper overhead; the waves break
-  // it up into ripples.
-  float NdotV = max(dot(N, V), 0.0);
-  float fres = 0.02 + 0.98 * pow(1.0 - max(dot(mix(up, N, 0.6), V), 0.0), 5.0);
+  // The body of the water: turquoise over sand, blue over depth, lit from inside where a crest
+  // stands between the eye and the sun.
+  // (The planet's own paint is a toy's, for a picture from space: from the beach the sea is darker.)
+  float toy = smoothstep(350.0, 1700.0, dist);
+  float body = 1.0 - exp(-deep * 0.19);
+  vec3 deepest = mix(mix(vec3(dot(uDeep, vec3(0.3, 0.55, 0.15))), uDeep, 0.7) * vec3(0.4, 0.62, 0.46), uDeep, toy);
+  vec3 water = mix(uShallow * mix(0.72, 1.0, toy), deepest, body);
+  float face = max(dot(normalize(mix(N, up, 0.35 * toy)), uKeyDir), 0.0);
+  float through = pow(max(dot(-V, uKeyDir), 0.0), 3.0) * smoothstep(0.02, 0.4, crest) * 0.7;
+  vec3 col = water * (light.key * (0.1 + 0.9 * face) * 0.8 + light.sun * max(mu, 0.0) + light.fill * (0.75 + 0.5 * dot(N - up, toEye) * uMetre));
+  col += uShallow * light.key * through * (1.0 - 0.6 * body);
+
+  // What the surface mirrors: the sky as it is in that direction, and the light on the clouds.
+  float nv = max(dot(N, V), 0.0);
+  float fresnel = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
+  // Far waves are tilted toward the eye on average: they mirror higher sky and less of it.
+  fresnel *= mix(1.0, 0.55, smoothstep(60.0, 500.0, dist) * min(uWaves * 2.0, 1.0));
   vec3 R = reflect(-V, N);
-  float elevR = dot(R, up);
-  vec3 skyRefl = uSkyTint * mix(1.15, 0.55, smoothstep(-0.05, 0.45, elevR)) * (dayMask * 0.6 + 0.02);
-  col = mix(col, skyRefl, fres * 0.55);
+  R = normalize(R + up * max(0.04 - dot(R, up), 0.0));
+  vec3 mirror = skyAt(R, up, skyHeight(R, up, horizon), mu, s);
+  mirror += (light.fill * 0.5 + light.key * 0.2) * smoothstep(0.0, 1.2, cloudField(normalize(q + R * 0.45))) * 0.3;
+  col = mix(col, mirror, fresnel);
 
-  // Sun glint (GGX distribution, Schlick Fresnel).
-  vec3 H = normalize(L + V);
-  float NdotH = max(dot(N, H), 0.0);
-  float rough = mix(0.07, 0.2, uWaves);
+  // Sun and Moon on the water (GGX): a point of fire on every near slope, a road of light far off.
+  vec3 H = normalize(uKeyDir + V);
+  float nh = max(dot(N, H), 0.0);
+  float rough = mix(0.2, 0.34, smoothstep(10.0, 420.0, dist)) + 0.1 * uWeather.x;
   float a2 = rough * rough * rough * rough;
-  float dd = NdotH * NdotH * (a2 - 1.0) + 1.0;
-  float D = a2 / (PI * dd * dd);
-  float F = 0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0);
-  float spec = D * F / (4.0 * max(NdotV, 0.2)) * max(dot(N, L), 0.0);
-  col += sunLight * min(spec, 60.0);
-
-  // Shoreline foam.
-#ifdef FLAT_SHADED
-  float alpha = mix(0.82, 1.0, deepT);
-#else
-  float alpha = 1.0 - exp(-dz * mix(42.0, 5.0, uClarity));
-  alpha = max(alpha, fres * 0.9);
-#endif
-  if (uFoam > 0.001) {
-    float zone = 1.0 - smoothstep(0.0, 0.02, dz);
-    if (zone > 0.0) {
-      float fn = snoise(dir * 140.0 + vec3(0.0, uTime * 0.25, 0.0));
-      float bands = sin(dz * 260.0 - uTime * 1.8 + fn * 2.2) * 0.5 + 0.5;
-      float foam = smoothstep(0.6, 0.95, bands * zone + fn * 0.2) * zone;
-      foam = max(foam, smoothstep(0.75, 1.0, zone) * (0.6 + 0.4 * fn));
-      foam *= uFoam;
-      col = mix(col, vec3(0.95) * (sunLight * (0.4 + 0.6 * NdotL) + ambient), foam);
-      alpha = max(alpha, foam);
-    }
+  float dd = nh * nh * (a2 - 1.0) + 1.0;
+  float spark = a2 / (PI * dd * dd) * (0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0)) / (4.0 * max(nv, 0.25));
+  col += light.key * min(spark * max(dot(N, uKeyDir), 0.0), 6.0);
+  // And the glitter: here and there a ripple too small to draw stands just right for a moment. Its
+  // points keep their size on the screen: they come from ever larger noise with distance.
+  float tilt = dot(H, up);
+  float likely = exp(-(1.0 / max(tilt * tilt, 0.05) - 1.0) / (0.05 + 0.07 * wind));
+  if (likely > 0.002) {
+    float size = exp2(floor(log2(max(dist, 9.0) / 9.0) + ditherNoise(gl_FragCoord.xy)));
+    vec3 at = m / size;
+    float a = textureLod(uFlow, at * 1.9 + t * vec3(0.33, -0.26, 0.29), 0.0).x;
+    float b = textureLod(uFlow, at.yzx * 2.3 - t * vec3(0.27, 0.31, -0.24), 0.0).y;
+    col += light.key * smoothstep(0.76, 0.92, a * b) * likely * 9.0 * smoothstep(0.0, 0.1, dot(up, uKeyDir));
   }
 
-  // Sea ice where it is cold.
-  float temp = vData.y + uTempOffset;
-  float ice = 0.0;
-  if (temp < uSnowLine + 0.03) {
-    float iceN = snoise(dir * 26.0) * 0.6 + snoise(dir * 70.0) * 0.4;
-    ice = 1.0 - smoothstep(uSnowLine - 0.06, uSnowLine - 0.01, temp + iceN * 0.035);
-  }
-  if (ice > 0.0) {
-    float cracks = smoothstep(0.92, 1.0, 1.0 - abs(snoise(dir * 45.0)));
-    vec3 iceAlb = mix(uIceColor, uIceColor * vec3(0.6, 0.78, 0.95), cracks * 0.6);
-    vec3 iceCol = iceAlb * (sunLight * (0.25 + 0.75 * max(dot(up, L), 0.0)) + ambient);
-    iceCol += sunLight * pow(NdotH, 80.0) * 0.25;
-    col = mix(col, iceCol, ice);
-    alpha = mix(alpha, 1.0, ice);
-  }
+  // Foam: lace that rides in on the shallows, whitecaps in a wind, the wake.
+  float lace = texture(uFlow, m * 0.21 + vec3(t * 0.02, -t * 0.013, 0.0)).w * 0.6 + texture(uFlow, m.zxy * 0.47 - t * 0.017).w * 0.4;
+  float edge = 1.0 - smoothstep(0.0, 1.15, deep);
+  float roll = 0.5 + 0.5 * sin(deep * 5.2 - t * 0.95 + g.x * 4.5);
+  float foam = edge * (0.42 * roll * roll + 0.62 * smoothstep(0.55, 1.0, edge)) * uFoam;
+  foam += smoothstep(0.42, 0.75, crest) * smoothstep(0.7, 1.6, wind) * 0.6 * smoothstep(1.0, 4.0, deep);
+  foam = max(foam, wakeFoam);
+  // The more foam, the lower the lace is cut; none at all leaves none.
+  float cut = 1.0 - 0.86 * min(foam, 1.0);
+  foam = smoothstep(cut, cut + 0.24, lace) * min(foam * 5.0, 1.0);
+  vec3 white = vec3(0.92, 0.95, 0.96) * (directOn(light, normalize(up + N)) + light.fill);
+  col = mix(col, white, foam);
 
-  // Optional bioluminescence (alien oceans).
-  if (uGlow > 0.001) {
-    float night = 1.0 - smoothstep(-0.2, 0.1, sunDot);
-    float pulse = 0.75 + 0.25 * sin(uTime * 0.8 + snoise(dir * 9.0) * 4.0);
-    col += uShallow * uGlow * (0.15 + night * 0.85) * (1.2 - deepT) * pulse * 1.2;
-  }
+  // Shallow water shows the sand; from the side it is all mirror.
+  float alpha = max(1.0 - exp(-deep * mix(1.5, 0.42, uClarity)), fresnel);
+  alpha = max(alpha, foam);
 
   gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
 }
 `;
 
 export function createOceanMaterial(
   shared: Record<string, THREE.IUniform>,
   quality: QualityDefines,
-  opts: { flat: boolean },
 ): THREE.ShaderMaterial {
   const defines: Record<string, string | number | boolean> = { ...quality };
-  if (opts.flat) defines.FLAT_SHADED = '';
   return new THREE.ShaderMaterial({
     name: 'OceanMaterial',
     uniforms: {
@@ -201,10 +181,11 @@ export function createOceanMaterial(
       uClarity: { value: 0.6 },
       uFoam: { value: 0.6 },
       uWaves: { value: 0.5 },
-      uGlow: { value: 0 },
-      uLava: { value: 0 },
-      uIceColor: { value: new THREE.Color(0.85, 0.92, 1.0) },
-      uSkyTint: { value: new THREE.Color() },
+      // SWING: metres in a unit of terrain height, the tiling noise, the wake.
+      uDepthMetres: { value: 41 },
+      uFlow: { value: null },
+      uWake: { value: Array.from({ length: WAKE_POINTS }, () => new THREE.Vector4()) },
+      uWakeOn: { value: 0 },
     },
     defines,
     vertexShader: VERT,

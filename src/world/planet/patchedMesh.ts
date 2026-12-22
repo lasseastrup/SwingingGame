@@ -2,7 +2,8 @@
  * A planet mesh drawn patch by patch (`patches.ts`): its index is replaced by the patch order and its
  * material by a one-element array, so `geometry.groups` choose what each pass draws. `cull()` keeps
  * the patches in a camera's frustum (and, for the main view, above the horizon) as a few runs, one
- * draw each; `all()` draws the whole mesh as one run (the planet-wide shadow map).
+ * draw each; `all()` draws the whole mesh as one run, `part()` one of several equal shares of it (the
+ * planet-wide shadow map is drawn a piece a frame).
  */
 import * as THREE from 'three';
 import { behindHorizon, patchRuns, type PatchIndex } from './patches';
@@ -50,6 +51,21 @@ export class PatchedMesh {
     this.apply(1);
     this.stats.patches = this.patches.start.length;
     this.stats.triangles = this.total / 3;
+  }
+
+  /** Draw the `i`th of `n` shares of the triangles alone. */
+  part(i: number, n: number): void {
+    const tris = this.total / 3;
+    const a = Math.floor((tris * i) / n) * 3, b = Math.floor((tris * (i + 1)) / n) * 3;
+    const g = this.groups[0];
+    g.start = a;
+    g.count = b - a;
+    this.apply(1);
+    this.stats.triangles = g.count / 3;
+  }
+
+  get triangles(): number {
+    return this.total / 3;
   }
 
   /**
