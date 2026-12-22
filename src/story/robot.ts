@@ -95,6 +95,11 @@ export class Robot {
       c.caught(12, true);
       return this.done('delivery');
     }
+    for (const w of this.story.s.wishes) {
+      if (!w.open()) continue;
+      w.grant();
+      return this.done(w.what);
+    }
     let best: Vec3 | null = null;
     for (const m of this.story.s.markers) {
       if (m.hidden?.()) continue;

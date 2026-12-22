@@ -123,10 +123,10 @@ function* theCompetition(k: Stage, rival: Actor, at: Spot): Flow {
       k.music('dialogue');
       const feet = rival.position(v3());
       // From the good shoes up. It takes a while. It is meant to.
+      const t0 = k.time;
       k.camera.cut(
         dolly(beside(feet, at.ahead, 3.4, 0.35, 1.2, v3()), beside(feet, at.ahead, 5.2, 2.4, 1.9, v3()), () => above(feet, 0.4 + 2.2 * Math.min(1, k.time - t0)), { seconds: 2.6, fov: 34, fovTo: 40 }),
       );
-      const t0 = k.time;
       rival.play('handsOnHips');
       yield* k.wait(2.4);
       k.hero.feel('surprised', 1.6);

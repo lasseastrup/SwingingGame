@@ -43,6 +43,13 @@ export interface Marker {
   remove(): void;
 }
 
+/** Something only a real player can do; the robot is let off by `grant`. */
+export interface Wish {
+  what: string;
+  open(): boolean;
+  grant(): void;
+}
+
 const get = (a: At): Vec3 => (typeof a === 'function' ? a() : a);
 
 /** What every stage of a story shares: the clock, the camera, the car, the voices, the news. */
@@ -64,6 +71,8 @@ export class Production {
   readonly listeners = new Set<(e: GameEvent) => void>();
   readonly ticks = new Set<(gdt: number, dt: number) => void>();
   readonly markers = new Set<Marker>();
+  /** Deeds too physical for the robot that plays the story when nobody else does (robot.ts). */
+  readonly wishes = new Set<Wish>();
   objective: Objective | null = null;
   /** The picture for the front page. */
   photo: HTMLCanvasElement | null = null;
@@ -605,6 +614,13 @@ export class Stage {
     this.play.hands.things.add(t);
     return this.own(() => this.play.hands.things.delete(t));
   }
+  /** What takes a real pair of hands: never called in a game somebody plays. */
+  wish(what: string, open: () => boolean, grant: () => void): void {
+    const w: Wish = { what, open, grant };
+    this.s.wishes.add(w);
+    this.own(() => this.s.wishes.delete(w));
+  }
+
   /** Somebody who can be thrown `item` to; everybody hears about it when it arrives. */
   catcher(c: { item: CarryId; reach: number; at: Catcher['at']; caught: Catcher['caught'] }): () => void {
     const p = v3();
