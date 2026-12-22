@@ -1,9 +1,10 @@
 /**
- * Graphics quality for the game (DESIGN §12.4, §15.7, §16): three tiers, plus Auto, which picks a
+ * Graphics quality for the game (DESIGN §12.4, §15.7, §16): four tiers, plus Auto, which picks a
  * tier for the device and then adapts the render resolution to the frame rate.
  *
- * A tier is Tiny Planet's QualitySettings (atmosphere ray-march steps, MSAA, shader defines) plus
- * what the game adds: the pixel-ratio range, the sun shadow maps and bloom. What the simulation
+ * A tier is what the scene is drawn with (MSAA, shader defines, the pixel-ratio range, the shadow
+ * maps) and what the post chain does with it (`post/PostChain.ts`): contact shadows, the sun's beams,
+ * clouds, reflections in the wet, motion blur, depth of field, bloom. What the simulation
  * sees never depends on the tier: the terrain mesh frequency and the prop budget are fixed in
  * world/planet/config.ts, so the ground, the colliders and the tree anchors are the same on every
  * device and a recorded run replays anywhere.
@@ -12,9 +13,9 @@
  * shaders, closed meshes with back faces culled, diffuse-only lighting (the planet lighting has no
  * specular term at all), fewer shadow taps on Low, and a pixel-ratio cap well under the screen's.
  *
- * Every tier compiles the same shader programs: what differs per tier inside a shader (the sun's
- * transmittance steps, the shadow filter's taps, the atmosphere's steps) is a uniform, and the
- * defines are the most any tier uses. Switching tiers (in Settings, or Auto dropping one) then
+ * Every tier compiles the same shader programs: what differs per tier inside a shader (the shadow
+ * filter's taps, the steps of every march) is a uniform, and the defines are the same everywhere.
+ * Switching tiers (in Settings, or Auto dropping one) then
  * changes uniforms, render-target sizes and the shadow maps, and compiles nothing: a recompile of
  * every program of the city and the planet takes seconds in software and is a long hitch on a phone.
  */
@@ -37,10 +38,21 @@ export interface GameQuality {
   cascadeSize: number;
   /** Half the cascade's width across the sun, in metres. */
   cascadeHalfExtent: number;
-  /** Steps of the sun's transmittance through the air, per fragment (at most `defines.SUN_STEPS`). */
-  sunSteps: number;
-  /** Shadow filter taps: 4 (2×2) or 16 (4×4). */
-  shadowTaps: 4 | 16;
+  /** Shadow filter: a 3×3 tent (4 taps), a 5×5 (9), or that with softness by distance (16). */
+  shadowTaps: 4 | 9 | 16;
+  /** Contact shadows from depth, at half resolution: slices through a pixel (0 = none), steps a side. */
+  contact: { slices: number; steps: number };
+  /** Samples along the view for the sun's beams through the haze (0 = none). */
+  beams: number;
+  /** The clouds' picture: its size as a fraction of the screen's, and steps through the layer. */
+  clouds: { scale: number; steps: number };
+  /** Steps of the reflections in wet streets (0: they mirror the sky alone). */
+  wetSteps: number;
+  /** Motion blur's samples (0 = none), and depth of field's. */
+  motionTaps: number;
+  bokehTaps: number;
+  /** Raindrops and flakes in the air round the camera. */
+  drops: number;
   /**
    * Countryside props closer than this (m) are drawn in full, farther ones as their far model
    * (world/planet/propLod.ts): where a 10 m tree is about 26 pixels tall at the tier's pixel ratio.
@@ -49,10 +61,8 @@ export interface GameQuality {
 }
 
 /**
- * Defines the planet's shaders and the lit material read (see vendor render/shaders/common.ts): the
- * same on every tier, the most any tier uses (the counts per tier are uniforms). Clouds are puffs in
- * the game: no layer-cloud shadows to march; CLOUD_OCTAVES then only adds the ocean's finest
- * ripples, left out.
+ * Defines the planet's shaders and the lit material read (render/shaders/light.ts reads SUN_SHADOWS
+ * alone; the others are Tiny Planet's, whose type wants them): the same on every tier.
  */
 function defines(): QualitySettings['defines'] {
   return { SUN_STEPS: 6, CLOUD_OCTAVES: 4, SHADOW_OCTAVES: 2, CLOUD_SHADOWS: 0, SUN_SHADOWS: 1, SHADOW_TAPS: 16 };
@@ -71,8 +81,14 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 1024,
         cascadeSize: 512,
         cascadeHalfExtent: 96,
-        sunSteps: 3,
         shadowTaps: 4,
+        contact: { slices: 0, steps: 0 },
+        beams: 0,
+        clouds: { scale: 0.25, steps: 9 },
+        wetSteps: 0,
+        motionTaps: 0,
+        bokehTaps: 16,
+        drops: 700,
         propNear: 150,
       };
     case 'medium':
@@ -85,8 +101,14 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 2048,
         cascadeSize: 1024,
         cascadeHalfExtent: 128,
-        sunSteps: 4,
-        shadowTaps: 16,
+        shadowTaps: 9,
+        contact: { slices: 1, steps: 3 },
+        beams: 5,
+        clouds: { scale: 0.3, steps: 12 },
+        wetSteps: 11,
+        motionTaps: 0,
+        bokehTaps: 26,
+        drops: 1400,
         propNear: 220,
       };
     case 'ultra':
@@ -99,8 +121,14 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 4096,
         cascadeSize: 4096,
         cascadeHalfExtent: 160,
-        sunSteps: 6,
         shadowTaps: 16,
+        contact: { slices: 3, steps: 5 },
+        beams: 16,
+        clouds: { scale: 0.5, steps: 26 },
+        wetSteps: 20,
+        motionTaps: 12,
+        bokehTaps: 64,
+        drops: 4200,
         propNear: 450,
       };
     default:
@@ -113,8 +141,14 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 2048,
         cascadeSize: 2048,
         cascadeHalfExtent: 128,
-        sunSteps: 6,
         shadowTaps: 16,
+        contact: { slices: 2, steps: 3 },
+        beams: 9,
+        clouds: { scale: 0.4, steps: 16 },
+        wetSteps: 15,
+        motionTaps: 7,
+        bokehTaps: 40,
+        drops: 2400,
         propNear: 300,
       };
   }

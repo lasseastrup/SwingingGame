@@ -1,5 +1,6 @@
 /**
- * PlanetWorld: the game's planet, for the app shell (DESIGN §9.1, §9.7, §15.3, §15.7).
+ * PlanetWorld: the game's planet and everything that lights it, for the app shell (DESIGN §9.1, §9.7,
+ * §15.3, §15.7; VISION §7).
  *
  * **Frames and units.** The planet renders in planet radii (Tiny Planet's units), at radius 1,
  * centred on the origin, not spinning and not tilted, so world space is the planet-local frame
@@ -10,15 +11,16 @@
  *
  * **Lifecycle.**
  *   const world = new PlanetWorld(gameQuality('medium'));
- *   await world.build(seed);                  // the worker makes terrain, moon and props
+ *   world.look = look;                        // a LookState (contracts/look.ts): read every frame
+ *   await world.build(seed);                  // workers make terrain, props and the sky's tables
  *   world.gameGroup.add(city);
  *   world.invalidateShadows();                // after adding or changing static geometry
- *   world.setTimeOfDay('golden', startLongitude);
+ *   world.setTimeOfDay('golden', cityLongitude);
  *   // every frame:
  *   world.setShadowFocus(heroPosition);
  *   world.update(dt);
  *   world.placeCamera(camera, pose, 'street');
- *   world.render(renderer, camera, dt);       // shadows, then PostFX to the canvas
+ *   world.render(renderer, camera, dt);       // shadows, scene, post chain, to the canvas
  *   // and world.dispose() at the end.
  *
  * **API** (positions in planet-local metres unless noted):
@@ -32,10 +34,13 @@
  * - `colliders: BufferGeometry[]` — terrain outside the city, StaticWorldQuery format.
  * - `anchors: AnchorFeature[]` — kind 'tree', at the crowns of the countryside's trees.
  * - `placeCamera(camera, pose, mode)` — pose in metres; near/far for 'street' or 'orbit'.
- * - `setTimeOfDay(tod, startLongitudeRad)`, `setSunDirection(dir)`, `sunDirection`,
- *   `daylightAt(p): number` (−1 night … 1 midday).
- * - `setShadowFocus(p | null)` — centre of the near shadow cascade (the hero), every frame.
- * - `invalidateShadows()` — redraw the planet-wide shadow map (drawn once per sun position).
+ * - `setTimeOfDay(tod, longitude, glide?)`: the time at a longitude, at once or gliding there;
+ *   `hour` (the time now), `sunDirection`, `daylightAt(p): number` (−1 night … 1 midday).
+ * - `setShadowFocus(p | null)` — centre of the shadow squares round the hero, every frame.
+ * - `invalidateShadows()` — static geometry changed: the planet-wide shadow map follows over the next frames.
+ * - `cityGlow` — lights over the streets and the roofs' heights (`render/cityGlow.ts`).
+ * - `setWake(position, velocity)` — someone skims the water: a wake follows them.
+ * - `aurora` (0…1) — curtains of light by night; nothing in the look asks for them yet.
  * - `update(dt)`, `render(renderer, camera, dt)`, `resize(cssW, cssH, pixelRatio)`,
  *   `setQuality(q)`, `onContextRestored()`, `dispose()`; `stats` and `gpuMemory()` for
  *   measurements.
@@ -43,7 +48,7 @@
  *   `DynamicResolution` and apply its pixel ratio with `renderer.setPixelRatio()`; render() follows
  *   the drawing buffer's size, and a 'tierDown' answer means `setQuality(gameQuality(lower))`.
  *
- * Meshes in `gameGroup` cast sun shadows (planet map and near cascade) unless they are transparent
+ * Meshes in `gameGroup` cast sun shadows (planet map and near squares) unless they are transparent
  * or have `userData.castShadow === false` (`'map'` or `'cascade'`: into that one alone); they are
  * picked up when added directly to `gameGroup` and on `invalidateShadows()`. Lit materials
  * (render/litMaterial.ts) take the planet's lighting once `build()` has installed it.
@@ -51,18 +56,30 @@
  */
 import * as THREE from 'three';
 import type { TimeOfDay } from '../../contracts/game';
+import { newLook, type LookState } from '../../contracts/look';
 import type { AnchorFeature, Vec3 } from '../../contracts/world';
-import { GROUND_RADIUS } from '../chart';
+import { CITY_CENTRE, CITY_EAST, CITY_LONGITUDE, CITY_SOUTH, GROUND_RADIUS } from '../chart';
 import { sphereGround, type GroundFunction } from '../physics/staticWorld';
+import { airHorizon, airSunSine } from '../../render/air';
+import { CityGlow, GLOW_MOST } from '../../render/cityGlow';
+import { gradeAt, newGrade } from '../../render/grade';
 import { setPlanetLighting } from '../../render/litMaterial';
+import { LookGlide } from '../../render/look';
+import { PostChain, type ChainFrame } from '../../render/post/PostChain';
+import { Precipitation } from '../../render/precipitation';
 import { gameQuality, type GameQuality } from '../../render/quality';
+import { SunShadows, type ShadowFrame, type ShadowSettings } from '../../render/shadows';
+import { bakeSky, type SkyTables } from '../../render/sky/bake';
+import { CLOUD_BASE, CLOUD_DEPTH } from '../../render/sky/clouds';
+import { MoonRig } from '../../render/sky/moonRig';
+import { skyTextures, type SkyTextures } from '../../render/sky/textures';
+import { SunClock, moonDirection, sunDirection, sunTurn } from '../../render/sunClock';
 import { effectiveHeightScale, type PlanetParams } from '../../vendor/tinyplanet/planet/params';
 import { createHeightField, type HeightAt } from '../../vendor/tinyplanet/planet/heightField';
 import type { MeshData } from '../../vendor/tinyplanet/planet/generator';
 import { adoptLocator } from '../../vendor/tinyplanet/planet/props';
+import { WAKE_POINTS } from '../../vendor/tinyplanet/render/materials/ocean';
 import { PlanetView } from '../../vendor/tinyplanet/render/PlanetView';
-import { PostFX } from '../../vendor/tinyplanet/render/PostFX';
-import { SpaceBackground } from '../../vendor/tinyplanet/render/SpaceBackground';
 import { CASCADE_LAYER, SHADOW_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
 import { terrainCollider, treeAnchors } from './colliders';
 import { DEFAULT_PLANET_SEED, gameCityOutline, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
@@ -88,65 +105,16 @@ export interface CameraPose {
  */
 export type CameraMode = 'street' | 'orbit';
 
-/** Local solar time and the sun's declination for each time-of-day setting (DESIGN §9.7). */
-const TIMES: Record<TimeOfDay, { hour: number; declination: number }> = {
-  morning: { hour: 8.25, declination: 16 },
-  day: { hour: 13.5, declination: 16 },
-  golden: { hour: 17.35, declination: 16 },
-  night: { hour: 23.5, declination: 16 },
-  // Where the moving day starts; the clock then carries it on.
-  cycle: { hour: 15.5, declination: 16 },
-};
-
-const DEG = Math.PI / 180;
-/**
- * Where the moon sits relative to the point opposite the sun: this far north and west of it. Its
- * orbit is only about 2.2 planet radii out, where the planet's shadow is some 27° across, so a
- * moon straight overhead at midnight would be eclipsed; this one is clear of the shadow, mostly
- * lit, and high in the north-western sky over the night side.
- */
-const MOON_NORTH = 36 * DEG;
-const MOON_WEST = 10 * DEG;
-
-/**
- * How the planet looks from the street (the parts Tiny Planet tunes for views from space).
- * The defaults are the game's; the sandbox can override them to tune.
- */
-export interface PlanetLook {
-  /** Rayleigh and Mie scale heights as fractions of the atmosphere's height (Tiny Planet: 0.26, 0.11). */
-  rayleighScale: number;
-  mieScale: number;
-  /** Multiplier on the sky light (shade, and surfaces facing away from the sun). */
-  skyLight: number;
-  /** How far the sky light leans from white towards the sky's colour (Tiny Planet: 0.55). */
-  skyTint: number;
-  /** Atmosphere brightness seen from space (Tiny Planet's 3.4) and from the ground. */
-  atmosphereSpace: number;
-  atmosphereGround: number;
-  /** The haze's glow round the sun from the ground, relative to its brightness from space. */
-  mieGround: number;
-  /** Light bounced off sunlit ground and walls into the city's shade (fraction of the sun). */
-  bounce: number;
-  /** The night side's cool fill (linear RGB), and the exposure boost at night on the ground. */
-  nightLight: [number, number, number];
-  nightExposure: number;
-  /** Sunlight's colour filter with the sun on the horizon (fading out by 24° up): the golden hour. */
-  sunsetTint: [number, number, number];
-}
-
-export const DEFAULT_LOOK: PlanetLook = {
-  rayleighScale: 0.42,
-  mieScale: 0.11,
-  skyLight: 1.7,
-  skyTint: 0.35,
-  atmosphereSpace: 3.4,
-  atmosphereGround: 14,
-  mieGround: 0.5,
-  bounce: 0.1,
-  nightLight: [0.025, 0.04, 0.075],
-  nightExposure: 2.2,
-  sunsetTint: [1, 0.72, 0.42],
-};
+/** Triangles of the terrain that go into the planet-wide shadow map at a time. */
+const TERRAIN_SHARE = 75_000;
+/** Where the sun, as the air sees it, hands the shadows over to the Moon, and takes them back. */
+const NIGHTFALL = -0.13;
+const DAYBREAK = -0.1;
+/** Moonlight on a white wall (linear): enough to swing by. */
+const MOONLIGHT = [0.16, 0.225, 0.39] as const;
+/** The wind's way over the city: from the south-west, along the avenues' slant. */
+const WIND_EAST = 0.86;
+const WIND_SOUTH = -0.51;
 
 export interface PlanetStats {
   /** Worker: terrain generation (ms), prop placement (ms), the whole request round trip (ms). */
@@ -155,15 +123,18 @@ export interface PlanetStats {
   workerMs: number;
   /** Main thread after the worker: ground lookup, collider, anchors, view setup (ms). */
   setupMs: number;
+  /** The sky's tables, in their own worker (ms). */
+  skyMs: number;
   vertices: number;
   props: number;
   colliderTriangles: number;
   anchors: number;
-  /** Main thread time of the last shadow pass (ms): planet map and/or cascade. */
+  /** Main thread time of the last shadow pass (ms): the planet's map (a slice of it) and the squares. */
   shadowMs: number;
-  /** Planet-wide shadow map draws so far. */
+  /** Planet-wide shadow maps finished so far, and the slices they were drawn in. */
   shadowMapDraws: number;
-  /** Draw calls and triangles of the last main pass (the scene into PostFX's target: what is on screen). */
+  shadowSlices: number;
+  /** Draw calls and triangles of the last main pass (the scene: what is on screen). */
   mainCalls: number;
   mainTriangles: number;
   /** Worker time spent cutting the terrain and the sea into render patches (ms). */
@@ -174,7 +145,6 @@ export class PlanetWorld {
   readonly scene = new THREE.Scene();
   readonly gameGroup = new THREE.Group();
   readonly view: PlanetView;
-  readonly space: SpaceBackground;
 
   params: PlanetParams;
   scale: PlanetScale;
@@ -188,12 +158,14 @@ export class PlanetWorld {
     propsMs: 0,
     workerMs: 0,
     setupMs: 0,
+    skyMs: 0,
     vertices: 0,
     props: 0,
     colliderTriangles: 0,
     anchors: 0,
     shadowMs: 0,
     shadowMapDraws: 0,
+    shadowSlices: 0,
     mainCalls: 0,
     mainTriangles: 0,
     patchMs: 0,
@@ -203,66 +175,85 @@ export class PlanetWorld {
   oceanPatches: PatchedMesh | null = null;
   /** The countryside's props by distance (null until built). */
   propLod: PropLod | null = null;
-  private readonly eye = new THREE.Vector3();
 
+  /** What the story, photo mode and the settings ask of the picture; followed smoothly (`glide`). */
+  look: LookState = newLook();
+  readonly glide = new LookGlide();
+  readonly clock = new SunClock();
+  readonly shadows: SunShadows;
+  readonly cityGlow = new CityGlow();
+  /** 0…1: curtains of light in the night sky (a hook: no `LookState` field drives it yet). */
+  aurora = 0;
+  /** The sky dome and the passes after the scene (made with the first renderer it draws with). */
+  chain: PostChain | null = null;
+
+  private readonly precipitation: Precipitation;
+  private readonly moonRig = new MoonRig();
+  private readonly grade = newGrade();
+  private sky: SkyTextures | null = null;
   private quality: GameQuality;
+  private longitude = CITY_LONGITUDE;
   /** The camera of the frame being rendered, and the renderer's counters when its main pass began. */
   private mainCamera: THREE.Camera | null = null;
-  private mainStart = { calls: 0, triangles: 0 };
-  private post: PostFX | null = null;
+  private readonly mainStart = { calls: 0, triangles: 0 };
   private renderer: THREE.WebGLRenderer | null = null;
   private heightField: HeightAt | null = null;
   private mesh: MeshData | null = null;
   private built = false;
   private time = 0;
-  private bufferSize = new THREE.Vector2();
-  private readonly sun = new THREE.Vector3(1, 0, 0);
-  private readonly focus = new THREE.Vector3();
+  private lastUpdate = 0;
+  private lastRender = 0;
+  private real = 1 / 60;
+  private readonly bufferSize = new THREE.Vector2();
   private readonly drawSize = new THREE.Vector2();
+  /** Toward the sun: the shaders' own vector. */
+  private readonly sun: THREE.Vector3;
+  private readonly moon = new THREE.Vector3(0, 1, 0);
+  private night = false;
+  /** Moonlight fades in once the Moon has the shadow maps, and out before the sun takes them back. */
+  private moonFade = 0;
+  private cityMapOn = 0;
+  private readonly eye = new THREE.Vector3();
+  private readonly focus = new THREE.Vector3();
+  private hasFocus = false;
+  private readonly cityUp = new THREE.Vector3(CITY_CENTRE.x, CITY_CENTRE.y, CITY_CENTRE.z);
+  private readonly wind = new THREE.Vector3();
   private propsInCascade = false;
   private terrainInCascade = true;
   private castersDirty = true;
+  private wakeOn = 0;
+  private wakeStep = 0;
+  private readonly wakeAt = new THREE.Vector3();
+  private wakeStrength = 0;
   private readonly tmp = new THREE.Vector3();
-  private readonly tmp2 = new THREE.Vector3();
-  private exposure = 1;
-  readonly look: PlanetLook;
-  private readonly bounce = { value: 0 };
+  private readonly shadowFrame: ShadowFrame;
+  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, metre: 1 / 689, subject: 0, dt: 1 / 60, beams: true };
   /** The uniforms lit materials take (one object for the planet's life: their programs are cached by it). */
   private readonly lightingUniforms: Record<string, THREE.IUniform>;
 
-  constructor(quality: GameQuality = gameQuality('medium'), look: Partial<PlanetLook> = {}) {
+  constructor(quality: GameQuality = gameQuality('medium')) {
     this.quality = quality;
-    this.look = { ...DEFAULT_LOOK, ...look };
     this.params = gamePlanetParams(DEFAULT_PLANET_SEED);
     this.scale = planetScale(this.params);
     this.metresPerUnit = this.scale.metresPerUnit;
     this.view = new PlanetView(quality.planet.defines);
-    this.view.moonSpeed = 0;
-    this.view.atmoScaleRayleigh = this.look.rayleighScale;
-    this.view.atmoScaleMie = this.look.mieScale;
-    this.view.skyLightScale = this.look.skyLight;
-    this.view.skyLightTint = this.look.skyTint;
-    this.view.uniforms.uNightLight.value.setRGB(...this.look.nightLight);
-    this.view.uniforms.uSunsetTint.value.setRGB(...this.look.sunsetTint);
-    this.bounce.value = this.look.bounce;
-    this.lightingUniforms = { ...this.view.uniforms, uBounce: this.bounce };
-    this.applyCounts();
-    this.scene.add(this.view.root);
-    this.space = new SpaceBackground(this.view.uniforms.uTime);
-    this.scene.add(this.space.group);
+    this.sun = this.view.uniforms.uSunDir.value;
+    this.shadowFrame = { sun: this.sun, moon: this.moon, night: false, rate: 0, focus: null, ahead: new THREE.Vector3(), snap: true };
+    this.lightingUniforms = { ...(this.view.uniforms as unknown as Record<string, THREE.IUniform>) };
+    this.shadows = new SunShadows(this.view.uniforms, shadowSettings(quality));
+    this.view.uniforms.uCityMap.value = this.cityGlow.texture;
+    this.precipitation = new Precipitation(this.view.uniforms);
+    this.scene.add(this.view.root, this.precipitation.mesh);
     this.gameGroup.name = 'game';
     this.view.spin.add(this.gameGroup);
     this.gameGroup.addEventListener('childadded', () => void (this.castersDirty = true));
-    this.applyShadowOptions();
     // The main pass's own draws and triangles (the shadow passes render this scene too, with their
     // own cameras): two counter reads a frame, for the harness and the ?stats=1 overlay.
     this.scene.onBeforeRender = (renderer, _scene, camera) => {
       if (camera !== this.mainCamera) {
-        // A shadow pass: the near cascade draws the terrain patches in its own box, the
-        // planet-wide map (drawn once per sun position) all of them.
-        const cascade = camera.layers.isEnabled(CASCADE_LAYER) && !camera.layers.isEnabled(SHADOW_LAYER);
-        if (cascade) this.terrainPatches?.cull(camera, null);
-        else this.terrainPatches?.all();
+        // A shadow pass: the squares round the hero draw the terrain patches in their own box; a
+        // slice of the planet-wide map has chosen its share of them itself (`install`).
+        if (camera.layers.isEnabled(CASCADE_LAYER)) this.terrainPatches?.cull(camera, null);
         return;
       }
       // The main view: patches in the frustum and above the horizon of the sea's sphere (nothing
@@ -287,9 +278,22 @@ export class PlanetWorld {
   async build(seed: number): Promise<void> {
     const p = gamePlanetParams(seed);
     const t0 = performance.now();
+    const sky = bakeSky();
     const res = await generatePlanet(planetRequest(p));
     this.stats.workerMs = performance.now() - t0;
     this.install(p, res);
+    this.installSky(await sky);
+  }
+
+  /** The sky's tables, which everything lit reads: nothing is drawn before they are there. */
+  installSky(tables: SkyTables): void {
+    const t = (this.sky = skyTextures(tables));
+    this.stats.skyMs = tables.ms;
+    const u = this.view.uniforms;
+    u.uAirSky.value = t.sky;
+    u.uAirShade.value = t.shade;
+    u.uNoise.value = t.shapes;
+    this.view.oceanUniforms.uFlow.value = t.flow;
   }
 
   /** Use a generated response (from build(), or generatePlanetSync() in tests and tools). */
@@ -305,22 +309,21 @@ export class PlanetWorld {
     this.stats.vertices = res.terrain.vertexCount;
 
     const view = this.view;
+    const heightScale = effectiveHeightScale(gameShapeParams(p));
     view.applyParams(p);
-    view.setTerrain(res.terrain, effectiveHeightScale(gameShapeParams(p)), false);
-    if (res.moons) view.setMoons(res.moons, false);
+    view.setTerrain(res.terrain, heightScale, false);
     if (res.props) view.setProps(res.props);
-    view.setSunDirection(this.sun);
     // Draw the terrain and the sea patch by patch (the view has just made their geometries; the
     // sea's has its own index once the sea level is applied).
-    this.terrainPatches = res.patches ? new PatchedMesh(view.terrain, res.patches.terrain) : null;
+    const terrain = (this.terrainPatches = res.patches ? new PatchedMesh(view.terrain, res.patches.terrain) : null);
     this.oceanPatches = res.patches?.ocean && view.ocean.geometry !== view.terrain.geometry ? new PatchedMesh(view.ocean, res.patches.ocean, 3000, 6) : null;
     this.stats.patchMs = res.patches?.ms ?? 0;
+    const parts = terrain ? Math.max(1, Math.round(terrain.triangles / TERRAIN_SHARE)) : 1;
+    this.shadows.parted = terrain ? { mesh: view.terrain, parts, show: (i) => terrain.part(i, parts) } : null;
     // Props near the camera in full, the rest as their far models or not at all (behind the
-    // horizon); all of them in full for the planet-wide shadow map.
+    // horizon); all of them cast into the planet-wide shadow map.
     this.propLod?.dispose();
     this.propLod = res.props ? new PropLod(view, this.quality.propNear / this.metresPerUnit) : null;
-    view.beforeShadowMap = () => this.propLod?.showAll();
-    this.space.setSun(this.sun, new THREE.Color(1, 0.95, 0.88), p.sunIntensity);
 
     // The worker built the surface lookup for the props already: adopt it rather than rebuild it.
     if (res.locator) adoptLocator(this.mesh, res.locator);
@@ -335,16 +338,24 @@ export class PlanetWorld {
     this.stats.anchors = this.anchors.length;
 
     // The game group: planet-local metres, scaled into planet radii.
-    this.gameGroup.scale.setScalar(1 / this.metresPerUnit);
+    const k = 1 / this.metresPerUnit;
+    this.gameGroup.scale.setScalar(k);
     // The planet and the city hold still: compute their matrices once rather than every frame.
-    for (const o of [view.root, view.tilt, view.spin, view.cloudPivot, this.gameGroup]) {
+    for (const o of [view.root, view.tilt, view.spin, this.gameGroup]) {
       o.updateMatrix();
       o.matrixAutoUpdate = false;
     }
     view.root.updateMatrixWorld(true);
-    this.placeMoon();
+    const u = view.uniforms;
+    u.uMetre.value = k;
+    u.uAirGround.value = GROUND_RADIUS * k;
+    // The middle of the clouds, where their shadows start.
+    u.uCloudShade.value.x = (GROUND_RADIUS + CLOUD_BASE + 0.35 * CLOUD_DEPTH) * k;
+    view.oceanUniforms.uDepthMetres.value = heightScale * this.metresPerUnit;
+    this.shadows.metre = k;
+    this.shadows.radius = (GROUND_RADIUS + 250) * k;
+    this.chainFrame.metre = k;
     this.installLighting();
-    view.casterRadius = (GROUND_RADIUS + 250) / this.metresPerUnit;
     this.built = true;
     this.castersDirty = true;
     this.stats.setupMs = performance.now() - t1;
@@ -369,24 +380,33 @@ export class PlanetWorld {
     return this.sun;
   }
 
-  /**
-   * Place the sun so the city at longitude `startLongitudeRad` (planet-local, chart x / R) has this
-   * time of day. The planet does not turn, so every other longitude has its own time: east of the
-   * start is later, west is earlier (DESIGN §9.7).
-   */
-  setTimeOfDay(tod: TimeOfDay, startLongitudeRad: number): void {
-    const t = TIMES[tod];
-    const hourAngle = (t.hour - 12) * 15 * DEG;
-    const lon = startLongitudeRad - hourAngle; // where the sun stands overhead
-    const dec = t.declination * DEG;
-    this.setSunDirection(this.tmp.set(Math.cos(dec) * Math.cos(lon), Math.sin(dec), -Math.cos(dec) * Math.sin(lon)));
+  /** Unit vector towards the light that casts the shadows: the sun, or the Moon by night. */
+  get lightDirection(): THREE.Vector3 {
+    return this.view.uniforms.uKeyDir.value;
   }
 
-  setSunDirection(dir: THREE.Vector3): void {
-    this.sun.copy(dir).normalize();
-    this.view.setSunDirection(this.sun);
-    this.space.setSun(this.sun, new THREE.Color(1, 0.95, 0.88), this.params.sunIntensity);
-    this.placeMoon();
+  /** Local solar time at the city, 0…24, as shown now. */
+  get hour(): number {
+    return this.clock.hour;
+  }
+
+  /**
+   * Place the sun so the city at longitude `longitudeRad` (planet-local, chart x / R) has this
+   * time of day: at once, or with `glide` over a few seconds as `update` is called. The planet does
+   * not turn, so every other longitude has its own time: east of the start is later, west is earlier
+   * (DESIGN §9.7).
+   */
+  setTimeOfDay(tod: TimeOfDay, longitudeRad: number, glide = false): void {
+    this.longitude = longitudeRad;
+    this.clock.set(tod);
+    if (glide) return;
+    this.clock.update(0, 0, this.look.hour, true);
+    this.placeSun();
+  }
+
+  private placeSun(): void {
+    sunDirection(this.clock.hour, this.longitude, this.sun);
+    moonDirection(this.clock.hour, this.longitude, this.moon);
   }
 
   /** −1 (deep night) … 0 (sunrise, sunset) … 1 (the sun 30° or more up), at a point. */
@@ -394,13 +414,6 @@ export class PlanetWorld {
     const r = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1;
     const s = (p.x * this.sun.x + p.y * this.sun.y + p.z * this.sun.z) / r;
     return Math.max(-1, Math.min(1, 2 * s));
-  }
-
-  private placeMoon(): void {
-    const s = this.sun;
-    const lat = Math.asin(-s.y) + MOON_NORTH;
-    const lon = Math.atan2(s.z, -s.x) - MOON_WEST; // the anti-sun longitude, then west
-    this.view.pointMoonAt(0, this.tmp2.set(Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -420,7 +433,7 @@ export class PlanetWorld {
       // 10 cm at the ground (the chase camera can pass close to walls); a little more higher up,
       // where nothing is near and distant ground needs the depth precision.
       camera.near = Math.min(2, Math.max(0.1, altitude * 0.002)) * k;
-      // The far side of the clouds and the moon; the sky itself is drawn without depth.
+      // The far side of the planet from up high; the sky itself is drawn without depth.
       camera.far = 8;
     } else {
       camera.near = Math.max(0.5, altitude * 0.004) * k;
@@ -433,19 +446,16 @@ export class PlanetWorld {
   // -------------------------------------------------------------------------------------------
   // Shadows
 
-  /** Centre the near shadow cascade here (the hero), or switch it off with null. */
+  /** Centre the shadow squares round the hero here, or switch them off with null. */
   setShadowFocus(p: Vec3 | null): void {
-    if (!p) {
-      this.view.setShadowFocus(null);
-      return;
-    }
+    this.hasFocus = !!p;
+    if (!p) return;
     const k = 1 / this.metresPerUnit;
     this.focus.set(p.x * k, p.y * k, p.z * k);
-    this.view.setShadowFocus(this.focus);
-    // The countryside casts into the cascade only when the cascade can reach it: hills from
+    // The countryside casts into the squares only when they can reach it: hills from
     // within about 130 m of the city's edge, props (beyond the edge) from within about 75 m.
     const r = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1;
-    const beyond = beyondOutlineAt(gameCityOutline(this.params), p.x / r, p.y / r, p.z / r);
+    const beyond = beyondOutlineAt(gameCityOutlineOf(this.params), p.x / r, p.y / r, p.z / r);
     const props = beyond > -75;
     const terrain = beyond > -130;
     if (props !== this.propsInCascade) {
@@ -461,7 +471,6 @@ export class PlanetWorld {
   /** Redraw the planet-wide shadow map (call after adding or changing static geometry). */
   invalidateShadows(): void {
     this.castersDirty = true;
-    this.view.invalidateShadows();
   }
 
   private updateCasters(): void {
@@ -478,133 +487,240 @@ export class PlanetWorld {
       if (casts && flag !== 'map') o.layers.enable(CASCADE_LAYER);
       else o.layers.disable(CASCADE_LAYER);
     });
-    this.view.invalidateShadows();
+    this.shadows.invalidate();
   }
 
-  private applyShadowOptions(): void {
-    const q = this.quality;
-    this.view.setShadowOptions(
-      {
-        mapSize: q.shadowMapSize,
-        staticMap: true,
-        nearSize: q.cascadeSize,
-        nearHalfSize: q.cascadeHalfExtent / this.metresPerUnit,
-        // Far enough towards the sun to catch the Needle's shadow at sunset (the ground curves away).
-        nearReach: 700 / this.metresPerUnit,
-        nearBias: 0.04 / this.metresPerUnit,
-      },
-      q.planet.defines,
-    );
+  // -------------------------------------------------------------------------------------------
+  // Hooks
+
+  /**
+   * Somebody skims the water at `position` (metres) with `velocity` (m/s): foam trails behind them.
+   * Call it every frame they touch it; the wake spreads and fades by itself once they do not.
+   */
+  setWake(position: Vec3, velocity: Vec3): void {
+    const k = 1 / this.metresPerUnit;
+    this.wakeAt.set(position.x, position.y, position.z).normalize().multiplyScalar(this.scale.seaRadiusMetres * k);
+    const speed = Math.sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+    this.wakeStrength = Math.min(1, speed / 14);
+  }
+
+  private updateWake(dt: number): void {
+    const on = this.wakeStrength > 0.05;
+    if (!on && this.wakeOn <= 0) return;
+    const points = this.view.oceanUniforms.uWake.value as THREE.Vector4[];
+    this.wakeOn = on ? Math.min(1, this.wakeOn + dt * 4) : Math.max(0, this.wakeOn - dt * 0.7);
+    this.wakeStep += dt;
+    // A new point every 0.16 s: the ten of them are a second and a half of water.
+    if (this.wakeStep > 0.16 || points[0].w === 0) {
+      this.wakeStep = 0;
+      for (let i = WAKE_POINTS - 1; i > 0; i--) points[i].copy(points[i - 1]);
+    }
+    if (on) points[0].set(this.wakeAt.x, this.wakeAt.y, this.wakeAt.z, this.wakeStrength);
+    else points[0].w = Math.max(0.001, points[0].w * (1 - dt * 3));
+    this.wakeStrength = 0;
+    if (this.wakeOn <= 0) for (const q of points) q.w = 0;
+    this.view.oceanUniforms.uWakeOn.value = this.wakeOn;
   }
 
   // -------------------------------------------------------------------------------------------
   // Frame
 
+  /** @param dt seconds of play (0 while paused): waves, clouds and the moving day go by it, the glides by the clock on the wall. */
   update(dt: number): void {
+    const now = performance.now();
+    this.real = this.lastUpdate === 0 ? 1 / 60 : Math.min(0.1, Math.max(0, (now - this.lastUpdate) / 1000));
+    this.lastUpdate = now;
     this.time += dt;
-    if (this.built) this.view.update(this.time, dt);
+    this.glide.update(this.look, this.real);
+    this.clock.update(dt, this.real, this.look.hour, this.glide.cut);
+    this.placeSun();
+    if (!this.built) return;
+    this.view.update(this.time, dt);
+    this.updateWeather(dt);
+    this.updateWake(dt);
+    this.cityGlow.step();
+  }
+
+  private updateWeather(dt: number): void {
+    const u = this.view.uniforms;
+    const g = this.glide;
+    u.uWeather.value.set(g.rain, g.snow, g.wet, g.fog);
+    // The sky closes as it comes down: a shower leaves gaps for the sun, a downpour none.
+    const over = Math.max(smooth(0.12, 0.85, g.rain), smooth(0.08, 0.8, g.snow) * 0.92, smooth(0.15, 0.9, g.fog) * 0.6);
+    u.uOvercast.value = over;
+    const k = u.uMetre.value;
+    const speed = 1 + 11 * g.wind;
+    const w = this.wind;
+    w.set(
+      CITY_EAST.x * WIND_EAST + CITY_SOUTH.x * WIND_SOUTH,
+      CITY_EAST.y * WIND_EAST + CITY_SOUTH.y * WIND_SOUTH,
+      CITY_EAST.z * WIND_EAST + CITY_SOUTH.z * WIND_SOUTH,
+    );
+    u.uWindVel.value.copy(w).multiplyScalar(speed * k);
+    // The clouds go round with it, slowly: the noise they are cut from is read 1.15 times round.
+    u.uCloudDrift.value.addScaledVector(w, -dt * (1.6 + 5 * g.wind) * k * 1.15);
+    const cover = u.uCloudShade.value;
+    cover.z = THREE.MathUtils.lerp(0.44, 0.92, Math.max(over, smooth(0, 0.2, g.rain) * 0.45));
+    cover.y = 0.6 * (1 - over);
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
-    if (!this.built) {
+    if (!this.built || !this.sky) {
       renderer.setRenderTarget(null);
       renderer.clear();
       return;
     }
-    const post = this.prepare(renderer);
-    const cam = camera.position;
-    const r = cam.length();
+    const chain = this.prepare(renderer);
+    const now = performance.now();
+    const passed = this.lastRender === 0 ? 1 / 60 : Math.min(0.1, Math.max(0.001, (now - this.lastRender) / 1000));
+    this.lastRender = now;
+    const g = this.glide;
     const u = this.view.uniforms;
-    // How much air is above the camera, relative to the ground (1 at the ground, ~0 in space).
-    const air = Math.exp(-Math.max(0, r - u.uAtmoInner.value) / u.uScaleR.value);
-    const sunAtCamera = r > 0 ? cam.dot(this.sun) / r : 1;
-    // Twilight lights the sky well before sunrise: the stars go when the sun is about 15° down.
-    const day = THREE.MathUtils.smoothstep(sunAtCamera, -0.3, -0.05);
-    // Stars go out under a daylit sky; from space (or high up at night) they shine.
-    this.space.follow(camera, 1 - day * Math.min(1, air * 6));
-    // Single scattering leaves the sky over a street too dark next to sunlit walls (the light
-    // scattered many times is missing): brighten the atmosphere as the camera goes down into it.
-    const look = this.look;
-    // The boost is for the blue sky: the haze's glow round the sun keeps its brightness from space.
-    const intensity = THREE.MathUtils.lerp(look.atmosphereSpace, look.atmosphereGround, Math.min(1, air * 1.5));
-    const mie = THREE.MathUtils.lerp(1, look.mieGround, Math.min(1, air * 1.5));
-    post.setLook(this.quality.bloom ? this.params.bloom * 0.9 : 0, intensity, (mie * look.atmosphereSpace) / intensity);
-    // A little eye adaptation at night, so the moonlit streets stay readable.
-    const night = Math.min(1, air * 1.5) * (1 - THREE.MathUtils.smoothstep(sunAtCamera, -0.2, 0.05));
-    renderer.toneMappingExposure = this.exposure * (1 + (look.nightExposure - 1) * night);
+    const M = this.metresPerUnit;
+    const eye = camera.position;
+    const r = eye.length();
+    const altitude = r * M - GROUND_RADIUS;
+    // Down in the air the sky is a dome; out of it the planet wears its air as a rim.
+    const space = smooth(330, 1050, altitude);
+    const air = 1 - smooth(170, 700, altitude);
+    const horizon = airHorizon(r, u.uAirGround.value);
+    const sunHere = airSunSine(r > 0 ? eye.dot(this.sun) / r : 1, horizon);
+
+    this.updateDome(chain, camera, space, air, sunHere);
+    this.updateNight(camera);
+    // From space the picture is the planet in the sun, whatever the time below; a night city still
+    // wants the eye a little wider.
+    gradeAt(THREE.MathUtils.lerp(sunHere, Math.min(0.62, Math.max(0.16, sunHere)), space), this.grade);
     u.uDetailBoost.value = this.quality.tier === 'low' ? 0 : THREE.MathUtils.clamp((3.9 - r) / 0.9, 0, 2);
     // Metre-scale ground detail below a few hundred metres (the shader fades it by pixel size too).
-    this.view.fineDetail = this.quality.tier === 'low' ? 0 : 1 - THREE.MathUtils.smoothstep(r * this.metresPerUnit - GROUND_RADIUS, 150, 400);
+    this.view.fineDetail = this.quality.tier === 'low' ? 0 : 1 - smooth(150, 400, altitude);
+    this.precipitation.update(camera, this.quality.drops, altitude > CLOUD_BASE - 20, dt > 0 ? dt : passed, g.cut);
 
+    // --- Shadows
     this.updateCasters();
     const t0 = performance.now();
-    const draws = this.view.shadowRenders;
-    this.view.renderShadows(renderer, this.scene);
+    const f = this.shadowFrame;
+    f.night = this.night;
+    f.rate = sunTurn(this.clock.rate);
+    f.focus = this.hasFocus ? this.focus : null;
+    const m = camera.matrixWorld.elements;
+    f.ahead.set(-m[8], -m[9], -m[10]);
+    f.snap = g.cut;
+    this.shadows.render(renderer, this.scene, f, passed);
     this.stats.shadowMs = performance.now() - t0;
-    if (this.view.shadowRenders !== draws) this.stats.shadowMapDraws = this.view.shadowRenders;
+    this.stats.shadowMapDraws = this.shadows.stats.maps;
+    this.stats.shadowSlices = this.shadows.stats.slices;
+
+    // --- The picture
+    const c = this.chainFrame;
+    c.time = this.time;
+    c.altitude = altitude;
+    c.dt = passed;
+    // How far into the view the hero is: what motion blur keeps still.
+    c.subject = this.hasFocus ? Math.max(0, this.tmp.copy(this.focus).sub(eye).dot(f.ahead)) : 0;
+    c.beams = u.uOvercast.value < 0.9 && (this.night ? this.moonFade > 0.05 : sunHere > -0.02);
+    const haze = chain.haze;
+    haze.set(0.00115 + 0.0014 * Math.max(g.rain, g.snow) + 0.0005 * smooth(0.3, 0.05, Math.abs(sunHere - 0.12)), 78, fogDensity(g.fog), 26 + 60 * g.fog);
     // The main pass: the scene's onBeforeRender culls the terrain, the sea and the props for it.
     this.mainCamera = camera;
-    post.render(this.scene, camera, dt);
+    chain.render(renderer, this.scene, camera, c);
     this.mainCamera = null;
   }
 
+  /** The sky's own uniforms: stars, Moon, cirrus, rainbow. */
+  private updateDome(chain: PostChain, camera: THREE.PerspectiveCamera, space: number, air: number, sunHere: number): void {
+    const d = chain.dome.uniforms;
+    const g = this.glide;
+    const u = this.view.uniforms;
+    d.uAirOver.value = air;
+    const over = u.uOvercast.value;
+    // Out of the air the stars are always there, a little shy of a sunlit planet.
+    d.uStars.value = THREE.MathUtils.lerp(0.55, 1 - smooth(-0.13, -0.015, sunHere), air);
+    d.uCirrus.value = 0.8 * (1 - over);
+    d.uRainbow.value = smooth(0.03, 0.16, g.rain) * (1 - smooth(0.4, 0.75, g.rain)) * smooth(0.02, 0.08, sunHere) * (1 - smooth(0.42, 0.62, sunHere)) * air;
+    d.uAurora.value = this.aurora;
+    // The planet's angular radius from here, for the Moon to stand beside.
+    const wide = Math.asin(Math.min(1, u.uAirGround.value / Math.max(camera.position.length(), u.uAirGround.value)));
+    this.moonRig.update(this.moon, this.look.moonToward, g.moonLed, g.moonSize, camera, space, wide, this.cityUp);
+    d.uMoonDir.value.copy(this.moonRig.dir);
+    d.uMoonRight.value.copy(this.moonRig.right);
+    d.uMoonUp.value.copy(this.moonRig.up);
+    d.uMoon.value.set(Math.sin(this.moonRig.radius), g.moonFace, g.moonEyes, g.moonArms);
+  }
+
+  /** Who casts the shadows, and how bright the Moon is. */
+  private updateNight(camera: THREE.PerspectiveCamera): void {
+    const u = this.view.uniforms;
+    // Where it matters: about the hero; in the menu, about the city.
+    const at = this.hasFocus ? this.tmp.copy(this.focus).normalize() : camera.position.length() < 1.6 ? this.tmp.copy(camera.position).normalize() : this.cityUp;
+    const s = airSunSine(at.dot(this.sun), 0);
+    const cut = this.glide.cut;
+    const want = s < (this.night ? DAYBREAK : NIGHTFALL);
+    if (want) this.night = true;
+    else if (this.moonFade <= 0 || cut) this.night = false;
+    const lit = want && (this.shadows.byMoon || cut) ? 1 : 0;
+    this.moonFade = cut ? lit : THREE.MathUtils.clamp(this.moonFade + (lit > this.moonFade ? this.real : -this.real) / 1.4, 0, 1);
+    // The light comes from where the Moon is seen to be, and grows a little with it.
+    this.moon.copy(this.moonRig.dir);
+    if (camera.position.length() > 1.6) moonDirection(this.clock.hour, this.longitude, this.moon);
+    const size = 1 + 0.045 * (this.glide.moonSize - 1);
+    const k = this.moonFade * size;
+    u.uMoonlight.value.setRGB(MOONLIGHT[0] * k, MOONLIGHT[1] * k, MOONLIGHT[2] * k);
+    // The lamps' map, faded in when it is ready.
+    if (this.cityGlow.ready && this.cityMapOn < 1) this.cityMapOn = Math.min(1, this.cityMapOn + (cut ? 1 : this.real / 1.2));
+    u.uCityOn.value.set(this.cityMapOn * GLOW_MOST, this.cityMapOn);
+  }
+
   /** Create the GPU-side pieces on first use, and follow the canvas's size. */
-  private prepare(renderer: THREE.WebGLRenderer): PostFX {
-    if (!this.post || this.renderer !== renderer) {
-      this.post?.dispose();
+  private prepare(renderer: THREE.WebGLRenderer): PostChain {
+    if (!this.chain || this.renderer !== renderer) {
+      if (this.chain) this.scene.remove(this.chain.dome.mesh);
+      this.chain?.dispose();
       this.renderer = renderer;
-      this.post = new PostFX(renderer, this.view.uniforms, this.quality.planet);
-      this.post.setLook(this.quality.bloom ? this.params.bloom * 0.9 : 0, 3.4);
-      this.exposure = this.params.exposure;
-      this.space.build(renderer, this.scene, this.params.seed, true);
+      this.chain = new PostChain(renderer, this.view.uniforms, this.quality);
+      this.scene.add(this.chain.dome.mesh);
       this.bufferSize.set(0, 0);
     }
     const size = renderer.getDrawingBufferSize(this.drawSize);
     if (size.x !== this.bufferSize.x || size.y !== this.bufferSize.y) {
-      this.bufferSize.set(size.x, size.y);
-      this.post.setSize(size.x, size.y);
-      this.space.setPixelRatio(renderer.getPixelRatio());
+      this.bufferSize.copy(size);
+      const screen = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1;
+      this.chain.setSize(size.x, size.y, screen / renderer.getPixelRatio());
     }
-    return this.post;
+    return this.chain;
   }
 
   /**
-   * After a lost WebGL context comes back (iOS drops it under memory pressure, DESIGN §15.8):
-   * render targets lost their contents, so the nebula is baked again and the static shadow map
-   * redrawn on the next frame.
+   * After a lost WebGL context comes back (iOS drops it under memory pressure, DESIGN §15.8): textures
+   * and buffers are uploaded again by three from their data; what was drawn is gone, so the shadow maps
+   * are drawn anew on the next frame.
    */
   onContextRestored(): void {
-    if (this.renderer) this.space.build(this.renderer, this.scene, this.params.seed, true);
-    this.view.invalidateShadows();
+    this.shadows.forget();
+    // three forgets which framebuffer is which: start the chain over.
+    if (this.chain) {
+      this.scene.remove(this.chain.dome.mesh);
+      this.chain.dispose();
+      this.chain = null;
+    }
   }
 
   /** The canvas changed size (CSS pixels and pixel ratio); render() also follows it on its own. */
-  resize(cssWidth: number, cssHeight: number, pixelRatio: number): void {
-    this.post?.setSize(Math.round(cssWidth * pixelRatio), Math.round(cssHeight * pixelRatio));
-    this.bufferSize.set(Math.round(cssWidth * pixelRatio), Math.round(cssHeight * pixelRatio));
-    this.space.setPixelRatio(pixelRatio);
+  resize(_cssWidth: number, _cssHeight: number, _pixelRatio: number): void {
+    if (this.renderer) this.prepare(this.renderer);
   }
 
   setQuality(q: GameQuality): void {
     this.quality = q;
-    this.applyCounts();
     if (this.propLod) this.propLod.nearDistance = q.propNear / this.metresPerUnit;
     this.view.setQuality(q.planet.defines);
-    this.applyShadowOptions();
-    this.post?.setQuality(q.planet);
-    this.post?.setLook(q.bloom ? this.params.bloom * 0.9 : 0, 3.4);
-    this.bufferSize.set(0, 0);
+    this.shadows.setSettings(shadowSettings(q));
+    this.chain?.setQuality(q);
     if (this.built) this.installLighting();
   }
 
   private installLighting(): void {
     setPlanetLighting({ uniforms: this.lightingUniforms, defines: { ...this.quality.planet.defines } });
-  }
-
-  /** The tier's per-fragment counts, as the shared shaders read them (uniforms: no new programs). */
-  private applyCounts(): void {
-    this.view.uniforms.uSunSteps.value = this.quality.sunSteps;
-    this.view.uniforms.uShadowTaps.value = this.quality.shadowTaps;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -620,7 +736,7 @@ export class PlanetWorld {
    */
   async precompile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, root: THREE.Object3D = this.scene): Promise<void> {
     if (!this.built) return;
-    const post = this.prepare(renderer);
+    const chain = this.prepare(renderer);
     let slice = performance.now();
     const step = async (programs: unknown[]) => {
       const fresh = programs.filter((p) => !!p && !this.usedPrograms.has(p as object));
@@ -632,15 +748,14 @@ export class PlanetWorld {
       await nextFrame();
       slice = performance.now();
     };
-    if (root === this.scene) await step(post.precompile(camera));
+    if (root === this.scene) await step(chain.precompile(renderer));
     for (const o of drawnOnce(root)) {
       if (!this.built) return;
       await step(this.compile(renderer, camera, o));
     }
     // The shadow maps draw every caster with one depth-only material: a program for each kind of
     // object (plain, instanced, skinned), compiled here too.
-    const caster = this.view.shadowCasterMaterial;
-    if (!caster) return;
+    const caster = this.shadows.casterMaterial;
     for (const o of castersOnce(root)) {
       if (!this.built) return;
       const mesh = o as THREE.Mesh;
@@ -660,9 +775,8 @@ export class PlanetWorld {
   private compile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, object: THREE.Object3D): unknown[] {
     const target = renderer.getRenderTarget();
     try {
-      // The scene pass draws into PostFX's target: linear output, no tone mapping (another variant
-      // than the canvas's).
-      renderer.setRenderTarget(this.post!.sceneTarget);
+      // The scene is drawn into the chain's target: linear output (another variant than the canvas's).
+      renderer.setRenderTarget(this.chain!.scene);
       const materials = renderer.compile(object, camera, this.scene);
       return [...materials].map((m) => (renderer.properties.get(m) as { currentProgram?: unknown }).currentProgram);
     } finally {
@@ -671,8 +785,8 @@ export class PlanetWorld {
   }
 
   /**
-   * Approximate GPU memory (bytes): vertex and index buffers in the scene, render targets and
-   * shadow maps. Textures from the city are counted as their geometry only.
+   * Approximate GPU memory (bytes): vertex and index buffers in the scene, render targets, shadow
+   * maps and the sky's tables. Textures from the city are not counted.
    */
   gpuMemory(): { geometry: number; targets: number; total: number } {
     const seen = new Set<THREE.BufferAttribute | THREE.InterleavedBuffer>();
@@ -695,26 +809,24 @@ export class PlanetWorld {
         count(im.instanceColor);
       }
     });
-    const w = this.bufferSize.x;
-    const h = this.bufferSize.y;
-    const q = this.quality;
-    const msaa = Math.max(1, q.planet.msaa);
-    // Scene target: RGBA16F colour + 32-bit depth, multisampled renderbuffers plus resolved copies.
-    let targets = w * h * (8 + 4) * (msaa > 1 ? msaa + 1 : 1);
-    targets += w * h * 8; // atmosphere output (RGBA16F)
-    if (q.bloom) targets += w * h * 8 * 0.5 * 1.4; // bloom mip chain at half resolution, roughly
-    targets += q.shadowMapSize ** 2 * 5 + q.cascadeSize ** 2 * 5; // depth (4) + R8 colour (1)
-    targets += 256 * 256 * 6 * 8; // nebula cube map
+    // The shadow maps, the chain's targets, and the sky's and the city's tables (half a megabyte of
+    // air and a mebibyte or two of noise, mipmaps included).
+    let targets = this.shadows.bytes + (this.chain?.bytes ?? 0);
+    targets += 64 ** 3 * 4 * 1.15 + 32 ** 3 * 4 * 1.15 + 32 * 12 * 32 * 8 + 640 * 640 * 4;
     return { geometry, targets, total: geometry + targets };
   }
 
   dispose(): void {
     setPlanetLighting(null);
     this.propLod?.dispose();
-    this.view.beforeShadowMap = null;
-    this.post?.dispose();
+    this.chain?.dispose();
+    this.chain = null;
+    this.precipitation.dispose();
+    this.shadows.dispose();
+    this.cityGlow.dispose();
+    if (this.sky) for (const t of [this.sky.sky, this.sky.shade, this.sky.shapes, this.sky.flow]) t.dispose();
+    this.sky = null;
     this.view.dispose();
-    this.space.dispose();
     for (const g of this.colliders) g.dispose();
     this.colliders = [];
     this.built = false;
@@ -793,4 +905,30 @@ function nextFrame(): Promise<void> {
       resolve();
     });
   });
+}
+
+function shadowSettings(q: GameQuality): ShadowSettings {
+  return { mapSize: q.shadowMapSize, nearSize: q.cascadeSize, wide: q.cascadeHalfExtent, taps: q.shadowTaps };
+}
+
+/** Fog per metre at the ground: at 1 the far side of a street is a guess. */
+function fogDensity(fog: number): number {
+  return fog <= 0 ? 0 : 0.0025 * fog + 0.026 * fog * fog * fog;
+}
+
+/** 0 below `a`, 1 above `b`, smooth between; either way round. */
+function smooth(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+let outlineFor: PlanetParams | null = null;
+let outline: ReturnType<typeof gameCityOutline> | null = null;
+/** The city's outline for a planet, made once (it is asked every frame). */
+function gameCityOutlineOf(p: PlanetParams): ReturnType<typeof gameCityOutline> {
+  if (outlineFor !== p || !outline) {
+    outlineFor = p;
+    outline = gameCityOutline(p);
+  }
+  return outline;
 }

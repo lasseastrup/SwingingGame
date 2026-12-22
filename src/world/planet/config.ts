@@ -55,19 +55,12 @@ export function gamePlanetParams(seed: number): PlanetParams {
     // The planet holds still; the game places the sun (DESIGN §9.7). No tilt: planet-local is world.
     spinSpeed: 0,
     axialTilt: 0,
-    // Clouds above the tallest towers (about 270 m over the city), and an atmosphere about 480 m
-    // deep, so the sky stays blue over the Needle and nobody swings out of it.
-    cloudAltitude: 0.4,
-    atmoHeight: 0.7,
-    // Clouds hold still too: the planet-wide shadow map is drawn once per sun position.
+    // Its air, clouds, Moon and night lights are the game's own (src/render): the generator makes none.
     cloudSpeed: 0,
-    // The real city has lights; the generator's procedural speckles would be metre-sized.
     cityLights: 0,
-    // Less haze than Pocket's 0.3: at street level a hazy forward glow makes walls glow towards the sun.
-    haze: 0.18,
     aurora: 0,
     rings: 0,
-    moons: 1,
+    moons: 0,
   };
 }
 
