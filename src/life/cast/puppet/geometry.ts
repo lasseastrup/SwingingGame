@@ -1,0 +1,323 @@
+/**
+ * Puppet geometry: shapes on nodes, hoses, hands, the torso, the head, and the empty grids the
+ * wardrobe texture fills in. Every vertex says what kind of thing it is (`aPart`) and how it is
+ * painted (`aSkin`); the shader in material.ts places it from the puppet's row.
+ */
+import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry } from 'three';
+import { INK, KIND, LIMB, NODE, REST } from './layout';
+import { Shape, type BakedShape } from './shape';
+
+/** How a fragment is painted (aSkin.y). */
+export const MODE = {
+  plain: 0,
+  top: 1,
+  bottom: 2,
+  face: 3,
+  sleeve: 4,
+  bare: 5,
+  sign: 6,
+  skirt: 7,
+  /** Lit from inside (windows, lamps, the Professor's bulb). */
+  glow: 8,
+} as const;
+
+export class PuppetGeometryBuilder {
+  private readonly position: number[] = [];
+  private readonly normal: number[] = [];
+  private readonly part: number[] = [];
+  private readonly skin: number[] = [];
+  private readonly index: number[] = [];
+
+  get vertices(): number {
+    return this.position.length / 3;
+  }
+
+  get triangles(): number {
+    return this.index.length / 3;
+  }
+
+  private vertex(p: ArrayLike<number>, po: number, n: ArrayLike<number>, no: number, part: readonly number[], skin: readonly number[]): number {
+    this.position.push(p[po], p[po + 1], p[po + 2]);
+    this.normal.push(n[no], n[no + 1], n[no + 2]);
+    this.part.push(part[0], part[1], part[2], part[3]);
+    this.skin.push(skin[0], skin[1], skin[2], skin[3]);
+    return this.position.length / 3 - 1;
+  }
+
+  private quad(a: number, b: number, c: number, d: number): void {
+    this.index.push(a, b, c, a, c, d);
+  }
+
+  /** Index a baked grid whose first vertex is `base`, leaving out triangles without area. */
+  private indexBaked(g: BakedShape, base: number): void {
+    const S = g.segments;
+    for (let i = 0; i < g.rings - 1; i++) {
+      if (g.starts[i + 1]) continue;
+      const p0 = isPole(g, i);
+      const p1 = isPole(g, i + 1);
+      if ((p0 && p1) || sameRing(g, i, i + 1)) continue;
+      for (let s = 0; s < S; s++) {
+        const s1 = (s + 1) % S;
+        const A = base + i * S + s;
+        const B = base + i * S + s1;
+        const C = base + (i + 1) * S + s1;
+        const D = base + (i + 1) * S + s;
+        if (!p0) this.index.push(A, B, C);
+        if (!p1) this.index.push(A, C, D);
+      }
+    }
+  }
+
+  /** Rigid pieces on their nodes (or bent between two). */
+  shape(s: Shape, segments: number, mode: number = MODE.plain, kind: number = KIND.node): this {
+    const g = s.bake(segments);
+    const base = this.vertices;
+    for (let i = 0; i < g.rings; i++) {
+      const st = g.style[i];
+      for (let k = 0; k < g.segments; k++) {
+        const o = (i * g.segments + k) * 3;
+        this.vertex(g.pos, o, g.nrm, o, [kind, st.node, st.node2, st.blend], [st.ink, mode, st.gloss, st.ao]);
+      }
+    }
+    this.indexBaked(g, base);
+    return this;
+  }
+
+  /**
+   * A rubber hose along a limb's Bézier: clothed as far as the cut, bare beyond it, both in rings of
+   * `sides`. `cap` closes the far end (tails; arms and legs end inside a hand or a shoe).
+   */
+  hose(limb: number, sides: number, clothed: number, bare: number, inkClothed: number, inkBare: number, cap = 0, gloss = 0.25): this {
+    const ring = (zone: number, w: number, mode: number, ink: number): number => {
+      const base = this.vertices;
+      for (let s = 0; s < sides; s++) {
+        const f = (s / sides) * Math.PI * 2;
+        const p = [Math.cos(f), Math.sin(f), 0];
+        this.vertex(p, 0, p, 0, [KIND.hose, limb, zone, w], [ink, mode, gloss, 1]);
+      }
+      return base;
+    };
+    const join = (a: number, b: number) => {
+      for (let s = 0; s < sides; s++) {
+        const s1 = (s + 1) % sides;
+        this.quad(a + s, a + s1, b + s1, b + s);
+      }
+    };
+    let last = -1;
+    if (clothed > 0) {
+      for (let k = 0; k <= clothed; k++) {
+        const r = ring(0, k / clothed, MODE.sleeve, inkClothed);
+        if (last >= 0) join(last, r);
+        last = r;
+      }
+      // The cuff's rim: from the cloth down to the arm inside it.
+      const rim = ring(0, 2, MODE.sleeve, inkClothed);
+      join(last, rim);
+      last = -1;
+    }
+    for (let k = 0; k <= bare; k++) {
+      const r = ring(1, k / bare, MODE.bare, inkBare);
+      if (last >= 0) join(last, r);
+      last = r;
+    }
+    for (let k = 1; k <= cap; k++) {
+      const r = ring(1, 1 + k / cap, MODE.bare, inkBare);
+      join(last, r);
+      last = r;
+    }
+    return this;
+  }
+
+  /**
+   * A hand: a palm on its node and three fingers and a thumb the shader spreads and curls.
+   * Hand space: the wrist at the origin, fingers along +y, the palm facing +z; the thumb of the
+   * right hand on +x (the puppet's left when the palm faces forward), of the left hand on −x.
+   */
+  hand(right: boolean, segments: number, detail: number, ink: number = INK.skin, palmInk: number = INK.palm, gloss = 0.25): this {
+    const side = right ? 1 : -1;
+    const node = right ? NODE.handR : NODE.handL;
+    const palm = new Shape(detail);
+    palm.on(node).ink(ink, gloss).blob({ at: [0, 0.062, 0], r: [0.071, 0.07, 0.036], rings: 7, e: 2.5, ev: 2.3 });
+    // The heel of the hand narrows into the arm.
+    if (detail >= 1) palm.blob({ at: [0, 0.012, 0], r: [0.041, 0.036, 0.034], rings: 4 });
+    if (palmInk !== ink) palm.ink(palmInk, gloss).blob({ at: [0, 0.066, 0.021], r: [0.056, 0.055, 0.0185], rings: detail >= 1 ? 5 : 4, e: 2.3 });
+    this.shape(palm, segments);
+    // Fingers: each along +y from its own knuckle; the shader turns them.
+    const near = detail >= 1;
+    const fingers = near ? Math.max(5, segments - 3) : 4;
+    for (let f = 0; f < 4; f++) {
+      const thumb = f === 3;
+      const len = thumb ? 0.05 : f === 1 ? 0.074 : 0.066;
+      const r = (thumb ? 0.0245 : 0.0235) * (near ? 1 : 1.12);
+      const g = new Shape(1).on(0).ink(ink, gloss).tube(near ? [[0, 0, 0], [0, len * 0.55, 0], [0, len, 0]] : [[0, 0, 0], [0, len, 0]], near ? [r * 0.94, r * 1.06, r] : r, { cap: near ? 2 : 1 }).bake(fingers);
+      const base = this.vertices;
+      for (let i = 0; i < g.rings; i++) {
+        for (let k = 0; k < g.segments; k++) {
+          const o = (i * g.segments + k) * 3;
+          this.vertex(g.pos, o, g.nrm, o, [KIND.finger, right ? 1 : 0, f, side], [ink, MODE.plain, gloss, 1]);
+        }
+      }
+      this.indexBaked(g, base);
+    }
+    return this;
+  }
+
+  /**
+   * The torso: a bean turned round the spine, in two halves (shirt and trousers) with a step at the
+   * hem, whose girth the shader shapes from the build. The rest radius travels in the position.
+   */
+  torso(segments: number, detail: number): this {
+    const ring = (y: number, r: number, half: number, ny: number, ao: number): number => {
+      const base = this.vertices;
+      const nr = Math.sqrt(Math.max(0, 1 - ny * ny));
+      for (let s = 0; s < segments; s++) {
+        const f = (s / segments) * Math.PI * 2;
+        const x = Math.sin(f);
+        const z = Math.cos(f);
+        this.vertex([x * r, y, z * r], 0, [x * nr, ny, z * nr], 0, [KIND.torso, half, r, 0], [half ? INK.bottom : INK.top, half ? MODE.bottom : MODE.top, 0.2, ao]);
+      }
+      return base;
+    };
+    const loft = (ys: number[], half: number, grow: number) => {
+      let last = -1;
+      for (const y of ys) {
+        const r = Math.max(0, bodyRadius(y)) * grow;
+        const dr = (bodyRadius(y + 0.004) - bodyRadius(y - 0.004)) / 0.008;
+        const ny = y >= BODY_TOP - 1e-4 ? 1 : y <= BODY_BOTTOM + 1e-4 ? -1 : -dr / Math.hypot(1, dr);
+        const ao = half ? 0.72 + 0.28 * smooth(0.36, 0.5, y) : 1 - 0.34 * smooth(0.86, 0.95, y);
+        const b = ring(y, r, half, ny, ao);
+        if (last >= 0) {
+          for (let s = 0; s < segments; s++) {
+            const s1 = (s + 1) % segments;
+            // Rings go up, angles go from the front to the left.
+            this.quad(last + s, last + s1, b + s1, b + s);
+          }
+        }
+        last = b;
+      }
+    };
+    const near = detail >= 1;
+    loft(near ? [BODY_BOTTOM, 0.355, 0.39, 0.45, 0.52, 0.6, 0.62] : [BODY_BOTTOM, 0.38, 0.48, 0.61], 1, 1);
+    // The shirt hangs just outside the trousers, and turns in at its hem.
+    loft(near ? [0.59, 0.592, 0.64, 0.7, 0.76, 0.82, 0.87, 0.905, 0.93, 0.945, BODY_TOP] : [0.59, 0.592, 0.7, 0.82, 0.9, BODY_TOP], 0, 1.045);
+    return this;
+  }
+
+  /** A skirt, a coat's tails or a dress below the waist: collapses inside the body when its length is 0. */
+  skirt(segments: number, rings: number): this {
+    const ring = (lining: number, w: number): number => {
+      const base = this.vertices;
+      const r = bodyRadius(REST.waistY + 0.03);
+      for (let s = 0; s < segments; s++) {
+        const f = (s / segments) * Math.PI * 2;
+        const x = Math.sin(f);
+        const z = Math.cos(f);
+        const n = lining ? -1 : 1;
+        this.vertex([x * r, 0, z * r], 0, [x * n, 0, z * n], 0, [KIND.skirt, lining, w, r], [INK.bottom, MODE.skirt, 0.2, lining ? 0.45 : 1]);
+      }
+      return base;
+    };
+    let last = -1;
+    const join = (b: number) => {
+      if (last >= 0) {
+        for (let s = 0; s < segments; s++) {
+          const s1 = (s + 1) % segments;
+          this.quad(last + s, b + s, b + s1, last + s1);
+        }
+      }
+      last = b;
+    };
+    for (let k = 0; k <= rings; k++) join(ring(0, k / rings));
+    join(ring(1, 1));
+    join(ring(1, 0.35));
+    return this;
+  }
+
+  /** The head: an egg the build shapes, with the face painted on by the fragment shader; ears and a nose. */
+  head(segments: number, rings: number, extras = true): this {
+    const s = new Shape(1).on(NODE.head).ink(INK.skin, 0.3);
+    s.blob({ at: [0, REST.headUp, 0], r: [REST.headW, REST.headH, REST.headD], rings, e: 2.12, ev: 2.16 });
+    this.shape(s, segments, MODE.face, KIND.head);
+    if (extras) {
+      // aPart.y of a head vertex: 1 the skull, 2 the nose, 3 the ears (sized by the look).
+      const nose = new Shape(1).on(2).ink(INK.skin, 0.35).blob({ at: [0, REST.headUp - 0.045, REST.headD * 0.985], r: [0.034, 0.03, 0.034], rings: 5 });
+      this.shape(nose, 7, MODE.plain, KIND.head);
+      const ears = new Shape(1).on(3).ink(INK.skin, 0.25, 0.9);
+      for (const x of [-1, 1]) ears.blob({ at: [x * REST.headW * 0.985, REST.headUp - 0.03, -0.012], r: [0.032, 0.058, 0.04], rings: 5 });
+      this.shape(ears, 7, MODE.plain, KIND.head);
+    }
+    return this;
+  }
+
+  /** An empty grid for a wardrobe slot: `texel` is where its points start in a row of the wardrobe. */
+  slot(slot: number, texel: number, segments: number, rings: number): this {
+    const base = this.vertices;
+    const zero = [0, 0, 0];
+    const up = [0, 1, 0];
+    for (let i = 0; i < rings * segments; i++) this.vertex(zero, 0, up, 0, [KIND.slot, slot, texel + i * 2, 0], [0, MODE.plain, 0.25, 1]);
+    for (let i = 0; i < rings - 1; i++) {
+      for (let s = 0; s < segments; s++) {
+        const s1 = (s + 1) % segments;
+        this.quad(base + i * segments + s, base + i * segments + s1, base + (i + 1) * segments + s1, base + (i + 1) * segments + s);
+      }
+    }
+    return this;
+  }
+
+  /** The finished geometry, with room for `instances` rows (the `aRow` attribute). */
+  build(instances: number, pick = false): InstancedBufferGeometry {
+    const g = new InstancedBufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
+    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.normal), 3));
+    g.setAttribute('aPart', new BufferAttribute(new Float32Array(this.part), 4));
+    g.setAttribute('aSkin', new BufferAttribute(new Float32Array(this.skin), 4));
+    g.setIndex(this.vertices > 65535 ? new BufferAttribute(new Uint32Array(this.index), 1) : new BufferAttribute(new Uint16Array(this.index), 1));
+    const row = new InstancedBufferAttribute(new Float32Array(instances), 1);
+    row.setUsage(35048); // DynamicDrawUsage
+    g.setAttribute('aRow', row);
+    if (pick) {
+      const p = new InstancedBufferAttribute(new Float32Array(instances * 4), 4);
+      p.setUsage(35048);
+      g.setAttribute('aPick', p);
+    }
+    g.instanceCount = 0;
+    return g;
+  }
+}
+
+function isPole(g: BakedShape, ring: number): boolean {
+  const o = ring * g.segments * 3;
+  const k = (ring * g.segments + (g.segments >> 1)) * 3;
+  const j = (ring * g.segments + (g.segments >> 2)) * 3;
+  const d = (a: number, b: number) => Math.abs(g.pos[a] - g.pos[b]) + Math.abs(g.pos[a + 1] - g.pos[b + 1]) + Math.abs(g.pos[a + 2] - g.pos[b + 2]);
+  return d(o, k) < 1e-6 && d(o, j) < 1e-6;
+}
+
+function sameRing(g: BakedShape, i: number, j: number): boolean {
+  for (let s = 0; s < g.segments; s += 2) {
+    const a = (i * g.segments + s) * 3;
+    const b = (j * g.segments + s) * 3;
+    if (Math.abs(g.pos[a] - g.pos[b]) + Math.abs(g.pos[a + 1] - g.pos[b + 1]) + Math.abs(g.pos[a + 2] - g.pos[b + 2]) > 1e-6) return false;
+  }
+  return true;
+}
+
+export const BODY_BOTTOM = 0.335;
+export const BODY_TOP = 0.955;
+
+/** The bean's radius at a height (m), before the build: a peg with soft ends, a little fuller below. */
+export function bodyRadius(y: number): number {
+  const t = (y - BODY_BOTTOM) / (BODY_TOP - BODY_BOTTOM);
+  if (t <= 0 || t >= 1) return 0;
+  // A superellipse profile, tapered towards the neck.
+  const k = Math.abs(2 * t - 1);
+  const round = (1 - k ** 2.7) ** (1 / 2.3);
+  return round * (0.205 - 0.035 * t - 0.03 * smooth(0.72, 1, t));
+}
+
+function smooth(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+export { LIMB };

@@ -1,0 +1,431 @@
+/**
+ * The crowd's wardrobe: hair, hats, and things to hold or wear, baked into one texture.
+ *
+ * Every person's geometry has three empty grids (slots). A row of the wardrobe texture fills a grid
+ * with one style, so any person can wear any hair with any hat and it is all still one draw. The far
+ * level of detail has smaller grids and its own, simpler bake of the same styles.
+ */
+import { DataTexture, FloatType, NearestFilter, RGBAFormat } from 'three';
+import { MODE } from './geometry';
+import { INK, NODE, REST } from './layout';
+import { Shape } from './shape';
+
+const PI = Math.PI;
+/** Centre of the head, node space. */
+const HY = REST.headUp;
+
+type Maker = (s: Shape, near: boolean) => void;
+
+/** Grid sizes: segments, rings; for the near and the far level of detail. */
+export const SLOT_GRID = {
+  hair: [[12, 27], [6, 13]],
+  hat: [[12, 20], [6, 11]],
+  prop: [[8, 26], [6, 13]],
+} as const;
+
+export type SlotName = keyof typeof SLOT_GRID;
+export const SLOT_INDEX: Record<SlotName, number> = { hair: 0, hat: 1, prop: 2 };
+
+const hairInk = (s: Shape, gloss = 0.35) => s.on(NODE.head).ink(INK.hair, gloss);
+/** A cap of hair: the back and top of the head, tilted so that the face stays clear. */
+const cap = (s: Shape, o: { fat?: number; tilt?: number; from?: number; rings?: number; y?: number; z?: number; wide?: number } = {}) => {
+  const fat = o.fat ?? 0.026;
+  return s.blob({
+    at: [0, HY + (o.y ?? 0.012), o.z ?? -0.014],
+    r: [REST.headW + fat * (o.wide ?? 1), REST.headH + fat, REST.headD + fat],
+    rot: [o.tilt ?? -0.62, 0, 0],
+    from: o.from ?? -0.08,
+    rings: o.rings ?? 7,
+    e: 2.1,
+  });
+};
+
+export const HAIR: Record<string, Maker> = {
+  buzz: (s) => {
+    cap(hairInk(s, 0.05), { fat: 0.01, tilt: -0.5, from: 0.02, rings: 8 });
+  },
+  short: (s, near) => {
+    cap(hairInk(s), { fat: 0.03, tilt: -0.55, from: 0.0 });
+    s.blob({ at: [0.06, HY + 0.245, 0.16], r: [0.17, 0.06, 0.1], rot: [0.5, 0, -0.2], rings: 5 });
+    if (near) s.blob({ at: [-0.12, HY + 0.225, 0.17], r: [0.09, 0.05, 0.075], rot: [0.5, 0, 0.35], rings: 5 });
+  },
+  quiff: (s, near) => {
+    cap(hairInk(s), { fat: 0.024, tilt: -0.6, from: 0.02 });
+    s.tube([[-0.13, HY + 0.215, 0.17], [-0.02, HY + 0.3, 0.2], [0.13, HY + 0.33, 0.13]], [0.06, 0.092, 0.05], { flat: 0.9, cap: near ? 2 : 1 });
+  },
+  bob: (s, near) => {
+    cap(hairInk(s, 0.45), { fat: 0.045, tilt: -0.75, from: -0.28, rings: near ? 8 : 6, z: -0.022 });
+    if (near) {
+      for (const x of [-1, 1]) s.blob({ at: [x * 0.268, HY - 0.06, 0.045], r: [0.062, 0.175, 0.1], rot: [0.1, 0, x * 0.05], rings: 6 });
+      s.blob({ at: [0, HY + 0.215, 0.155], r: [0.2, 0.05, 0.1], rot: [0.75, 0, 0], rings: 5 });
+    }
+  },
+  long: (s, near) => {
+    cap(hairInk(s, 0.45), { fat: 0.036, tilt: -0.68, from: -0.1, rings: near ? 7 : 5 });
+    s.blob({ at: [0, HY - 0.2, -0.155], r: [0.262, 0.31, 0.135], rings: near ? 7 : 5, e: 2.4 });
+    if (near) for (const x of [-1, 1]) s.tube([[x * 0.235, HY + 0.12, 0.13], [x * 0.292, HY - 0.06, 0.055], [x * 0.262, HY - 0.27, 0.0]], [0.045, 0.066, 0.036], { cap: 1 });
+  },
+  bun: (s, near) => {
+    cap(hairInk(s, 0.45), { fat: 0.022, tilt: -0.55, from: 0.0 });
+    s.blob({ at: [0, HY + 0.37, -0.06], r: [0.125, 0.11, 0.125], rings: near ? 6 : 5 });
+    s.on(NODE.head).ink(INK.hat, 0.4).torus([0, HY + 0.292, -0.05], 0.075, 0.022, { axis: [0, 1, -0.15], steps: near ? 8 : 5 });
+  },
+  puffs: (s, near) => {
+    cap(hairInk(s, 0.15), { fat: 0.016, tilt: -0.5, from: 0.0, rings: near ? 7 : 5 });
+    for (const x of [-1, 1]) s.blob({ at: [x * 0.225, HY + 0.265, -0.03], r: [0.135, 0.13, 0.13], rings: near ? 6 : 4 });
+  },
+  pigtails: (s, near) => {
+    cap(hairInk(s, 0.4), { fat: 0.022, tilt: -0.6, from: -0.02, rings: near ? 7 : 5 });
+    for (const x of [-1, 1]) s.tube([[x * 0.275, HY + 0.06, -0.05], [x * 0.38, HY + 0.03, -0.06], [x * 0.4, HY - 0.13, -0.04]], [0.045, 0.078, 0.034], { cap: near ? 2 : 1 });
+  },
+  ponytail: (s, near) => {
+    cap(hairInk(s, 0.45), { fat: 0.02, tilt: -0.55, from: -0.02, rings: near ? 8 : 6 });
+    s.tube([[0, HY + 0.17, -0.27], [0, HY + 0.17, -0.38], [0, HY - 0.02, -0.43], [0, HY - 0.2, -0.36]], [0.05, 0.085, 0.082, 0.03], { cap: near ? 2 : 1 });
+  },
+  afro: (s, near) => {
+    hairInk(s, 0.05).blob({ at: [0, HY + 0.135, -0.085], r: [0.392, 0.352, 0.342], rings: near ? 12 : 9, e: 2.15 });
+  },
+  curls: (s, near) => {
+    hairInk(s, 0.15);
+    if (!near) {
+      s.blob({ at: [0, HY + 0.1, -0.06], r: [0.33, 0.3, 0.3], rings: 9 });
+      return;
+    }
+    s.blob({ at: [0, HY + 0.085, -0.06], r: [0.32, 0.29, 0.29], rings: 7 });
+    s.blob({ at: [0.13, HY + 0.27, 0.115], r: [0.12, 0.105, 0.11], rings: 5 });
+    s.blob({ at: [-0.12, HY + 0.285, 0.1], r: [0.13, 0.11, 0.115], rings: 5 });
+    s.blob({ at: [0.265, HY + 0.14, 0.03], r: [0.105, 0.12, 0.115], rings: 5 });
+    s.blob({ at: [-0.265, HY + 0.13, 0.03], r: [0.105, 0.12, 0.115], rings: 5 });
+  },
+  mohawk: (s, near) => {
+    cap(hairInk(s, 0.05), { fat: 0.006, tilt: -0.5, from: 0.05, rings: near ? 7 : 5 });
+    hairInk(s, 0.35).tube([[0, HY + 0.24, 0.19], [0, HY + 0.37, 0.09], [0, HY + 0.38, -0.09], [0, HY + 0.24, -0.27], [0, HY + 0.02, -0.32]], [0.05, 0.1, 0.11, 0.09, 0.04], { flat: 0.42, ref: [0, 1, 0], cap: near ? 2 : 1 });
+  },
+  monk: (s, near) => {
+    // Thinning on top: a soft band from ear to ear round the back.
+    hairInk(s, 0.05).tube(
+      [[0.262, HY + 0.05, 0.075], [0.29, HY + 0.02, -0.05], [0.2, HY - 0.0, -0.215], [0, HY - 0.01, -0.285], [-0.2, HY - 0.0, -0.215], [-0.29, HY + 0.02, -0.05], [-0.262, HY + 0.05, 0.075]],
+      [0.035, 0.068, 0.078, 0.08, 0.078, 0.068, 0.035], { ref: [0, 1, 0], flat: 0.72, cap: near ? 2 : 1 });
+  },
+  spikes: (s, near) => {
+    cap(hairInk(s, 0.35), { fat: 0.02, tilt: -0.55, from: 0.0, rings: near ? 7 : 5 });
+    const tuft = (x: number, y: number, z: number, dx: number, dy: number, dz: number) => s.tube([[x, HY + y, z], [x + dx, HY + y + dy, z + dz]], [0.085, 0.012], { cap: 1 });
+    tuft(0, 0.23, 0.12, 0.02, 0.17, 0.06);
+    tuft(0.13, 0.22, 0.03, 0.1, 0.14, 0.0);
+    if (near) {
+      tuft(-0.13, 0.22, 0.03, -0.1, 0.14, 0.02);
+      tuft(0, 0.24, -0.09, 0, 0.17, -0.08);
+    }
+  },
+  sides: (s, near) => {
+    // What shows under a hat.
+    hairInk(s).tube(
+      [[0.262, HY + 0.02, 0.09], [0.292, HY + 0.0, -0.04], [0.2, HY - 0.02, -0.215], [0, HY - 0.03, -0.288], [-0.2, HY - 0.02, -0.215], [-0.292, HY + 0.0, -0.04], [-0.262, HY + 0.02, 0.09]],
+      [0.034, 0.075, 0.09, 0.095, 0.09, 0.075, 0.034], { ref: [0, 1, 0], flat: 0.5, cap: near ? 2 : 1 });
+  },
+  longSides: (s, near) => {
+    hairInk(s, 0.45).blob({ at: [0, HY - 0.14, -0.135], r: [0.272, 0.33, 0.165], rings: near ? 8 : 6, e: 2.4 });
+    if (near) for (const x of [-1, 1]) s.tube([[x * 0.255, HY + 0.08, 0.1], [x * 0.292, HY - 0.08, 0.05], [x * 0.262, HY - 0.27, 0.0]], [0.04, 0.062, 0.034], { cap: 1 });
+  },
+  hijab: (s, near) => {
+    s.on(NODE.head).ink(INK.hat, 0.1);
+    s.blob({ at: [0, HY + 0.005, -0.016], r: [0.312, 0.312, 0.33], rot: [PI / 2, 0, 0], to: 0.5, rings: near ? 9 : 6 });
+    s.blob({ at: [0, -0.005, 0.02], r: [0.225, 0.085, 0.2], rings: near ? 6 : 4 });
+    if (near) s.tube([[0.12, 0.02, 0.17], [0.03, -0.05, 0.215], [-0.08, -0.14, 0.2]], [0.045, 0.055, 0.03], { flat: 0.5, cap: 1 });
+  },
+  hood: (s, near) => {
+    s.on(NODE.head).ink(INK.top, 0.05);
+    s.blob({ at: [0, HY + 0.012, -0.03], r: [0.33, 0.34, 0.35], rot: [PI / 2 - 0.12, 0, 0], to: 0.52, rings: near ? 9 : 6 });
+    s.blob({ at: [0, 0.0, 0.0], r: [0.2, 0.07, 0.19], rings: 4 });
+  },
+};
+
+const hat = (s: Shape, ink: number = INK.hat, gloss = 0.2) => s.on(NODE.head).ink(ink, gloss);
+/** Height above the middle of the head where a hat's band sits. */
+const BAND = HY + 0.115;
+
+export const HATS: Record<string, Maker> = {
+  beanie: (s, near) => {
+    hat(s).blob({ at: [0, BAND - 0.01, -0.02], r: [0.312, 0.262, 0.296], from: 0.0, rings: near ? 7 : 5, rot: [-0.14, 0, 0] });
+    hat(s, INK.hat2).torus([0, BAND + 0.005, -0.02], 0.298, 0.042, { axis: [0, 1, -0.14], steps: near ? 10 : 0, sx: 1.05 });
+  },
+  pompom: (s, near) => {
+    hat(s).lathe([[0.315, 0], [0.322, 0.03], [0.322, 0.07], [0.305, 0.08], [0.295, 0.15], [0.21, 0.245], [0.08, 0.29], [0, 0.3]], { at: [0, BAND - 0.045, -0.02], rot: [-0.14, 0, 0], sz: 0.95 });
+    if (near) hat(s, INK.hat2, 0).blob({ at: [0, BAND + 0.275, -0.055], r: [0.085, 0.08, 0.085], rings: 5 });
+  },
+  cap: (s, near) => {
+    hat(s).blob({ at: [0, BAND - 0.02, -0.02], r: [0.306, 0.235, 0.292], from: 0.02, rings: near ? 7 : 5, rot: [-0.08, 0, 0] });
+    hat(s, INK.hat2).blob({ at: [0, BAND + 0.012, 0.31], r: [0.2, 0.02, 0.165], rot: [0.16, 0, 0], rings: near ? 5 : 4, e: 2.6 });
+    if (near) hat(s, INK.hat2).blob({ at: [0, BAND + 0.212, -0.04], r: [0.03, 0.018, 0.03], rings: 4 });
+  },
+  capBack: (s, near) => {
+    hat(s).blob({ at: [0, BAND - 0.02, -0.02], r: [0.306, 0.235, 0.292], from: 0.02, rings: near ? 7 : 5, rot: [-0.08, 0, 0] });
+    hat(s, INK.hat2).blob({ at: [0, BAND - 0.02, -0.33], r: [0.19, 0.02, 0.15], rot: [0.22, 0, 0], rings: near ? 5 : 4, e: 2.6 });
+  },
+  sunhat: (s, near) => {
+    const y = BAND + 0.01;
+    hat(s, INK.hat, 0.05).lathe([[0.3, -0.012], [0.53, -0.03], [0.545, -0.018], [0.53, -0.006], [0.3, 0.02], [0.285, 0.03]], { at: [0, y, -0.02], rot: [-0.13, 0, 0] });
+    s.lathe([[0.29, 0.0], [0.285, 0.1], [0.235, 0.185], [0.12, 0.215]], { at: [0, y, -0.02], rot: [-0.13, 0, 0] });
+    if (near) hat(s, INK.hat2, 0.3).lathe([[0.294, 0.02], [0.3, 0.028], [0.297, 0.072], [0.288, 0.08]], { at: [0, y, -0.02], rot: [-0.13, 0, 0] });
+  },
+  beret: (s, near) => {
+    hat(s, INK.hat, 0).blob({ at: [0.045, BAND + 0.115, -0.03], r: [0.335, 0.105, 0.315], rot: [-0.2, 0, -0.2], rings: near ? 8 : 6 });
+    if (near) hat(s, INK.hat, 0).capsule([0.07, BAND + 0.2, -0.04], [0.085, BAND + 0.255, -0.045], 0.014);
+  },
+  bowler: (s, near) => {
+    const o = { at: [0, BAND + 0.0, -0.02] as [number, number, number], rot: [-0.12, 0, 0] as [number, number, number] };
+    hat(s, INK.hat, 0.35).lathe([[0.28, -0.014], [0.385, -0.004], [0.4, 0.014], [0.385, 0.024], [0.29, 0.012]], o);
+    s.lathe([[0.288, 0.0], [0.292, 0.09], [0.27, 0.17], [0.19, 0.235], [0.08, 0.262], [0, 0.265]], o);
+    if (near) hat(s, INK.hat2, 0.4).lathe([[0.292, 0.012], [0.3, 0.018], [0.3, 0.06], [0.292, 0.066]], o);
+  },
+  hardhat: (s, near) => {
+    hat(s, INK.hat, 0.6).blob({ at: [0, BAND - 0.012, -0.02], r: [0.33, 0.25, 0.32], from: 0.0, rings: near ? 7 : 5, rot: [-0.05, 0, 0] });
+    s.blob({ at: [0, BAND - 0.0, 0.05], r: [0.335, 0.022, 0.345], rings: 4 });
+    if (near) hat(s, INK.hat2, 0.6).tube([[0, BAND + 0.12, 0.262], [0, BAND + 0.235, 0.09], [0, BAND + 0.24, -0.1], [0, BAND + 0.13, -0.29]], 0.026, { flat: 1.5, cap: 1 });
+  },
+  flatcap: (s, near) => {
+    hat(s, INK.hat, 0).blob({ at: [0, BAND + 0.062, 0.0], r: [0.318, 0.12, 0.33], rot: [0.12, 0, 0], rings: near ? 8 : 6, e: 2.3 });
+    s.blob({ at: [0, BAND + 0.005, 0.275], r: [0.205, 0.026, 0.105], rot: [0.32, 0, 0], rings: near ? 5 : 4 });
+  },
+  turban: (s, near) => {
+    hat(s, INK.hat, 0.1).blob({ at: [0, BAND + 0.075, -0.04], r: [0.345, 0.185, 0.335], rot: [-0.16, 0, 0.1], rings: near ? 7 : 5 });
+    s.blob({ at: [0, BAND + 0.12, -0.03], r: [0.322, 0.18, 0.315], rot: [-0.14, 0, -0.32], rings: near ? 7 : 5 });
+    if (near) s.tube([[-0.05, BAND + 0.06, 0.275], [0.0, BAND + 0.19, 0.24]], [0.05, 0.028], { cap: 1 });
+  },
+  bow: (s, near) => {
+    hat(s, INK.hat, 0.4);
+    for (const x of [-1, 1]) s.blob({ at: [0.1 + x * 0.085, HY + 0.31, 0.06], r: [0.088, 0.062, 0.035], rot: [0, 0, x * 0.35 - 0.2], rings: near ? 6 : 4 });
+    s.blob({ at: [0.1, HY + 0.31, 0.068], r: [0.032, 0.036, 0.036], rings: 4 });
+  },
+  party: (s, near) => {
+    hat(s, INK.hat, 0.4).lathe([[0.125, 0], [0.13, 0.01], [0.13, 0.01], [0.012, 0.29]], { at: [0.05, HY + 0.265, 0.0], rot: [0, 0, -0.18] });
+    if (near) hat(s, INK.hat2, 0.2).blob({ at: [0.105, HY + 0.57, 0], r: [0.04, 0.04, 0.04], rings: 5 });
+  },
+  bucket: (s) => {
+    hat(s, INK.hat, 0).lathe([[0.3, 0.01], [0.375, -0.075], [0.385, -0.07], [0.31, 0.035], [0.275, 0.17], [0.262, 0.185], [0.262, 0.185]], { at: [0, BAND + 0.01, -0.02], rot: [-0.1, 0, 0] });
+  },
+  toque: (s, near) => {
+    const o = { at: [0, BAND + 0.0, -0.02] as [number, number, number], rot: [-0.12, 0, 0.05] as [number, number, number] };
+    hat(s, INK.light, 0).lathe([[0.285, 0], [0.292, 0.01], [0.285, 0.12], [0.3, 0.13]], o);
+    s.blob({ at: [0, BAND + 0.22, -0.05], r: [0.33, 0.13, 0.32], rings: near ? 7 : 5 });
+  },
+  headphones: (s, near) => {
+    hat(s, INK.hat2, 0.5).tube([[0.31, HY + 0.02, -0.02], [0.27, HY + 0.24, -0.02], [0, HY + 0.345, -0.02], [-0.27, HY + 0.24, -0.02], [-0.31, HY + 0.02, -0.02]], 0.026, { ref: [0, 0, 1], flat: 1, cap: 1 });
+    hat(s, INK.hat, 0.4);
+    if (near) for (const x of [-1, 1]) s.blob({ at: [x * 0.318, HY - 0.01, -0.012], r: [0.05, 0.095, 0.085], rings: 5 });
+  },
+  helmet: (s, near) => {
+    hat(s, INK.hat, 0.5).blob({ at: [0, BAND + 0.0, -0.03], r: [0.332, 0.255, 0.345], from: 0.0, rings: near ? 8 : 6, rot: [-0.06, 0, 0], e: 2.4 });
+    hat(s, INK.hat2, 0.3).tube([[0, BAND + 0.13, 0.27], [0, BAND + 0.262, 0.06], [0, BAND + 0.25, -0.16], [0, BAND + 0.1, -0.35]], [0.02, 0.03, 0.03, 0.02], { flat: 2.2, cap: 1 });
+  },
+  boater: (s, near) => {
+    const o = { at: [0, BAND + 0.012, -0.02] as [number, number, number], rot: [-0.12, 0, 0.06] as [number, number, number] };
+    hat(s, INK.hat, 0.1).lathe([[0.28, -0.012], [0.42, -0.012], [0.428, 0], [0.42, 0.012], [0.42, 0.012], [0.28, 0.012]], o);
+    s.lathe([[0.262, 0], [0.262, 0.14], [0.255, 0.15], [0.255, 0.15]], o);
+    if (near) hat(s, INK.hat2, 0.3).lathe([[0.264, 0.02], [0.27, 0.026], [0.27, 0.078], [0.264, 0.084]], o);
+  },
+  flowers: (s, near) => {
+    const n = near ? 5 : 3;
+    for (let i = 0; i < n; i++) {
+      const a = -0.9 + (1.8 * i) / (n - 1);
+      hat(s, i % 2 ? INK.hat2 : INK.hat, 0.1).blob({ at: [Math.sin(a) * 0.27, HY + 0.2 + 0.05 * Math.cos(a), Math.cos(a) * 0.2], r: [0.065, 0.052, 0.055], rings: near ? 4 : 3 });
+    }
+  },
+};
+
+/** Things held or worn. Hand space: the wrist at the origin, fingers +y, the palm facing +z. */
+export const PROPS: Record<string, Maker> = {
+  phone: (s, near) => {
+    s.on(NODE.handR).ink(INK.prop2, 0.6).box([0.0, 0.085, 0.062], [0.078, 0.155, 0.018], { round: 0.5 });
+    if (near) s.ink(INK.light, 0.6).on(NODE.handR), glowBox(s, [0.0, 0.085, 0.0725], [0.064, 0.135, 0.003]);
+  },
+  coffee: (s, near) => {
+    // Upright when the forearm points forward with the thumb up.
+    s.on(NODE.a).ink(INK.prop, 0.15).lathe([[0.034, -0.075], [0.036, -0.074], [0.047, 0.06], [0.047, 0.06]]);
+    s.ink(INK.prop2, 0.4).lathe([[0.05, 0.058], [0.051, 0.072], [0.044, 0.08], [0.044, 0.08]]);
+    if (near) s.ink(INK.prop2, 0.1).lathe([[0.0395, -0.035], [0.043, -0.034], [0.0475, 0.02], [0.044, 0.021]]);
+  },
+  icecream: (s, near) => {
+    s.on(NODE.a).ink(INK.prop2, 0.05).lathe([[0.004, -0.13], [0.043, 0.02]]);
+    s.ink(INK.prop, 0.3).blob({ at: [0, 0.05, 0], r: [0.055, 0.052, 0.055], rings: near ? 6 : 4 });
+    if (near) s.ink(INK.mouth, 0.5).blob({ at: [0.01, 0.108, 0], r: [0.02, 0.02, 0.02], rings: 4 });
+  },
+  bag: (s, near) => {
+    // A shopping bag hanging from the left hand (its own node hangs plumb).
+    s.on(NODE.b).ink(INK.prop, 0.15).box([0, -0.25, 0], [0.26, 0.28, 0.12], { round: 0.12, e: 8 });
+    if (near) for (const z of [-1, 1]) s.ink(INK.prop2, 0.2).tube([[-0.06, -0.12, z * 0.045], [-0.035, -0.005, z * 0.01], [0.035, -0.005, z * 0.01], [0.06, -0.12, z * 0.045]], 0.008, { cap: 0 });
+  },
+  groceries: (s, near) => {
+    s.on(NODE.b).ink(INK.prop2, 0).box([0, -0.02, 0], [0.24, 0.28, 0.16], { round: 0.1, e: 8 });
+    s.ink(INK.hat2, 0).capsule([0.06, 0.05, 0.01], [0.1, 0.27, 0.0], 0.032);
+    if (near) s.ink(INK.sole, 0.2).blob({ at: [-0.05, 0.15, 0.02], r: [0.05, 0.05, 0.05], rings: 5 });
+  },
+  balloon: (s, near) => {
+    s.on(NODE.b).ink(INK.prop, 0.75).blob({ at: [0, 0.98, 0], r: [0.175, 0.21, 0.175], rings: near ? 9 : 6 });
+    s.ink(INK.prop, 0.4).lathe([[0.002, 0.765], [0.022, 0.752]]);
+    s.ink(INK.light, 0.1).tube([[0, 0, 0], [0.012, 0.38, 0], [0, 0.76, 0]], near ? 0.004 : 0.007, { cap: 0 });
+  },
+  umbrella: (s, near) => {
+    s.on(NODE.b).ink(INK.prop, 0.15).lathe(near ? [[0.5, 0.62], [0.51, 0.625], [0.47, 0.72], [0.33, 0.83], [0.14, 0.89], [0, 0.9]] : [[0.5, 0.62], [0.36, 0.8], [0, 0.9]]);
+    s.ink(INK.prop2, 0.3).capsule([0, 0, 0], [0, 0.95, 0], 0.012, 0.012, { cap: 1 });
+  },
+  cane: (s, near) => {
+    s.on(NODE.b).ink(INK.prop2, 0.4).tube([[0, -0.62, 0.02], [0, -0.1, 0], [0, 0.02, 0.0], [0, 0.05, 0.05], [0, 0.02, 0.1]], 0.017, { cap: near ? 2 : 1, ref: [1, 0, 0] });
+  },
+  whiteCane: (s) => {
+    s.on(NODE.b).ink(INK.light, 0.3).capsule([0, -0.4, 0.42], [0, 0.05, 0.0], 0.012, 0.014, { cap: 1 });
+    s.ink(INK.hat, 0.3).capsule([0, -0.47, 0.485], [0, -0.4, 0.42], 0.02, 0.013, { cap: 1 });
+  },
+  backpack: (s, near) => {
+    s.on(NODE.chest).ink(INK.prop, 0.1).box([0, 0.73, -0.235], [0.27, 0.32, 0.15], { round: 0.7, e: 4 });
+    if (near) {
+      s.ink(INK.prop2, 0.1).box([0, 0.67, -0.32], [0.18, 0.13, 0.05], { round: 0.8, e: 4 });
+      for (const x of [-1, 1]) s.ink(INK.prop2, 0.1).tube([[x * 0.1, 0.885, -0.15], [x * 0.105, 0.93, -0.02], [x * 0.105, 0.86, 0.15], [x * 0.125, 0.7, 0.165]], 0.021, { flat: 0.5, cap: 0 });
+    }
+  },
+  satchel: (s, near) => {
+    s.on(NODE.hips).ink(INK.prop, 0.15).box([0.225, 0.5, 0.02], [0.08, 0.17, 0.23], { round: 0.5, e: 5 });
+    if (near) s.on(NODE.chest).ink(INK.prop2, 0.1).tube([[0.2, 0.6, 0.09], [0.06, 0.77, 0.185], [-0.09, 0.9, 0.09], [-0.09, 0.9, -0.09], [0.06, 0.77, -0.185], [0.2, 0.6, -0.09]], 0.014, { flat: 2, cap: 0 });
+  },
+  bagel: (s, near) => {
+    s.on(NODE.a).ink(INK.prop2, 0.25).torus([0, 0.02, 0], 0.045, 0.028, { axis: [0, 0, 1], steps: near ? 10 : 6 });
+  },
+  newspaper: (s) => {
+    s.on(NODE.b).ink(INK.prop, 0).box([0, 0.05, 0], [0.36, 0.27, 0.012], { round: 0.2, e: 8 });
+    s.ink(INK.prop2, 0).box([0, 0.14, 0.0075], [0.3, 0.035, 0.004], { round: 0.2, e: 8 });
+  },
+  camera: (s, near) => {
+    s.on(NODE.b).ink(INK.prop2, 0.4).box([0, 0, 0], [0.15, 0.1, 0.07], { round: 0.4, e: 6 });
+    if (near) s.ink(INK.hat2, 0.8).lathe([[0.04, 0], [0.04, 0.05], [0.034, 0.055], [0.034, 0.055]], { at: [0, 0, 0.03], rot: [PI / 2, 0, 0] });
+  },
+  sign: (s) => {
+    // A hand-made sign: a card on a stick. Its face is painted from the sign atlas.
+    s.on(NODE.b).ink(INK.prop2, 0.05).box([0, 0.02, -0.018], [0.032, 0.62, 0.022], { round: 0.2, e: 8 });
+    s.ink(INK.prop, 0.02).box([0, 0.47, 0], [0.62, 0.42, 0.016], { round: 0.15, e: 14 });
+    signFace(s, [0, 0.47, 0.0095], [0.6, 0.4]);
+  },
+  card: (s) => {
+    // The same without the stick, held up in both hands.
+    s.on(NODE.b).ink(INK.prop, 0.02).box([0, 0.0, 0], [0.62, 0.42, 0.016], { round: 0.15, e: 14 });
+    signFace(s, [0, 0.0, 0.0095], [0.6, 0.4]);
+  },
+  carrier: (s, near) => {
+    // A baby on the front, mostly a hat.
+    s.on(NODE.chest).ink(INK.prop, 0.05).blob({ at: [0, 0.7, 0.2], r: [0.125, 0.14, 0.095], rings: near ? 6 : 4 });
+    s.ink(INK.skin, 0.2).blob({ at: [0, 0.845, 0.225], r: [0.085, 0.08, 0.08], rings: near ? 6 : 4 });
+    if (near) s.ink(INK.prop2, 0.05).blob({ at: [0, 0.87, 0.218], r: [0.092, 0.075, 0.088], from: 0.0, rings: 5 });
+  },
+  baguette: (s, near) => {
+    s.on(NODE.b).ink(INK.prop2, 0.15).capsule([0, -0.18, 0], [0, 0.42, 0], 0.036, 0.032, { cap: near ? 2 : 1 });
+  },
+  bouquet: (s, near) => {
+    s.on(NODE.a).ink(INK.prop2, 0.05).lathe([[0.014, -0.14], [0.085, 0.09]]);
+    const n = near ? 4 : 2;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * PI * 2;
+      s.ink(i % 2 ? INK.prop : INK.mouth, 0.1).blob({ at: [Math.sin(a) * 0.048, 0.13, Math.cos(a) * 0.048], r: [0.046, 0.042, 0.046], rings: near ? 4 : 3 });
+    }
+  },
+  foamHand: (s, near) => {
+    // A giant foam hand, open for a five.
+    s.on(NODE.handR).ink(INK.prop, 0.05).blob({ at: [0, 0.17, 0.0], r: [0.13, 0.15, 0.055], rings: near ? 6 : 4, e: 2.6 });
+    for (const [x, a, l] of near ? ([[-0.085, 0.3, 0.16], [0, 0, 0.19], [0.085, -0.3, 0.16]] as const) : ([[-0.07, 0.25, 0.16], [0.07, -0.25, 0.16]] as const)) {
+      s.capsule([x, 0.28, 0], [x - Math.sin(a) * l, 0.28 + Math.cos(a) * l, 0], 0.042, 0.04, { cap: near ? 2 : 1 });
+    }
+  },
+};
+
+function glowBox(s: Shape, at: [number, number, number], size: [number, number, number]): void {
+  const from = s.mark;
+  s.box(at, size, { round: 0.1, e: 10 });
+  for (let i = from; i < s.rings.length; i++) s.rings[i].style = { ...s.rings[i].style, mode: MODE.glow };
+}
+
+function signFace(s: Shape, at: [number, number, number], size: [number, number]): void {
+  const from = s.mark;
+  s.ink(INK.prop, 0.02).box(at, [size[0], size[1], 0.002], { round: 0.02, e: 40 });
+  for (let i = from; i < s.rings.length; i++) s.rings[i].style = { ...s.rings[i].style, mode: MODE.sign };
+}
+
+const names = {
+  hair: Object.keys(HAIR),
+  hat: Object.keys(HATS),
+  prop: Object.keys(PROPS),
+};
+
+/** The wardrobe number of a style (0 is none). */
+export function styleId(slot: SlotName, name: string): number {
+  const i = names[slot].indexOf(name);
+  if (i < 0) throw new Error(`wardrobe: no ${slot} "${name}"`);
+  return i + 1;
+}
+
+export interface Wardrobe {
+  texture: DataTexture;
+  /** Texel column where a slot's grid starts, for the near (0) and far (1) level of detail. */
+  column(slot: SlotName, lod: 0 | 1): number;
+}
+
+/** Pack a list of makers into grids; `fill` writes one row. */
+export function bakeRow(data: Float32Array, width: number, row: number, column: number, segments: number, rings: number, make: (s: Shape) => void, detail: number, label: string): void {
+  const s = new Shape(detail);
+  make(s);
+  if (s.rings.length > rings) throw new Error(`wardrobe: ${label} has ${s.rings.length} rings, the grid has ${rings}`);
+  const g = s.bake(segments);
+  for (let r = 0; r < rings; r++) {
+    const src = Math.min(r, g.rings - 1);
+    const st = g.style[src];
+    const code = (st.node & 15) + (st.ink & 15) * 16 + (st.mode ?? 0) * 256;
+    // Gloss in tenths, plus the baked darkness in the fraction.
+    const tone = Math.round(st.gloss * 10) + Math.min(0.98, st.ao * 0.98);
+    for (let k = 0; k < segments; k++) {
+      const o = (src * segments + k) * 3;
+      const t = (row * width + column + (r * segments + k) * 2) * 4;
+      // Rings to spare collapse onto the last point.
+      const spare = r >= g.rings;
+      const p = spare ? (g.rings - 1) * segments * 3 : o;
+      data[t] = g.pos[p];
+      data[t + 1] = g.pos[p + 1];
+      data[t + 2] = g.pos[p + 2];
+      data[t + 3] = code;
+      data[t + 4] = g.nrm[o];
+      data[t + 5] = g.nrm[o + 1];
+      data[t + 6] = g.nrm[o + 2];
+      data[t + 7] = tone;
+    }
+  }
+}
+
+let shared: Wardrobe | null = null;
+
+/** The wardrobe texture, baked once (a few milliseconds). */
+export function wardrobe(): Wardrobe {
+  if (shared) return shared;
+  const columns = new Map<string, number>();
+  let width = 0;
+  for (const slot of Object.keys(SLOT_GRID) as SlotName[]) {
+    for (const lod of [0, 1] as const) {
+      columns.set(`${slot}${lod}`, width);
+      width += SLOT_GRID[slot][lod][0] * SLOT_GRID[slot][lod][1] * 2;
+    }
+  }
+  const rows = 1 + Math.max(names.hair.length, names.hat.length, names.prop.length);
+  const data = new Float32Array(width * rows * 4);
+  const makers: Record<SlotName, Record<string, Maker>> = { hair: HAIR, hat: HATS, prop: PROPS };
+  for (const slot of Object.keys(SLOT_GRID) as SlotName[]) {
+    names[slot].forEach((name, i) => {
+      for (const lod of [0, 1] as const) {
+        const [segments, rings] = SLOT_GRID[slot][lod];
+        bakeRow(data, width, i + 1, columns.get(`${slot}${lod}`)!, segments, rings, (s) => makers[slot][name](s, lod === 0), lod === 0 ? 1 : 0.62, `${slot} "${name}" (lod ${lod})`);
+      }
+    });
+  }
+  const texture = new DataTexture(data, width, rows, RGBAFormat, FloatType);
+  texture.magFilter = NearestFilter;
+  texture.minFilter = NearestFilter;
+  texture.needsUpdate = true;
+  shared = { texture, column: (slot, lod) => columns.get(`${slot}${lod}`)! };
+  return shared;
+}
+
+export const STYLES = names;
