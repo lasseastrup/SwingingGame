@@ -43,6 +43,9 @@ export class HeroUniforms {
   readonly uHose = { value: [new THREE.Vector4(1, 0, 0, 0), new THREE.Vector4(1, 0, 0, 0)] };
   /** Gloves: weave (0 cotton, 1 knit, 2 none), gloss, coat, metal. */
   readonly uGlove = { value: new THREE.Vector4(0, 0.2, 0, 0) };
+  /** The arms' colour (linear) and the gloves' own light; a knitted sleeve's second colour, and whether it is one. */
+  readonly uArm = { value: new THREE.Vector4(0.018, 0.017, 0.023, 0) };
+  readonly uSleeve = { value: new THREE.Vector4(0, 0, 0, 0) };
   /** The hero's own clock (s), white walls on the tyres, rain on the paint, night (0 … 1). */
   readonly uMisc = { value: new THREE.Vector4(0, 1, 0, 0) };
   /** Where the gloves are (car frame), for keeping distant ones big enough to see. */

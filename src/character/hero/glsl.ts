@@ -15,6 +15,7 @@ import { CAR } from '../carModel';
 import { ARCH, BELT, GUTTER, WHEEL_Y } from './body';
 import { DECAL, decalRects } from './decals';
 import { KIND } from './mesh';
+import { BONE } from './rig';
 
 export const glf = (v: number): string => {
   const s = String(Math.round(v * 1e6) / 1e6);
@@ -47,6 +48,8 @@ uniform vec4 uTail;
 uniform vec4 uCabin;
 uniform vec4 uHose[2];
 uniform vec4 uGlove;
+uniform vec4 uArm;
+uniform vec4 uSleeve;
 uniform vec4 uMisc;
 uniform sampler2D uDecals;
 `;
@@ -79,11 +82,13 @@ export const HERO_VERTEX = /* glsl */ `
   int kind = int(aMat.x + 0.5);
   float scale = length(modelMatrix[0].xyz);
   #ifdef USE_SKINNING
-  if (kind == ${KIND.hose} || kind == ${KIND.glove}) {
-    // Never thinner than a couple of pixels, however far the line was thrown.
-    vec3 c = kind == ${KIND.hose} ? skinMatrix[3].xyz : uHandAt[int(aMat.w + 0.5) & 1];
-    float size = kind == ${KIND.hose} ? length(rig[0]) * ${f(CAR.armRadius)} : 0.2;
-    float want = (kind == ${KIND.hose} ? 1.25 : 5.0) * uPixelAngle * distance(cameraPosition, (modelMatrix * vec4(c, 1.0)).xyz) / scale;
+  // Hands and arms never get smaller than a few pixels, however far the line was thrown.
+  float bone = skinIndex.x + 0.5;
+  bool isHand = bone > ${f(BONE.handL)} && bone < ${f(BONE.armL)};
+  if (kind == ${KIND.hose} || isHand) {
+    vec3 c = isHand ? uHandAt[bone < ${f(BONE.handR)} ? 0 : 1] : skinMatrix[3].xyz;
+    float size = isHand ? 0.2 : length(rig[0]) * ${f(CAR.armRadius)};
+    float want = (isHand ? 5.0 : 1.25) * uPixelAngle * distance(cameraPosition, (modelMatrix * vec4(c, 1.0)).xyz) / scale;
     transformed = c + (transformed - c) * max(1.0, want / max(size, 1e-4));
   }
   #endif
@@ -883,11 +888,12 @@ void glove(vec3 p, vec3 n) {
   S.gloss = max(S.gloss, uGlove.y);
   S.coat = uGlove.z;
   S.metal = max(S.metal, uGlove.w);
+  S.glow = S.color * uArm.a;
   // Three darts stitched on the back, as every good glove has.
-  if (n.y > 0.1 && fabric < 2) {
-    float zk = (p.z + 0.005) / 0.085;
+  if (n.y > 0.1 && p.z > 0.03 && fabric < 2) {
+    float zk = (p.z - 0.09) / 0.05;
     for (int k = -1; k <= 1; k++) {
-      float d = length(vec2(p.x - float(k) * (0.034 + 0.012 * zk), max(abs(p.z + 0.002) - 0.046, 0.0)));
+      float d = length(vec2(p.x - float(k) * (0.036 + 0.007 * zk), max(abs(p.z - 0.092) - 0.036, 0.0)));
       S.color *= 1.0 - 0.72 * coverSoft(d - 0.0042, 0.0012);
       S.height -= 0.0045 * coverSoft(d - 0.006, 0.006);
     }
@@ -905,7 +911,21 @@ void glove(vec3 p, vec3 n) {
 void hose(float u, float side) {
   // A ribbed rubber hose; stretched thin, the ribs flatten out.
   vec4 h = side > 0.0 ? uHose[0] : uHose[1];
-  S.color = vec3(0.028, 0.028, 0.033);
+  S.color = uArm.rgb;
+  if (uSleeve.a > 0.5) {
+    // Knitted: stripes, and rows of stitches round the arm.
+    float s_ = u * 17.0 - 0.25;
+    S.color = mix(S.color, uSleeve.rgb, coverSoft((abs(fract(s_) - 0.5) - 0.25) * 0.09, 0.002));
+    vec2 q = vec2(atan(vRest.y, vRest.x) * 3.2, u * 88.0);
+    float px = fwidth(q.y);
+    float st = sin((q.y + abs(fract(q.x) - 0.5) * 1.6) * 6.28318);
+    float near = smoothstep(0.7, 0.2, px);
+    S.height += 0.0025 * st * near;
+    S.color *= 1.0 + 0.16 * st * near;
+    S.gloss = 0.03;
+    S.soft = 0.7;
+    return;
+  }
   S.gloss = 0.5;
   S.coat = 0.35;
   S.soft = 0.2;
