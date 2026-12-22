@@ -7,6 +7,7 @@ import type { DynamicBody } from '../../contracts/life';
 import type { Actor, CarryId } from '../../contracts/story';
 import type { Vec3 } from '../../contracts/world';
 import { addScaled, copy, cross, len, normalize, projectOnPlane, scale, v3 } from '../../sim/vec';
+import { GROUND_RADIUS } from '../../world/chart';
 import { chartLength, pointAlong } from '../../world/content/route';
 import { around, beside, type AroundOptions } from '../camera';
 import type { Flow } from '../flow';
@@ -97,6 +98,14 @@ export function roadside(p: Places, near: Vec3): { street: Stretch; along: numbe
 /** The unit vector straight up at a point. */
 export function upAt(p: Vec3, out: Vec3 = v3()): Vec3 {
   return scale(out, p, 1 / len(p));
+}
+
+/**
+ * The city's hour at which it is `hour` by the sun at a place: on a planet this size it gets late a
+ * good deal sooner at the eastern end of town.
+ */
+export function hourAt(s: Spot, hour: number): number {
+  return hour - (2 * Math.atan(s.x / (2 * GROUND_RADIUS)) * 12) / Math.PI;
 }
 
 /** A point `height` metres above another. */

@@ -7,7 +7,8 @@ import { friends } from './friends';
 import { hat } from './hat';
 import { legs } from './legs';
 import { moon } from './moon';
+import { nana } from './nana';
 import { pizza } from './pizza';
 import { ticket } from './ticket';
 
-export const MISSIONS: readonly Mission[] = [arms, pizza, hat, legs, ticket, cow, disguise, friends, moon];
+export const MISSIONS: readonly Mission[] = [arms, pizza, hat, legs, ticket, cow, disguise, friends, moon, nana];

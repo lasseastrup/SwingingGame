@@ -39,7 +39,9 @@ export type PieceKind =
   /** An ice cream, face down. */
   | 'iceCream'
   /** A parasol, a table and a bus to float past with. */
-  | 'wreckage';
+  | 'wreckage'
+  /** A pair of sunglasses, for somebody a million kilometres across. */
+  | 'sunglasses';
 
 export interface Piece {
   /** Its foot there, facing `ahead`; upright unless `up` says otherwise. */

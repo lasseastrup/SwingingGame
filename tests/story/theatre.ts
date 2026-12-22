@@ -154,6 +154,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     progress: progress.story,
     music() {},
     burst() {},
+    stat: () => 0,
     horn() {},
     wear() {},
     photograph: async () => null,

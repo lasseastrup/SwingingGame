@@ -58,6 +58,8 @@ export interface StoryHost {
   readonly ui: StoryUI;
   readonly voice: VoicePlayer;
   readonly progress: StoryProgress;
+  /** What has been counted so far (`meta/career.ts`): "fives", "prop.bin". */
+  stat(what: string): number;
   /** Tell everybody: sound, effects, the interface, the play layer, and the story itself. */
   emit(e: GameEvent): void;
   music(scene: AudioScene): void;

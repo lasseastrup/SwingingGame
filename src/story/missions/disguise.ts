@@ -57,21 +57,13 @@ export const disguise: Mission = {
 
 /** An ordinary car: no arms, nothing to see. */
 function putOn(k: Stage): void {
-  const o = k.play.acts.out;
-  o.disguise = true;
-  o.arms = 0;
-  k.play.hands.enabled = false;
-  k.play.tricks = false;
-  k.host.sim.setArms(false, false);
+  k.play.acts.out.disguise = true;
+  k.armless(false);
 }
 
 function takeOff(k: Stage): void {
-  const o = k.play.acts.out;
-  o.disguise = false;
-  o.arms = 1;
-  k.play.hands.enabled = true;
-  k.play.tricks = true;
-  k.host.sim.setArms(true, true);
+  k.play.acts.out.disguise = false;
+  k.armed();
 }
 
 function* theBox(k: Stage, norm: Actor, pip: Actor): Flow {

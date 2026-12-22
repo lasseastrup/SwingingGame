@@ -11,7 +11,7 @@ export type CosmeticSlot = 'paint' | 'gloves' | 'hat' | 'eyes' | 'wheels' | 'tra
 export type PaintId =
   | 'classic' | 'beige' | 'cherry' | 'mint' | 'midnight' | 'bubblegum' | 'taxi' | 'zebra' | 'cow' | 'leopard' | 'racing'
   | 'flames' | 'melon' | 'chrome' | 'gold' | 'galaxy' | 'cardboard' | 'moonrock';
-export type GlovesId = 'white' | 'mittens' | 'boxing' | 'dish' | 'oven' | 'surgeon' | 'foam' | 'lobster' | 'socks' | 'paws' | 'gold' | 'moon';
+export type GlovesId = 'white' | 'mittens' | 'boxing' | 'dish' | 'oven' | 'surgeon' | 'foam' | 'lobster' | 'socks' | 'paws' | 'gold' | 'moon' | 'wool';
 export type HatId =
   | 'none' | 'mayor' | 'cone' | 'cat' | 'pizza' | 'crown' | 'propeller' | 'chef' | 'cowboy' | 'beret' | 'viking' | 'party' | 'nest'
   | 'siren' | 'halo' | 'umbrella' | 'plant' | 'wig' | 'tinfoil' | 'cow';

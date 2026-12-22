@@ -414,6 +414,7 @@ export class GameApp {
       emit: this.emit,
       music: (scene) => audio?.setScene(scene),
       burst: (kind, at, direction, scale) => effects?.burst?.(kind, at, direction, scale),
+      stat: (what) => this.career.stat(what),
       horn: () => audio?.horn?.(),
       wear: (outfit) => {
         this.outfit = outfit;
