@@ -1,0 +1,185 @@
+/**
+ * The clouds: a shell of small cumulus about 230 m up, marched at a fraction of the screen's
+ * resolution. Flat undersides, heaped tops, silver edges against the sun, gold and rose from below
+ * when it is low, and soft enough to fly through.
+ *
+ * What is where comes from one lookup in the noise volume by direction from the planet's centre
+ * (`shaders/light.ts` makes the same one for the shadows they trail over the city: `cloudShade`), and
+ * two finer ones that eat into the edges.
+ *
+ * The picture holds the clouds' own light (rgb, haze included) and what they let through (a). From
+ * below, the sky dome puts it in the sky, behind the towers. From among the clouds or above them the
+ * composite lays it over the scene, and the march stops at whatever stands in it.
+ */
+import * as THREE from 'three';
+import { LIGHT_GLSL, type LightUniforms } from '../shaders/light';
+import { RAYS_GLSL, type RayUniforms } from '../post/rays';
+import { TILE_GLSL, passMaterial } from '../post/pass';
+
+/** The layer over the city's ground, metres: its underside, and how thick it is. */
+export const CLOUD_BASE = 232;
+export const CLOUD_DEPTH = 92;
+/**
+ * The same from space, where a layer a third of the planet's radius up would look like a wreath: it
+ * hugs the planet, the towers stand out of it, and it rises out of the way as the camera comes down.
+ */
+export const CLOUD_BASE_FAR = 78;
+export const CLOUD_DEPTH_FAR = 74;
+
+const FRAG = /* glsl */ `
+${LIGHT_GLSL}
+${RAYS_GLSL}
+${TILE_GLSL}
+varying vec2 vUv;
+varying vec3 vRay;
+// x, y: the shell's inner and outer radius (world units), z: extinction (per world unit), w: steps.
+uniform vec4 uShell;
+uniform sampler2D uDepth;
+uniform float uUseDepth;
+uniform float uAirOver;
+
+// The lumps the last look at the clouds came upon: light pools between them.
+float lumpAt = 0.5;
+
+// How much cloud there is at q (relative to the planet's centre): 0…1. Coarse skips the frayed edges.
+float cloudAt(vec3 q, float r, bool coarse) {
+  float h = (r - uShell.x) / (uShell.y - uShell.x);
+  if (h <= 0.0 || h >= 1.0) return 0.0;
+  // The same field their shadows are made from (cloudShade): the higher it is, the taller the cloud.
+  float where = min(cloudField(q / r), 1.0);
+  // Flat below, heaped above.
+  float d = where - pow(h, 1.6) * 0.95;
+  if (d <= 0.0) return 0.0;
+  d *= smoothstep(0.0, 0.14, h);
+  vec3 at = q * 5.2 + uCloudDrift * 2.6;
+  float lumps = textureLod(uNoise, at, 0.0).g;
+  if (!coarse) lumpAt = lumps;
+  d -= (1.0 - lumps) * (0.4 - 0.16 * d) * (1.0 - 0.7 * uOvercast);
+  if (coarse || d <= 0.0) return smoothstep(0.0, 0.5, d);
+  float wisps = textureLod(uNoise, at * 2.6 + uTime * 0.002, 0.0).b;
+  d -= (1.0 - wisps) * 0.16 * (1.0 - d) * (0.4 + 0.6 * h);
+  return smoothstep(0.0, 0.5, d);
+}
+
+void main() {
+  vec3 dir = normalize(vRay);
+  vec3 q = uEye - uPlanetCenter;
+  float r0 = length(q);
+  float b = dot(q, dir);
+  float outer = b * b - r0 * r0 + uShell.y * uShell.y;
+  gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+  if (outer <= 0.0) return;
+  outer = sqrt(outer);
+  float inner = b * b - r0 * r0 + uShell.x * uShell.x;
+  float ground = b * b - r0 * r0 + uAirGround * uAirGround * 0.98;
+  float t0, t1 = -b + outer;
+  // From above, a ray can dip out of the layer's underside and come up through it again far off: the
+  // way in between is jumped over.
+  float dip = 1e6, jump = 0.0;
+  if (r0 < uShell.x) {
+    // Under the layer: in at its underside, out at its top.
+    t0 = -b + sqrt(inner);
+  } else {
+    t0 = max(-b - outer, 0.0);
+    if (inner > 0.0 && -b - sqrt(inner) > 0.0) {
+      dip = -b - sqrt(inner);
+      jump = 2.0 * sqrt(inner);
+    }
+  }
+  if (ground > 0.0 && -b - sqrt(ground) > 0.0) t1 = min(t1, -b - sqrt(ground));
+  if (uUseDepth > 0.5) {
+    float d = texture(uDepth, vUv).r;
+    if (d < 1.0) t1 = min(t1, viewDepth(d) * length(vRay));
+  }
+  if (t1 <= t0) return;
+  if (t1 > dip) t1 = max(t1 - jump, dip);
+  // Along the layer the way is long: far clouds are small, let the steps grow.
+  float span = min(t1 - t0, 1.3);
+  int steps = int(uShell.w);
+  float dt = span / float(steps);
+  // The starts of neighbouring rays are spread over a step; reading the picture back (softly) evens them out.
+  float jitter = tileNoise(gl_FragCoord.xy);
+
+  // The key light and the sky as the clouds there have them (once: they change slowly along a ray).
+  vec3 mid = q + dir * (t0 + 0.35 * span);
+  float rm = length(mid);
+  vec3 um = mid / rm;
+  float mu = dot(um, uSunDir);
+  float s = airSunSine(mu, airHorizon(rm));
+  vec3 key;
+  if (uKeyMoon > 0.5) key = uMoonlight * (1.0 - smoothstep(-0.16, -0.02, s));
+  else key = uSunColor * airTransmittance(s + 0.015);
+  key *= 1.0 - 0.85 * uOvercast;
+  vec3 above = skyShade(um, um, mu, s), below = skyShade(-um, um, mu, s);
+  float toKey = dot(dir, uKeyDir);
+  // Forward: silver linings, twice as bright as the cloud right by the sun. Backward: a soft glow.
+  float phase = 0.72 + 0.28 * toKey * toKey + 0.036 / pow(1.4225 - 1.3 * toKey, 1.5);
+
+  // Overcast, the ceiling is broad folds instead of lumps.
+  float fold = mix(1.0, 0.62 + 0.76 * texture(uNoise, mid * 0.8 + uCloudDrift).a, uOvercast);
+  above *= fold;
+  below *= fold;
+  float light = 1.0;
+  vec3 sum = vec3(0.0);
+  float where = 0.0, weight = 0.0;
+  float reach = (uShell.y - uShell.x) * 0.17;
+  for (int i = 0; i < steps; i++) {
+    float t = t0 + (float(i) + jitter) * dt;
+    if (t > dip) t += jump;
+    vec3 p = q + dir * t;
+    float r = length(p);
+    float d = cloudAt(p, r, false);
+    if (d <= 0.004) continue;
+    float lump = lumpAt;
+    // Toward the light: how much cloud is in the way.
+    float shade = 0.0;
+    for (int k = 0; k < 3; k++) {
+      float far = reach * (0.6 + 1.5 * float(k));
+      vec3 l = p + uKeyDir * far;
+      shade += cloudAt(l, length(l), true) * (k == 0 ? 0.9 : 1.5);
+    }
+    shade *= reach * uShell.z;
+    // Light gets deep into a cloud by many small turns: a second, gentler fall-off stands in for it.
+    float lit = exp(-shade) * 0.7 + 0.3 * exp(-shade * 0.16);
+    float h = (r - uShell.x) / (uShell.y - uShell.x);
+    vec3 c = key * (phase * lit * (0.4 + 0.18 * h)) + mix(below, above, 0.25 + 0.75 * h) * ((0.62 + 0.36 * h) * mix(0.72 + 0.56 * lump, 1.4, 0.8 * uOvercast));
+    float pass = exp(-d * uShell.z * dt);
+    sum += c * light * (1.0 - pass);
+    where += t * light * (1.0 - pass);
+    weight += light * (1.0 - pass);
+    light *= pass;
+    if (light < 0.02) { light = 0.0; break; }
+  }
+  // Distance thins them into the sky's own colour.
+  if (weight > 0.0) {
+    float far = where / weight / uMetre;
+    float veil = (1.0 - exp(-max(far - 120.0, 0.0) * 0.00105)) * uAirOver;
+    vec3 up = q / r0;
+    float horizon = airHorizon(r0);
+    float mu0 = dot(up, uSunDir);
+    float s0 = airSunSine(mu0, horizon);
+    float e = skyHeight(dir, up, horizon);
+    vec3 air = skyAt(dir, up, e, mu0, s0) + sunGlow(dir, e, s0) * 0.6;
+    sum = mix(sum, air * weight, veil);
+  }
+  gl_FragColor = vec4(sum, light);
+}
+`;
+
+export interface CloudUniforms {
+  uShell: THREE.IUniform<THREE.Vector4>;
+  uDepth: THREE.IUniform<THREE.Texture | null>;
+  uUseDepth: THREE.IUniform<number>;
+  uAirOver: THREE.IUniform<number>;
+}
+
+export function cloudMaterial(light: LightUniforms, rays: RayUniforms, airOver: THREE.IUniform<number>, defines: Record<string, number>): { material: THREE.ShaderMaterial; uniforms: CloudUniforms } {
+  const uniforms: CloudUniforms = {
+    uShell: { value: new THREE.Vector4(1.35, 1.48, 60, 16) },
+    uDepth: { value: null },
+    uUseDepth: { value: 0 },
+    uAirOver: airOver,
+  };
+  const material = passMaterial('Clouds', FRAG, { ...light, ...rays, ...uniforms }, defines);
+  return { material, uniforms };
+}

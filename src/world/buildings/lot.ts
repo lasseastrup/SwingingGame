@@ -21,7 +21,8 @@ import {
   type StoreyBuilding,
   type XZ,
 } from '../../vendor/storey/storey.js';
-import { needleRecipe, recipeFor, waterTowerRecipe, type BuiltDistrict, type Recipe } from './districts';
+import { lookFor, needleRecipe, recipeFor, waterTowerRecipe, type BuiltDistrict, type Recipe } from './districts';
+import { DEFAULT_LOOK, type FacadeLook } from './facade';
 import { area2, areaCentroid, asQuad, bilerp, dropShortEdges, offsetPolygon, rotate } from './polygon';
 
 /** A lot's outline in its building's own metres, and the chart point that frame sits on. */
@@ -88,6 +89,8 @@ export interface LotPlan {
   frame: LotFrame;
   building: StoreyBuilding | null;
   landmark: LandmarkSpec | null;
+  /** What its walls, windows and roof are made of (facade.ts). */
+  look: FacadeLook;
 }
 
 export interface BuildingForLotOptions {
@@ -123,6 +126,7 @@ export function planLot(lot: Lot, opts: BuildingForLotOptions = {}): LotPlan {
         counterJib: 9 + rng.next() * 2,
         heading: rng.next() * Math.PI * 2,
       },
+      look: DEFAULT_LOOK,
     };
   }
 
@@ -141,7 +145,7 @@ export function planLot(lot: Lot, opts: BuildingForLotOptions = {}): LotPlan {
     const c = centroidOf(fp);
     landmark = { kind: 'waterTower', x: c.x, z: c.z, base: roofTop(building, building.floors.length), legs: 4.2, radius: 2.6, tank: 4.8, cone: 1.6 };
   }
-  return { lot, frame, building, landmark };
+  return { lot, frame, building, landmark, look: lookFor(district, recipe, new Rng(mixSeed(lot.seed, 0x100c))) };
 }
 
 function roofTop(b: StoreyBuilding, n: number): number {

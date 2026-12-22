@@ -28,7 +28,7 @@ export function roadTransfers(roads: { chunks: RoadChunkData[] }): Transferable[
   for (const c of roads.chunks) {
     for (const m of [c.surface, c.paint]) {
       if (!m) continue;
-      for (const a of [m.positions, m.normals, m.colors, m.index]) if (a.buffer instanceof ArrayBuffer) out.add(a.buffer);
+      for (const a of [m.positions, m.normals, m.colors, m.at, m.ground, m.index]) if (a.buffer instanceof ArrayBuffer) out.add(a.buffer);
     }
   }
   return [...out];

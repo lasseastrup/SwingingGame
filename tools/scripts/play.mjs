@@ -331,13 +331,7 @@ function breakdown(h) {
     const np = measure();
     view.setPropsVisible(true);
     out.countrysideProps = { calls: all[0] - np[0], triangles: all[1] - np[1] };
-    if (view.cloudPivot) {
-      view.cloudPivot.visible = false;
-      const nc = measure();
-      view.cloudPivot.visible = true;
-      out.clouds = { calls: all[0] - nc[0], triangles: all[1] - nc[1] };
-    }
-    // The scene pass and post alone: the near cascade off for one render.
+    // The scene pass and post alone: the shadow squares round the hero off for one render.
     world.planet.setShadowFocus(null);
     r.info.reset();
     world.planet.render(r, app.camera, 1 / 60);

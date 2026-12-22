@@ -290,6 +290,24 @@ export interface Tuning {
   boostSpeed: number;
   boostAccel: number;
 
+  // --- Tricks and moving things (VISION §5, §6) -------------------------------------------------
+  /** Turns per second while the button is held, and how many times faster the last turn finishes once let go. */
+  trickSpeed: number;
+  trickFinish: number;
+  /** Landing with the car turned at most this far off its wheels (deg) is a landing; past it, a wipe-out. */
+  trickTolerance: number;
+  /** Landing one, two, three or more whole turns gives this much boost (s). */
+  trickBoost: readonly [number, number, number];
+  /** Flow for a whole turn. */
+  flowTrick: number;
+  /** How long a wipe-out takes (s). */
+  bailTime: number;
+  /** Bumping into something that moves throws the hero back at this share of the speed into it. */
+  bumpRestitution: number;
+  /** Pulled along by a vehicle: the length the arm settles at, shortest and longest (m). */
+  towMin: number;
+  towMax: number;
+
   // --- Aim assist (§5) ------------------------------------------------------------------------
   /** Half-angle of the aim cone round the ideal line (deg). */
   aimCone: number;
@@ -465,6 +483,16 @@ const STANDARD: Tuning = {
   boostSpeed: 29,
   boostAccel: 40,
 
+  trickSpeed: 1.55,
+  trickFinish: 1.6,
+  trickTolerance: 75,
+  trickBoost: [0.4, 0.8, 1.3],
+  flowTrick: 9,
+  bailTime: 1.1,
+  bumpRestitution: 0.45,
+  towMin: 4.5,
+  towMax: 9,
+
   aimCone: 38,
   aimRange: 70,
   aimSideFast: 40,
@@ -518,6 +546,7 @@ const RELAXED: Tuning = {
   headOnWall: 'runUp',
   aimHysteresis: 0.15,
   aimCornerBonus: 0.3,
+  trickTolerance: 115,
   flowDecayGround: 5,
   flowStillReset: 0,
 };
@@ -540,6 +569,7 @@ const PRO: Tuning = {
   airSteer: 2,
   aimHysteresis: 0.06,
   aimCornerBonus: 0.1,
+  trickTolerance: 50,
   streetSteer: 25,
   streetSnap: 30,
 };
