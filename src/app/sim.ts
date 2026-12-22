@@ -174,6 +174,10 @@ export class SimAdapter implements SimRuntime {
     this.sim.player.setArms(left, right);
   }
 
+  setTricks(on: boolean): void {
+    this.sim.player.tricksOn = on;
+  }
+
   setSpeedLimit(metresPerSecond: number): void {
     this.sim.player.speedLimit = metresPerSecond;
   }

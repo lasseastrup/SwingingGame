@@ -428,6 +428,8 @@ export class Player {
   readonly arms = { left: true, right: true };
   /** The fastest the stick may drive the car (m/s), below its own top speed: the Normal Vehicle Test. */
   speedLimit = Infinity;
+  /** Whether SLAP in free air is a trick; off, it is a slap there too (something to throw, a hand to meet). */
+  tricksOn = true;
   /** What the hero met that moves, since `clearTouches`. */
   readonly touches: BodyTouch[] = Array.from({ length: MAX_TOUCHES }, () => ({ id: -1, how: 'bump' as const, point: v3(), impulse: v3() }));
   touchCount = 0;
@@ -662,7 +664,7 @@ export class Player {
     if (this.slapHeld) return;
     this.slapHeld = true;
     this.standing = false;
-    if (this.inFreeAir()) this.tricks.press(this.trickWanted());
+    if (this.tricksOn && this.inFreeAir()) this.tricks.press(this.trickWanted());
     else this.slaps++;
   }
 

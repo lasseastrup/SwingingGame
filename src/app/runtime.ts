@@ -137,6 +137,8 @@ export interface SimRuntime {
   // What the play layer and the story do to the hero (VISION §4, §5).
   /** Which arms there are to throw: one may be carrying something, or be gone. */
   setArms(left: boolean, right: boolean): void;
+  /** Whether SLAP in free air is a trick; off, it is a slap everywhere (with a tower of pizza to throw). */
+  setTricks(on: boolean): void;
   /** The fastest the stick may drive (m/s); Infinity: the car's own top speed. */
   setSpeedLimit(metresPerSecond: number): void;
   /** A push from outside (m/s, added): a hydrant's jet, a mattress. */
