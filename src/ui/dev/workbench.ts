@@ -266,6 +266,28 @@ export class Workbench {
       case 'clear':
         this.ui.story.clear();
         return true;
+      case 'finished':
+        this.ui.menu.setFinished(o.on !== 0);
+        return true;
+      case 'continue':
+        this.ui.menu.setContinue(o.on !== 0, o.next === undefined ? 'CAR WITH HAT?' : String(o.next) || undefined);
+        return true;
+      case 'loading':
+        this.ui.loader.show(str(o.label, 'Raising the city'), o.tip as string | undefined);
+        this.ui.loader.progress(num(o.f, 0.62), str(o.label, 'Raising the city'));
+        return true;
+      case 'loaded':
+        this.ui.loader.hide();
+        return true;
+      case 'toast':
+        if (o.update) this.ui.offerUpdate(() => undefined);
+        else this.ui.toast(str(o.text, 'Forgotten. Pleased to meet you.'), 0);
+        return true;
+      case 'press':
+        // A button by its action, or a key by its name: for screens only a player can open.
+        if (o.key) window.dispatchEvent(new KeyboardEvent('keydown', { key: String(o.key), bubbles: true, cancelable: true }));
+        else this.ui.root.querySelector<HTMLElement>(`.is-open [data-action="${String(o.action)}"]${o.nth ? `:nth-child(${String(o.nth)})` : ''}`)?.click();
+        return true;
       case 'shout':
         this.ui.story.shout(str(o.text, 'PERFECT'), (o.tone as 'good' | undefined) ?? 'good');
         return true;

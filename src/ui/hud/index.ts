@@ -229,6 +229,11 @@ export class Hud {
     if (o || !this.fromMode) this.objective.set(o);
   }
 
+  /** What the story wants done, for the pause screen. */
+  get goalText(): string | null {
+    return this.told?.text ?? null;
+  }
+
   setPrompt(p: PromptView | null): void {
     this.prompt.set(p);
     this.controls.hint(p?.button ?? null);

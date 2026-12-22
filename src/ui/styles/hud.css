@@ -298,3 +298,24 @@
 /* ------------------------------------------------------------------ Calm */
 .is-reduced :is(.hw__bob, .hc__shake, .hc__badge, .hc__burst svg, .is-hint .hb__base, .is-hint .hs__base, .hb__glow, .hq__finger, .hq__button, .hq__ring) { animation: none !important; }
 .is-reduced :is(.hf, .hc, .ho) { transition-duration: .01s; }
+
+/* ------------------------------------------------------------------ The two-hands tutorial (tutorialView.ts) */
+.tt { position: absolute; inset: 0; z-index: 27; visibility: hidden; }
+.tt.is-active { visibility: visible; }
+.tt__card { position: absolute; left: 50%; bottom: calc(max(var(--sa-b), .8rem) + 2.4rem); display: flex; align-items: center; gap: 1.2rem; width: max-content; max-width: 34rem; padding: 1rem 1.7rem 1rem 1.2rem; opacity: 0; transform: translate(-50%, 2rem) scale(.8) rotate(-3deg); transition: opacity .12s linear, transform .16s ease-in; }
+.tt__card.is-shown { opacity: 1; transform: translate(-50%, 0); transition: opacity .12s linear, transform .36s var(--spring); }
+.tt[data-side='left'] .tt__card { left: 38%; }
+.tt[data-side='right'] .tt__card { left: 60%; }
+.tt__icon { flex: none; display: grid; place-items: center; width: 5.2rem; height: 5.2rem; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 .26rem var(--ink); }
+.tt__icon svg { width: 3.2rem; height: 3.2rem; }
+.tt__text { font: 900 1.8rem/1.15 var(--font); }
+.tt__hint { margin-top: .2rem; font: 700 1.25rem/1.25 var(--font); color: var(--ink-2); }
+.tt__dots { display: flex; gap: .5rem; margin-top: .7rem; }
+.tt__dot { width: .8rem; height: .8rem; border-radius: 50%; background: #dcc695; }
+.tt__dot.is-done { background: var(--teal); }
+.tt__dot.is-now { background: var(--coral); transform: scale(1.3); }
+.tt__skip { position: absolute; left: 50%; top: calc(var(--sa-t) + .8rem); translate: -50% 0; -webkit-text-stroke: .4rem var(--ink); paint-order: stroke fill; }
+.tt__praise { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font: 900 4.4rem/1 var(--font); color: var(--gold); -webkit-text-stroke: .9rem var(--ink); paint-order: stroke fill; opacity: 0; transform: scale(.4) rotate(-8deg); }
+.tt__praise.is-shown { opacity: 1; transform: rotate(-3deg); transition: transform .32s var(--spring), opacity .1s linear; }
+.tt__praise.is-big { font-size: 6.4rem; }
+.is-reduced .tt__card, .is-reduced .tt__praise { transition: opacity .12s linear; }

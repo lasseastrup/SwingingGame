@@ -1,11 +1,14 @@
 /**
- * Pause (DESIGN §12.6): resume, restart (challenges), settings, quit to menu. In Free Swing it also
- * shows the run's tallies (DESIGN §11): style points, top speed, longest chain and laps, beside the
- * buttons, where they can be read at leisure without crowding the play view.
+ * Pause: what you were doing, a big way back, and everything else as stickers. In a free drive the card
+ * holds the run's tallies instead of an objective. There is also a button that beeps.
  */
+import { again, albumBook, art, camera, dial, door, horn, mapSheet } from '../art/menuArt';
+import { BEEPS, FINE } from '../copy/fine';
 import { blocking, button, h, text } from '../dom';
 import { formatCount, kmh } from '../format';
-import { icon, type IconName } from '../icons';
+import { icon } from '../icons';
+import { play } from '../motion';
+import { heading, tile } from './parts';
 
 /** Free Swing's tallies as the pause screen shows them (ModeStatus.stats). Top speed in m/s. */
 export interface PauseStats {
@@ -16,83 +19,87 @@ export interface PauseStats {
 }
 
 export interface PauseOptions {
-  /** Offer Restart (in a challenge). */
+  /** Offer Restart (in a course). */
   restart?: boolean;
-  /** A line under the title, e.g. the challenge's name or the spark count. */
+  /** A line under the title, e.g. the course's name or the spark count. */
   subtitle?: string;
   /** Free Swing's tallies; none hides the panel. */
   stats?: Readonly<PauseStats> | null;
+  /** What the story wants done at the moment. */
+  objective?: string | null;
 }
 
 export class PauseScreen {
   readonly el: HTMLElement;
-  private readonly restart: HTMLButtonElement;
-  private readonly sub: HTMLElement;
-  private readonly panel: HTMLElement;
+  private readonly restart: HTMLElement;
+  /** Where Restart is not offered. */
+  private readonly album = tile('album', 'Album', art(albumBook()), 'var(--paper)', { i: 6 });
+  private readonly sub = h('p', { class: 'pz__sub' });
+  private readonly card: HTMLElement;
+  private readonly goal = h('p', { class: 'pz__goal' });
+  private readonly stats: HTMLElement;
   private readonly values: Record<keyof PauseStats, Text>;
+  private readonly beep: HTMLElement;
+  private beeps = 0;
 
   constructor() {
-    this.restart = button('restart', 'Restart', { icon: icon('restart') });
-    this.sub = h('p', { class: 'ps-pause__sub' });
     this.values = { style: text('0'), topSpeed: text('0'), longestChain: text('0'), laps: text('0') };
-    const row = (name: IconName, label: string, value: Text, unit: Text | string | null) =>
-      h(
-        'div',
-        { class: 'ps-stat' },
-        h('span', { class: 'ps-stat__icon' }, icon(name)),
-        h('span', { class: 'ps-stat__label' }, label),
-        h('span', { class: 'ps-stat__value ps-num' }, h('b', null, value), unit !== null ? h('small', null, unit) : null),
-      );
-    this.panel = h(
-      'div',
-      { class: 'ps-pause__stats', role: 'group', 'aria-label': 'This run' },
-      h('p', { class: 'ps-pause__kicker' }, 'This run'),
-      row('sparkle', 'Style', this.values.style, null),
-      row('gauge', 'Top speed', this.values.topSpeed, 'km/h'),
-      row('chain', 'Longest chain', this.values.longestChain, null),
-      row('lap', 'Circuits', this.values.laps, null),
-    );
+    const row = (label: string, value: Text, unit?: string) => h('div', null, h('dt', null, label), h('dd', null, value, unit ? h('small', null, ` ${unit}`) : null));
+    this.stats = h('dl', { class: 'pz__stats' }, row('Style', this.values.style), row('Top speed', this.values.topSpeed, 'km/h'), row('Longest chain', this.values.longestChain), row('Laps', this.values.laps));
+    this.card = h('div', { class: 'pz__card paper pop', style: '--i:2' }, this.sub, this.goal, this.stats);
+    this.restart = tile('restart', 'Restart', art(again()), 'var(--paper)', { i: 6 });
+    this.beep = tile('beep', BEEPS[0], art(horn()), 'var(--coral)', { i: 7 });
     this.el = blocking(
       h(
         'section',
-        { class: 'ps-screen ps-dim', 'data-screen': 'pause', role: 'dialog', 'aria-label': 'Paused' },
+        { class: 'ps-screen pz', 'data-screen': 'pause', role: 'dialog', 'aria-label': 'Paused' },
         h(
           'div',
-          { class: 'ps-safe ps-center' },
-          h(
-            'div',
-            { class: 'ps-pause ps-enter' },
-            h('h2', { class: 'ps-pause__title' }, 'Paused'),
-            this.sub,
-            h(
-              'div',
-              { class: 'ps-pause__body' },
-              this.panel,
-              h(
-                'div',
-                { class: 'ps-pause__box' },
-                button('resume', 'Resume', { icon: icon('play'), variant: 'primary xl wide' }),
-                this.restart,
-                button('settings', 'Settings', { icon: icon('sliders') }),
-                button('quit', 'Quit to menu', { icon: icon('home'), variant: 'quiet' }),
-              ),
-            ),
-          ),
+          { class: 'pz__left' },
+          h('div', { class: 'pz__title pop' }, heading('CAR WITH', 'teal', 4.6), heading('PAUSE?', 'orange', 8.8)),
+          this.card,
+          h('div', { class: 'pop', style: '--i:4' }, button('resume', 'Resume', { icon: icon('play'), variant: 'coral big', className: 'pz__resume', extra: { 'data-default': true } })),
         ),
+        h(
+          'div',
+          { class: 'pz__tiles' },
+          tile('map', 'Map', art(mapSheet()), 'var(--teal)', { i: 3 }),
+          tile('photo', 'Photo', art(camera()), 'var(--pink)', { i: 4 }),
+          tile('settings', 'Settings', art(dial()), 'var(--gold)', { i: 5 }),
+          this.beep,
+          this.restart,
+          this.album,
+          tile('quit', 'Menu', art(door()), 'var(--sky)', { i: 8 }),
+        ),
+        h('p', { class: 'pg__fine' }, `*${FINE.pause}`),
       ),
     );
   }
 
   configure(o: PauseOptions): void {
     this.restart.style.display = o.restart ? '' : 'none';
-    this.sub.textContent = o.subtitle ?? '';
-    this.sub.style.display = o.subtitle ? '' : 'none';
-    const s = o.stats;
-    this.el.classList.toggle('has-stats', !!s);
-    if (!s) return;
-    this.values.style.data = formatCount(s.style);
-    this.values.topSpeed.data = String(kmh(s.topSpeed));
-    this.values.longestChain.data = formatCount(s.longestChain);
-    this.values.laps.data = formatCount(s.laps);
+    this.album.style.display = o.restart ? 'none' : '';
+    this.sub.textContent = o.subtitle ?? (o.objective ? 'You were in the middle of' : 'So far');
+    this.goal.textContent = o.objective ?? '';
+    this.goal.style.display = o.objective ? '' : 'none';
+    const s = o.objective ? null : o.stats;
+    this.stats.style.display = s ? '' : 'none';
+    this.card.style.display = s || o.objective || o.subtitle ? '' : 'none';
+    if (s) {
+      this.values.style.data = formatCount(s.style);
+      this.values.topSpeed.data = String(kmh(s.topSpeed));
+      this.values.longestChain.data = formatCount(s.longestChain);
+      this.values.laps.data = formatCount(s.laps);
+    }
+    this.beeps = 0;
+    this.beep.querySelector('.tl__label')!.textContent = BEEPS[0];
+  }
+
+  /** It beeps. It has something to say about being asked to. */
+  honk(calm: boolean): void {
+    this.beep.querySelector('.tl__label')!.textContent = BEEPS[++this.beeps % BEEPS.length];
+    if (calm) return;
+    const at = (r: number, sx: number, sy: number, offset: number): Keyframe => ({ transform: `rotate(${r}deg) scale(${sx},${sy})`, offset });
+    play(this.beep.querySelector('.tl__art')!, [at(0, 1, 1, 0), at(-9, 0.82, 1.16, 0.16), at(8, 1.3, 0.9, 0.36), at(-4, 1.12, 1, 0.6), at(0, 1, 1, 1)], 380, 'ease-out');
   }
 }
