@@ -9,6 +9,8 @@ import { newRayHit } from '../../src/contracts/world';
 import { GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../src/world/chart';
 import { StaticWorldQuery, sphereGround } from '../../src/world/physics/staticWorld';
 import { T_EXT, area2, buildLOD1, fpAt, isPitched, styleAt, type XZ } from '../../src/vendor/storey/storey.js';
+import { DISTRICT_PALETTES } from '../../src/world/buildings/districts';
+import { ROOFINGS, WALLS, packHex } from '../../src/world/buildings/facade';
 import { buildingForLot, lotFrame, planLot } from '../../src/world/buildings/lot';
 import { buildCityData, unpackAnchors, type CityData } from '../../src/world/buildings/massing';
 import { hiddenByHorizon } from '../../src/world/buildings/lod';
@@ -64,7 +66,7 @@ describe('buildingForLot', () => {
     }
   });
 
-  it('keeps the building inside its lot: footprints after the wall offset, and every part of its shell', () => {
+  it('keeps the building inside its lot: footprints after the wall offset, and every part of Storey’s own shell of it', () => {
     const lots = [...layout.lots.filter((_, i) => i % 7 === 0), ...oddLots()];
     for (const lot of lots) {
       const { building: b, frame } = planLot(lot);
@@ -309,33 +311,69 @@ describe('LOD', () => {
     expect(hidden(400, 90, 95)).toBe(false); // a tower whose top shows over it
   });
 
-  it('streams shells nearest first and hides the massing of buildings that show one', () => {
-    // Old-town blocks along the stand-in's northern avenue.
+  it('draws the cells the camera sees, and a cell’s dressing only close by', () => {
     const lots = layout.lots.filter((l) => l.district === 'oldtown' && Math.abs(l.outline[0][0] + 200) < 120);
-    const city = generateCityBuildingsSync({ lots }, { lod: { shellPx: 5, inlineBudgetMs: 1000 } });
+    const city = generateCityBuildingsSync({ lots });
+    const near = new THREE.Mesh(new THREE.SphereGeometry(5));
+    near.position.set(...city.records[0].sphere.slice(0, 3) as [number, number, number]);
+    near.geometry.computeBoundingSphere();
+    city.group.add(near);
+    city.lod.addNear(near);
     const camera = new THREE.PerspectiveCamera(60, 844 / 390, 0.5, 5000);
     const r0 = city.records[0];
     const M = new THREE.Matrix4().fromArray(r0.matrix);
-    const eye = new THREE.Vector3((r0.bounds.x0 + r0.bounds.x1) / 2, 2, r0.bounds.z0 - 12).applyMatrix4(M);
-    const look = new THREE.Vector3((r0.bounds.x0 + r0.bounds.x1) / 2, 10, (r0.bounds.z0 + r0.bounds.z1) / 2).applyMatrix4(M);
     camera.up.setFromMatrixColumn(M, 1);
-    camera.position.copy(eye);
-    camera.lookAt(look);
-    let frames = 0;
-    do city.lod.update(camera, 780);
-    while (!city.lod.settled() && ++frames < 200);
-    expect(city.lod.settled()).toBe(true);
-    expect(city.lod.lodOf(0).shown).toBe(1);
-    expect(city.textures.shown(0)).toBe(1);
-    // Buildings far down the avenue keep their massing.
-    const far = city.records.reduce((a, b) => (a.sphere[0] - eye.x) ** 2 + (a.sphere[1] - eye.y) ** 2 + (a.sphere[2] - eye.z) ** 2 > (b.sphere[0] - eye.x) ** 2 + (b.sphere[1] - eye.y) ** 2 + (b.sphere[2] - eye.z) ** 2 ? a : b);
-    expect(city.lod.lodOf(far.index).shown).toBe(2);
-    // Move away: everything falls back to massing, shells stay cached.
-    camera.position.copy(eye).addScaledVector(new THREE.Vector3().setFromMatrixColumn(M, 1), 2000);
-    city.lod.update(camera, 780);
-    expect(city.lod.stats.shown[2]).toBe(city.records.length);
-    expect(city.lod.stats.resident[1]).toBeGreaterThan(0);
+    camera.position.set((r0.bounds.x0 + r0.bounds.x1) / 2, 2, r0.bounds.z0 - 12).applyMatrix4(M);
+    camera.lookAt(new THREE.Vector3((r0.bounds.x0 + r0.bounds.x1) / 2, 10, (r0.bounds.z0 + r0.bounds.z1) / 2).applyMatrix4(M));
+    city.lod.update(camera);
+    expect(city.cells[r0.cell].visible).toBe(true);
+    expect(near.visible).toBe(true);
+    // From two kilometres up everything is in view and the dressing is not worth a draw.
+    camera.position.addScaledVector(new THREE.Vector3().setFromMatrixColumn(M, 1), 2000);
+    camera.lookAt(...(r0.sphere.slice(0, 3) as [number, number, number]));
+    city.lod.update(camera);
+    expect(city.lod.stats.cellsDrawn).toBe(city.cells.length);
+    expect(near.visible).toBe(false);
+    // Looking away, nothing is drawn.
+    camera.lookAt(camera.position.clone().multiplyScalar(2));
+    city.lod.update(camera);
+    expect(city.lod.stats.cellsDrawn).toBe(0);
     city.dispose();
+  });
+});
+
+describe('facade looks', () => {
+  it('gives every parameter row a wall it is made of, and packs colours exactly', () => {
+    const { data } = buildCityData({ lots: layout.lots.slice(0, 80) });
+    const seen = new Set<number>();
+    for (let slot = data.slotBase; slot < data.slotEnd; slot++) {
+      const row = data.params.subarray(slot * 32, slot * 32 + 32);
+      expect(row[24]).toBeLessThan(WALLS.length);
+      seen.add(row[24]);
+      expect(Number.isInteger(row[25])).toBe(true);
+      expect(row[28]).toBeGreaterThanOrEqual(0);
+      expect(row[30]).toBeLessThan(ROOFINGS.length);
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(5);
+    const f = new Float32Array([packHex('#fffffe')]);
+    expect(f[0]).toBe(0xfffffe);
+  });
+
+  it('names a district by its colours: no wall is the hero’s orange-yellow, and no two districts share a palette', () => {
+    const walls = new Map<string, Set<string>>();
+    for (const [d, presets] of Object.entries(DISTRICT_PALETTES)) {
+      const set = new Set<string>();
+      for (const p of Object.values(presets)) for (const hex of p!.wall) {
+        set.add(hex);
+        const c = new THREE.Color(hex);
+        const hsl = c.getHSL({ h: 0, s: 0, l: 0 }, THREE.SRGBColorSpace);
+        const heroHue = hsl.h > 28 / 360 && hsl.h < 50 / 360 && hsl.s > 0.8 && hsl.l < 0.7;
+        expect(heroHue, `${d} ${hex}`).toBe(false);
+      }
+      walls.set(d, set);
+    }
+    const all = [...walls.entries()];
+    for (const [a, A] of all) for (const [b, B] of all) if (a < b) expect([...A].filter((x) => B.has(x)).length).toBeLessThan(2);
   });
 });
 
@@ -388,9 +426,9 @@ describe('several workers', () => {
       const m = new Map<number, string[]>();
       for (const c of d.cells) {
         for (let v = 0; v < c.tag.length; v++) {
-          const b = c.tag[v] % 65536;
+          const b = c.tag[v];
           const p = [0, 1, 2].map((k) => (c.pos[v * 3 + k] + c.origin[k]).toFixed(2)).join(',');
-          const row = Array.from(d.params.subarray(c.slot[v] * 32, c.slot[v] * 32 + 24), (x) => x.toFixed(4)).join(',');
+          const row = Array.from(d.params.subarray(c.slot[v] * 32, c.slot[v] * 32 + 32), (x) => x.toFixed(4)).join(',');
           (m.get(b) ?? m.set(b, []).get(b)!).push(`${p}|${row}`);
         }
       }

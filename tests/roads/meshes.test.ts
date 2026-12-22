@@ -182,9 +182,10 @@ describe('the bent road chunks', () => {
     };
     const inward: [number, number, number][] = [];
     for (const c of roads.chunks) {
-      // Paving: the grid's cell diagonals reach 2.5·√2 chart metres, up to 3% longer on the ground
-      // near the centre (the chart's scale); kerbs stand 15 cm proud of the road.
-      inward.push(...check(c.surface!, 2.5 * Math.SQRT2 * STRETCH + 0.01, GROUND_RADIUS - 0.05, GROUND_RADIUS + 0.3));
+      // Paving: the grid's cell diagonals reach 2.5·√2 chart metres (4·√2 in the yards, whose sag of 6 mm
+      // meets nothing), up to 3% longer on the ground near the centre (the chart's scale); kerbs stand
+      // 15 cm proud of the road.
+      inward.push(...check(c.surface!, 4 * Math.SQRT2 * STRETCH + 0.01, GROUND_RADIUS - 0.05, GROUND_RADIUS + 0.3));
       // Paint floats 12 mm proud and is cut at 5 m.
       if (c.paint) check(c.paint, 5 * STRETCH + 0.05, GROUND_RADIUS + 0.005, GROUND_RADIUS + 0.02);
     }
@@ -206,10 +207,12 @@ describe('the bent road chunks', () => {
     const sum = (r: typeof roads) => {
       let s = 0;
       for (const c of r.chunks) {
-        for (const m of [c.surface!, c.paint!]) {
+        for (const m of [c.surface, c.paint]) {
+          if (!m) continue;
           for (let i = 0; i < m.positions.length; i += 7) s += m.positions[i] * ((i % 13) + 1);
           for (let i = 0; i < m.index.length; i += 5) s += m.index[i];
           for (let i = 0; i < m.colors.length; i += 3) s += m.colors[i];
+          for (let i = 0; i < m.ground.length; i++) s += m.ground[i];
         }
       }
       return s;
