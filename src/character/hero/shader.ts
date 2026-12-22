@@ -1,0 +1,235 @@
+/**
+ * The hero's one material: a lit material (render/litMaterial.ts, so the planet's sun, sky and
+ * shadow maps light it like the city) whose surface is drawn by hero/glsl.ts and finished here with
+ * reflections: a base layer (metal, rubber, enamel) and a clear coat over it, both mirroring an
+ * analytic world: the sky, a warm horizon, a blurred skyline that slides by as the car drives, the
+ * ground under it, and the sun. No environment map is rendered or sampled.
+ *
+ * Every hero mesh shares the material and the program. The uniforms (`HeroUniforms`) are what the
+ * wardrobe, the face and the pose write.
+ */
+import * as THREE from 'three';
+import { createLitMaterial, planetLighting } from '../../render/litMaterial';
+import { heroDecals } from './decals';
+import { HERO_SURFACE, HERO_VERTEX, HERO_VERTEX_DECL } from './glsl';
+
+/** Everything the hero's shader is told; one set per car. */
+export class HeroUniforms {
+  /** Base coat, second and third colour of the pattern, roof (linear). */
+  readonly uPaint = { value: [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()] };
+  /** Bumpers, mirror cherries, seats, hub caps' enamel. */
+  readonly uTrim = { value: new THREE.Color() };
+  readonly uIris = { value: new THREE.Color(0x0fa3b8) };
+  /** Which pattern the paint has (glsl.ts, paintAt). */
+  readonly uPattern = { value: 0 };
+  /** Metal of the base coat, clear coat, flakes, metal of the trim. */
+  readonly uFinish = { value: new THREE.Vector4(0, 1, 0, 0) };
+  /** Where the eyes look (−1 … 1: car's left, up), the pupils' size, how far they turn in. */
+  readonly uGaze = { value: new THREE.Vector4(0, 0, 1, 0.06) };
+  /** Lids of each eye: upper (0 open … 1 shut), lower, tilt (+ worried, − cross), bow of the shut line. */
+  readonly uLidL = { value: new THREE.Vector4(0, 0, 0, 0) };
+  readonly uLidR = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** What is drawn in the eyes (0 pupils, 1 hearts, 2 spirals, 3 stars), spare, headlight glow, spare. */
+  readonly uEyeArt = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** Smile (−1 … 1), how far open (0 … 1), half-width (m), skew. */
+  readonly uMouth = { value: new THREE.Vector4(0.55, 0, 0.27, 0) };
+  /** Teeth, tongue, roundness (an O), spare. */
+  readonly uMouth2 = { value: new THREE.Vector4(1, 1, 0, 0) };
+  /** Tail lamps: brightness, shape (0 lamp, 1 heart, 2 spiral, 3 star), tilt, upper lid. */
+  readonly uTail = { value: new THREE.Vector4(0.6, 0, 0, 0) };
+  /** Side windows down (left, right), the dog's nod, the tail lamps' smile. */
+  readonly uCabin = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** Each arm: how much of its ribbing shows (1 at rest … 0 stretched), spare. */
+  readonly uHose = { value: [new THREE.Vector4(1, 0, 0, 0), new THREE.Vector4(1, 0, 0, 0)] };
+  /** Gloves: weave (0 cotton, 1 knit, 2 none), gloss, coat, metal. */
+  readonly uGlove = { value: new THREE.Vector4(0, 0.2, 0, 0) };
+  /** The arms' colour (linear) and the gloves' own light; a knitted sleeve's second colour, and whether it is one. */
+  readonly uArm = { value: new THREE.Vector4(0.018, 0.017, 0.023, 0) };
+  readonly uSleeve = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** The hero's own clock (s), white walls on the tyres, rain on the paint, night (0 … 1). */
+  readonly uMisc = { value: new THREE.Vector4(0, 1, 0, 0) };
+  /** Where the gloves are (car frame), for keeping distant ones big enough to see. */
+  readonly uHandAt = { value: [new THREE.Vector3(), new THREE.Vector3()] };
+  /** The angle of one pixel (rad); set by the view before drawing. */
+  readonly uPixelAngle = { value: 0.0015 };
+  readonly uDecals = { value: heroDecals().texture };
+}
+
+/**
+ * The world the car mirrors, and how the light the world gave (`sunE`, `skyE`: what a white card
+ * facing the same way would show) turns into paint. Shared by the planet's lighting and the stand-in.
+ */
+const WORLD = /* glsl */ `
+struct World { vec3 up; vec3 toSun; vec3 sun; vec3 sky; float s; float night; vec3 at; vec3 ex; vec3 ez; } W;
+
+vec3 heroEnv(vec3 d, float rough) {
+  float e = dot(d, W.up);
+  float day = max(W.s, 0.0);
+  float low = 1.0 - smoothstep(0.08, 0.5, W.s);
+  float toSun = max(dot(d, W.toSun), 0.0);
+  // Sky: deep overhead, bright and hazy at the horizon, glowing round the sun.
+  float h = clamp(e, 0.0, 1.0);
+  vec3 zenith = W.sky * vec3(0.6, 0.88, 1.32);
+  vec3 haze = W.sky * vec3(1.65, 1.62, 1.55) + W.sun * 0.1;
+  vec3 c = mix(haze, zenith, smoothstep(0.0, 0.62, sqrt(h)));
+  c += W.sun * (0.16 * toSun * toSun * toSun + 0.3 * pow(toSun, 14.0));
+  c += vec3(0.035, 0.05, 0.1) * W.night;
+  // The city: a ring of blocks, sunlit on the side away from the sun, sliding past as the car moves.
+  vec2 a = vec2(dot(d, W.ex), dot(d, W.ez));
+  float flat_ = length(a);
+  vec2 dirH = a / max(flat_, 1e-4);
+  float col = atan(dirH.y, dirH.x) * 4.4563 + dot(W.at, W.ex) * 0.045 + dot(W.at, W.ez) * 0.031;
+  float id = floor(col);
+  float u = col - id;
+  float ha = hash1(vec2(mod(id, 28.0), 3.0));
+  float hb = hash1(vec2(mod(id + 1.0, 28.0), 3.0));
+  float tone = mix(ha, hb, smoothstep(0.55 - 0.4 * rough, 1.0, u));
+  // (Low and soft: a clean dark line between sky and street says paint; a sharp skyline says stains.)
+  float roofline = 0.09 + 0.13 * tone * tone;
+  vec2 sunH = vec2(dot(W.toSun, W.ex), dot(W.toSun, W.ez));
+  float lit = max(-dot(dirH, sunH), 0.0);
+  vec3 wall = mix(vec3(0.42, 0.33, 0.27), vec3(0.5, 0.48, 0.46), fract(tone * 7.3)) * (W.sun * lit * 0.75 + W.sky * 0.75);
+  // Lit windows at night, run together into warm smears.
+  wall += W.night * vec3(1.0, 0.62, 0.26) * (0.1 + 0.55 * step(0.55, fract(tone * 13.7)) * smoothstep(0.35, 0.1, abs(fract(e * 24.0) - 0.5)) * smoothstep(0.42, 0.2, abs(fract(col * 5.0) - 0.5)));
+  c = mix(wall, c, smoothstep(roofline - 0.05 - 0.2 * rough, roofline + 0.05 + 0.2 * rough, e));
+  // The ground, dark where the car's own shadow lies.
+  vec3 road = vec3(0.17, 0.165, 0.165) * (W.sun * day + W.sky) + W.night * vec3(0.03, 0.026, 0.03);
+  road *= 0.3 + 0.7 * smoothstep(-0.98, -0.3, e);
+  c = mix(road, c, smoothstep(-0.05 - 0.25 * rough, 0.04 + 0.25 * rough, e));
+  return c;
+}
+
+// The sun's mark on a surface this rough (a normalised lobe, so a sharp one is bright and small).
+vec3 heroSun(vec3 r, float rough) {
+  float p = mix(1500.0, 7.0, sqrt(rough));
+  return W.sun * min(pow(max(dot(r, W.toSun), 0.0), p) * (p + 2.0) * 0.5, 60.0);
+}
+
+// n: the surface's normal in view space; sunE, skyE: the light a white card there would show.
+vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
+  vec3 N = normalize((vec4(n, 0.0) * viewMatrix).xyz);
+  vec3 V = normalize((vec4(normalize(vViewPosition), 0.0) * viewMatrix).xyz);
+  float nov = clamp(dot(N, V), 0.0, 1.0);
+  vec3 R = reflect(-V, N);
+  float graze = pow(1.0 - nov, 5.0);
+  float ndl = max(dot(N, W.toSun), 0.0);
+  const vec3 third = vec3(0.3333);
+  float shown = ndl > 0.02 ? clamp(dot(sunE, third) / max(dot(W.sun, third) * ndl, 1e-4), 0.0, 1.0) : 0.0;
+  float ao = S.ao;
+  // A crevice mirrors other bodywork, not sky.
+  float open = clamp(ao * 1.25 - 0.12, 0.0, 1.0);
+  vec3 light = sunE + skyE * ao;
+
+  // Cloth and rubber: light wraps round the edge and glows through a little.
+  float wrap = smoothstep(-0.55, 0.75, dot(N, W.toSun));
+  light += S.soft * (W.sun * 0.1 * wrap * wrap + skyE * 0.22) * ao;
+  vec3 c = S.color * (1.0 - S.metal) * light;
+  c += S.soft * S.color * pow(1.0 - nov, 2.5) * (skyE * 0.7 + W.sun * 0.12 * wrap) * ao;
+
+  // Base layer.
+  float rough = 1.0 - S.gloss;
+  vec3 f0 = mix(vec3(0.035), S.color, S.metal);
+  vec3 f1 = f0 + (max(vec3(S.gloss * S.gloss), f0) - f0) * graze;
+  float body = mix(S.gloss, 1.0, S.metal);
+  c += (heroEnv(R, rough) * open + heroSun(R, rough) * shown) * f1 * body;
+
+  // Flakes in the paint: tiny mirrors, each its own way, too small to see from afar.
+  if (S.flake > 0.0) {
+    float px = fwidth(vRest.x) + fwidth(vRest.y) + fwidth(vRest.z);
+    float seen = smoothstep(0.006, 0.0015, px);
+    vec3 fl = hash3(floor(vRest * 420.0)) - 0.5;
+    vec3 rf = reflect(-V, normalize(N + fl * 0.55));
+    float s = pow(max(dot(rf, W.toSun), 0.0), 90.0) * 22.0 * shown + pow(max(dot(rf, W.up), 0.0), 12.0) * 0.5;
+    c += S.flake * seen * s * (W.sun * 0.35 + W.sky * 0.4) * mix(vec3(1.0), S.color * 1.6, 0.6);
+    // From afar they are a glow round the highlight.
+    c += S.flake * S.color * heroSun(R, 0.42) * shown * 0.35;
+  }
+
+  // Behind glass: what the cabin holds, by the light that gets in, and the daylight beyond it.
+  if (gGlass > 0.0) {
+    vec3 inLight = skyE * 0.5 + W.sun * (0.12 * max(W.s, 0.0)) + W.night * vec3(0.03, 0.024, 0.02);
+    vec3 beyond = heroEnv(-V, 0.25) * 0.5;
+    c = mix(c, mix(S.inner * inLight, beyond, gThrough) * mix(1.0, 0.8, gPane), gGlass);
+    // The slanting shine every drawn window has, sliding over the pane as it turns.
+    float g = (abs(vRestN.x) > 0.6 ? -vRest.z * sign(vRestN.x) : vRest.x * sign(vRestN.z)) * 0.8 + vRest.y - dot(V, W.ex) * 0.55 - dot(V, W.ez) * 0.55;
+    float shine = smoothstep(0.0, 0.03, abs(fract(g * 0.9) - 0.5) - 0.36) + 0.7 * smoothstep(0.0, 0.03, 0.03 - abs(abs(fract(g * 0.9) - 0.5) - 0.3));
+    c += shine * gGlass * gPane * (W.sky * 0.2 + W.sun * 0.012);
+  }
+
+  // Clear coat.
+  float fc = (mix(0.075, 0.065, gGlass) + 0.9 * graze) * S.coat;
+  c = c * (1.0 - fc) + (heroEnv(R, 0.02) * open + heroSun(R, 0.03) * shown) * fc;
+  return c + S.glow;
+}
+`;
+
+/** What the lighting in use knows, put into `W`. */
+const PLANET_WORLD = /* glsl */ `
+  W.up = normalize(vLitWorldPos - uPlanetCenter);
+  W.toSun = uSunDir;
+  W.s = dot(W.up, uSunDir);
+  W.sun = uSunColor * mix(uSunsetTint, vec3(1.0), smoothstep(0.0, 0.4, W.s)) * smoothstep(-0.07, 0.12, W.s) * 0.86;
+  W.sky = uSkyLight * smoothstep(-0.18, 0.3, W.s);
+  W.night = 1.0 - smoothstep(-0.2, 0.08, W.s);
+  W.at = (vLitWorldPos - uPlanetCenter) / max(length(modelScale), 1e-9);
+`;
+const STANDIN_WORLD = /* glsl */ `
+  W.up = vec3(0.0, 1.0, 0.0);
+  W.toSun = vec3(0.0, 1.0, 0.0);
+  W.sun = vec3(0.0);
+  #if NUM_DIR_LIGHTS > 0
+    W.toSun = normalize((vec4(directionalLights[0].direction, 0.0) * viewMatrix).xyz);
+    W.sun = directionalLights[0].color * RECIPROCAL_PI;
+  #endif
+  W.sky = ambientLightColor * RECIPROCAL_PI;
+  W.s = W.toSun.y;
+  W.night = uMisc.w;
+  W.at = vec3(0.0);
+`;
+
+type Shader = THREE.WebGLProgramParametersWithUniforms;
+
+/** Swap a chunk in, saying so if a three.js update has moved it. */
+export function swap(src: string, chunk: string, by: string): string {
+  if (!src.includes(chunk)) throw new Error(`hero shader: ${chunk} is not in the stock shader`);
+  return src.replace(chunk, by);
+}
+
+/** The parts of the patch every variant of the hero's material shares: vertex, surface, normal. */
+export function patchHero(shader: Shader, light: string, compose: string): void {
+  shader.vertexShader = swap(swap(shader.vertexShader, '#include <common>', `#include <common>\n${HERO_VERTEX_DECL}`), '#include <project_vertex>', `${HERO_VERTEX}\n#include <project_vertex>`);
+  let fs = swap(shader.fragmentShader, '#include <common>', `#include <common>\n${HERO_SURFACE}`);
+  fs = swap(fs, '#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>\n${light}`);
+  fs = swap(
+    fs,
+    '#include <normal_fragment_maps>',
+    /* glsl */ `
+  surface();
+  normal = normalize(vToView * bumped(normalize(vRestN), S.height, S.tilt));
+  // The lights are measured on a white card; the paint comes after.
+  diffuseColor.rgb = vec3(1.0);`,
+  );
+  fs = swap(fs, '#include <opaque_fragment>', `${compose}\n#include <opaque_fragment>`);
+  shader.fragmentShader = fs;
+}
+
+/** A material for hero meshes, reading `uniforms`. Its programs are shared by every such material. */
+export function createHeroMaterial(uniforms: HeroUniforms, name = 'hero'): THREE.Material {
+  const material = createLitMaterial({ name });
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    const planet = planetLighting() !== null;
+    const compose = /* glsl */ `
+  {
+    ${planet ? PLANET_WORLD.replace('length(modelScale)', 'vScale') : STANDIN_WORLD}
+    vec3 ref = abs(W.up.y) < 0.98 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    W.ex = normalize(cross(ref, W.up));
+    W.ez = cross(W.up, W.ex);
+    outgoingLight = heroLight(normal, reflectedLight.directDiffuse, reflectedLight.indirectDiffuse);
+  }`;
+    patchHero(shader, WORLD, compose);
+    shader.vertexShader = shader.vertexShader.replace('varying vec3 vRest;', 'varying float vScale;\nvarying vec3 vRest;').replace('vRest = position;', 'vScale = scale;\n  vRest = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('varying vec3 vRest;', 'varying float vScale;\nvarying vec3 vRest;');
+  };
+  return material;
+}
