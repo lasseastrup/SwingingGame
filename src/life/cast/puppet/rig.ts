@@ -227,9 +227,12 @@ function hand(p: Float32Array, h: number, b: Build, side: number, o: number): vo
     nodes[o + r + 1] *= k;
     nodes[o + r + 2] = (x * s + z * c) * k;
   }
-  nodes[o + 3] = side * p[h];
-  nodes[o + 7] = p[h + 1];
-  nodes[o + 11] = p[h + 2];
+  // Gestures are written for a grown-up's head; a raised hand has to clear a bigger one.
+  const y = p[h + 1];
+  const up = Math.min(1, Math.max(0, (y - 0.98) / 0.28));
+  nodes[o + 3] = side * (p[h] + up * 0.3 * (b.headW - 1) * Math.min(1, Math.max(0, p[h] / 0.2)));
+  nodes[o + 7] = y + up * 0.55 * (b.headH - 1);
+  nodes[o + 11] = p[h + 2] + (y > 0.95 && p[h] < 0.2 && p[h + 2] > 0.2 ? 0.27 * (b.headD - 1) : 0);
   under(nodes, o, nodes, CHEST);
 }
 

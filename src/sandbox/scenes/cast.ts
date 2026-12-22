@@ -17,7 +17,9 @@ import { CASCADE_LAYER, PlanetWorld, type CameraPose } from '../../world/planet/
 import { createPuppetMaterials, lookTexture, pixelSize, poseTexture } from '../../life/cast/puppet/material';
 import { personGeometry } from '../../life/cast/puppet/person';
 import { wardrobe } from '../../life/cast/puppet/wardrobe';
-import { P, POSE_SIZE, newStand, restPose, writePuppet, type Stand } from '../../life/cast/puppet/rig';
+import { POSE_SIZE, newStand, restPose, writePuppet, type Stand } from '../../life/cast/puppet/rig';
+import { GESTURES, blink, newCue, relax, stride, walk, type Cue, type GestureName } from '../../life/cast/puppet/acting';
+import { carryPose, heldBy, placeHeld } from '../../life/cast/puppet/held';
 import { writeLook } from '../../life/cast/puppet/look';
 import { makePerson, type Person } from '../../life/crowd/people';
 
@@ -71,34 +73,61 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
 
   const people: Person[] = [];
   const poses = new Float32Array(POSE_SIZE * N);
+  const vels = new Float32Array(POSE_SIZE * N);
+  const target = new Float32Array(POSE_SIZE);
   const stands: Stand[] = [];
-  const recast = (first: number) => {
+  const cues: Cue[] = [];
+  const acts: GestureName[] = [];
+  /** Walking speed for everybody (m/s), and the phase of it. */
+  let speed = Number(params.get('walk') ?? 0);
+  const phase = new Float32Array(N);
+  const spacing = Number(params.get('gap') ?? 0.92);
+  const recast = (first: number, same = params.has('same')) => {
     for (let i = 0; i < N; i++) {
-      const who = makePerson(first + i);
+      const who = makePerson(same ? first : first + i);
       people[i] = who;
       writeLook(look.data, i, who.look);
       restPose(poses, i * POSE_SIZE, who.look.build);
       const s = newStand();
-      s.x = (i - (N - 1) / 2) * -0.92;
+      s.x = (i - (N - 1) / 2) * -spacing;
       stands[i] = s;
-      if (i % 3 === 1) {
-        const o = i * POSE_SIZE;
-        poses[o + P.rx] = 0.44;
-        poses[o + P.ry] = 1.36;
-        poses[o + P.rz] = 0.12;
-        poses[o + P.rPitch] = 0.1;
-        poses[o + P.rRoll] = 0.12;
-        poses[o + P.rTwist] = 0;
-        poses[o + P.rSpread] = 1;
-        poses[o + P.rCurl] = poses[o + P.rIndex] = poses[o + P.rThumb] = 0;
-        poses[o + P.rSize] = 1.5;
-        poses[o + P.open] = 0.8;
-        poses[o + P.curve] = 1;
-      }
+      cues[i] = { ...newCue(), seed: (who.seed * 0.618) % 1, clock: who.seed * 1.7, right: heldBy(who.carries) !== 'right' };
+      acts[i] = acts[i] ?? 'idle';
+      // The same person all along the line: an animation strip.
+      if (same) phase[i] = i / N;
     }
     look.texture.needsUpdate = true;
   };
   recast(Number(params.get('seed') ?? 1));
+  /** Give everybody something to do: a list of gestures, cycled along the line. */
+  const act = (names: GestureName[]) => {
+    for (let i = 0; i < N; i++) {
+      acts[i] = names[i % names.length];
+      cues[i].t = 0;
+    }
+  };
+  const animate = (dt: number) => {
+    for (let i = 0; i < N; i++) {
+      const who = people[i];
+      const b = who.look.build;
+      const c = cues[i];
+      c.t += dt;
+      c.clock += dt;
+      restPose(target, 0, b);
+      const v = (speed * (who.pace / 1.3)) / b.scale;
+      if (speed > 0) {
+        phase[i] += (v / stride(v)) * dt;
+        walk(target, 0, phase[i], v, 1, b, { bounce: who.bounce, sway: who.sway, stoop: who.stoop });
+      }
+      carryPose(who.carries, target, 0, c);
+      if (speed === 0 || acts[i] !== 'idle') GESTURES[acts[i]](target, 0, c);
+      blink(target, 0, c.clock, c.seed);
+      relax(poses, vels, target, i * POSE_SIZE, 0, dt);
+      writePuppet(pose.data, i, poses, i * POSE_SIZE, b, stands[i]);
+      placeHeld(who.carries, pose.data, i, poses, i * POSE_SIZE, c);
+    }
+    pose.texture.needsUpdate = true;
+  };
 
   const view: CameraPose = { position: at.clone(), target: at.clone(), up, fov: 34 };
   const place = (px: number, py: number, pz: number, tx: number, ty: number, tz: number, fov = 34) => {
@@ -111,11 +140,11 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
   world.setShadowFocus(at);
 
   let dt = 1 / 60;
+  let frozen = false;
   ctx.onFrame((d) => {
     dt = d;
     world.update(d);
-    for (let i = 0; i < N; i++) writePuppet(pose.data, i, poses, i * POSE_SIZE, people[i].look.build, stands[i]);
-    pose.texture.needsUpdate = true;
+    if (!frozen) animate(d);
     mats.uniforms.uPixel.value = pixelSize(view.fov, ctx.renderer.domElement.height, world.metresPerUnit);
   });
   ctx.setRender((renderer, _scene, camera) => {
@@ -124,6 +153,15 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
   });
   ctx.hook('eye', place);
   ctx.hook('recast', recast);
+  ctx.hook('act', act);
+  ctx.hook('walk', (v: number) => void (speed = v));
+  ctx.hook('turn', (yaw: number) => stands.forEach((s) => Object.assign(s, { lx: Math.cos(yaw), lz: -Math.sin(yaw), fx: Math.sin(yaw), fz: Math.cos(yaw) })));
+  ctx.hook('seeds', (list: number[]) => list.forEach((x, i) => cues[i] && (cues[i].seed = x)));
+  // Run the acting for a while at a fixed step, then hold it for the picture.
+  ctx.hook('run', (seconds: number, step = 1 / 60) => {
+    frozen = true;
+    for (let t = 0; t < seconds; t += step) animate(step);
+  });
   ctx.hook('tod', (name: TimeOfDay) => world.setTimeOfDay(name, CITY_LONGITUDE));
   ctx.ready({ buildMs: Math.round(buildMs), triangles: geometry.index!.count / 3 });
 }
