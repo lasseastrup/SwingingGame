@@ -43,13 +43,29 @@ export interface LodCell {
   origin: readonly number[];
 }
 
+/** A dressing mesh as the culling sees it: its bounding sphere in the root's frame. */
+interface Item {
+  mesh: THREE.Mesh;
+  x: number;
+  y: number;
+  z: number;
+  r: number;
+  tris: number;
+}
+
+function itemOf(mesh: THREE.Mesh): Item {
+  const s = mesh.geometry.boundingSphere!, p = mesh.position;
+  return { mesh, x: s.center.x + p.x, y: s.center.y + p.y, z: s.center.z + p.z, r: s.radius, tris: (mesh.geometry.index?.count ?? 0) / 3 };
+}
+
 export class BuildingLod {
   readonly stats: BuildingLodStats = { cellsDrawn: 0, cellsHorizon: 0, cellsFrustum: 0, near: 0, triangles: 0, updateMs: 0 };
   readonly opts: Required<BuildingLodOptions>;
 
   private readonly spheres: Float64Array;
   private readonly tris: Int32Array;
-  private readonly near: { mesh: THREE.Mesh; x: number; y: number; z: number; r: number; tris: number }[] = [];
+  private readonly near: Item[] = [];
+  private readonly far: Item[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly m4 = new THREE.Matrix4();
   private readonly m4b = new THREE.Matrix4();
@@ -72,16 +88,13 @@ export class BuildingLod {
 
   /** A mesh drawn only close by. Its bounding sphere is taken from its geometry, in the root's frame. */
   addNear(mesh: THREE.Mesh): void {
-    const s = mesh.geometry.boundingSphere!;
     mesh.visible = false;
-    this.near.push({
-      mesh,
-      x: s.center.x + mesh.position.x,
-      y: s.center.y + mesh.position.y,
-      z: s.center.z + mesh.position.z,
-      r: s.radius,
-      tris: (mesh.geometry.index?.count ?? 0) / 3,
-    });
+    this.near.push(itemOf(mesh));
+  }
+
+  /** A mesh drawn at any distance, as long as it is above the horizon. */
+  addFar(mesh: THREE.Mesh): void {
+    this.far.push(itemOf(mesh));
   }
 
   /**
@@ -139,6 +152,10 @@ export class BuildingLod {
         st.near++;
         st.triangles += n.tris;
       }
+    }
+    for (const n of this.far) {
+      n.mesh.visible = !hiddenByHorizon(ex, ey, ez, n.x, n.y, n.z, n.r, R);
+      if (n.mesh.visible) st.triangles += n.tris;
     }
     st.updateMs = performance.now() - t0;
   }
