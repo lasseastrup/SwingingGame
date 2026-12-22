@@ -13,8 +13,11 @@ import type { Vec3 } from './world';
 // ---------------------------------------------------------------------------------------------
 // The cast and their lines
 
-/** People (and others) with a body in the world. */
-export type CastId = 'pip' | 'nana' | 'mayor' | 'norm' | 'perigee' | 'legs' | 'olive' | 'bo' | 'cat' | 'cow' | 'moon';
+/**
+ * People (and others) with a body in the world. `person` is anybody from the crowd, `seed` says who:
+ * for a customer on a balcony, or a chain of people holding on to each other.
+ */
+export type CastId = 'pip' | 'nana' | 'mayor' | 'norm' | 'perigee' | 'legs' | 'olive' | 'bo' | 'cat' | 'cow' | 'moon' | 'person';
 
 /** Everybody who speaks. `crowd1…` are people of Handover, each with a voice of their own. */
 export type SpeakerId =
@@ -67,7 +70,9 @@ export interface VoicePlayer {
 
 export type ActorGesture =
   | 'idle' | 'talk' | 'wave' | 'highFive' | 'cheer' | 'clap' | 'point' | 'shrug' | 'facepalm' | 'panic' | 'jump' | 'think'
-  | 'bow' | 'dance' | 'handsOnHips' | 'write' | 'phone' | 'holdSign' | 'sit' | 'float' | 'lookUp' | 'faint' | 'hug' | 'knit';
+  | 'bow' | 'dance' | 'handsOnHips' | 'write' | 'phone' | 'holdSign' | 'sit' | 'float' | 'lookUp' | 'faint' | 'hug' | 'knit'
+  /** Hanging from both hands above the head, legs trailing (`person`). */
+  | 'hang';
 
 /** One of the cast with a body: placed by the story, drawn and animated by the cast module. */
 export interface Actor {
