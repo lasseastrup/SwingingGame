@@ -102,6 +102,8 @@ export interface Actor {
   head(out: Vec3): Vec3;
   /** Feet position now. */
   position(out: Vec3): Vec3;
+  /** The Moon only: one of its arms, from not there (0) to full size (1). It gets them one at a time. */
+  limb?(side: Hand, grown: number): void;
   visible: boolean;
 }
 

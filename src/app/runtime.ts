@@ -89,6 +89,13 @@ export interface WorldRuntime {
   resize(width: number, height: number, pixelRatio: number): void;
   /** −1 at night … 1 at midday, where `p` is. */
   daylightAt(p: Vec3): number;
+  /** Which way the sun is (unit, planet-local). */
+  sunward?(out: Vec3): Vec3;
+  /**
+   * Play goes on round another centre (planet-local metres), or at home again (null): `dynamicGroup`
+   * is drawn there, and every position given to this interface is reckoned from it until then.
+   */
+  visit?(centre: Vec3 | null): void;
   /** What is around `p`, for the ambience. */
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'];
   applySettings(s: Settings): void;

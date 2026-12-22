@@ -21,6 +21,7 @@ import { SilentVoice } from '../../src/story/speech';
 import { Story, type StoryScript } from '../../src/story/story';
 import { Bodies, LivingWorld } from '../../src/world/bodies';
 import { DEFAULT_PLANET_SEED } from '../../src/world/planet/config';
+import { Underfoot } from '../../src/world/roundWorld';
 
 const cities = new Map<number, HeadlessCity>();
 export function cityOf(seed = DEFAULT_PLANET_SEED): HeadlessCity {
@@ -42,7 +43,8 @@ export interface Notes {
 export function theatre(o: { seed?: number; script: StoryScript; done?: string[]; opened?: boolean; studio?: StudioSet | null }) {
   const city = cityOf(o.seed);
   const bodies = new Bodies();
-  const query = new LivingWorld(city.query, bodies);
+  const underfoot = new Underfoot(city.query);
+  const query = new LivingWorld(underfoot, bodies);
   const places = new Places(city.layout, city.query);
   const start = places.stand(places.on(places.stretch([0, 0], 150, { minWidth: 6 }), 10));
   const sim = new SimAdapter(query, { position: start, heading: { x: 1, y: 0, z: 0 } }, DEFAULT_SETTINGS);
@@ -158,7 +160,8 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     controls() {},
     staging() {},
     studio: o.studio ?? null,
-    elsewhere() {},
+    elsewhere: (place) => underfoot.go(place?.query ?? null),
+    sunward: (out) => Object.assign(out, { x: 0.6, y: 0.8, z: 0 }),
     project(_p, out) {
       out.x = 400;
       out.y = 200;
@@ -213,7 +216,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     story.present();
   }
   return {
-    story, robot, notes, sim, play, host, progress, frame, places, groups, actors, hired, bodies, cast,
+    story, robot, notes, sim, play, host, progress, frame, places, groups, actors, hired, bodies, cast, underfoot,
     get subtitle() {
       return subtitle;
     },

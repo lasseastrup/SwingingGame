@@ -20,7 +20,7 @@ import { addScaled, copy, cross, dist, len, normalize, projectOnPlane, scale, su
 import { around, over, smooth, StageCamera, type AroundOptions, type At, type OverOptions, type Shot } from './camera';
 import { Flows, type Flow, type Task } from './flow';
 import { Hero } from './hero';
-import type { StoryHost } from './host';
+import type { Elsewhere, StoryHost } from './host';
 import type { Piece, PieceKind } from './pieces';
 import type { Spot } from './places';
 import { Ride } from './ride';
@@ -597,6 +597,15 @@ export class Stage {
       this.host.bodies.remove(b);
     });
     return b;
+  }
+
+  /** Take the play to another world: the caller places the car there. When the stage ends it is back on the high street. */
+  visit(place: Elsewhere): void {
+    this.host.elsewhere(place);
+    this.own(() => {
+      this.host.elsewhere(null);
+      this.hero.place(this.places.lane(this.places.stretch([0, 0], 150, { minWidth: 6 }), 24));
+    });
   }
 
   traffic(density: number): void {

@@ -31,12 +31,15 @@ export interface StudioSet {
   cue(name: string): void;
 }
 
-/** The small round world a visit to the Moon takes place on: an engine of its own, handed back afterwards. */
+/**
+ * Another world to play on for a while (the Moon: `world/roundWorld.ts`). Everything that moves is
+ * then reckoned from its centre instead of the planet's, and drawn there; the city stays where it is,
+ * small, in the sky.
+ */
 export interface Elsewhere {
   query: WorldQuery;
   /** Its centre, in planet-local metres. */
   centre: Vec3;
-  gravity: number;
 }
 
 export interface StoryHost {
@@ -70,8 +73,10 @@ export interface StoryHost {
   staging(on: boolean): void;
   /** The advert's set; null where there is none. */
   readonly studio: StudioSet | null;
-  /** Play goes on somewhere else (the Moon), or back home (null). The hero is placed there by the caller. */
+  /** Play goes on somewhere else (the Moon), or back home (null). The hero is placed there by the caller (`Stage.visit`). */
   elsewhere(place: Elsewhere | null): void;
+  /** Which way the sun is (unit, from the planet). */
+  sunward(out: Vec3): Vec3;
   /** Where a point is on the screen (CSS pixels), after the camera is placed. */
   project(p: Vec3, out: { x: number; y: number; behind: boolean }): void;
   /** The view's size (CSS pixels). */

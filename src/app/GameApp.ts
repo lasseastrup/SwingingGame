@@ -29,7 +29,7 @@ import { CityLife, newLifeFocus } from '../life';
 import { Career, fameView } from '../meta/career';
 import { Play } from '../play';
 import { STORY, Story } from '../story';
-import type { StoryHost, StudioSet } from '../story/host';
+import type { Elsewhere, StoryHost, StudioSet } from '../story/host';
 import { NO_PIECES } from '../story/pieces';
 import { Places } from '../story/places';
 import { Robot } from '../story/robot';
@@ -38,6 +38,7 @@ import type { GameQuality } from '../render/quality';
 import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
 import { Bodies, LivingWorld } from '../world/bodies';
+import { Underfoot } from '../world/roundWorld';
 import type { CityContent } from '../world/content/types';
 import { FramePacer } from './framePacer';
 import { QualityControl } from './quality';
@@ -310,7 +311,8 @@ export class GameApp {
     if (token !== this.loadToken) return;
     // The simulation plays in the static world with everything that moves in it.
     const bodies = new Bodies();
-    this.sim = this.options.createSim({ ...playable, query: new LivingWorld(playable.query, bodies) }, this.settings);
+    this.underfoot = new Underfoot(playable.query);
+    this.sim = this.options.createSim({ ...playable, query: new LivingWorld(this.underfoot, bodies) }, this.settings);
     this.playable = playable;
     this.life = new CityLife({
       seed,
@@ -387,7 +389,7 @@ export class GameApp {
     const { life, sim, ui } = this;
     if (!life || !sim) return;
     const { audio, effects } = this.views;
-    const query = new LivingWorld(playable.query, bodies);
+    const query = new LivingWorld(this.underfoot!, bodies);
     const play = new Play({ query, bodies, crowd: life.crowd, props: life.props, traffic: life.traffic, emit: this.emit }, sim);
     play.applySettings(this.settings, this.controls);
     this.playing = play;
@@ -427,9 +429,14 @@ export class GameApp {
         this.showAids();
       },
       studio: this.studio,
-      elsewhere: () => {},
+      elsewhere: (place) => this.visit(place),
+      sunward: (out) => {
+        if (world.sunward) return world.sunward(out);
+        copy3(sim.current.up, out);
+        return out;
+      },
       project: (p, out) => {
-        const v = projected.set(p.x, p.y, p.z).applyMatrix4(world.gameGroup.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
+        const v = projected.set(p.x, p.y, p.z).applyMatrix4(world.dynamicGroup.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
         out.behind = v.z > 0;
         v.applyMatrix4(this.camera.projectionMatrix);
         out.x = ((v.x + 1) / 2) * this.viewWidth;
@@ -443,6 +450,22 @@ export class GameApp {
       mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => ({ name: i.name, slot: i.slot })),
       save: () => ui.progress.save(),
     });
+  }
+
+  /** What is under the wheels: the city, or wherever the story has taken the car. */
+  private underfoot: Underfoot | null = null;
+
+  /**
+   * To another world, or home again. What moves is drawn round that world's centre from now on
+   * (`WorldRuntime.visit`); the city's own life waits where it is.
+   */
+  private visit(place: Elsewhere | null): void {
+    const { life, underfoot } = this;
+    if (!underfoot || (place === null) === !underfoot.away) return;
+    underfoot.go(place?.query ?? null);
+    this.world?.visit?.(place?.centre ?? null);
+    if (life) for (const s of [life.traffic, life.crowd, life.props, life.sky]) s.root.visible = place === null;
+    this.showAids();
   }
 
   /** What the story has the car wear, over what the player chose. */
@@ -667,8 +690,9 @@ export class GameApp {
 
   /** Markers and sparks: out of the picture while a scene is on. */
   private showAids(): void {
-    if (this.modesView) this.modesView.root.visible = !this.staged;
-    this.views.effects?.applySettings(this.staged ? { ...this.settings, anchorMarkers: false } : this.settings);
+    const away = this.underfoot?.away ?? false;
+    if (this.modesView) this.modesView.root.visible = !this.staged && !away;
+    this.views.effects?.applySettings(this.staged || away ? { ...this.settings, anchorMarkers: false } : this.settings);
   }
 
   /**
@@ -903,7 +927,9 @@ export class GameApp {
     f.fame = this.career.level / 8;
     f.lift = THREE.MathUtils.clamp((1 - s.gravityScale) / 0.7, 0, 1);
     f.time += dt;
-    life.update(dt, f);
+    // Away from home only the cast is about: nobody else came along.
+    if (this.underfoot?.away) life.cast.update(dt, f);
+    else life.update(dt, f);
   }
 
   /** The effects: after the hero (they read its hands and feet) and the camera (they face it). */
