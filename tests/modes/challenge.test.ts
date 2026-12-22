@@ -4,7 +4,7 @@
  * Summit and the flow trials end on their goals, and the result carries the medal and the best.
  */
 import { describe, expect, it } from 'vitest';
-import type { GameEvent, PlayerSnapshot, Progress } from '../../src/contracts/game';
+import { newProgress, type GameEvent, type PlayerSnapshot, type Progress } from '../../src/contracts/game';
 import { ChallengeMode } from '../../src/modes/challenge';
 import { CHALLENGES, medalFor, medalTimesFrom } from '../../src/modes/challenges';
 import { challengesFor, createChallenge, createFreeSwing } from '../../src/modes/index';
@@ -355,7 +355,7 @@ describe('making modes for a planet', () => {
     freeSpawn: placement(-150, 0),
     tutorial: { start: placement(-150, 0), turnSpot: null },
   };
-  const progress: Progress = { version: 2, bestTimes: { 'rings-avenue': 31 }, medals: {}, sparks: { '7': [1] }, unlocked: [], suit: '' };
+  const progress: Progress = { ...newProgress(), bestTimes: { 'rings-avenue': 31 }, sparks: { '7': [1] } };
 
   it('lists only the challenges the planet has courses for, in unlock order', () => {
     expect(challengesFor(content).map((c) => c.id)).toEqual(['rings-avenue']);

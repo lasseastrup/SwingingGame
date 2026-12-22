@@ -99,6 +99,20 @@ const STYLE: Readonly<Record<Exclude<AudioScene, 'pause'>, MusicStyle>> = {
   play: 'play',
   challenge: 'challenge',
   results: 'results',
+  // The story's scenes borrow the closest style until they have their own.
+  advert: 'menu',
+  title: 'play',
+  dialogue: 'menu',
+  errand: 'play',
+  chase: 'challenge',
+  sneak: 'menu',
+  boss: 'challenge',
+  float: 'menu',
+  moon: 'menu',
+  sad: 'menu',
+  finale: 'challenge',
+  credits: 'play',
+  garage: 'menu',
 };
 const OPEN = 20000;
 

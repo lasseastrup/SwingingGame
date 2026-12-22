@@ -157,6 +157,10 @@ export class SimAdapter implements SimRuntime {
     this.sim.setControls(c);
   }
 
+  setGravity(scale: number): void {
+    this.sim.player.gravityScale = scale;
+  }
+
   idle(dt: number): void {
     this.rig.update(dt, this.sim.previous, this.sim.snapshot, this.sim.alpha, NO_EVENTS);
   }

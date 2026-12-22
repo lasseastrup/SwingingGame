@@ -122,4 +122,6 @@ export interface SimRuntime {
   applySettings(s: Settings): void;
   /** Two hands, or the stick and the action button (DESIGN §2.4). */
   setControls(c: ControlScheme): void;
+  /** How strong gravity is from now on, 1 the planet's own. */
+  setGravity(scale: number): void;
 }

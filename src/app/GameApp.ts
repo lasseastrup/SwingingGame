@@ -20,9 +20,11 @@ import * as THREE from 'three';
 import type { ControlScheme, GameEvent, Hand, Settings } from '../contracts/game';
 import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
 import { InputController } from '../input';
+import { CityLife, newLifeFocus } from '../life';
 import type { GameQuality } from '../render/quality';
 import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
+import { Bodies, LivingWorld } from '../world/bodies';
 import type { CityContent } from '../world/content/types';
 import { FramePacer } from './framePacer';
 import { QualityControl } from './quality';
@@ -92,6 +94,11 @@ export class GameApp {
   world: WorldRuntime | null = null;
   sim: SimRuntime | null = null;
   private playable: PlayableWorld | null = null;
+  /** Traffic, people, loose things, the sky and the cast (VISION §6). */
+  life: CityLife | null = null;
+  private readonly lifeFocus = newLifeFocus();
+  /** Events the city raised while it moved, sent out with the simulation's. */
+  private readonly lifeEvents: GameEvent[] = [];
   /** The game modes on this planet: Free Swing (kept for the planet, with its sparks) and the running one. */
   private content: CityContent | null = null;
   private freeSwing: FreeSwingMode | null = null;
@@ -271,8 +278,19 @@ export class GameApp {
       return;
     }
     if (token !== this.loadToken) return;
-    this.sim = this.options.createSim(playable, this.settings);
+    // The simulation plays in the static world with everything that moves in it.
+    const bodies = new Bodies();
+    this.sim = this.options.createSim({ ...playable, query: new LivingWorld(playable.query, bodies) }, this.settings);
     this.playable = playable;
+    this.life = new CityLife({
+      seed,
+      layout: playable.layout,
+      query: playable.query,
+      bodies,
+      quality: this.quality.quality,
+      emit: (e) => this.lifeEvents.push(e),
+    });
+    for (const r of this.life.roots) world.dynamicGroup.add(r);
     const { character, effects } = this.views;
     if (character) world.dynamicGroup.add(character.root);
     if (effects) world.dynamicGroup.add(effects.root);
@@ -316,6 +334,8 @@ export class GameApp {
     this.hooks.playable = false;
     this.views.character?.root.removeFromParent();
     this.views.effects?.root.removeFromParent();
+    this.life?.dispose();
+    this.life = null;
     this.modesView?.root.removeFromParent();
     this.modesView?.dispose();
     this.modesView = null;
@@ -511,6 +531,7 @@ export class GameApp {
   /** The effects' markers and the modes' sparks and rings: shown in play, hidden from orbit. */
   private showPlayViews(on: boolean): void {
     if (this.views.effects) this.views.effects.root.visible = on;
+    if (this.life) for (const r of this.life.roots) r.visible = on;
     if (this.modesView) this.modesView.root.visible = on;
   }
 
@@ -531,7 +552,10 @@ export class GameApp {
     this.settings = s;
     this.updateControls();
     if (s.quality !== this.quality.level) {
-      if (this.quality.set(s.quality)) this.world?.setQuality(this.quality.quality);
+      if (this.quality.set(s.quality)) {
+        this.world?.setQuality(this.quality.quality);
+        this.life?.setQuality(this.quality.quality);
+      }
       this.applyPixelRatio();
     }
     this.world?.applySettings(s);
@@ -557,7 +581,10 @@ export class GameApp {
     if (this.pacer.raw * 1000 > this.longestFrameMs) this.longestFrameMs = this.pacer.raw * 1000;
     if (this.state === 'menu' || this.state === 'dive' || this.state === 'play') {
       const r = this.quality.frame(this.pacer.raw);
-      if (r === 'tier') this.world?.setQuality(this.quality.quality);
+      if (r === 'tier') {
+        this.world?.setQuality(this.quality.quality);
+        this.life?.setQuality(this.quality.quality);
+      }
       if (r) this.applyPixelRatio();
     }
   }
@@ -612,6 +639,7 @@ export class GameApp {
       } else {
         for (const e of input.events) if (e.kind === 'press') this.ui.hud.press(e.hand);
         if (this.controls === 'stick') this.ui.hud.setStick(this.input.stickView, input.action.down);
+        this.updateLife(sim, world, dt);
         sim.advance(input, dt, now);
         this.dispatch(sim.events);
         this.runMode(sim, dt);
@@ -675,6 +703,35 @@ export class GameApp {
     }
   }
 
+  /**
+   * The city's life, before the simulation steps: moving solids are then where this frame draws them,
+   * and the steps lead up to that. The hero they see is the last frame's.
+   */
+  private updateLife(sim: SimRuntime, world: WorldRuntime, dt: number): void {
+    const life = this.life;
+    if (!life) return;
+    const f = this.lifeFocus;
+    const s = sim.current;
+    copy3(s.position, f.position);
+    copy3(s.velocity, f.velocity);
+    copy3(s.up, f.up);
+    copy3(s.heading, f.heading);
+    f.speed = s.speed;
+    f.supported = s.supported;
+    f.swinging = s.mode === 'swinging' || s.mode === 'slingshot';
+    f.altitude = s.altitude;
+    copy3(this.pose.position, f.camera);
+    const v = this.objective.subVectors(this.pose.target, this.pose.position).normalize();
+    copy3(v, f.cameraForward);
+    f.night = THREE.MathUtils.smoothstep(-world.daylightAt(s.position), -0.1, 0.3);
+    f.time += dt;
+    life.update(dt, f);
+    if (this.lifeEvents.length > 0) {
+      this.dispatch(this.lifeEvents);
+      this.lifeEvents.length = 0;
+    }
+  }
+
   /** The effects: after the hero (they read its hands and feet) and the camera (they face it). */
   private poseEffects(sim: SimRuntime, dt: number, alpha: number): void {
     this.views.effects?.update(sim.prev, sim.current, alpha, dt, this.camera);
@@ -686,6 +743,7 @@ export class GameApp {
       audio?.onEvent(e);
       character?.onEvent(e);
       effects?.onEvent(e);
+      this.life?.onEvent(e);
       this.ui.onEvent(e);
       if (e.type === 'nearMiss') this.wallProximity = Math.max(this.wallProximity, 1 - e.distance / 2);
       if (this.eventLog.length < 4000) this.eventLog.push(e);
@@ -706,7 +764,7 @@ export class GameApp {
     this.dispatch(out);
     for (const e of out) {
       this.modesView?.onEvent(e);
-      if (e.type === 'collect' && this.content) {
+      if (e.type === 'collect' && e.kind === 'spark' && this.content) {
         if (collectSpark(this.ui.progress.get(), this.content.seed, e.id)) this.ui.progress.save();
       } else if (e.type === 'challengeEnd') {
         this.ui.results.finish(e.id, e.time);
@@ -1003,6 +1061,12 @@ function easeInOut(t: number): number {
 
 const qa = new THREE.Vector3();
 const qb = new THREE.Vector3();
+
+function copy3(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): void {
+  to.x = from.x;
+  to.y = from.y;
+  to.z = from.z;
+}
 
 /**
  * The dive from orbit to the hero: the camera's direction from the planet's centre turns along a

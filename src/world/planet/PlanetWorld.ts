@@ -94,6 +94,8 @@ const TIMES: Record<TimeOfDay, { hour: number; declination: number }> = {
   day: { hour: 13.5, declination: 16 },
   golden: { hour: 17.35, declination: 16 },
   night: { hour: 23.5, declination: 16 },
+  // Where the moving day starts; the clock then carries it on.
+  cycle: { hour: 15.5, declination: 16 },
 };
 
 const DEG = Math.PI / 180;

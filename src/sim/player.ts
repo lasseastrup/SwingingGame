@@ -379,6 +379,11 @@ export class Player {
   /** How hard the car is driven (0..1) and how far its front wheels are turned (−1..1, + left). */
   throttle = 0;
   wheelSteer = 0;
+  /**
+   * How strong gravity is, 1 the planet's own (VISION §4: the Moon leans in). Set between steps by whoever
+   * runs the simulation; a change moves no energy by itself, so the ledger is off by it for one step.
+   */
+  gravityScale = 1;
   /** The drift: which way it turns (+1 left, −1 right, 0 none), how long it has charged (s), its level. */
   driftSide = 0;
   private driftTime = 0;
@@ -744,7 +749,7 @@ export class Player {
     this.forces(dt);
     // What the energy should be after this step, for the guard in `solveLines`: now, plus the work of
     // every force but gravity at the step's mean velocity (to O(g·a·dt²)).
-    const g = this.tuning.gravity;
+    const g = this.tuning.gravity * this.gravityScale;
     const anx = this.a.x + this.up.x * g;
     const any = this.a.y + this.up.y * g;
     const anz = this.a.z + this.up.z * g;
@@ -779,7 +784,7 @@ export class Player {
 
   /** ½|v|² + g·r per kilogram: what the ledger follows. */
   energy(): number {
-    return 0.5 * dot(this.v, this.v) + this.tuning.gravity * len(this.p);
+    return 0.5 * dot(this.v, this.v) + this.tuning.gravity * this.gravityScale * len(this.p);
   }
 
   /** Book the energy change since the last mark (less what was booked by estimate) to `cause`. */
@@ -1234,7 +1239,7 @@ export class Player {
     const a = this.a;
     const up = this.up;
     const wallrun = this.mode === 'wallrun';
-    const g = T.gravity * (wallrun ? T.wallRunGravity : 1);
+    const g = T.gravity * this.gravityScale * (wallrun ? T.wallRunGravity : 1);
     set(a, -up.x * g, -up.y * g, -up.z * g);
 
     // Quadratic drag (DESIGN §3.1); diving halves it, roughly.

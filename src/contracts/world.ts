@@ -49,14 +49,22 @@ export interface GroundSample {
   surface: SurfaceKind;
 }
 
-export type AnchorKind = 'roofCorner' | 'ledge' | 'spire' | 'tree' | 'crane' | 'rim' | 'other';
+export type AnchorKind = 'roofCorner' | 'ledge' | 'spire' | 'tree' | 'crane' | 'rim' | 'body' | 'other';
 
 /**
  * Who owns which `objectId`s, so colliders and anchors from different producers never clash:
  * buildings use their lot id, the city's trees start at TREES, street furniture at FURNITURE, the
- * countryside's trees and props at COUNTRYSIDE; −1 is the ground, terrain and sea.
+ * countryside's trees and props at COUNTRYSIDE, things that move (`contracts/life.ts`) at DYNAMIC; −1
+ * is the ground, terrain and sea.
  */
-export const OBJECT_IDS = Object.freeze({ NONE: -1, BUILDINGS: 0, TREES: 1_000_000, FURNITURE: 2_000_000, COUNTRYSIDE: 3_000_000 });
+export const OBJECT_IDS = Object.freeze({
+  NONE: -1,
+  BUILDINGS: 0,
+  TREES: 1_000_000,
+  FURNITURE: 2_000_000,
+  COUNTRYSIDE: 3_000_000,
+  DYNAMIC: 4_000_000,
+});
 
 /** A point worth swinging from, read off the world's data rather than found by rays (DESIGN §5). */
 export interface AnchorFeature {
@@ -106,6 +114,18 @@ export interface WorldQuery {
    * without a street plan has none, and the swing's street steering is then off.
    */
   streetAt?(p: Vec3, along: Vec3, out: StreetSample): boolean;
+
+  /**
+   * How fast the object `objectId` moves (m/s), for what stands on it or hangs from it. False for
+   * things that do not move. Optional: a static world has none.
+   */
+  velocityOf?(objectId: number, out: Vec3): boolean;
+
+  /**
+   * The simulation is about to run a step with the hero at `center`; `ahead` (s) is how far the step's
+   * end lies past the frame's (≤ 0 but for the odd step that runs over): where moving things are by then.
+   */
+  beginStep?(center: Vec3, ahead: number): void;
 }
 
 export function vec3(x = 0, y = 0, z = 0): Vec3 {

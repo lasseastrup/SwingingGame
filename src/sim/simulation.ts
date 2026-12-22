@@ -200,6 +200,7 @@ export class Simulation {
     if (clamped) for (let i = queued; i < this.queue.length; i++) this.queue[i].t = Math.max(this.time, this.queue[i].t);
     let steps = 0;
     while (this.time + SIM_DT <= target + 1e-9) {
+      this.world.beginStep?.(this.player.p, this.time + SIM_DT - target);
       this.step();
       steps++;
     }
@@ -317,6 +318,7 @@ export class Simulation {
     s.drift = p.driftAmount();
     s.driftLevel = p.driftLevel;
     s.boost = p.boost;
+    s.gravityScale = p.gravityScale;
     const x = this.extras;
     x.altitude = p.altitude;
     x.gaitPhase = p.gaitPhase;

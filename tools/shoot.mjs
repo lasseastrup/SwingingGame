@@ -28,10 +28,15 @@
  *   h.wait(ms)
  *   h.log(...)             add a line to the report
  *
+ * Software WebGL takes every core it can get, so several harnesses at once (people and agents working
+ * side by side in worktrees) take turns: at most SHOOT_SLOTS browsers (default 2) run on the machine,
+ * the rest wait their turn. SHOOT_SLOTS=0 turns the queue off.
+ *
  * Prints a JSON report and exits 1 if the page logged an error, threw, or never became ready.
  * Chromium comes from /opt/pw-browsers (override with CHROME=path); nothing is downloaded.
  */
-import { mkdirSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -51,6 +56,8 @@ const touchMode = Boolean(args.touch);
 mkdirSync(out, { recursive: true });
 
 const report = { scene, url: '', viewport: `${width}x${height}@${dpr}`, ready: false, info: {}, timing: null, shots: [], log: [], errors: [] };
+
+const releaseSlot = await takeSlot(Number(process.env.SHOOT_SLOTS ?? 2));
 
 let server = null;
 let baseUrl = args.url;
@@ -156,6 +163,7 @@ try {
 } finally {
   await browser.close();
   await server?.close();
+  releaseSlot();
 }
 
 if (!report.ready || report.errors.length) exitCode = 1;
@@ -177,4 +185,53 @@ function parseArgs(argv) {
     } else o._.push(a);
   }
   return o;
+}
+
+/**
+ * Wait for one of `slots` places among the harnesses running on this machine: a lock file per place,
+ * holding its owner's process id, so a place left behind by a run that was killed is taken over.
+ */
+async function takeSlot(slots) {
+  if (!(slots > 0)) return () => {};
+  const path = (i) => join(tmpdir(), `shoot-slot-${i}.lock`);
+  for (;;) {
+    for (let i = 0; i < slots; i++) {
+      if (!claim(path(i))) continue;
+      const release = () => {
+        try {
+          unlinkSync(path(i));
+        } catch {
+          // Already gone.
+        }
+      };
+      process.once('exit', release);
+      for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(1));
+      return release;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+function claim(file) {
+  try {
+    const f = openSync(file, 'wx');
+    writeSync(f, String(process.pid));
+    closeSync(f);
+    return true;
+  } catch {
+    try {
+      const pid = Number(readFileSync(file, 'utf8'));
+      if (pid > 0) process.kill(pid, 0);
+    } catch (e) {
+      // The owner is gone (ESRCH) or the file is: clear it and try again on the next round.
+      if (e.code === 'ESRCH') {
+        try {
+          unlinkSync(file);
+        } catch {
+          // Somebody else cleared it.
+        }
+      }
+    }
+    return false;
+  }
 }

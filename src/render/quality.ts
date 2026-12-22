@@ -21,7 +21,7 @@
 import type { QualityLevel } from '../contracts/game';
 import type { QualitySettings } from '../vendor/tinyplanet/render/quality';
 
-export type QualityTier = 'low' | 'medium' | 'high';
+export type QualityTier = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface GameQuality {
   tier: QualityTier;
@@ -89,6 +89,20 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowTaps: 16,
         propNear: 220,
       };
+    case 'ultra':
+      return {
+        tier,
+        planet: { level: 'high', maxPixelRatio: 2, msaa: 4, atmoSteps: 14, atmoLightSteps: 5, maxFrequency: 120, maxProps: 0, defines: defines() },
+        maxPixelRatio: 2,
+        minPixelRatio: 1,
+        bloom: true,
+        shadowMapSize: 4096,
+        cascadeSize: 4096,
+        cascadeHalfExtent: 160,
+        sunSteps: 6,
+        shadowTaps: 16,
+        propNear: 450,
+      };
     default:
       return {
         tier: 'high',
@@ -125,7 +139,7 @@ export function resolveQuality(level: QualityLevel): { tier: QualityTier; adapti
 
 /** The tier below or above, or null at either end. */
 export function stepTier(tier: QualityTier, dir: -1 | 1): QualityTier | null {
-  const order: QualityTier[] = ['low', 'medium', 'high'];
+  const order: QualityTier[] = ['low', 'medium', 'high', 'ultra'];
   return order[order.indexOf(tier) + dir] ?? null;
 }
 

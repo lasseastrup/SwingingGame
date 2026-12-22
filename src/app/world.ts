@@ -307,7 +307,7 @@ export class GameWorld implements WorldRuntime {
     this.finish('layout');
     const buildings = generateCityBuildings(layout, {
       worker: workers ?? typeof Worker !== 'undefined',
-      lod: { detailPx: this.quality.tier === 'high' ? 24 : Infinity, renderer: this.renderer },
+      lod: { detailPx: this.quality.tier === 'high' || this.quality.tier === 'ultra' ? 24 : Infinity, renderer: this.renderer },
     });
     // Whichever finishes first is put in place first.
     const roadsDone = this.city.roads.then((r) => this.placeRoads(r.roads, r.ms));
@@ -666,7 +666,7 @@ export class GameWorld implements WorldRuntime {
     if (q.shadowMapSize !== this.quality.shadowMapSize) this.staticShadowsPending = true;
     this.quality = q;
     this.planet.setQuality(q);
-    if (this.buildings) this.buildings.lod.opts.detailPx = q.tier === 'high' ? 24 : Infinity;
+    if (this.buildings) this.buildings.lod.opts.detailPx = q.tier === 'high' || q.tier === 'ultra' ? 24 : Infinity;
   }
 
   /** Compile every program the world draws with, a frame at a time, ahead of its first draw. */

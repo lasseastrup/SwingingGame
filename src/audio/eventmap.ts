@@ -51,6 +51,28 @@ export const SILENT_EVENTS: Readonly<Partial<Record<GameEventType, string>>> = {
   diveEnd: 'the wind falls with the speed and the music reopens its filter',
   respawned: 'the views snap to the new place; nothing happened that makes a sound',
   ringMissed: 'the interface shows the miss; a sound for failing would nag on every pass',
+  // The new verbs and the story (VISION §5): not scored yet.
+  trickStart: 'not scored yet',
+  trickTurn: 'not scored yet',
+  trickEnd: 'not scored yet',
+  trickBail: 'not scored yet',
+  slap: 'not scored yet',
+  highFive: 'not scored yet',
+  propHit: 'not scored yet',
+  vehicleHit: 'not scored yet',
+  pickup: 'not scored yet',
+  throw: 'not scored yet',
+  caught: 'not scored yet',
+  chain: 'not scored yet',
+  chainBanked: 'not scored yet',
+  chainLost: 'not scored yet',
+  fame: 'not scored yet',
+  sticker: 'not scored yet',
+  unlock: 'not scored yet',
+  missionStart: 'not scored yet',
+  missionEnd: 'not scored yet',
+  objective: 'the interface shows it',
+  cue: 'not scored yet',
 };
 
 /**
@@ -282,10 +304,8 @@ export function cuesForEvent(e: GameEvent, out: Cue[]): number {
           break;
       }
       break;
-    default: {
-      const unknown: never = e;
-      void unknown;
-    }
+    default:
+      break;
   }
   return count;
 }

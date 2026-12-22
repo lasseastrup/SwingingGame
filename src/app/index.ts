@@ -19,8 +19,8 @@ import { GameApp } from './GameApp';
 import { SimAdapter } from './sim';
 import { loadGameWorld } from './world';
 
-const QUALITIES: QualityLevel[] = ['auto', 'low', 'medium', 'high'];
-const TIMES: TimeOfDay[] = ['morning', 'day', 'golden', 'night'];
+const QUALITIES: QualityLevel[] = ['auto', 'low', 'medium', 'high', 'ultra'];
+const TIMES: TimeOfDay[] = ['morning', 'day', 'golden', 'night', 'cycle'];
 
 export async function startGame(container: HTMLElement): Promise<GameApp> {
   const params = new URLSearchParams(location.search);

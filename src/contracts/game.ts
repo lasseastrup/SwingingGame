@@ -7,6 +7,10 @@
  *
  * Owned by the orchestrator: change requests go through it (PLAN §3).
  */
+import type { Loadout } from './cosmetics';
+import { DEFAULT_LOADOUT } from './cosmetics';
+import type { PropKind, VehicleKind } from './life';
+import type { CarryId, CastId } from './story';
 import type { AnchorKind, SurfaceKind, Vec3 } from './world';
 import { vec3 } from './world';
 
@@ -41,7 +45,7 @@ export interface StickState {
   y: number;
 }
 
-/** A press or release of the action button (the stick scheme), stamped like a hand's. */
+/** A press or release of a round button (HAND or SLAP, the stick scheme), stamped like a hand's. */
 export interface ActionEvent {
   kind: 'press' | 'release';
   /** Milliseconds, `performance.now()` clock. */
@@ -58,9 +62,12 @@ export interface InputFrame {
   pause: boolean;
   /** The stick scheme: the stick (zero when centred, and always in the hands scheme). */
   stick: StickState;
-  /** The stick scheme: the action button, and its presses and releases since the previous frame. */
+  /** The stick scheme: the HAND button (A), and its presses and releases since the previous frame. */
   action: HandState;
   actions: ActionEvent[];
+  /** The SLAP button (B; VISION §5): slaps and high fives on the ground, tricks in the air. */
+  slap: HandState;
+  slaps: ActionEvent[];
 }
 
 export function newInputFrame(): InputFrame {
@@ -72,6 +79,8 @@ export function newInputFrame(): InputFrame {
     stick: { x: 0, y: 0 },
     action: { down: false, since: 0 },
     actions: [],
+    slap: { down: false, since: 0 },
+    slaps: [],
   };
 }
 
@@ -118,6 +127,21 @@ export interface TargetSnapshot {
 }
 
 export type FlowLevel = 0 | 1 | 2 | 3;
+
+/** What the SLAP button does in the air (VISION §5): the stick picks one; centred, the car just poses. */
+export type TrickId = 'frontflip' | 'backflip' | 'rollLeft' | 'rollRight' | 'spinLeft' | 'spinRight' | 'jazz';
+
+/**
+ * The trick in progress. Flips turn the car about its right axis, rolls about its forward axis, spins
+ * about its up axis; `jazz` turns nothing (both hands out, wiggling).
+ */
+export interface TrickSnapshot {
+  id: TrickId | null;
+  /** How far the trick has turned the car (rad): grows from 0, 2π per turn, back to 0 when it ends on a whole turn. */
+  angle: number;
+  /** Whole turns finished in this trick (for `jazz`: whole half-seconds held). */
+  turns: number;
+}
 
 /** A drift's mini-turbo charge (DESIGN §3.10): none, blue, orange, purple. */
 export type DriftLevel = 0 | 1 | 2 | 3;
@@ -182,6 +206,9 @@ export interface PlayerSnapshot {
   driftLevel: DriftLevel;
   /** Boost left (s): a mini-turbo's burst of speed. 0 when there is none. */
   boost: number;
+  trick: TrickSnapshot;
+  /** How strong gravity is here and now, 1 = the planet's own. Below 1 the Moon is leaning in. */
+  gravityScale: number;
 }
 
 /** Height of the centre of mass above the ground when standing (m), shared by simulation and views. */
@@ -224,6 +251,8 @@ export function newPlayerSnapshot(): PlayerSnapshot {
     drift: 0,
     driftLevel: 0,
     boost: 0,
+    trick: { id: null, angle: 0, turns: 0 },
+    gravityScale: 1,
   };
 }
 
@@ -256,6 +285,10 @@ export function copyPlayerSnapshot(src: PlayerSnapshot, dst: PlayerSnapshot): Pl
   dst.drift = src.drift;
   dst.driftLevel = src.driftLevel;
   dst.boost = src.boost;
+  dst.trick.id = src.trick.id;
+  dst.trick.angle = src.trick.angle;
+  dst.trick.turns = src.trick.turns;
+  dst.gravityScale = src.gravityScale;
   return dst;
 }
 
@@ -297,6 +330,12 @@ export type Medal = 'bronze' | 'silver' | 'gold';
  * - `side` on `wallrunStart` and `nearMiss`: which side of the hero the wall is on.
  * - `leap`: a jump off a roof edge or a perch; `respawned`: the hero was put somewhere new (views
  *   should snap rather than blend).
+ * - `highFive.chain`: how many in a row, this one included; `quality`: 0–1, how square the hands met
+ *   (≥ 0.8 is a *perfect* one). `who`: one of the cast, when it was not just anybody.
+ * - `propHit.speed`: how fast the thing leaves (m/s). `vehicleHit.how`: bumped into, slapped, landed
+ *   on, or grabbed as an anchor.
+ * - `cue`: a moment of the story or of a system with a sound (and perhaps an effect) of its own;
+ *   `position` when it happens somewhere rather than everywhere.
  */
 export type GameEvent =
   // movement (simulation)
@@ -328,8 +367,34 @@ export type GameEvent =
   | { type: 'waterEnter' }
   | { type: 'waterExit' }
   | { type: 'flowLevel'; level: FlowLevel; previous: FlowLevel }
+  // tricks (simulation, VISION §5): started; a whole turn done; let go on a whole turn (`turns` of
+  // them); landed on in the middle of one
+  | { type: 'trickStart'; trick: TrickId }
+  | { type: 'trickTurn'; trick: TrickId; turns: number }
+  | { type: 'trickEnd'; trick: TrickId; turns: number }
+  | { type: 'trickBail'; trick: TrickId }
+  // hands (the play layer, VISION §5)
+  | { type: 'slap'; hand: Hand; position: Vec3; hit: SlapHit }
+  | { type: 'highFive'; hand: Hand; position: Vec3; quality: number; chain: number; who?: CastId }
+  | { type: 'propHit'; prop: PropKind; position: Vec3; speed: number; slapped: boolean }
+  | { type: 'vehicleHit'; vehicle: VehicleKind; position: Vec3; speed: number; how: 'bump' | 'slap' | 'land' | 'grab' }
+  | { type: 'pickup'; item: CarryId; position: Vec3 }
+  | { type: 'throw'; item: CarryId; position: Vec3 }
+  | { type: 'caught'; item: CarryId; position: Vec3; good: boolean }
+  // the chain and what it earns (the play layer): one more link; it banked; it broke
+  | { type: 'chain'; label: string; points: number; links: number; multiplier: number }
+  | { type: 'chainBanked'; fans: number; links: number; multiplier: number }
+  | { type: 'chainLost' }
+  | { type: 'fame'; level: number; previous: number }
+  | { type: 'sticker'; id: string }
+  | { type: 'unlock'; item: string }
+  // the story (VISION §4)
+  | { type: 'missionStart'; id: string }
+  | { type: 'missionEnd'; id: string; success: boolean }
+  | { type: 'objective' }
+  | { type: 'cue'; cue: CueId; position?: Vec3; strength?: number }
   // gameplay (modes)
-  | { type: 'collect'; kind: 'spark'; id: number; count: number; total: number }
+  | { type: 'collect'; kind: 'spark' | 'glove' | 'bolt' | 'billboard'; id: number; count: number; total: number }
   | { type: 'ringPassed'; index: number; total: number }
   | { type: 'ringMissed'; index: number }
   | { type: 'challengeStart'; id: string }
@@ -339,18 +404,38 @@ export type GameEvent =
 
 export type GameEventType = GameEvent['type'];
 
+/** What a slap met: nothing but air, or what kind of thing. */
+export type SlapHit = 'air' | 'hand' | 'person' | 'prop' | 'vehicle' | 'wall' | 'clamp' | 'sign';
+
+/**
+ * Moments with a sound of their own that no other event covers. The first group is the advert and the
+ * story, the second the crowd's voices, the third machines and small things.
+ */
+export type CueId =
+  | 'armPop' | 'recordScratch' | 'paperShuffle' | 'lightsOn' | 'curtainFall' | 'setCrash' | 'titleSlam' | 'titleOut'
+  | 'questionFall' | 'questionBounce' | 'questionAppear' | 'moonStir' | 'moonBlink' | 'moonWake' | 'giantFive' | 'hug' | 'gust' | 'float'
+  | 'crowdGasp' | 'crowdCheer' | 'crowdAww' | 'crowdLaugh' | 'crowdClap' | 'crowdChant'
+  | 'phoneRing' | 'phonePickUp' | 'phoneHangUp' | 'camera' | 'ticketPrint' | 'clampFly' | 'clampLock' | 'clampBreak'
+  | 'moo' | 'meow' | 'purr' | 'honk' | 'splat' | 'boing' | 'bell' | 'doorbell' | 'timerTick' | 'timerWarn' | 'countdown' | 'go'
+  | 'success' | 'fail' | 'cash' | 'equip' | 'stamp';
+
 // ---------------------------------------------------------------------------------------------
 // Settings and progress (DESIGN §7, §11, §12.4)
 
 export type AssistLevel = 'relaxed' | 'standard' | 'pro';
-export type QualityLevel = 'auto' | 'low' | 'medium' | 'high';
-export type TimeOfDay = 'morning' | 'day' | 'golden' | 'night';
+export type QualityLevel = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
+/** `cycle`: the day goes round while you play. */
+export type TimeOfDay = 'morning' | 'day' | 'golden' | 'night' | 'cycle';
 
 export interface Settings {
   /** 0–1. */
   musicVolume: number;
   /** 0–1. */
   sfxVolume: number;
+  /** 0–1: the cast (VISION §4). */
+  voiceVolume: number;
+  /** What the cast says, written along the bottom. */
+  subtitles: boolean;
   assist: AssistLevel;
   quality: QualityLevel;
   anchorMarkers: boolean;
@@ -366,6 +451,8 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   musicVolume: 0.8,
   sfxVolume: 0.9,
+  voiceVolume: 1,
+  subtitles: true,
   assist: 'standard',
   quality: 'auto',
   anchorMarkers: true,
@@ -376,16 +463,56 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   controls: 'stick',
 });
 
+/** How far the story has got (VISION §4). */
+export interface StoryProgress {
+  /** The commercial has been seen. */
+  opened: boolean;
+  /** Finished missions, by id. */
+  done: string[];
+  /** Things the story remembers between missions (who has been met, which call has been taken). */
+  flags: string[];
+}
+
 /** Everything saved on the device besides settings. */
 export interface Progress {
-  /** 2 since the city was rebuilt as one city on the coast (ui/storage.ts migrates older progress). */
-  version: 2;
+  /** 3 since the game has a story (ui/storage.ts migrates older progress). */
+  version: 3;
   /** Best time per challenge id (s). */
   bestTimes: Record<string, number>;
   medals: Record<string, Medal>;
   /** Collected spark ids per planet seed. */
   sparks: Record<string, number[]>;
-  /** Cosmetics unlocked by medals, and the one worn. */
-  unlocked: string[];
-  suit: string;
+  story: StoryProgress;
+  /** People who like you (VISION §5). */
+  fans: number;
+  /** Money. */
+  bolts: number;
+  /** Cosmetics owned (contracts/cosmetics.ts), and the ones worn. */
+  owned: string[];
+  loadout: Loadout;
+  /** Stickers earned (src/meta/stickers.ts). */
+  stickers: string[];
+  /** Lost gloves and billboards found, per planet seed. */
+  gloves: Record<string, number[]>;
+  billboards: Record<string, number[]>;
+  /** Running tallies for stickers and the album: high fives, props sent flying, metres swung… */
+  stats: Record<string, number>;
+}
+
+export function newProgress(): Progress {
+  return {
+    version: 3,
+    bestTimes: {},
+    medals: {},
+    sparks: {},
+    story: { opened: false, done: [], flags: [] },
+    fans: 0,
+    bolts: 0,
+    owned: [],
+    loadout: { ...DEFAULT_LOADOUT },
+    stickers: [],
+    gloves: {},
+    billboards: {},
+    stats: {},
+  };
 }

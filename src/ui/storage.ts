@@ -8,8 +8,10 @@
  *
  * Pure apart from the store it is given: tested in Node with a fake store (tests/ui/).
  */
+import type { Loadout } from '../contracts/cosmetics';
+import { DEFAULT_LOADOUT } from '../contracts/cosmetics';
 import type { AssistLevel, ControlScheme, Medal, Progress, QualityLevel, Settings, TimeOfDay } from '../contracts/game';
-import { DEFAULT_SETTINGS } from '../contracts/game';
+import { DEFAULT_SETTINGS, newProgress } from '../contracts/game';
 
 /** The part of the Web Storage API used here, so tests and other stores can stand in. */
 export interface KeyValueStore {
@@ -27,9 +29,10 @@ export const STORAGE_KEYS = {
 export const SETTINGS_VERSION = 1;
 /**
  * `Progress.version` (contracts/game.ts). 2: the city was rebuilt as one city on the coast (its
- * courses and sparks are new); see `migrateProgress`.
+ * courses and sparks are new). 3: the game got a story, fans, bolts and a garage; challenges moved to
+ * the stick, so their times start again. See `migrateProgress`.
  */
-export const PROGRESS_VERSION = 2;
+export const PROGRESS_VERSION = 3;
 
 export class MemoryStore implements KeyValueStore {
   private readonly map = new Map<string, string>();
@@ -62,8 +65,8 @@ export function browserStore(): KeyValueStore | null {
 // Settings
 
 const ASSIST: readonly AssistLevel[] = ['relaxed', 'standard', 'pro'];
-const QUALITY: readonly QualityLevel[] = ['auto', 'low', 'medium', 'high'];
-const TIME_OF_DAY: readonly TimeOfDay[] = ['morning', 'day', 'golden', 'night'];
+const QUALITY: readonly QualityLevel[] = ['auto', 'low', 'medium', 'high', 'ultra'];
+const TIME_OF_DAY: readonly TimeOfDay[] = ['morning', 'day', 'golden', 'night', 'cycle'];
 const CONTROLS: readonly ControlScheme[] = ['stick', 'hands'];
 
 export function defaultSettings(): Settings {
@@ -76,6 +79,8 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (!isRecord(raw)) return s;
   s.musicVolume = unit(raw.musicVolume, s.musicVolume);
   s.sfxVolume = unit(raw.sfxVolume, s.sfxVolume);
+  s.voiceVolume = unit(raw.voiceVolume, s.voiceVolume);
+  s.subtitles = bool(raw.subtitles, s.subtitles);
   s.assist = oneOf(raw.assist, ASSIST, s.assist);
   s.quality = oneOf(raw.quality, QUALITY, s.quality);
   s.anchorMarkers = bool(raw.anchorMarkers, s.anchorMarkers);
@@ -112,11 +117,7 @@ export function saveSettings(store: KeyValueStore | null, settings: Settings): b
 // Progress
 
 const MEDALS: readonly Medal[] = ['bronze', 'silver', 'gold'];
-export const DEFAULT_SUIT = 'classic';
-
-export function newProgress(): Progress {
-  return { version: PROGRESS_VERSION, bestTimes: {}, medals: {}, sparks: {}, unlocked: [], suit: DEFAULT_SUIT };
-}
+export { newProgress };
 
 /** Any value → valid progress, keeping every entry that makes sense. */
 export function sanitizeProgress(raw: unknown): Progress {
@@ -132,16 +133,50 @@ export function sanitizeProgress(raw: unknown): Progress {
       if (typeof m === 'string' && (MEDALS as readonly string[]).includes(m)) p.medals[id] = m as Medal;
     }
   }
-  if (isRecord(raw.sparks)) {
-    for (const [seed, ids] of Object.entries(raw.sparks)) {
-      if (!Array.isArray(ids)) continue;
-      const clean = [...new Set(ids.filter((n): n is number => Number.isInteger(n) && n >= 0))].sort((a, b) => a - b);
-      if (clean.length) p.sparks[seed] = clean;
+  p.sparks = idLists(raw.sparks);
+  p.gloves = idLists(raw.gloves);
+  p.billboards = idLists(raw.billboards);
+  if (isRecord(raw.story)) {
+    p.story.opened = bool(raw.story.opened, false);
+    p.story.done = strings(raw.story.done);
+    p.story.flags = strings(raw.story.flags);
+  }
+  p.fans = count(raw.fans);
+  p.bolts = count(raw.bolts);
+  p.owned = strings(raw.owned);
+  p.stickers = strings(raw.stickers);
+  // Which ids exist is the catalogue's business (src/meta/): an id it does not know is worn as the default.
+  if (isRecord(raw.loadout)) {
+    const worn = p.loadout as unknown as Record<string, string>;
+    for (const slot of Object.keys(DEFAULT_LOADOUT) as (keyof Loadout)[]) {
+      const id = raw.loadout[slot];
+      if (typeof id === 'string' && id.length > 0) worn[slot] = id;
     }
   }
-  if (Array.isArray(raw.unlocked)) p.unlocked = [...new Set(raw.unlocked.filter((u): u is string => typeof u === 'string' && u.length > 0))];
-  if (typeof raw.suit === 'string' && raw.suit.length > 0) p.suit = raw.suit;
+  if (isRecord(raw.stats)) {
+    for (const [name, n] of Object.entries(raw.stats)) if (typeof n === 'number' && Number.isFinite(n)) p.stats[name] = n;
+  }
   return p;
+}
+
+/** Ids collected per planet seed. */
+function idLists(raw: unknown): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  if (!isRecord(raw)) return out;
+  for (const [seed, ids] of Object.entries(raw)) {
+    if (!Array.isArray(ids)) continue;
+    const clean = [...new Set(ids.filter((n): n is number => Number.isInteger(n) && n >= 0))].sort((a, b) => a - b);
+    if (clean.length) out[seed] = clean;
+  }
+  return out;
+}
+
+function strings(raw: unknown): string[] {
+  return Array.isArray(raw) ? [...new Set(raw.filter((u): u is string => typeof u === 'string' && u.length > 0))] : [];
+}
+
+function count(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
 }
 
 export function loadProgress(store: KeyValueStore | null): Progress {
@@ -150,14 +185,15 @@ export function loadProgress(store: KeyValueStore | null): Progress {
 
 /**
  * Upgrades saved progress, read field by field after. Before version 2 the city was a belt round
- * the planet's equator, with other courses and sparks: their best times, medals and collected
- * sparks mean nothing in the new city and are dropped. What they unlocked, and the suit worn, are
- * kept. A newer build's progress is read as it is.
+ * the planet's equator, with other courses and sparks, so nothing of it carries over. Before version
+ * 3 challenges were played with two hands: their times and medals are dropped, the sparks are kept. A
+ * newer build's progress is read as it is.
  */
 function migrateProgress(raw: unknown): unknown {
   if (!isRecord(raw)) return raw;
   const version = typeof raw.version === 'number' ? raw.version : 0;
-  if (version < 2) return { unlocked: raw.unlocked, suit: raw.suit };
+  if (version < 2) return {};
+  if (version < 3) return { sparks: raw.sparks };
   return raw;
 }
 

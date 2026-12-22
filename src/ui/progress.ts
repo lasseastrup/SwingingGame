@@ -33,10 +33,7 @@ export interface ChallengeRecord {
   newMedal: boolean;
 }
 
-/**
- * Record a finished run in `progress` (mutated): best time, best medal ever, and the cosmetics the
- * medal unlocks (`<id>:<medal>`, for the suit picker to come).
- */
+/** Record a finished run in `progress` (mutated): the best time and the best medal ever. */
 export function recordChallengeResult(progress: Progress, challenge: ChallengeDescriptor, time: number): ChallengeRecord {
   const previousBest = progress.bestTimes[challenge.id] ?? null;
   const medal = medalFor(time, challenge.medalTimes);
@@ -45,13 +42,7 @@ export function recordChallengeResult(progress: Progress, challenge: ChallengeDe
   if (newBest) progress.bestTimes[challenge.id] = time;
   const oldMedal = progress.medals[challenge.id] ?? null;
   const newMedal = medalRank(medal) > medalRank(oldMedal);
-  if (newMedal && medal) {
-    progress.medals[challenge.id] = medal;
-    for (const m of MEDALS.slice(0, medalRank(medal))) {
-      const key = `${challenge.id}:${m}`;
-      if (!progress.unlocked.includes(key)) progress.unlocked.push(key);
-    }
-  }
+  if (newMedal && medal) progress.medals[challenge.id] = medal;
   return { time, medal, best: progress.bestTimes[challenge.id] ?? time, previousBest, newBest, newMedal };
 }
 

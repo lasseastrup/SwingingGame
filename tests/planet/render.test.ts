@@ -31,7 +31,8 @@ describe('quality tiers', () => {
     expect(resolveQuality('low')).toEqual({ tier: 'low', adaptive: false });
     expect(stepTier('medium', -1)).toBe('low');
     expect(stepTier('low', -1)).toBeNull();
-    expect(stepTier('high', 1)).toBeNull();
+    expect(stepTier('high', 1)).toBe('ultra');
+    expect(stepTier('ultra', 1)).toBeNull();
   });
 });
 
