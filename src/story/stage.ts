@@ -11,7 +11,7 @@ import type { GameEvent, GameEventType, InputFrame } from '../contracts/game';
 import { newInputFrame } from '../contracts/game';
 import type { CrowdGroup, CrowdMood, DynamicBody, VehicleKind } from '../contracts/life';
 import type { LookState } from '../contracts/look';
-import type { Actor, ActorGesture, ActorOptions, CastId, ObjectiveView, PromptView, SpeakerId, TitleCard, WaypointView } from '../contracts/story';
+import type { Actor, ActorGesture, ActorOptions, CarryId, CastId, ObjectiveView, PromptView, SpeakerId, TitleCard, WaypointView } from '../contracts/story';
 import type { AudioScene, BurstKind } from '../contracts/systems';
 import type { Point2 } from '../contracts/city';
 import type { Vec3 } from '../contracts/world';
@@ -389,6 +389,21 @@ export class Stage {
     if (p) this.own(() => this.ui.prompt(null));
   }
 
+  /** A reminder that shows itself only while it is of use. */
+  hint(p: PromptView, when: () => boolean): () => void {
+    let on = false;
+    const show = (now: boolean) => {
+      if (now === on) return;
+      on = now;
+      this.ui.prompt(now ? p : null);
+    };
+    const off = this.each(() => show(when()));
+    return this.own(() => {
+      off();
+      show(false);
+    });
+  }
+
   /** Say how it is done, if it has not been done by itself after a moment; until it is. */
   *teach(p: PromptView, done: () => boolean, after = 1.2, timeout = Infinity): Flow<boolean> {
     if (yield* this.until(done, after)) return true;
@@ -590,9 +605,21 @@ export class Stage {
     this.play.hands.things.add(t);
     return this.own(() => this.play.hands.things.delete(t));
   }
-  catcher(c: Catcher): () => void {
-    this.play.throws.catchers.add(c);
-    return this.own(() => this.play.throws.catchers.delete(c));
+  /** Somebody who can be thrown `item` to; everybody hears about it when it arrives. */
+  catcher(c: { item: CarryId; reach: number; at: Catcher['at']; caught: Catcher['caught'] }): () => void {
+    const p = v3();
+    const catcher: Catcher = {
+      reach: c.reach,
+      wants: c.item,
+      at: (out) => c.at(out),
+      caught: (distance, flying) => {
+        c.at(p);
+        this.host.emit({ type: 'caught', item: c.item, position: { ...p }, good: flying || distance > c.reach * 0.6 });
+        c.caught(distance, flying);
+      },
+    };
+    this.play.throws.catchers.add(catcher);
+    return this.own(() => this.play.throws.catchers.delete(catcher));
   }
 
   /** Somebody holds a hand up until the car has met it; how well it did (0…1). */

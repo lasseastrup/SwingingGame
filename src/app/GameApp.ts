@@ -20,6 +20,7 @@
  * so `node tools/shoot.mjs game` works): `ready` once the menu is up, `playable` once Play can dive.
  */
 import * as THREE from 'three';
+import type { Loadout } from '../contracts/cosmetics';
 import type { ControlScheme, GameEvent, Hand, InputFrame, Settings } from '../contracts/game';
 import type { HudMetaView } from '../contracts/meta';
 import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
@@ -412,6 +413,10 @@ export class GameApp {
       music: (scene) => audio?.setScene(scene),
       burst: (kind, at, direction, scale) => effects?.burst?.(kind, at, direction, scale),
       horn: () => audio?.horn?.(),
+      wear: (outfit) => {
+        this.outfit = outfit;
+        this.dress();
+      },
       photograph: (w, h) => (this.skipDraw ? Promise.resolve(null) : world.photograph(w, h)),
       controls: (c) => {
         this.storyControls = c;
@@ -438,6 +443,17 @@ export class GameApp {
       mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => ({ name: i.name, slot: i.slot })),
       save: () => ui.progress.save(),
     });
+  }
+
+  /** What the story has the car wear, over what the player chose. */
+  private outfit: Partial<Loadout> | null = null;
+
+  /** The car's looks and sounds, as chosen in the garage and overruled by the story. */
+  dress(): void {
+    const l: Loadout = { ...this.career.progress.loadout, ...this.outfit };
+    this.views.character?.applyLoadout?.(l);
+    this.views.effects?.applyLoadout?.(l);
+    this.views.audio?.applyLoadout?.(l);
   }
 
   /** The advert's set (none yet: the story goes straight to the sky). */

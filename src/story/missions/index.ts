@@ -1,5 +1,9 @@
 /** The missions, in order (VISION §4). */
 import type { Mission } from '../mission';
 import { arms } from './arms';
+import { hat } from './hat';
+import { legs } from './legs';
+import { pizza } from './pizza';
+import { ticket } from './ticket';
 
-export const MISSIONS: readonly Mission[] = [arms];
+export const MISSIONS: readonly Mission[] = [arms, pizza, hat, legs, ticket];

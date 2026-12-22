@@ -153,6 +153,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     music() {},
     burst() {},
     horn() {},
+    wear() {},
     photograph: async () => null,
     controls() {},
     staging() {},

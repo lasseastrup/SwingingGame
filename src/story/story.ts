@@ -352,6 +352,7 @@ export class Story {
     const { host, s } = this;
     host.controls(null);
     host.elsewhere(null);
+    host.wear(null);
     host.play.reset();
     host.sim.setGravity(1);
     host.sim.look(0, 0);

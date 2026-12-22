@@ -3,6 +3,7 @@
  * The story never reaches past this, so a mission runs the same in the game and in a Node test.
  */
 import type { SimRuntime } from '../app/runtime';
+import type { Loadout } from '../contracts/cosmetics';
 import type { ControlScheme, GameEvent, StoryProgress } from '../contracts/game';
 import type { BodyRegistry, CrowdSystem, PropSystem, SkyLifeSystem, TrafficSystem } from '../contracts/life';
 import type { LookState } from '../contracts/look';
@@ -59,6 +60,8 @@ export interface StoryHost {
   music(scene: AudioScene): void;
   burst(kind: BurstKind, at: Vec3, direction: Vec3, scale?: number): void;
   horn(): void;
+  /** Something the car puts on for the story, over what it wears; null takes it all off again. */
+  wear(outfit: Partial<Loadout> | null): void;
   /** The next frame drawn, as a picture; null where nothing is drawn. */
   photograph(width: number, height: number): Promise<HTMLCanvasElement | null>;
   /** The controls for now, or null: whichever the player has chosen. */

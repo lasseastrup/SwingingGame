@@ -199,6 +199,18 @@ export class Places {
     return best;
   }
 
+  /** How far the roof goes on flat round its spot, at least, in every direction (m; looked at up to 14). */
+  room(r: RoofSpot): number {
+    for (let d = 2; d <= 14; d += 1.5) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const q = roofAt(this.query, r.x + Math.cos(a) * d, r.z + Math.sin(a) * d);
+        if (!q || Math.abs(q.height - r.height) > 0.35) return d - 1.5;
+      }
+    }
+    return 14;
+  }
+
   /** The edge of a roof towards a chart point: where somebody leans out over the street. */
   edge(r: RoofSpot, x: number, z: number, inset = PARAPET): RoofSpot {
     const d = Math.hypot(x - r.x, z - r.z) || 1;

@@ -4,7 +4,6 @@
  * turns every page. It is no test of whether a mission is fun, only of whether it can be finished, in
  * Node on every run of the tests and in the real game when its pictures are being looked at.
  */
-import type { CarryId } from '../contracts/story';
 import type { Vec3 } from '../contracts/world';
 import { addScaled, copy, normalize, projectOnPlane, sub, v3 } from '../sim/vec';
 import type { Story } from './story';
@@ -89,9 +88,10 @@ export class Robot {
     }
     for (const c of play.throws.catchers) {
       if (!c.at(this.p)) continue;
-      const item: CarryId = c.wants ?? play.carry.item ?? 'pizza';
-      if (play.carry.item !== null) play.carry.use();
-      this.story.host.emit({ type: 'caught', item, position: { ...this.p }, good: true });
+      // Empty hands first go and get something: that is what is marked then.
+      if (c.wants && play.carry.item !== c.wants) continue;
+      this.be(this.p, 8);
+      play.carry.use();
       c.caught(12, true);
       return this.done('delivery');
     }

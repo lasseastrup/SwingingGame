@@ -36,6 +36,15 @@ export class Ride {
     this.body.active = true;
   }
 
+  /** Carried along by somebody else's reckoning: there now, going its way at `speed`. */
+  carry(s: Spot, speed: number, turned = 0.2): void {
+    this.road = null;
+    lerpV(this.f, this.body.forward, s.ahead, turned);
+    this.pose(s.point, this.f, 0);
+    this.speed = speed;
+    scale(this.body.velocity, this.body.forward, speed);
+  }
+
   /** Drive down a road (chart metres) at `speed`, from `from` metres along it. */
   drive(road: readonly Point2[], speed: number, from = 0): void {
     this.road = road;
