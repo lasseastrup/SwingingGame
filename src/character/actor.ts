@@ -377,7 +377,7 @@ export class Actor {
       this.gesture = null;
       this.main = -1;
     }
-    if (carrying && acting) this.carry(acting.carry, f);
+    if (carrying && acting) this.carry(acting.carry, f, pose);
     if (acting?.disguise === true) this.sneak(f);
     const fl = this.flash;
     if (fl.t < fl.len) {
@@ -508,6 +508,8 @@ export class Actor {
       h.wrist.x -= clamp(pose.accel.x * lag, -0.24, 0.24);
       h.wrist.y -= clamp(pose.accel.y * lag * 0.8, -0.2, 0.2);
       h.wrist.z -= clamp(pose.accel.z * lag, -0.26, 0.26);
+      // (An empty socket jogs along too, but its heart is not in it.)
+      h.eager = f.inContact ? 0.35 * smoothstep(1, 6, s0) : 0.6;
     }
     if (pose.riding) {
       w.roll += 0.05 * wave(t, 0.6);
@@ -743,7 +745,7 @@ export class Actor {
 
   // --- Carrying ------------------------------------------------------------------------------------
 
-  private carry(c: HeroActing['carry'], f: FrameState): void {
+  private carry(c: HeroActing['carry'], f: FrameState, pose: CarPose): void {
     const g = this.stage;
     const w = this.wishes;
     if (c.roof) {
@@ -758,9 +760,29 @@ export class Actor {
       return;
     }
     const s = c.hand === 'left' ? 1 : -1;
+    if (s > 0 ? g.leftGone : g.rightGone) return;
     const t = this.time;
     const bob = 0.02 * wave(t, 1.3);
     HOLD[c.item as CarryId]?.(g, s, bob, t);
+    if (c.item === 'arm') {
+      // Its own: the one that is not doing the holding. It hangs by the shoulder, and has not
+      // entirely understood.
+      const h = w.hand(s);
+      const o = w.hand(-s);
+      w.pull = -s;
+      w.loose = true;
+      o.wrist.copy(h.wrist).add(v.set(0.03 + 0.07 * wave(t, 0.7), -0.78, 0.1 + 0.06 * wave(t, 0.55, 1)));
+      o.wrist.x -= clamp(pose.accel.x * 0.012, -0.3, 0.3);
+      o.wrist.z -= clamp(pose.accel.z * 0.012, -0.35, 0.35);
+      o.point.set(0.12 * wave(t, 0.7, 0.6), -1, 0.12);
+      o.palm.set(0, 0, -1);
+      o.shape = 'relaxed';
+      o.hz = 3.4;
+      o.zeta = 0.35;
+      o.root.set(0, 0, 0);
+      const twitch = smoothstep(0.86, 0.9, (t * 0.31) % 1);
+      for (let k = 0; k < 3; k++) o.curl[k] = 0.4 * twitch * pulse(t, 2.4, -k * 0.7);
+    }
   }
 
   // --- Under the box -------------------------------------------------------------------------------
