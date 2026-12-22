@@ -23,20 +23,23 @@ export class SunShadow {
   });
   private size: number;
 
-  constructor(size: number, layer = SHADOW_LAYER) {
+  /** SWING: `tiles`: squares side by side in one map (the two round the hero share a texture). */
+  constructor(size: number, layer = SHADOW_LAYER, private readonly tiles = 1) {
     this.size = size;
-    this.target = SunShadow.createTarget(size);
+    this.target = SunShadow.createTarget(size, tiles);
     this.camera.layers.set(layer); // SWING: the near cascade draws its own layer
   }
 
-  private static createTarget(size: number): THREE.WebGLRenderTarget {
+  private static createTarget(size: number, tiles: number): THREE.WebGLRenderTarget {
     // Only the depth texture is used; keep the (required) colour buffer as small as possible.
-    const target = new THREE.WebGLRenderTarget(size, size, {
+    const target = new THREE.WebGLRenderTarget(size * tiles, size, {
       format: THREE.RedFormat,
       type: THREE.UnsignedByteType,
       generateMipmaps: false,
     });
-    const depth = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
+    // SWING: 16 bits: over the kilometre and a half a map is deep, steps of two centimetres, for half
+    // the memory and half the bandwidth.
+    const depth = new THREE.DepthTexture(size * tiles, size, THREE.UnsignedShortType);
     depth.format = THREE.DepthFormat;
     depth.compareFunction = THREE.LessEqualCompare;
     depth.minFilter = THREE.LinearFilter;
@@ -63,7 +66,7 @@ export class SunShadow {
     this.size = size;
     this.target.depthTexture?.dispose();
     this.target.dispose();
-    this.target = SunShadow.createTarget(size);
+    this.target = SunShadow.createTarget(size, this.tiles);
   }
 
   /** World units covered by one shadow-map texel. */
@@ -81,18 +84,18 @@ export class SunShadow {
   private readonly tmpCenter = new THREE.Vector3();
 
   /**
-   * SWING: render the casters in a square column round `focus` (half-size `halfSize` across the
-   * sun, reaching `back` towards the sun and `halfSize` past the focus). The column snaps to whole
-   * texels across the sun, so shadow edges hold still while the focus moves.
+   * SWING: look down a square column round `focus` (half-size `halfSize` across the light, reaching
+   * `back` towards it, `depth` deep in all). The column snaps to whole texels across the light, so
+   * shadow edges hold still while the focus moves.
    */
-  renderFocused(renderer: THREE.WebGLRenderer, scene: THREE.Scene, focus: THREE.Vector3, sunDir: THREE.Vector3, halfSize: number, back: number): void {
+  aimFocused(focus: THREE.Vector3, sunDir: THREE.Vector3, halfSize: number, back: number, depth: number): void {
     const cam = this.camera;
     cam.left = -halfSize;
     cam.right = halfSize;
     cam.top = halfSize;
     cam.bottom = -halfSize;
     cam.near = 0;
-    cam.far = back + halfSize * 2;
+    cam.far = depth;
     // Basis across the sun: the same for every focus while the sun holds still.
     cam.up.set(0, 1, 0);
     if (Math.abs(sunDir.y) > 0.99) cam.up.set(1, 0, 0);
@@ -104,17 +107,13 @@ export class SunShadow {
     const c = this.tmpCenter.copy(sunDir).multiplyScalar(focus.dot(sunDir)).addScaledVector(right, u).addScaledVector(up, v);
     cam.position.copy(c).addScaledVector(sunDir, back);
     cam.lookAt(c);
-    cam.updateMatrixWorld();
-    cam.updateProjectionMatrix();
-    this.matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    this.draw(renderer, scene);
+    this.placed();
   }
 
   /**
-   * Render the casters as seen from the sun.
-   * @param radius radius around `center` that holds every caster
+   * SWING: look at everything within `radius` of `center` as seen from the light.
    */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, center: THREE.Vector3, sunDir: THREE.Vector3, radius: number): void {
+  aim(center: THREE.Vector3, sunDir: THREE.Vector3, radius: number): void {
     const cam = this.camera;
     cam.left = -radius;
     cam.right = radius;
@@ -126,21 +125,36 @@ export class SunShadow {
     if (Math.abs(sunDir.y) > 0.99) cam.up.set(1, 0, 0);
     cam.position.copy(center).addScaledVector(sunDir, radius + 0.1);
     cam.lookAt(center);
+    this.placed();
+  }
+
+  private placed(): void {
+    const cam = this.camera;
     cam.updateMatrixWorld();
     cam.updateProjectionMatrix();
     this.matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    this.draw(renderer, scene);
   }
 
-  private draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
+  /** SWING: empty the map (all its squares). */
+  clear(renderer: THREE.WebGLRenderer): void {
+    const prevTarget = renderer.getRenderTarget();
+    this.target.viewport.set(0, 0, this.size * this.tiles, this.size);
+    renderer.setRenderTarget(this.target);
+    renderer.clear(false, true, false);
+    renderer.setRenderTarget(prevTarget);
+  }
+
+  /** SWING: draw the casters on `layer` into square `tile` as the camera is aimed, over what is there. */
+  draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, layer: number, tile = 0): void {
     const cam = this.camera;
+    cam.layers.set(layer);
     const prevTarget = renderer.getRenderTarget();
     const prevOverride = scene.overrideMaterial;
     const prevAutoClear = renderer.autoClear;
     scene.overrideMaterial = this.depthOnly;
     renderer.autoClear = false;
+    this.target.viewport.set(tile * this.size, 0, this.size, this.size);
     renderer.setRenderTarget(this.target);
-    renderer.clear(false, true, false);
     renderer.render(scene, cam);
     renderer.setRenderTarget(prevTarget);
     renderer.autoClear = prevAutoClear;

@@ -2,16 +2,19 @@
  * The material factory every city, prop and hero mesh is made from (PLAN §3, DESIGN §15.7).
  *
  * With the planet's lighting installed (`setPlanetLighting`, which PlanetWorld calls), a lit
- * material is lit the way Tiny Planet lights its own terrain, so city and planet read as one world:
- * - sunlight filtered through the atmosphere on its way to each fragment (transmittance), so it
- *   turns golden at sunset and goes out at the terminator;
- * - sky light by the LOCAL up, the direction away from the planet's centre (a hemisphere light
- *   would use the world's +Y, which is wrong on a planet);
- * - the planet's ambient and its cool night fill;
- * - the sun shadow maps: the planet-wide map and the near cascade round the hero;
- * - linear HDR output, as every planet material writes, for PostFX's atmosphere, bloom and tone
- *   mapping (three skips tone mapping when drawing into a render target).
- * It is diffuse only, like the planet's own materials, on every tier.
+ * material is lit by the same chunk as the planet's own terrain (`shaders/light.ts`), so city and
+ * planet read as one world:
+ * - sunlight coloured by the air it came through, so it turns golden at sunset and goes out at the
+ *   terminator, and the Moon's in its place by night;
+ * - the sky's light by the surface's normal about the LOCAL up, the direction away from the planet's
+ *   centre (a hemisphere light would use the world's +Y, which is wrong on a planet), with the
+ *   ground's bounce from below, closed in between buildings, and the street lamps' glow at night;
+ * - the shadow maps: the planet-wide one and the two squares round the hero;
+ * - the weather: soaked, or under snow;
+ * - linear HDR output for the post chain (`post/PostChain.ts`), with the share of the light that is
+ *   fill in alpha for its ambient occlusion.
+ * It is diffuse only, like the planet's own materials, on every tier. What glows: ordinary lit
+ * windows 1–2 (linear, before exposure), neon and screens 3–6, headlights 4–8.
  *
  * Without the planet (plain sandboxes) it is the stand-in: Lambert shading lit by `StandInLights`.
  *
@@ -20,8 +23,8 @@
  * and the program cache key covers both. Planet-lit materials ignore three.js lights.
  */
 import * as THREE from 'three';
-import { COMMON_GLSL } from '../vendor/tinyplanet/render/shaders/common';
 import { NOISE_GLSL } from '../vendor/tinyplanet/render/shaders/noise';
+import { LIGHT_GLSL } from './shaders/light';
 
 export interface LitMaterialOptions {
   name?: string;
@@ -161,31 +164,34 @@ const VERTEX_WORLD = /* glsl */ `#include <worldpos_vertex>
   vLitWorldPos = (modelMatrix * litWorld).xyz;
 }`;
 
-// Tiny Planet's shared GLSL defines PI its own way; take its definition.
+// The light chunk defines PI its own way; take its definition.
 const FRAGMENT_DECL = /* glsl */ `#include <common>
 #undef PI
 ${NOISE_GLSL}
-${COMMON_GLSL}
-uniform float uBounce;
+${LIGHT_GLSL}
 varying vec3 vLitWorldPos;`;
 
-// The same terms as Tiny Planet's terrain and prop shaders (render/materials/terrain.ts).
+// The same light as the planet's terrain and props (vendor render/materials/terrain.ts).
 const FRAGMENT_LIGHT = /* glsl */ `{
   vec3 litN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+  float litShadow = sunShadowMap(vLitWorldPos, litN);
+  Light lit = lightAt(vLitWorldPos, litN, litShadow);
   vec3 litUp = normalize(vLitWorldPos - uPlanetCenter);
-  float sunDot = dot(litUp, uSunDir);
-  float dayMask = smoothstep(-0.07, 0.12, sunDot);
-  float shadow = moonShadow(vLitWorldPos) * sunShadowMap(vLitWorldPos, litN);
-  vec3 sunAtP = uSunColor * sunTransmittance(vLitWorldPos) * dayMask;
-  vec3 sunLight = sunAtP * shadow;
-  float diff = max(dot(litN, uSunDir), 0.0);
-  vec3 ambient = uAmbient * (0.12 + 0.88 * smoothstep(-0.25, 0.5, sunDot)) + nightLight(sunDot);
-  vec3 sky = skyLight(litN, litUp, sunDot);
-  // Light bounced off the sunlit street and facades into the shade: from below and the sides.
-  vec3 bounce = sunAtP * max(sunDot, 0.0) * uBounce * (0.75 - 0.5 * dot(litN, litUp));
-  reflectedLight.directDiffuse += diffuseColor.rgb * sunLight * diff;
-  reflectedLight.indirectDiffuse += diffuseColor.rgb * (ambient + sky + bounce);
+  weatherOn(diffuseColor.rgb, vLitWorldPos, litN, litUp, lit.open);
+  vec3 litDirect = directOn(lit, litN);
+  reflectedLight.directDiffuse += diffuseColor.rgb * litDirect;
+  reflectedLight.indirectDiffuse += diffuseColor.rgb * lit.fill;
 }`;
+
+// What share of the pixel's light is fill, for the post chain: ambient occlusion darkens that alone
+// (a sunlit wall or a lit window keeps its light in a corner). Alpha is free for it when opaque.
+const FRAGMENT_SHARE = /* glsl */ `#include <opaque_fragment>
+#ifdef OPAQUE
+{
+  const vec3 litLuma = vec3(0.2126, 0.7152, 0.0722);
+  gl_FragColor.a = clamp(dot(reflectedLight.indirectDiffuse, litLuma) / max(dot(outgoingLight, litLuma), 1e-4), 0.0, 1.0);
+}
+#endif`;
 
 const warned = new Set<string>();
 
@@ -206,7 +212,8 @@ function applyPlanetLighting(shader: THREE.WebGLProgramParametersWithUniforms, l
     .replace('#include <common>', FRAGMENT_DECL)
     .replace('#include <lights_fragment_begin>', FRAGMENT_LIGHT)
     .replace('#include <lights_fragment_maps>', '')
-    .replace('#include <lights_fragment_end>', '');
+    .replace('#include <lights_fragment_end>', '')
+    .replace('#include <opaque_fragment>', FRAGMENT_SHARE);
   for (const [k, u] of Object.entries(l.uniforms)) shader.uniforms[k] = u;
   shader.defines = { ...(shader.defines ?? {}), ...l.defines };
 }

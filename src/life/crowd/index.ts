@@ -1,19 +1,7 @@
-/** The people of Handover (contracts/life.ts, VISION §6). Placeholder: everybody is indoors. */
-import { Group } from 'three';
-import type { CrowdGroup, CrowdSystem, LifeContext } from '../../contracts/life';
+/** The people of Handover (contracts/life.ts, VISION §6). See Crowd.ts. */
+import type { CrowdSystem, LifeContext } from '../../contracts/life';
+import { Crowd } from './Crowd';
 
-export function createCrowd(_ctx: LifeContext): CrowdSystem {
-  return {
-    root: new Group(),
-    update() {},
-    onEvent() {},
-    setQuality() {},
-    dispose() {},
-    setDensity() {},
-    hands: () => 0,
-    highFive() {},
-    dodge: () => 0,
-    react() {},
-    gather: (o): CrowdGroup => ({ mood: o.mood, focus: { ...o.focus }, count: 0, disperse() {} }),
-  };
+export function createCrowd(ctx: LifeContext): CrowdSystem {
+  return new Crowd(ctx);
 }

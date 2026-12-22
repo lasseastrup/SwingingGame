@@ -1,0 +1,320 @@
+/**
+ * The HUD (VISION §7): quiet until something happens. Pause and the objective card top left; the
+ * cluster top right with the chain below it; high fives in a row from the left edge; the controls
+ * under the thumbs; pins on the way; a shout now and then. The middle belongs to the car.
+ *
+ * `update()` and `meta()` run every frame. They create nothing, never read layout, and write only
+ * what changed: transforms, classes and text. Everything but the pause button lets presses through.
+ */
+import type { ControlScheme, GameEvent, Hand, PlayerSnapshot } from '../../contracts/game';
+import type { HudMetaView } from '../../contracts/meta';
+import type { ObjectiveView, PromptView, WaypointView } from '../../contracts/story';
+import { arrowZones, newArrowPlacement, placeArrow, type ArrowZones } from '../arrow';
+import { blocking, h } from '../dom';
+import { kmh } from '../format';
+import type { Insets } from '../safeArea';
+import { newHudInfo, type HudInfo } from '../types';
+import { ChainType } from './chain';
+import { Cluster } from './cluster';
+import { Controls, type HudStick, type InputDevice } from './controls';
+import { Fives } from './fives';
+import { controlsLayout, unit, type ControlsLayout } from './layout';
+import { ObjectiveCard } from './objective';
+import { PromptBubble } from './prompt';
+import { Shouts, type ShoutTone } from './shout';
+import { Waypoints } from './waypoints';
+
+export type { HudStick, InputDevice } from './controls';
+
+const PAUSE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 6.2V17.8M15.8 6.2V17.8" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"/></svg>`;
+
+export class Hud {
+  readonly el: HTMLElement;
+  readonly pauseButton: HTMLButtonElement;
+  readonly shouts = new Shouts();
+  readonly prompt = new PromptBubble();
+  readonly objective = new ObjectiveCard();
+  readonly waypoints = new Waypoints();
+  private readonly cluster = new Cluster();
+  private readonly chain = new ChainType();
+  private readonly fives = new Fives();
+  private readonly controls = new Controls();
+  private readonly edge = h('div', { class: 'hud__edge', 'aria-hidden': 'true' });
+  /** The mode's own target (the next gate), beside whatever the story points at. */
+  private readonly modePins = new Waypoints();
+  private readonly modePin: WaypointView = { id: 'mode', kind: 'course', x: 0, y: 0, offScreen: true, angle: 0, distance: 0 };
+  private readonly modeList: WaypointView[] = [this.modePin];
+  private readonly placement = newArrowPlacement();
+  private readonly info = newHudInfo();
+  private readonly clock: ObjectiveView = { text: '', timer: { seconds: 0, up: true } };
+  private readonly clockCount = { value: 0, total: 0 };
+  /** The story's objective, which goes before the mode's. */
+  private told: ObjectiveView | null = null;
+  private fromMode = false;
+  private zones: ArrowZones = arrowZones(844, 390, { left: 0, top: 0, right: 0, bottom: 0 });
+  /** Somebody is speaking along the bottom: pins and hints keep above them. */
+  private talk = false;
+  private place: ControlsLayout = controlsLayout(844, 390, { left: 0, top: 0, right: 0, bottom: 0 });
+  private size = { w: 844, h: 390, insets: { left: 0, top: 0, right: 0, bottom: 0 } as Insets };
+  private visible = false;
+  private reduced = false;
+  private hasMeta = false;
+
+  constructor() {
+    this.pauseButton = blocking(h('button', { type: 'button', class: 'hud__pause ps-press', 'data-action': 'pause', 'aria-label': 'Pause' }));
+    this.pauseButton.innerHTML = PAUSE;
+    this.el = h(
+      'div',
+      { class: 'hud no-meta' },
+      this.edge,
+      this.waypoints.el,
+      this.modePins.el,
+      h('div', { class: 'hud__left' }, this.pauseButton, this.objective.el),
+      this.cluster.el,
+      this.chain.el,
+      this.fives.el,
+      this.controls.el,
+      this.prompt.el,
+      h('div', { class: 'hud__debris' }, this.chain.debris),
+    );
+    this.controls.set('stick');
+    this.onDevice('touch');
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Set-up
+
+  /** Two hands' gloves, or the stick and the two buttons (DESIGN §2.4). */
+  setControls(c: ControlScheme): void {
+    this.controls.set(c);
+    this.el.dataset.scheme = c;
+  }
+
+  /** What the player is holding: thumbs on glass, a keyboard, a gamepad. */
+  setInput(d: InputDevice): void {
+    if (d !== this.el.dataset.device) this.onDevice(d);
+  }
+
+  private onDevice(d: InputDevice): void {
+    this.el.dataset.device = d;
+    this.controls.setDevice(d);
+    this.prompt.setDevice(d);
+  }
+
+  get device(): InputDevice {
+    return (this.el.dataset.device ?? 'touch') as InputDevice;
+  }
+
+  /** Where the buttons are drawn, for the input layer (`InputController.setButtons`). */
+  get buttons(): Readonly<ControlsLayout> {
+    return this.place;
+  }
+
+  get isVisible(): boolean {
+    return this.visible;
+  }
+
+  setVisible(on: boolean): void {
+    if (on === this.visible) return;
+    this.visible = on;
+    this.el.classList.toggle('is-visible', on);
+    if (on) this.invalidate();
+  }
+
+  setReducedMotion(on: boolean): void {
+    this.reduced = on;
+    for (const p of [this.cluster, this.chain, this.fives, this.controls, this.objective, this.prompt, this.shouts]) p.setReducedMotion(on);
+  }
+
+  /** The viewport and safe-area insets in CSS px (on resize). */
+  layout(width: number, height: number, insets: Insets): void {
+    this.size = { w: width, h: height, insets };
+    this.place = controlsLayout(width, height, insets);
+    this.controls.place(this.place, width);
+    this.rezone();
+    this.shouts.layout(width, height);
+  }
+
+  setTalk(on: boolean): void {
+    if (on === this.talk) return;
+    this.talk = on;
+    this.el.classList.toggle('is-talk', on);
+    this.rezone();
+  }
+
+  private rezone(): void {
+    const { w, h: height, insets } = this.size;
+    const z = arrowZones(w, height, insets);
+    if (this.talk) z.bottom = Math.max(z.cy, z.bottom - 8.4 * unit(w, height));
+    this.zones = z;
+    this.waypoints.setZones(z);
+    this.modePins.setZones(z);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Every frame
+
+  /** The latest HUD data given (the pause screen shows its tallies). */
+  get lastInfo(): Readonly<HudInfo> {
+    return this.info;
+  }
+
+  setStick(v: HudStick, actionHeld: boolean): void {
+    if (this.visible) this.controls.setStick(v, actionHeld);
+  }
+
+  setSlap(down: boolean): void {
+    if (this.visible) this.controls.setSlap(down);
+  }
+
+  update(s: PlayerSnapshot, info: HudInfo = this.info): void {
+    if (info !== this.info) copyInfo(info, this.info);
+    if (!this.visible) return;
+    this.cluster.update(kmh(s.speed), s.flow, s.flowLevel);
+    this.controls.update(s, info.slingshotCooldown);
+    this.mode(info);
+    if (!this.hasMeta) this.cluster.sparksOnly(info.mode === 'free' ? info.sparks : -1, info.sparksTotal, performance.now());
+
+    const p = placeArrow(info.target, this.zones, this.placement);
+    this.modePin.angle = p.angle;
+    this.modePin.distance = info.target.distance;
+    this.modePins.set(this.modeList, p.show ? 1 : 0);
+  }
+
+  /** Fame, bolts, the chain, the streak (`ui.meta.hud`). */
+  meta(v: HudMetaView): void {
+    if (!this.hasMeta) {
+      this.hasMeta = true;
+      this.el.classList.remove('no-meta');
+    }
+    if (!this.visible) return;
+    const now = performance.now();
+    this.cluster.meta(v, now);
+    this.chain.update(v.chain, now);
+    this.fives.update(v.fives);
+  }
+
+  /** A course's clock and count go on the card, when the story has nothing on it. */
+  private mode(info: HudInfo): void {
+    if (this.told) return;
+    if (info.mode !== 'challenge') {
+      if (this.fromMode) {
+        this.fromMode = false;
+        this.objective.set(null);
+      }
+      return;
+    }
+    this.fromMode = true;
+    const c = this.clock;
+    c.timer!.seconds = info.time;
+    if (info.ringsTotal > 0) {
+      c.text = 'Through every ring';
+      this.clockCount.value = info.rings;
+      this.clockCount.total = info.ringsTotal;
+      c.count = this.clockCount;
+    } else if (info.progressTotal > 0) {
+      c.text = MODE_TEXT[info.progressLabel.toLowerCase()] ?? (info.progressLabel || 'Keep going');
+      this.clockCount.value = info.progress;
+      this.clockCount.total = info.progressTotal;
+      c.count = this.clockCount;
+    } else {
+      c.text = 'Quick as you like';
+      c.count = undefined;
+    }
+    this.objective.set(c);
+  }
+
+  setObjective(o: ObjectiveView | null): void {
+    this.told = o;
+    if (o || !this.fromMode) this.objective.set(o);
+  }
+
+  /** What the story wants done, for the pause screen. */
+  get goalText(): string | null {
+    return this.told?.text ?? null;
+  }
+
+  setPrompt(p: PromptView | null): void {
+    this.prompt.set(p);
+    this.controls.hint(p?.button ?? null);
+    this.el.classList.toggle('has-prompt', p !== null);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Moments
+
+  onEvent(e: GameEvent): void {
+    if (!this.visible) return;
+    switch (e.type) {
+      case 'lineFired':
+        this.controls.press(e.hand);
+        break;
+      case 'lineFizzled':
+        this.controls.press(e.hand);
+        this.controls.fizzle(e.hand);
+        break;
+      case 'lineReleased':
+        if (!e.perfect) break;
+        this.controls.perfect(e.hand);
+        this.edge.animate?.([{ opacity: this.reduced ? 0.5 : 1 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
+        break;
+      case 'chainBanked':
+        this.bank(e.fans);
+        break;
+      case 'chainLost':
+        this.chain.lose();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Flash a hand straight from raw input, before the simulation has run (optional). */
+  press(hand: Hand): void {
+    if (this.visible) this.controls.press(hand);
+  }
+
+  /** The chain pays into the bar: from the middle of the top row to the plate at its end. */
+  private bank(fans: number): void {
+    const u = this.size.h > 0 ? parseFloat(getComputedStyle(document.documentElement).fontSize) || 10 : 10;
+    const from = this.size.w / 2 + 2.6 * u;
+    const to = this.size.w - Math.max(this.size.insets.right, 0.4 * u) - 16 * u;
+    this.chain.bank(fans, to - from, 0.4 * u, () => this.cluster.gulp());
+  }
+
+  /** Forget every cached value, so the next update rewrites everything. */
+  invalidate(): void {
+    this.cluster.invalidate();
+  }
+
+  /** Whatever the story put here goes away. */
+  clearStory(): void {
+    this.setObjective(null);
+    this.setPrompt(null);
+    this.waypoints.set([], 0);
+    this.shouts.clear();
+  }
+
+  shout(text: string, tone?: ShoutTone): void {
+    this.shouts.shout(text, tone);
+  }
+}
+
+/** What a course's own counts are called on the card. */
+const MODE_TEXT: Record<string, string> = {
+  gates: 'Round the planet, gate by gate',
+  perfect: 'Let go at just the right moment',
+  streak: 'Let go at just the right moment',
+  rings: 'Through every ring',
+  flow: 'Keep the bulbs lit',
+};
+
+/** Copy the HUD data the app gave, so the HUD and the pause screen can read it later. */
+function copyInfo(src: HudInfo, dst: HudInfo): void {
+  const { stats, target } = dst;
+  Object.assign(stats, src.stats);
+  Object.assign(target, src.target);
+  Object.assign(dst, src);
+  dst.stats = stats;
+  dst.target = target;
+}

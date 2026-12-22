@@ -1,0 +1,13 @@
+{
+ "advert.set": {"read": "[defeated, flat, quiet] …set."},
+ "armsCall.myCar": {"seed": 9},
+ "armsCall.toot": {"seed": 9},
+ "cowRadio.wool": {"seed": 8},
+ "disguiseRadio.dontWave": {"read": "[whispers] Don’t wave… Don’t wave… Don’t WAVE.", "seed": 10, "whisper": true},
+ "disguiseRadio.goOn": {"seed": 9},
+ "disguiseRadio.iceCream": {"whisper": true},
+ "disguiseRadio.sneeze": {"read": "[whispering, alarmed] Is it going to SNEEZE? [whispering] CAN it sneeze?", "whisper": true},
+ "friends.onlyLegs": {"seed": 8},
+ "pizzaRadio.sitDown": {"seed": 8},
+ "title.disguise": {"whisper": true}
+}

@@ -8,10 +8,7 @@ export async function run(h) {
   const course = q.get('course') ?? 'rings-avenue';
   const stats = await h.sandbox('stats');
   h.log(`stats ${JSON.stringify(stats)}`);
-  const settle = async () => {
-    for (let i = 0; i < 60 && !(await h.sandbox('settled')); i++) await h.wait(100);
-    await h.wait(300);
-  };
+  const settle = () => h.wait(300);
   await h.sandbox('view', 'overview');
   await settle();
   await h.shot(`${course}-overview`);

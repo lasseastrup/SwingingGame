@@ -1,0 +1,298 @@
+/**
+ * The interface's workbench (`?scene=ui&show=…`): every state of every part by name, with believable
+ * things in it, over a photograph of the real game. Development only: nothing here is in the build's
+ * main path, and the photographs are fetched from the dev server by name, never imported.
+ */
+import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
+import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } from '../../contracts/story';
+import type { UI } from '../index';
+
+const PHOTOS = ['downtown', 'oldtown', 'night', 'warm', 'space', 'garage'] as const;
+/** States that sit over the planet or bring a background of their own. */
+const OVER_SPACE = new Set(['menu', 'challenges', 'settings', 'newplanet', 'credits', 'loader', 'rotate', 'none']);
+
+/** The photograph to stand behind a state, or null for the stand-in world. `backdrop=` chooses. */
+export function backdropFor(params: URLSearchParams, state: string): string | null {
+  const asked = params.get('backdrop');
+  if (asked === 'none' || asked === 'world') return null;
+  const name = asked ?? (OVER_SPACE.has(state) ? null : 'downtown');
+  return name && (PHOTOS as readonly string[]).includes(name) ? `/src/ui/dev/backdrops/${name}.jpg` : null;
+}
+
+type Options = Record<string, unknown>;
+const str = (v: unknown, otherwise: string): string => (typeof v === 'string' && v !== '' ? v : otherwise);
+const num = (v: unknown, otherwise: number): number => (v === undefined || v === '' || Number.isNaN(Number(v)) ? otherwise : Number(v));
+
+const FINE: Record<string, string> = {
+  'ARMS?': 'Arms not included. Arms not available. Arms not our fault.',
+  'PIZZA?': 'Pizza shown larger than actual pizza. Actual pizza also quite large.',
+  'HAT?': 'Hat is the property of the Office of the Mayor. The wind is not.',
+  'LEGS?': 'Legs are a registered feature of somebody else.',
+  'TICKET?': 'Parking is permitted between the hours of.',
+  'COW?': 'No cow was surprised in the making of this mission.',
+  'DISGUISE?': 'This is a car. It says so on the box.',
+  'FRIENDS?': 'Friends may be longer than they appear.',
+  'WHEELS?': 'Everyone else worked this out years ago.',
+  'MOON?': 'Batteries not included. Moon not included. Moon included.',
+};
+const COLOURS: Record<string, TitleCard['colour']> = {
+  'ARMS?': 'coral', 'PIZZA?': 'teal', 'HAT?': 'sky', 'LEGS?': 'pink', 'TICKET?': 'mustard', 'COW?': 'sky', 'DISGUISE?': 'mustard', 'FRIENDS?': 'pink', 'WHEELS?': 'teal', 'MOON?': 'night',
+};
+
+/** Lines out of the script, one for everybody who speaks. */
+const LINES: Record<SpeakerId, [name: string, text: string, channel: VoiceChannel]> = {
+  gary: ['The Announcer', 'Introducing the only car you will ever need. Probably.', 'announcer'],
+  director: ['The Director', 'Can somebody give me a hand? Anybody? A HAND!', 'off'],
+  nana: ['Nana', 'Hello, dear. It’s me. Is that my car? It sounds like it has company.', 'radio'],
+  pip: ['Pip', 'My cat’s on the roof. He’s not stuck. He’s just not coming down.', 'world'],
+  mayor: ['Mayor Biggs', 'The office of the Mayor wishes it to be known that it is windy.', 'world'],
+  norm: ['Inspector Norm', 'It’s in the name. Car. Not car and. Just car.', 'world'],
+  perigee: ['Professor Perigee', 'Has anybody looked at the Moon? I mean really looked at it? Recently?', 'radio'],
+  legs: ['Car With Legs', 'I don’t race. I arrive.', 'world'],
+  olive: ['Chef Olive', 'A cold pizza is not a pizza. It is a floor.', 'world'],
+  bo: ['Farmer Bo', 'They do that.', 'world'],
+  moon: ['The Moon', 'Hello.', 'world'],
+  crowd1: ['Woman with bagel', 'I dropped my bagel. I don’t even mind.', 'world'],
+  crowd2: ['Woman with hair', 'It waved at me. It had a hand and it waved it.', 'world'],
+  crowd3: ['Man with hat', 'I would raise my hat, but I may still return it.', 'world'],
+  crowd4: ['Fan with no voice left', '…!', 'world'],
+  crowd5: ['Man on principle', 'I’m not high-fiving a car. It’s the principle.', 'world'],
+  crowd6: ['Large man', 'I’m fine. Is everybody else fine?', 'world'],
+};
+
+const LINKS = ['HIGH FIVE', 'HIGH FIVE', 'NEAR MISS', 'BACKFLIP', 'HIGH FIVE', 'PERFECT RELEASE', 'BUS SURFING', 'BARREL ROLL', 'DRIFT', 'HYDRANT', 'WALL RUN', 'ZIP', 'HIGH FIVE', 'LANDED ON A COW', 'JAZZ HANDS', 'BACKFLIP ×2'];
+
+export class Workbench {
+  /** What the HUD is told every frame; the hooks change it. */
+  readonly meta: HudMetaView = {
+    fame: { level: 2, name: FAME_LEVELS[2].name, fans: 4210, toNext: 0.31, next: FAME_LEVELS[3].name },
+    bolts: 1240,
+    chain: null,
+    fives: 0,
+    sparks: { count: 26, total: 150 },
+  };
+  /** Buttons the harness holds down. */
+  readonly hold = { hand: false, slap: false };
+  private points: WaypointView[] = [];
+  private live = false;
+
+  constructor(
+    private readonly ui: UI,
+    private readonly params: URLSearchParams,
+  ) {
+    void this.params;
+  }
+
+  /** Loudness of whoever is talking; `level` in the options holds it still. */
+  private voice: number | null = null;
+
+  /** Every frame of the sandbox. */
+  tick(): void {
+    if (this.live) this.ui.meta.hud(this.meta);
+    if (this.voice === null) return;
+    const t = performance.now() / 1000;
+    this.ui.story.voiceLevel(this.voice >= 0 ? this.voice : Math.max(0, Math.sin(t * 13) * 0.5 + Math.sin(t * 31) * 0.4 + 0.2));
+  }
+
+  /** A front page about something. */
+  private paper(o: Options): void {
+    const photo = document.createElement('canvas');
+    photo.width = 960;
+    photo.height = 600;
+    const img = new Image();
+    const go = () => {
+      const k = Math.max(960 / img.width, 600 / img.height);
+      photo.getContext('2d')?.drawImage(img, (960 - img.width * k) / 2, (600 - img.height * k) / 2, img.width * k, img.height * k);
+      this.ui.story.result({
+        title: str(o.title, 'CAR WITH PIZZA?'),
+        headline: str(o.headline, 'Pizza arrives before order'),
+        subhead: str(o.subhead, 'Customer “not even hungry yet, but delighted”'),
+        photo: o.photo === 'none' ? null : photo,
+        fans: num(o.fans, 1200),
+        bolts: num(o.bolts, 150),
+        unlocked: o.unlocked === 0 ? [] : [{ name: 'Chef’s Hat', slot: 'hat' }, { name: 'Oven Gloves', slot: 'gloves' }].slice(0, num(o.unlocked, 1)),
+        next: () => this.ui.story.result(null),
+      });
+    };
+    img.onload = go;
+    img.src = `/src/ui/dev/backdrops/${str(o.backdrop, 'oldtown')}.jpg`;
+  }
+
+  /** A chain of `links`, as the play layer would have it. */
+  private chain(links: number, o: Options = {}): void {
+    if (links <= 0) {
+      this.meta.chain = null;
+      return;
+    }
+    const kinds = new Set(LINKS.slice(0, Math.min(links, LINKS.length)));
+    this.meta.chain = {
+      links,
+      label: str(o.label, LINKS[(links - 1) % LINKS.length]),
+      points: num(o.points, links * 45 + links * links * 9),
+      multiplier: num(o.mult, kinds.size + Math.floor(links / 10)),
+      time: num(o.time, 0.72),
+    };
+  }
+
+  private goal(which: string): void {
+    const s = this.ui.story;
+    if (which === 'fives') s.objective({ text: 'Give the street a high five', count: { value: 7, total: 12 } });
+    else if (which === 'pizza') s.objective({ text: 'Table three is on a crane', count: { value: 2, total: 5 }, meter: { value: 0.72, label: 'Warm', tone: 'good' } });
+    else if (which === 'time') s.objective({ text: 'The hat is getting away', timer: { seconds: 42 } });
+    else if (which === 'warn') s.objective({ text: 'The hat is getting away', timer: { seconds: 7.4 } });
+    else if (which === 'normal') s.objective({ text: 'Drive past the inspector at a normal speed, with no arms', meter: { value: 0.34, label: 'Normal', tone: 'warn' } });
+    else if (which === 'race') s.objective({ text: 'First to the Needle', count: { value: 3, total: 9 }, timer: { seconds: 63.18, up: true } });
+    else s.objective(null);
+  }
+
+  private hint(which: string): void {
+    const P: Record<string, PromptView> = {
+      hand: { button: 'hand', action: 'hold', text: 'Hold HAND to grab' },
+      slap: { button: 'slap', action: 'tap', text: 'SLAP it back' },
+      stick: { button: 'stick', text: 'Drive' },
+      both: { button: 'both', action: 'hold', text: 'Hold both to hug' },
+      release: { button: 'hand', action: 'release', text: 'Let go at the bottom' },
+      text: { text: 'Look up' },
+    };
+    this.ui.story.prompt(P[which] ?? null);
+  }
+
+  private pins(which: string): void {
+    const w = window.innerWidth;
+    const hgt = window.innerHeight;
+    const at = (id: string, kind: WaypointView['kind'], x: number, y: number, distance: number, label?: string): WaypointView => ({ id, kind, x: x * w, y: y * hgt, offScreen: false, angle: 0, distance, label });
+    const off = (id: string, kind: WaypointView['kind'], angle: number, distance: number): WaypointView => ({ id, kind, x: 0, y: 0, offScreen: true, angle, distance });
+    this.points =
+      which === 'off'
+        ? [off('a', 'mission', Math.PI, 420), off('b', 'objective', -0.35, 85), off('c', 'course', 2.2, 1240), off('d', 'person', -2.2, 40), off('e', 'glove', 0.12, 215)]
+        : [at('a', 'mission', 0.62, 0.42, 42, 'Chef Olive'), at('b', 'objective', 0.36, 0.5, 118), at('c', 'course', 0.27, 0.36, 260, 'Midtown Weave'), at('d', 'person', 0.45, 0.6, 12), at('e', 'glove', 0.7, 0.62, 65)];
+    this.ui.story.waypoints(this.points, this.points.length);
+  }
+
+  /** True when the state was one of the workbench's; the scene opens the plain screens itself. */
+  show(name: string, o: Options): boolean {
+    switch (name) {
+      case 'title': {
+        this.ui.show('play');
+        const word = str(o.word, 'ARMS?');
+        this.ui.story.titleCard({
+          lead: o.lead === undefined ? 'CAR WITH' : String(o.lead),
+          word,
+          kicker: o.kicker === undefined ? 'Mission 2' : String(o.kicker) || undefined,
+          finePrint: str(o.fine, FINE[word] ?? 'Professional driver on closed planet.'),
+          seconds: num(o.seconds, 4.2),
+          colour: (o.colour as TitleCard['colour']) ?? COLOURS[word],
+        });
+        return true;
+      }
+      case 'drop':
+        this.ui.show('play');
+        this.ui.story.titleCard({ lead: 'CAR WITH', word: 'ARMS?', seconds: num(o.seconds, 9), dropQuestion: num(o.drop, 3), colour: (o.colour as TitleCard['colour']) ?? 'night' });
+        return true;
+      case 'play': {
+        // A busy moment: everything the HUD can show at once.
+        this.ui.show('play');
+        this.live = true;
+        this.meta.fives = num(o.fives, 0);
+        this.chain(num(o.links, 0), o);
+        this.ui.meta.hud(this.meta);
+        if (o.goal !== '0') this.goal(str(o.goal, 'fives'));
+        if (o.pins) this.pins(str(o.pins, 'on'));
+        if (o.prompt) this.hint(str(o.prompt, 'hand'));
+        if (o.input) this.ui.hud.setInput(o.input as 'keys' | 'pad' | 'touch');
+        return true;
+      }
+      case 'chain':
+        this.ui.show('play');
+        this.live = true;
+        this.chain(num(o.links, 4), o);
+        return true;
+      case 'bank':
+        this.meta.chain = null;
+        this.ui.onEvent({ type: 'chainBanked', fans: num(o.fans, 1240), links: 9, multiplier: 7 });
+        return true;
+      case 'lose':
+        this.ui.onEvent({ type: 'chainLost' });
+        this.meta.chain = null;
+        return true;
+      case 'fives':
+        this.ui.show('play');
+        this.live = true;
+        this.meta.fives = num(o.n, 5);
+        return true;
+      case 'goal':
+        this.goal(str(o.goal, 'fives'));
+        return true;
+      case 'prompt':
+        this.hint(str(o.prompt, 'hand'));
+        return true;
+      case 'pins':
+        this.pins(str(o.pins, 'on'));
+        return true;
+      case 'say': {
+        this.ui.show('play');
+        const who = str(o.who, 'nana') as SpeakerId;
+        const l = LINES[who];
+        this.voice = num(o.level, -1);
+        this.ui.story.subtitle({ speaker: who, name: l[0], text: str(o.text, l[1]), channel: (o.channel as VoiceChannel | undefined) ?? l[2] });
+        return true;
+      }
+      case 'hush':
+        this.voice = 0;
+        this.ui.story.subtitle(null);
+        return true;
+      case 'call':
+        this.ui.show('play');
+        this.ui.story.call(o.who === 'none' ? null : (str(o.who, 'nana') as SpeakerId));
+        return true;
+      case 'cinema':
+        this.ui.show('play');
+        this.ui.story.cinema(o.on !== 0, o.skip === 0 ? undefined : () => this.ui.story.cinema(false));
+        return true;
+      case 'fine':
+        this.ui.story.finePrint(o.text === '' ? null : str(o.text, 'Do not attempt. You have not got the arms for it.'));
+        return true;
+      case 'fade':
+        this.ui.story.fade(num(o.to, 1), num(o.seconds, 0.4), o.colour as string | undefined);
+        return true;
+      case 'flash':
+        this.ui.story.flash(str(o.colour, '#fff6d8'), num(o.seconds, 0.35));
+        return true;
+      case 'result':
+        this.ui.show('play');
+        if (o.on === 0) this.ui.story.result(null);
+        else this.paper(o);
+        return true;
+      case 'clear':
+        this.ui.story.clear();
+        return true;
+      case 'finished':
+        this.ui.menu.setFinished(o.on !== 0);
+        return true;
+      case 'continue':
+        this.ui.menu.setContinue(o.on !== 0, o.next === undefined ? 'CAR WITH HAT?' : String(o.next) || undefined);
+        return true;
+      case 'loading':
+        this.ui.loader.show(str(o.label, 'Raising the city'), o.tip as string | undefined);
+        this.ui.loader.progress(num(o.f, 0.62), str(o.label, 'Raising the city'));
+        return true;
+      case 'loaded':
+        this.ui.loader.hide();
+        return true;
+      case 'toast':
+        if (o.update) this.ui.offerUpdate(() => undefined);
+        else this.ui.toast(str(o.text, 'Forgotten. Pleased to meet you.'), 0);
+        return true;
+      case 'press':
+        // A button by its action, or a key by its name: for screens only a player can open.
+        if (o.key) window.dispatchEvent(new KeyboardEvent('keydown', { key: String(o.key), bubbles: true, cancelable: true }));
+        else this.ui.root.querySelector<HTMLElement>(`.is-open [data-action="${String(o.action)}"]${o.nth ? `:nth-child(${String(o.nth)})` : ''}`)?.click();
+        return true;
+      case 'shout':
+        this.ui.story.shout(str(o.text, 'PERFECT'), (o.tone as 'good' | undefined) ?? 'good');
+        return true;
+      default:
+        return false;
+    }
+  }
+}
