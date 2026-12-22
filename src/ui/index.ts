@@ -4,7 +4,8 @@
  * nothing about the simulation or the renderer. See README.md in this directory for the API.
  */
 import type { ControlScheme, GameEvent, Hand, PlayerSnapshot, Progress, Settings } from '../contracts/game';
-import css from './ui.css?inline';
+import { css } from './styles';
+import { StoryView } from './story';
 import { h } from './dom';
 import { Hud, type HudStick } from './hud';
 import { Dialog, Loader, RotateCard, Toast } from './overlays';
@@ -43,6 +44,7 @@ const SUBSCREENS = new Set<ScreenName>(['challenges', 'settings', 'newplanet', '
 
 export interface UI {
   readonly root: HTMLElement;
+  readonly story: StoryView;
   /** Settings and progress, as saved on the device. */
   readonly prefs: Preferences;
   /** The screen on top. */
@@ -146,6 +148,7 @@ class UIShell implements UI {
   private readonly rotateCard = new RotateCard();
   private readonly dialog = new Dialog();
   private readonly toastView = new Toast();
+  readonly story: StoryView;
   private readonly unlockAll: boolean;
   private readonly defaultSeed: number;
   private seed: number;
@@ -190,6 +193,15 @@ class UIShell implements UI {
       style: 'position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;padding:var(--sa-t) var(--sa-r) var(--sa-b) var(--sa-l)',
     });
     this.root = h('div', { class: 'ps-ui' });
+    this.story = new StoryView({
+      cue: (cue, strength) => this.cb.onEvent?.({ type: 'cue', cue, strength }),
+      reduced: () => this.root.classList.contains('is-reduced'),
+      view: () => {
+        const i = measureInsets(this.probe);
+        const { width, height } = this.viewSize();
+        return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
+      },
+    });
     this.tutorialView = new TutorialView(this.root);
     this.root.append(
       this.probe,
@@ -202,6 +214,7 @@ class UIShell implements UI {
       this.creditsScreen.el,
       this.pauseScreen.el,
       this.resultsScreen.el,
+      this.story.el,
       this.dialog.el,
       this.toastView.el,
       this.loaderView.el,

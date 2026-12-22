@@ -29,6 +29,7 @@ import { InputController } from '../../input';
 import { createUI, standardTutorial, type ScreenName, type UI } from '../../ui';
 import { browserStore, STORAGE_KEYS, saveProgress } from '../../ui/storage';
 import { FAKE_CHALLENGES, FakeGame, fakeProgress } from '../../ui/dev/fake';
+import { Workbench, backdropFor } from '../../ui/dev/workbench';
 import { parseInsets } from '../../ui/safeArea';
 import type { GameEvent, Medal, Settings } from '../../contracts/game';
 
@@ -37,7 +38,7 @@ const ORBIT_SCREENS = new Set<SandboxScreen>(['menu', 'challenges', 'settings', 
 
 export default function uiScene(ctx: SandboxContext): void {
   const params = ctx.params;
-  const screen = (params.get('screen') ?? 'menu') as SandboxScreen;
+  const screen = (params.get('show') ?? params.get('screen') ?? 'menu') as SandboxScreen;
   const kind = params.get('mode') === 'challenge' ? 'challenge' : 'free';
   const frozen = params.has('t') ? Number(params.get('t')) : null;
 
@@ -49,9 +50,15 @@ export default function uiScene(ctx: SandboxContext): void {
   const ground = world.group.getObjectByName('placeholder-ground') as THREE.Mesh;
   ground.geometry.dispose();
   ground.geometry = new THREE.SphereGeometry(700, 192, 96);
-  if (params.get('backdrop') === 'none') {
+  // A photograph of the real game, or nothing, instead of the stand-in world: far quicker to shoot.
+  const photo = backdropFor(params, screen);
+  if (params.get('backdrop') === 'none' || photo) {
     world.group.visible = false;
     ctx.renderer.setPixelRatio(0.25);
+  }
+  if (photo) {
+    ctx.renderer.domElement.style.visibility = 'hidden';
+    ctx.container.style.background = `center / cover no-repeat url(${photo})`;
   }
   ctx.scene.add(world.group);
   const lights = new StandInLights();
@@ -171,6 +178,7 @@ export default function uiScene(ctx: SandboxContext): void {
     { challenges: FAKE_CHALLENGES, seed: 1, version: '0.1.0' },
   );
   const input = new InputController(ctx.container, { ignore: (t) => ui.isUiTarget(t) });
+  const bench = new Workbench(ui, params);
 
   const resultsFor = (medal: Medal | 'none') => {
     const c = FAKE_CHALLENGES[1];
@@ -178,7 +186,8 @@ export default function uiScene(ctx: SandboxContext): void {
     return { challenge: c, time, medal: medal === 'none' ? null : medal, best: Math.min(time, 63.4), newBest: time < 63.4, next: FAKE_CHALLENGES[2] };
   };
 
-  const open = (s: SandboxScreen) => {
+  const open = (s: SandboxScreen | string, o: Record<string, unknown> = {}) => {
+    if (bench.show(s, o)) return;
     switch (s) {
       case 'hud':
         ui.show('play');
@@ -209,7 +218,7 @@ export default function uiScene(ctx: SandboxContext): void {
         paused = true;
         break;
       default:
-        ui.show(s);
+        ui.show(s as ScreenName);
     }
   };
 
@@ -257,7 +266,7 @@ export default function uiScene(ctx: SandboxContext): void {
     calls: [...log.calls],
     gameEvents: [...log.gameEvents],
   }));
-  ctx.hook('show', (s: SandboxScreen) => open(s));
+  ctx.hook('show', (s: string, o?: Record<string, unknown>) => open(s, o));
   ctx.hook('results', (medal: Medal | 'none') => ui.results.open(resultsFor(medal)));
   ctx.hook('seek', (t: number) => game.seek(t, w(), hgt()));
   ctx.hook('tutorialStart', () => open('tutorial'));
@@ -272,7 +281,7 @@ export default function uiScene(ctx: SandboxContext): void {
   });
   ctx.hook('event', (e: GameEvent) => ui.onEvent(e));
 
-  open(screen);
+  open(screen, Object.fromEntries(params));
   if (orbit) frameOrbit();
   else frameStreet();
   // Let the first screen finish fading in before the harness looks.

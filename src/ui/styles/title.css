@@ -1,0 +1,34 @@
+/* Title cards. Everything that moves is moved by the compositor (card.ts); this is only where it stands. */
+.tc { position: absolute; inset: 0; pointer-events: none; }
+.tc-card { position: absolute; inset: 0; overflow: hidden; contain: strict; }
+.tc-field { position: absolute; inset: 0 -14%; will-change: transform, opacity; }
+/* Cut on the slant, with a poster's white edge and an ink line. */
+.tc-plate { position: absolute; inset: 0; overflow: hidden; transform: skewX(-9deg); box-shadow: 0 0 0 7px #fff, 0 0 0 13px var(--ink); }
+.tc-rays { position: absolute; left: -11%; top: -35%; width: 122%; height: 170%; will-change: transform; }
+.tc-rays svg { width: 100%; height: 100%; display: block; }
+.tc-field.is-calm { inset: 0; background: #05060d; overflow: hidden; }
+.tc-sweep { position: absolute; top: -40%; bottom: -40%; left: 0; width: 60%; background: linear-gradient(90deg, transparent, rgba(150, 175, 255, .13) 45%, rgba(220, 230, 255, .2) 52%, transparent); }
+.tc-kick, .tc-lock { position: absolute; will-change: transform; }
+.tc-kick { inset: 0; }
+.tc-lead, .tc-word, .tc-shadow { position: absolute; width: 0; height: 0; line-height: 1; }
+.tc-l { position: absolute; transform-origin: 50% 84%; will-change: transform, opacity; backface-visibility: hidden; }
+.tc-l > svg, .tc-prop > svg, .tc-arm > svg, .tc-burst > svg, .tc-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.tc-shadow { transform-origin: 50% 60%; will-change: transform, opacity; }
+.tc-prop { position: absolute; will-change: transform, opacity; backface-visibility: hidden; }
+.tc-burst, .tc-ring, .tc-arm { position: absolute; will-change: transform, opacity; }
+.tc-arm { transform-origin: 0 50%; }
+.tc-bit { position: absolute; width: 13px; height: 13px; margin: -6px; border: 2.5px solid var(--ink); box-sizing: border-box; will-change: transform, opacity; }
+.tc-bit--0 { border-radius: 50%; }
+.tc-bit--1 { width: 20px; height: 9px; border-radius: 3px; }
+.tc-bit--2 { width: 10px; height: 10px; border-radius: 2px; }
+.tc-bit--3 { width: 17px; height: 17px; border-radius: 50% 50% 50% 4px; }
+.tc-kicker { position: absolute; transform-origin: 20% 80%; will-change: transform, opacity; }
+.tc-kicker span {
+  display: block; white-space: nowrap; transform: translateX(-50%);
+  padding: .42em .8em .46em; border-radius: .5em; background: var(--paper); color: var(--ink);
+  border: .16em solid var(--ink); box-shadow: 0 .22em 0 var(--ink);
+  font: 900 1em/1 var(--font); letter-spacing: .05em; text-transform: uppercase;
+}
+.tc-fine { position: absolute; left: 12%; right: 12%; text-align: center; font: 700 clamp(12px, 5px + 1.5vh, 20px)/1.3 var(--font); letter-spacing: .01em; }
+.tc-flash { position: absolute; inset: 0; background: #fff; }
+.st { position: absolute; inset: 0; z-index: 30; }
