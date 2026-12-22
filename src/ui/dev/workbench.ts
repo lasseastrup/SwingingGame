@@ -3,7 +3,8 @@
  * things in it, over a photograph of the real game. Development only: nothing here is in the build's
  * main path, and the photographs are fetched from the dev server by name, never imported.
  */
-import type { TitleCard } from '../../contracts/story';
+import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
+import type { PromptView, TitleCard, WaypointView } from '../../contracts/story';
 import type { UI } from '../index';
 
 const PHOTOS = ['downtown', 'oldtown', 'night', 'warm', 'space', 'garage'] as const;
@@ -38,12 +39,83 @@ const COLOURS: Record<string, TitleCard['colour']> = {
   'ARMS?': 'coral', 'PIZZA?': 'teal', 'HAT?': 'sky', 'LEGS?': 'pink', 'TICKET?': 'mustard', 'COW?': 'sky', 'DISGUISE?': 'mustard', 'FRIENDS?': 'pink', 'WHEELS?': 'teal', 'MOON?': 'night',
 };
 
+const LINKS = ['HIGH FIVE', 'HIGH FIVE', 'NEAR MISS', 'BACKFLIP', 'HIGH FIVE', 'PERFECT RELEASE', 'BUS SURFING', 'BARREL ROLL', 'DRIFT', 'HYDRANT', 'WALL RUN', 'ZIP', 'HIGH FIVE', 'LANDED ON A COW', 'JAZZ HANDS', 'BACKFLIP ×2'];
+
 export class Workbench {
+  /** What the HUD is told every frame; the hooks change it. */
+  readonly meta: HudMetaView = {
+    fame: { level: 2, name: FAME_LEVELS[2].name, fans: 4210, toNext: 0.31, next: FAME_LEVELS[3].name },
+    bolts: 1240,
+    chain: null,
+    fives: 0,
+    sparks: { count: 26, total: 150 },
+  };
+  /** Buttons the harness holds down. */
+  readonly hold = { hand: false, slap: false };
+  private points: WaypointView[] = [];
+  private live = false;
+
   constructor(
     private readonly ui: UI,
     private readonly params: URLSearchParams,
   ) {
     void this.params;
+  }
+
+  /** Every frame of the sandbox. */
+  tick(): void {
+    if (this.live) this.ui.meta.hud(this.meta);
+  }
+
+  /** A chain of `links`, as the play layer would have it. */
+  private chain(links: number, o: Options = {}): void {
+    if (links <= 0) {
+      this.meta.chain = null;
+      return;
+    }
+    const kinds = new Set(LINKS.slice(0, Math.min(links, LINKS.length)));
+    this.meta.chain = {
+      links,
+      label: str(o.label, LINKS[(links - 1) % LINKS.length]),
+      points: num(o.points, links * 45 + links * links * 9),
+      multiplier: num(o.mult, kinds.size + Math.floor(links / 10)),
+      time: num(o.time, 0.72),
+    };
+  }
+
+  private goal(which: string): void {
+    const s = this.ui.story;
+    if (which === 'fives') s.objective({ text: 'Give the street a high five', count: { value: 7, total: 12 } });
+    else if (which === 'pizza') s.objective({ text: 'Table three is on a crane', count: { value: 2, total: 5 }, meter: { value: 0.72, label: 'Warm', tone: 'good' } });
+    else if (which === 'time') s.objective({ text: 'The hat is getting away', timer: { seconds: 42 } });
+    else if (which === 'warn') s.objective({ text: 'The hat is getting away', timer: { seconds: 7.4 } });
+    else if (which === 'normal') s.objective({ text: 'Drive past the inspector at a normal speed, with no arms', meter: { value: 0.34, label: 'Normal', tone: 'warn' } });
+    else if (which === 'race') s.objective({ text: 'First to the Needle', count: { value: 3, total: 9 }, timer: { seconds: 63.18, up: true } });
+    else s.objective(null);
+  }
+
+  private hint(which: string): void {
+    const P: Record<string, PromptView> = {
+      hand: { button: 'hand', action: 'hold', text: 'Hold HAND to grab' },
+      slap: { button: 'slap', action: 'tap', text: 'SLAP it back' },
+      stick: { button: 'stick', text: 'Drive' },
+      both: { button: 'both', action: 'hold', text: 'Hold both to hug' },
+      release: { button: 'hand', action: 'release', text: 'Let go at the bottom' },
+      text: { text: 'Look up' },
+    };
+    this.ui.story.prompt(P[which] ?? null);
+  }
+
+  private pins(which: string): void {
+    const w = window.innerWidth;
+    const hgt = window.innerHeight;
+    const at = (id: string, kind: WaypointView['kind'], x: number, y: number, distance: number, label?: string): WaypointView => ({ id, kind, x: x * w, y: y * hgt, offScreen: false, angle: 0, distance, label });
+    const off = (id: string, kind: WaypointView['kind'], angle: number, distance: number): WaypointView => ({ id, kind, x: 0, y: 0, offScreen: true, angle, distance });
+    this.points =
+      which === 'off'
+        ? [off('a', 'mission', Math.PI, 420), off('b', 'objective', -0.35, 85), off('c', 'course', 2.2, 1240), off('d', 'person', -2.2, 40), off('e', 'glove', 0.12, 215)]
+        : [at('a', 'mission', 0.62, 0.42, 42, 'Chef Olive'), at('b', 'objective', 0.36, 0.5, 118), at('c', 'course', 0.27, 0.36, 260, 'Midtown Weave'), at('d', 'person', 0.45, 0.6, 12), at('e', 'glove', 0.7, 0.62, 65)];
+    this.ui.story.waypoints(this.points, this.points.length);
   }
 
   /** True when the state was one of the workbench's; the scene opens the plain screens itself. */
@@ -65,6 +137,49 @@ export class Workbench {
       case 'drop':
         this.ui.show('play');
         this.ui.story.titleCard({ lead: 'CAR WITH', word: 'ARMS?', seconds: num(o.seconds, 9), dropQuestion: num(o.drop, 3), colour: (o.colour as TitleCard['colour']) ?? 'night' });
+        return true;
+      case 'play': {
+        // A busy moment: everything the HUD can show at once.
+        this.ui.show('play');
+        this.live = true;
+        this.meta.fives = num(o.fives, 0);
+        this.chain(num(o.links, 0), o);
+        this.ui.meta.hud(this.meta);
+        if (o.goal !== '0') this.goal(str(o.goal, 'fives'));
+        if (o.pins) this.pins(str(o.pins, 'on'));
+        if (o.prompt) this.hint(str(o.prompt, 'hand'));
+        if (o.input) this.ui.hud.setInput(o.input as 'keys' | 'pad' | 'touch');
+        return true;
+      }
+      case 'chain':
+        this.ui.show('play');
+        this.live = true;
+        this.chain(num(o.links, 4), o);
+        return true;
+      case 'bank':
+        this.meta.chain = null;
+        this.ui.onEvent({ type: 'chainBanked', fans: num(o.fans, 1240), links: 9, multiplier: 7 });
+        return true;
+      case 'lose':
+        this.ui.onEvent({ type: 'chainLost' });
+        this.meta.chain = null;
+        return true;
+      case 'fives':
+        this.ui.show('play');
+        this.live = true;
+        this.meta.fives = num(o.n, 5);
+        return true;
+      case 'goal':
+        this.goal(str(o.goal, 'fives'));
+        return true;
+      case 'prompt':
+        this.hint(str(o.prompt, 'hand'));
+        return true;
+      case 'pins':
+        this.pins(str(o.pins, 'on'));
+        return true;
+      case 'shout':
+        this.ui.story.shout(str(o.text, 'PERFECT'), (o.tone as 'good' | undefined) ?? 'good');
         return true;
       default:
         return false;

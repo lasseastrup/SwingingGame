@@ -5,9 +5,11 @@
  */
 import type { ControlScheme, GameEvent, Hand, PlayerSnapshot, Progress, Settings } from '../contracts/game';
 import { css } from './styles';
+import { MetaView } from './meta';
 import { StoryView } from './story';
 import { h } from './dom';
-import { Hud, type HudStick } from './hud';
+import { Hud, type HudStick, type InputDevice } from './hud';
+import { unit, type ControlsLayout } from './hud/layout';
 import { Dialog, Loader, RotateCard, Toast } from './overlays';
 import { isChallengeUnlocked, medalCounts, nextChallenge, recordChallengeResult } from './progress';
 import { applyInsets, insetsFromSearch, measureInsets, type Insets } from './safeArea';
@@ -26,7 +28,8 @@ import type { ChallengeDescriptor, HudInfo, ResultsData, ScreenName, UICallbacks
 
 export * from './types';
 export { isUiTarget, UI_ATTR, UI_SELECTOR } from './target';
-export type { HudStick } from './hud';
+export type { HudStick, InputDevice } from './hud';
+export { buttonAt, controlsLayout, unit, type ControlsLayout } from './hud/layout';
 export { Preferences, MemoryStore, browserStore, loadSettings, saveSettings, loadProgress, saveProgress, newProgress, STORAGE_KEYS } from './storage';
 export type { KeyValueStore } from './storage';
 export { formatTime, formatTimeShort, formatKmh, kmh, formatDistance, parseSeed, randomSeed } from './format';
@@ -44,7 +47,10 @@ const SUBSCREENS = new Set<ScreenName>(['challenges', 'settings', 'newplanet', '
 
 export interface UI {
   readonly root: HTMLElement;
+  /** What the story asks for (contracts/story.ts). */
   readonly story: StoryView;
+  /** Fame, garage, album, map, photo mode (contracts/meta.ts). */
+  readonly meta: MetaView;
   /** Settings and progress, as saved on the device. */
   readonly prefs: Preferences;
   /** The screen on top. */
@@ -67,6 +73,12 @@ export interface UI {
     setControls(c: ControlScheme): void;
     /** The stick scheme, every frame: the stick as the input layer has it, and the action button. */
     setStick(stick: HudStick, actionHeld: boolean): void;
+    /** The SLAP button, down or up. */
+    setSlap(down: boolean): void;
+    /** What the player is using, for the glyphs: thumbs, a keyboard, a gamepad (`InputController.lastDevice`). */
+    setInput(device: InputDevice): void;
+    /** Where the stick and the two buttons are drawn (CSS px), for the input layer to feel them there. */
+    readonly buttons: Readonly<ControlsLayout>;
     readonly visible: boolean;
   };
   readonly pause: { open(o?: PauseOptions): void };
@@ -149,6 +161,7 @@ class UIShell implements UI {
   private readonly dialog = new Dialog();
   private readonly toastView = new Toast();
   readonly story: StoryView;
+  readonly meta: MetaView;
   private readonly unlockAll: boolean;
   private readonly defaultSeed: number;
   private seed: number;
@@ -201,7 +214,8 @@ class UIShell implements UI {
         const { width, height } = this.viewSize();
         return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
       },
-    });
+    }, this.hudView);
+    this.meta = new MetaView(this.hudView);
     this.tutorialView = new TutorialView(this.root);
     this.root.append(
       this.probe,
@@ -282,6 +296,11 @@ class UIShell implements UI {
       press: (hand) => hud.press(hand),
       setControls: (c) => hud.setControls(c),
       setStick: (stick, held) => hud.setStick(stick, held),
+      setSlap: (down) => hud.setSlap(down),
+      setInput: (device) => hud.setInput(device),
+      get buttons() {
+        return hud.buttons;
+      },
       get visible() {
         return hud.isVisible;
       },
@@ -659,6 +678,8 @@ class UIShell implements UI {
   private onResize(): void {
     const insets: Insets = measureInsets(this.probe);
     const { width, height } = this.viewSize();
+    // The style sheet works this out as well; here it is exact where `vh` is not (a browser's bars).
+    document.documentElement.style.fontSize = `${unit(width, height).toFixed(2)}px`;
     this.hudView.layout(width, height, insets);
     this.checkRotate();
   }

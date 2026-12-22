@@ -179,6 +179,9 @@ export default function uiScene(ctx: SandboxContext): void {
   );
   const input = new InputController(ctx.container, { ignore: (t) => ui.isUiTarget(t) });
   const bench = new Workbench(ui, params);
+  const scheme = params.get('controls') === 'hands' ? 'hands' : 'stick';
+  input.setScheme(scheme);
+  ui.hud.setControls(scheme);
 
   const resultsFor = (medal: Medal | 'none') => {
     const c = FAKE_CHALLENGES[1];
@@ -242,6 +245,11 @@ export default function uiScene(ctx: SandboxContext): void {
       if (log.gameEvents.length > 16) log.gameEvents.shift();
     }
     ui.update(running ? dt : 0, game.snapshot, game.info);
+    bench.tick();
+    if (ui.hud.visible) {
+      ui.hud.setStick(input.stickView, frame.action.down || bench.hold.hand);
+      ui.hud.setSlap(frame.slap.down || bench.hold.slap);
+    }
 
     if (orbit) {
       world.group.rotation.y += dt * 0.05;
@@ -280,6 +288,8 @@ export default function uiScene(ctx: SandboxContext): void {
     ui.update(0, game.snapshot, game.info);
   });
   ctx.hook('event', (e: GameEvent) => ui.onEvent(e));
+  ctx.hook('hold', (hand: boolean, slap: boolean) => Object.assign(bench.hold, { hand, slap }));
+  ctx.hook('stick', (x: number, y: number) => input.holdStick(x, y));
 
   open(screen, Object.fromEntries(params));
   if (orbit) frameOrbit();

@@ -130,11 +130,16 @@ export interface GloveOptions extends DrawOptions {
   /** The glove's colour, for the garage; white by default. */
   colour?: string;
   shade?: string;
+  /** Without the creases of the palm, for something written on it. */
+  plain?: boolean;
 }
 
 /** A glove as markup in its 100 × 100 box. */
 export function glove(pose: GlovePose, o: GloveOptions = {}): string {
-  return draw(parts(pose, o.colour ?? WHITE, o.shade ?? SHADE), { ink: 4.4, ...o });
+  const all = parts(pose, o.colour ?? WHITE, o.shade ?? SHADE);
+  // The creases are the open hand's second part.
+  if (o.plain && pose === 'open') all.splice(1, 1);
+  return draw(all, { ink: 4.4, ...o });
 }
 
 /** The glove's parts, for drawings that build on it. */

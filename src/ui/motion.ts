@@ -143,6 +143,11 @@ export function sample(choreo: Choreo, seconds: number, o: BakeOptions = {}): Ba
   };
 }
 
+/** Play something sampled beforehand, and leave no trace of it: knocks, blinks, squeezes. */
+export function kick(el: Element, b: Baked, delay = 0): Animation | null {
+  return typeof el.animate === 'function' ? el.animate(b.frames, { duration: b.duration, delay: delay * 1000, easing: 'linear' }) : null;
+}
+
 /** Perform it: the element holds the first pose before the start and the last one after the end. */
 export function bake(el: Element, choreo: Choreo, seconds: number, o: BakeOptions = {}): Animation | null {
   if (typeof el.animate !== 'function') return null;

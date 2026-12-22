@@ -7,7 +7,8 @@
  *     --script tests/ui/harness/film.mjs --out shots/film --name pizza
  *
  * SHOW is what to pass the workbench's `show` hook (a name and its options); COLS the tiles in a row;
- * NAME the picture's name; CLIP `x,y,w,h` a part of the screen.
+ * NAME the picture's name; CLIP `x,y,w,h` a part of the screen. FILMS is a list of such films in one
+ * run: `{name, show, at, cols, clip, before}`, `before` being states to be in first: `[name, options, ms]`.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -18,12 +19,16 @@ export async function run(h) {
   for (const f of list) await film(h, f);
 }
 
-export async function film(h, { name, show, at, cols, clip }) {
+export async function film(h, { name, show, at, cols, clip, before = [] }) {
   const times = String(at ?? '0.1,0.2,0.3,0.5,0.8,1.1,1.15,1.2,1.25,1.3,1.4,1.6').split(',').map(Number);
   const out = process.env.OUT ?? 'shots/film';
   const dir = join(out, `.${name}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
+  for (const [state, o, ms] of before) {
+    await h.page.evaluate(([s, p]) => window.__sandbox.show(s, p), [state, o ?? {}]);
+    await h.wait(ms ?? 500);
+  }
   // Nothing may happen by timer while the clock stands still: only the animations are being looked at.
   await h.page.evaluate(() => {
     window.__timeout ??= window.setTimeout;
@@ -46,6 +51,11 @@ export async function film(h, { name, show, at, cols, clip }) {
   }
   await h.page.evaluate(() => {
     window.setTimeout = window.__timeout;
+    // What was stopped runs out now, so it is not in the next film.
+    for (const a of document.getAnimations()) {
+      if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish();
+      else a.play();
+    }
   });
   const n = Number(cols ?? process.env.COLS ?? 4);
   const sheet = join(out, `${name}.png`);
