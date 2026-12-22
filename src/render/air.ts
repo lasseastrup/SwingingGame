@@ -545,7 +545,7 @@ vec3 skyAt(vec3 dir, vec3 up, float e, float mu, float s) {
   vec3 day = texture(uAirSky, c * ${scale3(SKY_SIZE)} + ${bias3(SKY_SIZE)}).rgb * uSunColor;
   // Cloud from edge to edge: the light of the whole sky, evened out, a little brighter overhead.
   vec3 grey = vec3(dot(texture(uAirShade, vec3(0.5, 0.9, c.z)).rgb * uSunColor, vec3(0.3, 0.5, 0.2)));
-  day = mix(day, grey * vec3(0.86, 0.94, 1.06) * (0.62 + 0.3 * e), uOvercast);
+  day = mix(day, grey * vec3(0.93, 0.98, 1.05) * (0.85 + 0.2 * e), uOvercast);
   return day + mix(uNightLow, uNightUp, root);
 }
 vec3 skyRadiance(vec3 dir, vec3 up, float horizon) {
@@ -557,6 +557,11 @@ vec3 skyShade(vec3 n, vec3 up, float mu, float s) {
   float nx = (dot(n, uSunDir) - ny * mu) / sqrt(max(1.0 - mu * mu, 0.02));
   vec3 c = vec3(clamp(vec2(nx, ny) * 0.5 + 0.5, 0.0, 1.0), airSunCoord(s));
   vec3 day = texture(uAirShade, c * ${scale3(SHADE_SIZE)} + ${bias3(SHADE_SIZE)}).rgb * uSunColor;
+  if (uOvercast > 0.0) {
+    // Under a closed sky the shade is grey, and comes from above.
+    vec3 all = texture(uAirShade, vec3(0.5, 0.9, c.z)).rgb * uSunColor;
+    day = mix(day, vec3(0.94, 0.99, 1.05) * (dot(all, vec3(0.3, 0.5, 0.2)) * (0.92 + 0.36 * ny)), uOvercast * 0.9);
+  }
   return day + mix(uNightLow, uNightUp, 0.5 + 0.5 * ny) * 1.6;
 }
 // The broad glow the haze between us and a tower takes from the sun behind it.

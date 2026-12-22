@@ -570,7 +570,7 @@ export class PlanetWorld {
     const t = -b + Math.sqrt(Math.max(0, b * b - u.uAirGround.value ** 2 + shell * shell));
     this.tmp.copy(c).multiplyScalar(u.uAirGround.value).addScaledVector(key, t).normalize();
     u.uCloudGap.value.set(this.tmp.x, this.tmp.y, this.tmp.z, (0.2 + (this.night ? 0.6 * this.moonRig.radius : 0)) * (1 - over));
-    cover.z = THREE.MathUtils.lerp(0.44, 0.92, Math.max(over, smooth(0, 0.2, g.rain) * 0.45));
+    cover.z = THREE.MathUtils.lerp(0.44, 1.2, Math.max(over, smooth(0, 0.2, g.rain) * 0.45));
     cover.y = 0.6 * (1 - over);
   }
 
@@ -607,7 +607,7 @@ export class PlanetWorld {
     u.uDetailBoost.value = this.quality.tier === 'low' ? 0 : THREE.MathUtils.clamp((3.9 - r) / 0.9, 0, 2);
     // Metre-scale ground detail below a few hundred metres (the shader fades it by pixel size too).
     this.view.fineDetail = this.quality.tier === 'low' ? 0 : 1 - smooth(150, 400, altitude);
-    this.precipitation.update(camera, this.quality.drops, altitude > CLOUD_BASE - 20, dt > 0 ? dt : passed, g.cut);
+    this.precipitation.update(camera, this.bufferSize.y, this.quality.drops, altitude > CLOUD_BASE - 20, dt > 0 ? dt : passed, g.cut);
 
     // --- Shadows
     this.updateCasters();
@@ -634,7 +634,7 @@ export class PlanetWorld {
     c.subject = this.hasFocus ? Math.max(0, this.tmp.copy(this.focus).sub(eye).dot(f.ahead)) : 0;
     c.beams = u.uOvercast.value < 0.9 && (this.night ? this.moonFade > 0.05 : sunHere > -0.02);
     const haze = chain.haze;
-    haze.set(0.00115 + 0.0014 * Math.max(g.rain, g.snow) + 0.0005 * smooth(0.3, 0.05, Math.abs(sunHere - 0.12)), 78, fogDensity(g.fog), 26 + 60 * g.fog);
+    haze.set(0.00115 + 0.0014 * Math.max(g.rain, g.snow) + 0.0005 * smooth(0.3, 0.05, Math.abs(sunHere - 0.12)), 78, fogDensity(g.fog), 34 + 95 * g.fog * g.fog);
     // The main pass: the scene's onBeforeRender culls the terrain, the sea and the props for it.
     this.mainCamera = camera;
     chain.render(renderer, this.scene, camera, c);
@@ -650,7 +650,10 @@ export class PlanetWorld {
       const over = Math.max(0, this.cityGlow.heightAt(this.chart.x, this.chart.z) - altitude) * 0.042;
       // Less at midday, when the sun gets down there too.
       const most = 0.55 - 0.35 * smooth(0.25, 0.7, sunHere);
-      want = 1 + most * (1 - 1 / Math.sqrt(1 + over * over)) * smooth(-0.08, 0.06, sunHere);
+      const day = smooth(-0.08, 0.06, sunHere);
+      want = 1 + most * (1 - 1 / Math.sqrt(1 + over * over)) * day;
+      // And under a closed sky, though a rainy day should still look like one.
+      want *= 1 + 0.3 * this.view.uniforms.uOvercast.value * day;
     }
     this.eyeOpen += (want - this.eyeOpen) * (this.glide.cut ? 1 : 1 - Math.exp(-this.real / 0.9));
     this.grade.exposure *= this.eyeOpen;

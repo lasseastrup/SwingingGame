@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { LIGHT_GLSL, type LightUniforms } from '../shaders/light';
 import { RAYS_GLSL, type RayUniforms } from '../post/rays';
-import { passMaterial } from '../post/pass';
+import { TILE_GLSL, passMaterial } from '../post/pass';
 
 /** The layer over the city's ground, metres: its underside, and how thick it is. */
 export const CLOUD_BASE = 232;
@@ -29,6 +29,7 @@ export const CLOUD_DEPTH_FAR = 74;
 const FRAG = /* glsl */ `
 ${LIGHT_GLSL}
 ${RAYS_GLSL}
+${TILE_GLSL}
 varying vec2 vUv;
 varying vec3 vRay;
 // x, y: the shell's inner and outer radius (world units), z: extinction (per world unit), w: steps.
@@ -53,7 +54,7 @@ float cloudAt(vec3 q, float r, bool coarse) {
   vec3 at = q * 5.2 + uCloudDrift * 2.6;
   float lumps = textureLod(uNoise, at, 0.0).g;
   if (!coarse) lumpAt = lumps;
-  d -= (1.0 - lumps) * (0.4 - 0.16 * d);
+  d -= (1.0 - lumps) * (0.4 - 0.16 * d) * (1.0 - 0.7 * uOvercast);
   if (coarse || d <= 0.0) return smoothstep(0.0, 0.5, d);
   float wisps = textureLod(uNoise, at * 2.6 + uTime * 0.002, 0.0).b;
   d -= (1.0 - wisps) * 0.16 * (1.0 - d) * (0.4 + 0.6 * h);
@@ -96,10 +97,8 @@ void main() {
   float span = min(t1 - t0, 1.3);
   int steps = int(uShell.w);
   float dt = span / float(steps);
-  // The starts of neighbouring rays are spread over a step in a 4×4 tile (Bayer's: any few neighbours
-  // are spread as well as all of them), which reading the picture back (softly) averages out.
-  vec2 cell = floor(gl_FragCoord.xy), half2 = floor(cell * 0.5);
-  float jitter = fract(half2.x * 0.5 + half2.y * half2.y * 0.75) * 0.25 + fract(cell.x * 0.5 + cell.y * cell.y * 0.75) + 0.03;
+  // The starts of neighbouring rays are spread over a step; reading the picture back (softly) evens them out.
+  float jitter = tileNoise(gl_FragCoord.xy);
 
   // The key light and the sky as the clouds there have them (once: they change slowly along a ray).
   vec3 mid = q + dir * (t0 + 0.35 * span);
@@ -116,6 +115,10 @@ void main() {
   // Forward: silver linings, twice as bright as the cloud right by the sun. Backward: a soft glow.
   float phase = 0.72 + 0.28 * toKey * toKey + 0.036 / pow(1.4225 - 1.3 * toKey, 1.5);
 
+  // Overcast, the ceiling is broad folds instead of lumps.
+  float fold = mix(1.0, 0.62 + 0.76 * texture(uNoise, mid * 0.8 + uCloudDrift).a, uOvercast);
+  above *= fold;
+  below *= fold;
   float light = 1.0;
   vec3 sum = vec3(0.0);
   float where = 0.0, weight = 0.0;
@@ -139,7 +142,7 @@ void main() {
     // Light gets deep into a cloud by many small turns: a second, gentler fall-off stands in for it.
     float lit = exp(-shade) * 0.7 + 0.3 * exp(-shade * 0.16);
     float h = (r - uShell.x) / (uShell.y - uShell.x);
-    vec3 c = key * (phase * lit * (0.4 + 0.18 * h)) + mix(below, above, 0.25 + 0.75 * h) * ((0.62 + 0.36 * h) * (0.72 + 0.56 * lump));
+    vec3 c = key * (phase * lit * (0.4 + 0.18 * h)) + mix(below, above, 0.25 + 0.75 * h) * ((0.62 + 0.36 * h) * mix(0.72 + 0.56 * lump, 1.4, 0.8 * uOvercast));
     float pass = exp(-d * uShell.z * dt);
     sum += c * light * (1.0 - pass);
     where += t * light * (1.0 - pass);

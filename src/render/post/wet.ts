@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { CITY_EAST, CITY_SOUTH, type Vec3Like } from '../../world/chart';
 import { LIGHT_GLSL, type LightUniforms } from '../shaders/light';
-import { passMaterial } from './pass';
+import { TILE_GLSL, passMaterial } from './pass';
 import { RAYS_GLSL, type RayUniforms } from './rays';
 
 const v3 = (v: Readonly<Vec3Like>): string => `vec3(${v.x.toFixed(9)}, ${v.y.toFixed(9)}, ${v.z.toFixed(9)})`;
@@ -21,6 +21,7 @@ const SOUTH = v3(CITY_SOUTH);
 const FRAG = /* glsl */ `
 ${LIGHT_GLSL}
 ${RAYS_GLSL}
+${TILE_GLSL}
 uniform mat4 uViewProj;
 varying vec2 vUv;
 varying vec3 vRay;
@@ -82,7 +83,8 @@ void main() {
   float rough = mix(0.085, 0.012, puddle);
   // Rough water tips the mirror toward and away from us: it draws lights out into streaks down the road.
   vec3 along = normalize(V - up * dot(V, up));
-  float n0 = ditherNoise(gl_FragCoord.xy), n1 = ditherNoise(gl_FragCoord.yx + 31.0);
+  // Sixteen tips of the mirror in a tile, which the composite reads back as one.
+  float n0 = tileNoise(gl_FragCoord.xy), n1 = fract(n0 * 5.0 + 0.4);
   vec3 tilt = along * (n0 - 0.5) * rough * 2.0 + cross(up, along) * (n1 - 0.5) * rough * 0.5;
   vec3 slope = texture(uNoise, vec3(g * 0.35, uTime * 0.03)).rgb - 0.5;
   tilt += (slope - up * dot(slope, up)) * rough * 0.35;

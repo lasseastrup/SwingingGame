@@ -88,7 +88,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         wetSteps: 0,
         motionTaps: 0,
         bokehTaps: 16,
-        drops: 700,
+        drops: 1000,
         propNear: 150,
       };
     case 'medium':
@@ -108,7 +108,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         wetSteps: 11,
         motionTaps: 0,
         bokehTaps: 26,
-        drops: 1400,
+        drops: 2200,
         propNear: 220,
       };
     case 'ultra':
@@ -128,7 +128,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         wetSteps: 20,
         motionTaps: 12,
         bokehTaps: 64,
-        drops: 4200,
+        drops: 6400,
         propNear: 450,
       };
     default:
@@ -148,7 +148,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         wetSteps: 15,
         motionTaps: 7,
         bokehTaps: 40,
-        drops: 2400,
+        drops: 3800,
         propNear: 300,
       };
   }

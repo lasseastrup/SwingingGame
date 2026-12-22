@@ -120,7 +120,7 @@ void main() {
     col *= mix(vec3(1.0), shade, clamp(scene.a, 0.0, 1.0));
   }
   if (uWetOn > 0.5 && !sky) {
-    vec4 wet = texture(uWet, vUv);
+    vec4 wet = softly(uWet, vUv, uLitTexel.xy);
     col = col * (1.0 - wet.a) + wet.rgb;
   }
 
@@ -161,7 +161,9 @@ void main() {
       vec3 at = (q + dir * min(far, 70.0 * uMetre)) * 2.6 + uCloudDrift * 6.0;
       float bank = 0.55 + 0.9 * texture(uNoise, at).a;
       vec3 grey = skyShade(up, up, mu, s);
-      vec3 fog = grey * 0.62 + (toward * 1.3 + uSunColor * airTransmittance(s) * 0.05 * (1.0 - uOvercast)) * beam + lamps * 1.6;
+      vec3 sunlit = uSunColor * airTransmittance(s) * ((0.12 + 0.5 * max(mu, 0.0)) * (1.0 - 0.94 * uOvercast));
+      vec3 fog = grey * 0.85 + (toward * 1.2 + sunlit) * (0.25 + 0.75 * beam) + lamps * 1.6;
+      if (uKeyMoon > 0.5) fog += uMoonlight * 0.25;
       float keep = exp(-thick.y * bank);
       col = col * keep + fog * (1.0 - keep);
     }

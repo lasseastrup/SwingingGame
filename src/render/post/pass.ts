@@ -13,13 +13,21 @@ void main() {
 `;
 
 /**
- * A small picture read wide enough (four bilinear taps, a texel apart each way) that the dither it was
- * marched with evens out and its texels do not show as steps when it is scaled up.
+ * Noise and its cure, a pair. `tileNoise`: sixteen values spread over 0…1 in a 4×4 tile of pixels, the
+ * far-apart ones two pixels from each other. `softly`: a small picture read with four bilinear taps two
+ * texels apart, which sees every part of that tile alike: the noise a pass was marched with is gone, and
+ * its texels do not show as steps when it is scaled up.
  */
+export const TILE_GLSL = /* glsl */ `
+float tileNoise(vec2 pixel) {
+  vec2 a = floor(pixel), b = floor(a * 0.5);
+  return fract(b.x * 0.5 + b.y * b.y * 0.75) + fract(a.x * 0.5 + a.y * a.y * 0.75) * 0.25 + 0.03125;
+}
+`;
 export const SOFTLY_GLSL = /* glsl */ `
 vec4 softly(sampler2D map, vec2 uv, vec2 texel) {
-  return 0.25 * (textureLod(map, uv + texel * vec2(-1.0, -0.5), 0.0) + textureLod(map, uv + texel * vec2(0.5, -1.0), 0.0)
-    + textureLod(map, uv + texel * vec2(1.0, 0.5), 0.0) + textureLod(map, uv + texel * vec2(-0.5, 1.0), 0.0));
+  return 0.25 * (textureLod(map, uv - texel, 0.0) + textureLod(map, uv + texel, 0.0)
+    + textureLod(map, uv + texel * vec2(-1.0, 1.0), 0.0) + textureLod(map, uv + texel * vec2(1.0, -1.0), 0.0));
 }
 `;
 
