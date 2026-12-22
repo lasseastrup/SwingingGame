@@ -4,14 +4,15 @@
  *   stems ─┬────────────── music ─ volume ─ scene ─ duck ─ speech ─ words ─ fall LP ─ pause LP ─┐
  *          └─ sends ─ hall ──┘                                                                  │
  *   effects ─┬───────────────── world ─ speech ─┐                                               ├─ master ─ glue ─ limiter ─ out
- *            └─ sends ─ street reverb ─┘         ├─ scene ─ pause LP ─ effects volume ─────────┤
+ *            └─ sends ─ street reverb ─┘         ├─ scene ─ hush ─ lift LP ─ pause LP ─ volume ──┤
  *   wind, ambience ──────────── ambience speech ─┘                                              │
  *   UI ───────────────────────────────────────────── effects volume ───────────────────────────┤
  *   voices (voicebus.ts) ─────────────────────────── voice volume ─────────────────────────────┘
  *
  * Music, effects and voice volume are the settings. Pause ducks and muffles the music and the
  * world, never the UI. The `speech` gains step back while somebody talks, and `words` takes a dip
- * out of the music where the consonants are. Works on any BaseAudioContext, so the sandbox renders
+ * out of the music where the consonants are. `hush` empties the world for a moment (the giant high
+ * five), `lift` hollows it out as the Moon leans in. Works on any BaseAudioContext, so the sandbox renders
  * the same mix offline.
  */
 import { MASTER, dbToGain } from './mix';
@@ -40,6 +41,9 @@ export interface MixGraph {
   readonly ambience: GainNode;
   readonly ambienceSpeech: GainNode;
   readonly worldScene: GainNode;
+  /** Down for a moment of silence; and closed while the Moon pulls. */
+  readonly worldHush: GainNode;
+  readonly worldLift: BiquadFilterNode;
   readonly worldPause: BiquadFilterNode;
   readonly sfxVolume: GainNode;
   /** UI effects in. */
@@ -130,6 +134,8 @@ export function buildMixGraph(ctx: BaseAudioContext, destination: AudioNode, o: 
   const ambience = gain(1);
   const ambienceSpeech = gain(1);
   const worldScene = gain(1);
+  const worldHush = gain(1);
+  const worldLift = lowpass(20000);
   const worldPause = lowpass(20000);
   const sfxVolume = gain(o.sfxVolume);
   reverb(o.streetIR, worldSend, world);
@@ -137,7 +143,9 @@ export function buildMixGraph(ctx: BaseAudioContext, destination: AudioNode, o: 
   worldSpeech.connect(worldScene);
   ambience.connect(ambienceSpeech);
   ambienceSpeech.connect(worldScene);
-  worldScene.connect(worldPause);
+  worldScene.connect(worldHush);
+  worldHush.connect(worldLift);
+  worldLift.connect(worldPause);
   worldPause.connect(sfxVolume);
   sfxVolume.connect(master);
 
@@ -163,6 +171,8 @@ export function buildMixGraph(ctx: BaseAudioContext, destination: AudioNode, o: 
     ambience,
     ambienceSpeech,
     worldScene,
+    worldHush,
+    worldLift,
     worldPause,
     sfxVolume,
     ui,

@@ -9,6 +9,7 @@
  * interrupts audio (a call, Siri). Nothing here throws into the game loop: every entry point
  * catches, and without Web Audio every call is a no-op.
  */
+import { DEFAULT_LOADOUT, type EngineId, type HornId, type Loadout } from '../contracts/cosmetics';
 import type { GameEvent, Settings } from '../contracts/game';
 import { DEFAULT_SETTINGS } from '../contracts/game';
 import type { AudioListenerState, AudioScene, AudioSystem } from '../contracts/systems';
@@ -17,12 +18,15 @@ import { AmbienceLayers } from './ambience';
 import { CarLayers } from './car';
 import type { MusicStyle } from './composer';
 import { MAX_CUES, cuesForEvent, newCue, type Cue } from './eventmap';
+import { FOLEY_PACKS, type FoleyId } from './foley';
+import { FoleyPlayer, type Ears } from './foleyplayer';
 import { buildMixGraph, type MixGraph } from './graph';
 import { Intensity } from './intensity';
 import { MUSIC_CUE_IDS, PAUSE, SFX_IDS, SFX_MIX, STEMS, dbToGain, volumeToGain, type MusicCueId, type SfxId } from './mix';
 import { MusicPlayer } from './music';
 import { SmoothParam, duck, glide } from './params';
 import { SfxPlayer } from './sfxplayer';
+import { SpriteBank } from './sprites';
 import { SoundBank, type BankStats } from './synth/bank';
 import type { OfflineContextClass } from './synth/render';
 import { TONIC, chimeHarmony, isChordTone, nextChimeMidi, pickVoicing, voicingCandidates, type Chord } from './theory';
@@ -54,6 +58,8 @@ export interface AudioSystemOptions {
   offlineContext?: BaseAudioContext;
   /** The clock for `offlineContext` (s). */
   timeSource?: () => number;
+  /** Use these workshop sounds instead of fetching them (offline renders share one bank). */
+  sprites?: SpriteBank;
 }
 
 export interface AudioInfo {
@@ -72,6 +78,9 @@ export interface AudioInfo {
   /** The car: revs 0–1 (1.15 boosting), the engine's firing frequency (Hz), its gain, the slide. */
   engine: { rpm: number; hz: number; gain: number; slide: number };
   bank: BankStats;
+  /** The workshop's packs that have arrived, and the audio held in all (bytes): bank, packs, voices. */
+  packs: string[];
+  memory: number;
 }
 
 /** The audio system the app drives, plus what the sandbox and the shell need besides the contract. */
@@ -85,6 +94,14 @@ export interface GameAudio extends AudioSystem {
   readonly music: MusicPlayer | null;
   /** The cast. Speaks (silently) even without a context: the story runs on its clock. */
   readonly voice: SpeechPlayer;
+  readonly sprites: SpriteBank;
+  /**
+   * The contract's `update`, and where the listener is: the camera's position and right-hand side in
+   * the simulation's frame. With it, whatever happens somewhere is heard from there.
+   */
+  update(dt: number, s: AudioListenerState, ears?: Ears | null): void;
+  applyLoadout(loadout: Loadout): void;
+  horn(): void;
   /** A snapshot for debugging displays (allocates; not for every frame). */
   info(): AudioInfo;
   /** Close the context and stop listening for gestures. */
@@ -97,25 +114,30 @@ export function createAudioSystem(options: AudioSystemOptions = {}): GameAudio {
 
 const SOUND_INDEX = Object.fromEntries([...SFX_IDS, ...MUSIC_CUE_IDS].map((id, i) => [id, i])) as Record<SfxId | MusicCueId, number>;
 const GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const;
-const STYLE: Readonly<Record<Exclude<AudioScene, 'pause'>, MusicStyle>> = {
-  menu: 'menu',
-  play: 'play',
-  challenge: 'challenge',
-  results: 'results',
-  // The story's scenes borrow the closest style until they have their own.
-  advert: 'menu',
-  title: 'play',
-  dialogue: 'menu',
-  errand: 'play',
-  chase: 'challenge',
-  sneak: 'menu',
-  boss: 'challenge',
-  float: 'menu',
-  moon: 'menu',
-  sad: 'menu',
-  finale: 'challenge',
-  credits: 'play',
-  garage: 'menu',
+/**
+ * What each scene is made of: the soundtrack's style, how much of the street is heard, how much of the
+ * car. In pause the scene underneath goes on, muffled, without the car: an engine left running while
+ * the world holds still would only drone.
+ */
+const SCENES: Readonly<Record<Exclude<AudioScene, 'pause'>, { style: MusicStyle; street: number; car: number }>> = {
+  menu: { style: 'menu', street: 0, car: 0 },
+  play: { style: 'play', street: 1, car: 1 },
+  challenge: { style: 'challenge', street: 1, car: 1 },
+  results: { style: 'results', street: 0.5, car: 0 },
+  // A studio, whatever it is painted to look like.
+  advert: { style: 'menu', street: 0, car: 0 },
+  title: { style: 'play', street: 0.4, car: 0.4 },
+  dialogue: { style: 'menu', street: 0.8, car: 0.5 },
+  errand: { style: 'play', street: 1, car: 1 },
+  chase: { style: 'challenge', street: 1, car: 1 },
+  sneak: { style: 'menu', street: 1, car: 0.8 },
+  boss: { style: 'challenge', street: 0.8, car: 1 },
+  float: { style: 'menu', street: 1, car: 0.8 },
+  moon: { style: 'menu', street: 1, car: 0.5 },
+  sad: { style: 'menu', street: 0.8, car: 0.8 },
+  finale: { style: 'challenge', street: 1, car: 1 },
+  credits: { style: 'play', street: 0, car: 0 },
+  garage: { style: 'menu', street: 0, car: 0 },
 };
 const OPEN = 20000;
 
@@ -125,6 +147,7 @@ class AudioSystemImpl implements GameAudio {
   graph: MixGraph | null = null;
   music: MusicPlayer | null = null;
   readonly voice: SpeechPlayer;
+  readonly sprites: SpriteBank;
   private ctx: BaseAudioContext | null = null;
   private readonly offline: boolean;
   private readonly timeSource: (() => number) | null;
@@ -139,9 +162,14 @@ class AudioSystemImpl implements GameAudio {
   private silent: AudioBuffer | null = null;
   private world: SfxPlayer | null = null;
   private ui: SfxPlayer | null = null;
+  private foley: FoleyPlayer | null = null;
   private amb: AmbienceLayers | null = null;
   private car: CarLayers | null = null;
   private fall: SmoothParam | null = null;
+  private lift: SmoothParam | null = null;
+  private hornId: HornId = DEFAULT_LOADOUT.horn;
+  private engineId: EngineId = DEFAULT_LOADOUT.engine;
+  private lastMiss = -Infinity;
   private readonly intensity = new Intensity();
   private scene: AudioScene = 'menu';
   private beforePause: Exclude<AudioScene, 'pause'> = 'menu';
@@ -195,6 +223,10 @@ class AudioSystemImpl implements GameAudio {
       };
     this.ready = this.bank.ready;
     this.voice = new SpeechPlayer({ offlineClass: o.offlineClass });
+    this.sprites = o.sprites ?? new SpriteBank({ offlineClass: o.offlineClass });
+    this.sprites.onPack = (name) => this.onPack(name);
+    // The menu first: the workshop's sounds are fetched when the bank has stopped working.
+    if (!o.sprites) void this.ready.then(() => (this.disposed ? undefined : this.sprites.loadAll([...FOLEY_PACKS, `horn-${this.hornId}`])));
     this.offline = !!o.offlineContext;
     this.timeSource = o.timeSource ?? null;
     if (o.offlineContext) {
@@ -282,6 +314,31 @@ class AudioSystemImpl implements GameAudio {
     }
   }
 
+  applyLoadout(l: Loadout): void {
+    try {
+      this.hornId = l.horn;
+      this.engineId = l.engine;
+      const get = (): void => {
+        void this.sprites.load(`horn-${this.hornId}`);
+        if (this.engineId !== 'petrol') void this.sprites.load(`engine-${this.engineId}`);
+      };
+      // Not while the menu is still being made; and once more round in case it changed since.
+      if (this.bank.loaded.size) get();
+      else void this.ready.then(get);
+      this.fitEngine();
+    } catch (e) {
+      this.warn(e);
+    }
+  }
+
+  horn(): void {
+    try {
+      if (this.graph && this.isRunning()) this.soundHorn(this.now(), 0);
+    } catch (e) {
+      this.warn(e);
+    }
+  }
+
   onEvent(e: GameEvent): void {
     try {
       if (!this.graph || !this.isRunning()) return;
@@ -292,7 +349,7 @@ class AudioSystemImpl implements GameAudio {
     }
   }
 
-  update(dt: number, s: AudioListenerState): void {
+  update(dt: number, s: AudioListenerState, ears?: Ears | null): void {
     try {
       const l = this.listener;
       l.speed = s.speed;
@@ -310,6 +367,10 @@ class AudioSystemImpl implements GameAudio {
       l.drift = s.drift;
       l.driftLevel = s.driftLevel;
       l.boost = s.boost;
+      l.crowd = s.crowd;
+      l.traffic = s.traffic;
+      l.lift = s.lift;
+      this.foley?.hear(ears);
       const step = dt > 0 ? (dt < 0.25 ? dt : 0.25) : 0;
       this.clock += step;
       this.lastUpdateWall = wallClock();
@@ -324,8 +385,11 @@ class AudioSystemImpl implements GameAudio {
       const k = target > this.fallCut ? Math.min(1, step * 12) : Math.min(1, step * 5);
       this.fallCut = Math.exp(Math.log(this.fallCut) + (Math.log(target) - Math.log(this.fallCut)) * k);
       this.fall?.set(this.fallCut, now, this.clock);
-      this.amb?.update(step, l, now, this.clock, this.ambienceLevel());
-      this.car?.update(step, l, now, this.clock, this.carLevel());
+      // The Moon leaning in takes the street's edges away: at her full pull only what is low is left.
+      const lift = Math.min(1, Math.max(0, l.lift ?? 0));
+      this.lift?.set(OPEN * Math.pow(0.1, lift), now, this.clock);
+      this.amb?.update(step, l, now, this.clock, SCENES[this.under()].street);
+      this.car?.update(step, l, now, this.clock, this.scene === 'pause' ? 0 : SCENES[this.scene].car);
     } catch (e) {
       this.warn(e);
     }
@@ -385,6 +449,8 @@ class AudioSystemImpl implements GameAudio {
         slide: round(this.car?.model.slide ?? 0, 3),
       },
       bank: this.bank.stats,
+      packs: this.sprites.held,
+      memory: this.bank.stats.bytes + this.sprites.memory + this.voice.memory.bytes,
     };
   }
 
@@ -394,6 +460,7 @@ class AudioSystemImpl implements GameAudio {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.context?.close().catch(noop);
+    this.sprites.dispose();
     this.ctx = null;
     this.graph = null;
   }
@@ -439,18 +506,47 @@ class AudioSystemImpl implements GameAudio {
       sfxVolume: volumeToGain(this.sfxVolume),
     });
     this.graph = g;
-    this.music = new MusicPlayer(ctx, g.music, g.musicSend, this.bank, this.seed, this.styleFor(this.scene));
-    this.world = new SfxPlayer(ctx, g.world, g.worldSend, 28, 20);
-    this.ui = new SfxPlayer(ctx, g.ui, null, 6, 4);
+    this.music = new MusicPlayer(ctx, g.music, g.musicSend, this.bank, this.seed, SCENES[this.under()].style);
+    this.world = new SfxPlayer(ctx, g.world, g.worldSend, 40, 28);
+    this.ui = new SfxPlayer(ctx, g.ui, null, 12, 9);
+    this.foley = new FoleyPlayer(ctx, this.world, this.ui, this.sprites, this.seed);
     this.amb = new AmbienceLayers(ctx, g.ambience, this.bank, this.seed);
     // The car is on the effects bus (dry, close): the effects volume and pause apply to it.
     this.car = new CarLayers(ctx, g.world, this.bank, this.seed);
     this.fall = new SmoothParam(g.musicFall.frequency, 0.03, 0.03, 0.03, 5);
+    this.lift = new SmoothParam(g.worldLift.frequency, 0.3, 0.05, 0.03, 5);
+    for (const name of this.sprites.held) this.onPack(name);
     this.voice.attach(ctx, g, () => this.now(), () => this.isRunning());
     this.applyScene(this.scene, true);
     // Keeps the music scheduled when the game loop stops calling update() (a stall, a menu that
     // does not tick). update() itself does the scheduling whenever it runs.
     if (!this.offline) this.timer = setInterval(() => this.idlePump(), 50);
+  }
+
+  /** A pack of the workshop's has arrived (or the graph has, after it). */
+  private onPack(name: string): void {
+    if (!this.graph || !this.ctx) return;
+    if (name === 'street') {
+      const b = this.sprites.buffer(this.ctx, 'murmur', 0);
+      if (b) this.amb?.setMurmur(b);
+      // It plays for good from here on: nobody needs the pack again.
+      if (b && !this.offline) this.sprites.drop('street');
+    }
+    if (name.startsWith('engine-')) this.fitEngine();
+  }
+
+  private fitEngine(): void {
+    if (!this.ctx || !this.car) return;
+    const id = this.engineId;
+    const loop = id === 'petrol' ? null : this.sprites.buffer(this.ctx, `engine-${id}`, 0);
+    // Until its loop is here, the engine it had runs on.
+    if (loop || id === 'petrol') this.car.setEngine(id, loop, this.now());
+  }
+
+  private soundHorn(now: number, gainDb: number): void {
+    const id: FoleyId = `horn-${this.hornId}`;
+    if (this.sprites.has(id)) this.foley?.play(id, now, gainDb);
+    else this.playSfx('horn', gainDb + 4, 0, 1, 0, now);
   }
 
   /** The audio clock's present. */
@@ -466,7 +562,7 @@ class AudioSystemImpl implements GameAudio {
     const g = this.graph;
     if (!g) return;
     const now = this.now();
-    if (this.scene !== 'pause') this.music?.setStyle(this.styleFor(this.scene));
+    if (this.scene !== 'pause') this.music?.setStyle(SCENES[this.under()].style);
     const paused = this.scene === 'pause';
     if (paused || prev === 'pause' || initial) {
       const tc = paused ? 0.1 : 0.15;
@@ -478,21 +574,9 @@ class AudioSystemImpl implements GameAudio {
     this.tickMusic(now);
   }
 
-  private styleFor(scene: AudioScene): MusicStyle {
-    return STYLE[scene === 'pause' ? this.beforePause : scene];
-  }
-
-  private ambienceLevel(): number {
-    const s = this.scene === 'pause' ? this.beforePause : this.scene;
-    return s === 'play' || s === 'challenge' ? 1 : s === 'results' ? 0.5 : 0;
-  }
-
-  /**
-   * The car's layers play only while the car is driven: in the menu, on the results and in pause
-   * (where the world holds still) an engine left running would only drone.
-   */
-  private carLevel(): number {
-    return this.scene === 'play' || this.scene === 'challenge' ? 1 : 0;
+  /** The scene, or the one the pause is laid over. */
+  private under(scene: AudioScene = this.scene): Exclude<AudioScene, 'pause'> {
+    return scene === 'pause' ? this.beforePause : scene;
   }
 
   /** Start the music if it has not started, update its layers, schedule what is due. */
@@ -500,7 +584,7 @@ class AudioSystemImpl implements GameAudio {
     const m = this.music;
     if (!m || !this.isRunning()) return;
     if (!m.running) m.start(now + 0.12);
-    const scene = this.scene === 'pause' ? this.beforePause : this.scene;
+    const scene = this.under();
     if (this.intensity.update(scene, this.listener, this.clock)) m.setTargets(this.intensity.targets, now);
     m.energy = this.intensity.energy;
     m.pump(now);
@@ -552,6 +636,23 @@ class AudioSystemImpl implements GameAudio {
         if (c.music === 'chime') this.chime(c.value, now);
         else if (c.music === 'spark') this.spark(c.value, c.gainDb, c.delay, now);
         else this.ringChord(c.value, now);
+        return;
+      case 'foley':
+        this.foley?.play(c.foley, now, c.gainDb, c.pan, c.position, c.rate, c.delay, c.take);
+        return;
+      case 'honk':
+        this.foley?.honk(c.value, this.music?.chordAt(now + c.delay) ?? TONIC, now, c.gainDb, c.position, c.delay);
+        return;
+      case 'horn':
+        // At a near miss, but never twice in ten seconds: a joke told once.
+        if (now - this.lastMiss < SFX_MIX.horn.minGap) return;
+        this.lastMiss = now;
+        this.soundHorn(now, -5);
+        return;
+      case 'hush':
+        if (!this.graph) return;
+        duck(this.graph.musicDuck.gain, now, dbToGain(c.value), c.hold, 0.03, 1.6);
+        duck(this.graph.worldHush.gain, now, dbToGain(c.value), c.hold, 0.03, 1.6);
         return;
       case 'gust':
         this.amb?.gust(c.value, now);

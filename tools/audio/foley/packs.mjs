@@ -16,11 +16,26 @@ const { moonWake, ...small } = story;
 export const PACKS = {
   hands: { from: ['hands'], sounds: hands, channels: 1, quality: 3 },
   things: { from: ['things'], sounds: { ...things, ...vehicles }, channels: 1, quality: 4 },
-  story: { from: ['story'], sounds: small, channels: 1, quality: 4 },
+  story: { from: ['story', 'horns', 'crowd', 'things'], sounds: { ...small, meow: horns.meow }, channels: 1, quality: 4 },
   big: { from: ['story'], sounds: { ...big, moonWake }, channels: 2, quality: 4 },
   crowd: { from: ['crowd'], sounds: crowd, channels: 2, quality: 5 },
   street: { from: ['crowd'], sounds: outside, channels: 1, quality: 5 },
   // One file each: a car has one horn and one engine.
   ...Object.fromEntries(Object.entries(horns).map(([id, s]) => [`horn-${id}`, { from: ['horns', 'crowd', 'story', 'things'], sounds: { [`horn-${id}`]: s }, channels: 1, quality: 4 }])),
   ...Object.fromEntries(Object.entries(engines).map(([id, s]) => [`engine-${id}`, { from: ['horns'], sounds: { [`engine-${id}`]: s }, channels: 1, quality: 3 }])),
+};
+
+/**
+ * How many dB of its peaks a sound gives up to be dense: a clap is all peak and no body, and what the
+ * ear calls loud is body. Doing it here, once and well, leaves the game's limiter nothing to do.
+ */
+export const PUSH = {
+  fiveSoft: 4, five: 7, fivePerfect: 7,
+  slapPerson: 5, slapWall: 3, slapSign: 4, slapCar: 5, slapClamp: 4, slapProp: 3, trickBail: 3, caught: 3, dropped: 3,
+  bin: 5, cone: 5, mailbox: 4, newsbox: 5, bench: 3, cafeChair: 3, cafeTable: 3, planter: 4, melon: 3, crate: 6, cardboardBox: 4, barrier: 5,
+  sign: 3, parkingMeter: 3, barrel: 5, football: 5, drum: 4, clamp: 3, balloon: 5, pizzaBox: 3, mattress: 3,
+  carBump: 5, bigBump: 6, smallBump: 3, softBump: 3, carLand: 5, carGrab: 2,
+  armPop: 5, questionBounce: 6, camera: 6, clampLock: 5, clampBreak: 5, splatBig: 5, stampDown: 5, clapper: 4, timerWarn: 3,
+  setCrash: 6, titleOne: 4, titleTwo: 4, giantFive: 3, giantWave: 2, fameOne: 3, fameTwo: 5, fameThree: 6, success: 2,
+  billboardGet: 6, stickerPeel: 4, bank: 2, bankBig: 2,
 };

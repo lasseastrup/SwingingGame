@@ -143,6 +143,7 @@ export const crowd = {
   shout: { n: 2, make: async (r, v, kit) => finish(street(await gather(r, kit, 'hey', { sec: 0.9, late: 0.03, copies: 3, spread: 0.06 }), 0.25), 0.85, 0.3) },
   chant: {
     n: 1,
+    keep: true,
     make: async (r, v, kit) => {
       // Twice, with a stamp on every word and a clap where the fourth word would be.
       const words = [await chantWord(r, kit, 0, { midi: 62 }), await chantWord(r, kit, 1, { midi: 62 }), await chantWord(r, kit, 2, { midi: 57, long: 1.15 })];
