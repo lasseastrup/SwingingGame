@@ -231,7 +231,7 @@ export class Citizen {
   get palmHeight(): number {
     const b = this.build;
     const seat = this.person.aid === 'wheelchair' ? -0.1 : 0.05;
-    return b.scale * (1.41 + 0.55 * (b.headH - 1) + b.legs + b.trunk + seat + 0.095 * b.handSize);
+    return b.scale * (1.47 + 0.55 * (b.headH - 1) + b.legs + b.trunk + seat + 0.095 * b.handSize);
   }
 }
 

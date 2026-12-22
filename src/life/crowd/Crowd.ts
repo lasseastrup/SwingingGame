@@ -11,7 +11,7 @@
  * can be seen are posed, the nearer the more often. Nothing here allocates once it is running.
  */
 import type { Group } from 'three';
-import type { CrowdGroup, CrowdMood, CrowdSystem, HandTarget, LifeContext, LifeFocus } from '../../contracts/life';
+import type { CrowdGroup, CrowdMood, CrowdSystem, DynamicBody, HandTarget, LifeContext, LifeFocus } from '../../contracts/life';
 import type { CueId, GameEvent } from '../../contracts/game';
 import type { Vec3, WorldQuery } from '../../contracts/world';
 import { newRayHit, newSphereContact } from '../../contracts/world';
@@ -47,10 +47,10 @@ interface Tier {
 }
 
 const TIERS: Record<QualityTier, Tier> = {
-  low: { people: 64, reserve: 24, near: 6, extras: 6, dogs: 3, rays: 3 },
-  medium: { people: 84, reserve: 28, near: 8, extras: 8, dogs: 4, rays: 4 },
-  high: { people: 160, reserve: 40, near: 10, extras: 12, dogs: 7, rays: 6 },
-  ultra: { people: 320, reserve: 48, near: 20, extras: 20, dogs: 12, rays: 9 },
+  low: { people: 64, reserve: 24, near: 6, extras: 12, dogs: 3, rays: 3 },
+  medium: { people: 84, reserve: 28, near: 8, extras: 16, dogs: 4, rays: 4 },
+  high: { people: 160, reserve: 40, near: 10, extras: 28, dogs: 7, rays: 6 },
+  ultra: { people: 320, reserve: 48, near: 20, extras: 48, dogs: 12, rays: 9 },
 };
 
 /** Beyond this from the hero nobody exists (m). */
@@ -137,7 +137,7 @@ export class Crowd implements CrowdSystem {
   private readonly at: PathPoint = { x: 0, z: 0, dx: 0, dz: 0 };
   private readonly spot = { x: 0, z: 0, path: -1, s: 0 };
   private readonly ahead = { x: 0, z: 0 };
-  private readonly nearby: Citizen[] = [];
+  private readonly bodies: DynamicBody[] = new Array<DynamicBody>(8);
 
   constructor(private readonly ctx: LifeContext) {
     this.quality = ctx.quality;
@@ -299,6 +299,29 @@ export class Crowd implements CrowdSystem {
   /** Free to do something else: going about their day. */
   idle(c: Citizen): boolean {
     return (c.do === DO.walk || c.do === DO.stand) && c.group === null && c.big !== 'guitar' && c.gesture !== 'picnic';
+  }
+
+  /** Excited, but not too excited to put a hand up instead. */
+  keen(c: Citizen): boolean {
+    return c.do === DO.react && c.group === null && c.t > 0.5 && c.air <= 0 && c.gesture !== 'faint' && c.gesture !== 'float';
+  }
+
+  /** Something other than the hero is driving at a chart point, and will be there within a second or two. */
+  oncoming(x: number, z: number): boolean {
+    const at = chartToLocal(x, 0.8, z, this.a);
+    const n = this.ctx.bodies.near(at, 22, this.bodies);
+    for (let i = 0; i < n; i++) {
+      const b = this.bodies[i];
+      const v = b.velocity;
+      const speed = hypot(v.x, v.y, v.z);
+      if (speed < 1.5) continue;
+      const dx = at.x - b.position.x, dy = at.y - b.position.y, dz = at.z - b.position.z;
+      const ahead = (dx * v.x + dy * v.y + dz * v.z) / speed;
+      if (ahead < -1 || ahead > speed * 1.8 + b.half.z) continue;
+      const d2 = dx * dx + dy * dy + dz * dz - ahead * ahead;
+      if (d2 < (b.half.x + 0.8) ** 2) return true;
+    }
+    return false;
   }
 
   busyHands(c: Citizen): boolean {
@@ -542,9 +565,10 @@ export class Crowd implements CrowdSystem {
     for (let k = 0; k < n; k++) {
       const c = people[(start + k) % n];
       if (c.group !== null || c.person.aid === 'rollator' || heldBy(c.person.carries) === 'both') continue;
-      if (c.on && (c.seen || !this.idle(c))) continue;
       const dx = c.x - h.x, dz = c.z - h.z;
       const behind = h.run > 3 ? -(dx * h.vx + dz * h.vz) / h.run : hypot(dx, dz) - 40;
+      // What they were in the middle of does not matter once nobody can see it.
+      if (c.on && (c.seen || c.do === DO.offer || !(this.idle(c) || behind > 22))) continue;
       const s = (c.on ? min(60, behind) : 60) + (child === (c.person.age === 'kid') ? 30 : 0);
       if (c.on && behind < 8 && hypot(dx, dz) < 70) continue;
       if (s > score) {
@@ -796,19 +820,33 @@ export class Crowd implements CrowdSystem {
   missed(c: Citizen): void {
     const { rng } = this;
     c.slot = -1;
-    // The neighbour's is free as well?
-    if (this.hero.run > 3) {
+    // Somebody near has a hand free as well: they give each other the one the car did not take.
+    if (rng.chance(0.5) && c.y < 0.3 && c.big === null) {
+      let mate: Citizen | null = null;
+      let near = 6;
       for (const o of this.people) {
-        if (o === c || !o.on || o.do !== DO.missed || o.mate >= 0 || o.t > 1.6 || hypot(o.x - c.x, o.z - c.z) > 11 || o.y > 0.3 || c.y > 0.3) continue;
-        const mx = (o.x + c.x) / 2, mz = (o.z + c.z) / 2;
-        const d = hypot(o.x - c.x, o.z - c.z) || 1;
+        if (o === c || !o.on || o.mate >= 0 || o.y > 0.3 || o.big !== null || o.dog >= 0) continue;
+        if (!(this.idle(o) || this.keen(o) || (o.do === DO.missed && o.t < 1.6)) || this.busyHands(o)) continue;
+        const d = hypot(o.x - c.x, o.z - c.z);
+        if (d < near) {
+          near = d;
+          mate = o;
+        }
+      }
+      if (mate) {
+        const o = mate;
+        const d = max(0.01, near);
         const ux = (o.x - c.x) / d, uz = (o.z - c.z) / d;
-        for (const [who, k] of [[c, -1], [o, 1]] as const) {
+        const mx = (o.x + c.x) / 2, mz = (o.z + c.z) / 2;
+        this.leaveCompany(o);
+        for (let i = 0; i < 2; i++) {
+          const who = i === 0 ? c : o;
+          const k = i === 0 ? -1 : 1;
           who.goalX = mx + ux * k * 0.42;
           who.goalZ = mz + uz * k * 0.42;
           who.facing = Math.atan2(-ux * k, -uz * k);
-          who.hurry = 2.4;
-          who.begin(DO.missed, 'idle', 6);
+          who.hurry = 2.6;
+          who.begin(DO.missed, 'idle', 5);
         }
         c.mate = o.row;
         o.mate = c.row;
@@ -816,6 +854,8 @@ export class Crowd implements CrowdSystem {
       }
     }
     c.begin(DO.missed, rng.chance(0.62) ? 'leftHanging' : 'hairStroke', 2.7);
+    c.goalX = c.x;
+    c.goalZ = c.z;
     c.facing = c.heading;
     c.watch(0);
     this.voice('crowdAww', c, 0.5);
@@ -1231,10 +1271,12 @@ export class Crowd implements CrowdSystem {
     const dx = h.x - c.x, dz = h.z - c.z;
     const d = hypot(dx, dz);
     c.wantHeed = 1;
-    // Turned to the car, but never past square to the road by more than a third of a turn.
+    // Turned to the car as it comes, but never so far round that the hand is not over the road.
     const to = Math.atan2(dx, dz);
-    if (c.slot >= 0) c.facing = c.facing + wrap(to - c.facing) * min(1, dt * 6);
-    else c.facing = to;
+    if (c.slot >= 0) {
+      const road = this.director.roadOf(c.slot);
+      c.facing = road + max(-0.7, min(0.7, wrap(to - road)));
+    } else c.facing = to;
     // Leaning out as it comes.
     const lean = d < 15 ? 1 - d / 15 : 0;
     c.cue.k += (lean - c.cue.k) * min(1, dt * 6);
@@ -1468,8 +1510,6 @@ export class Crowd implements CrowdSystem {
 
   private draw(dt: number): void {
     const { people, hero: h, render } = this;
-    const list = this.nearby;
-    list.length = 0;
     render.begin();
     let near = 0;
     for (const c of people) {

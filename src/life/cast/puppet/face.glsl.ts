@@ -29,7 +29,7 @@ void ppEye(inout vec3 col, vec2 p, float s, float aa, vec4 eyes, vec4 f0, vec4 f
   float size = max(eyes.x, aa * 0.75);
   vec2 dotR = size * vec2(0.86, 1.18);
   vec2 ball = mix(dotR, size * vec2(1.72, 2.0) * (1.0 + 0.22 * pop), white);
-  vec2 pupil = mix(dotR, size * vec2(0.98, 1.12) * mix(1.0, 0.5, pop), white);
+  vec2 pupil = mix(dotR, size * vec2(1.12, 1.3) * mix(1.0, 0.46, pop), white);
   vec2 gaze = f0.xy * max(ball - pupil * 0.78, vec2(0.0));
   float dBall = ppEllipse(p, ball);
   float closed = clamp(f0.z, 0.0, 1.0);
