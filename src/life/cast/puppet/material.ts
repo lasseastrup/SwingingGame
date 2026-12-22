@@ -318,8 +318,9 @@ const FRAGMENT_STUDIO = /* glsl */ `
   float rim = edge * edge * edge;
   outgoingLight += diffuseColor.rgb * fill * uStudio.x * (0.55 + 0.45 * (1.0 - edge));
   outgoingLight += (fill * uStudio.y + sunny * 0.10) * rim * (0.35 + gloss);
-  #ifdef SUN_STEPS
-    vec3 H = normalize(V + (viewMatrix * vec4(uSunDir, 0.0)).xyz);
+  #ifdef SUN_SHADOWS
+    // The light that casts the shadows: the sun, or the Moon in its place.
+    vec3 H = normalize(V + (viewMatrix * vec4(uKeyDir, 0.0)).xyz);
     outgoingLight += sunny * pow(max(dot(N, H), 0.0), 48.0) * gloss * uStudio.z;
   #endif
   outgoingLight += vInkA * ppGlow * uStudio.w;
