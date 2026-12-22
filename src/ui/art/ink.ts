@@ -20,6 +20,8 @@ export interface Part {
   shapes: Shape[];
   /** Outline width as a multiple of the drawing's own; 0 for marks. */
   ink: number;
+  /** Path data these marks keep inside of: a pattern on a surface. */
+  within?: string;
 }
 
 /** A filled shape. */
@@ -32,6 +34,9 @@ export const part = (...shapes: Shape[]): Part => ({ shapes, ink: 1 });
 export const fine = (...shapes: Shape[]): Part => ({ shapes, ink: 0.62 });
 /** Details without an outline. */
 export const marks = (...shapes: Shape[]): Part => ({ shapes, ink: 0 });
+
+/** A pattern on the surface `d`. */
+export const inside = (d: string, ...shapes: Shape[]): Part => ({ shapes, ink: 0, within: d });
 
 const n = (v: number) => (Math.round(v * 100) / 100).toString();
 
@@ -75,6 +80,9 @@ const stroke = (s: Shape, colour: string, extra: number): string =>
     ? `<path d="${s.d}" fill="${s.pen > 0 ? 'none' : colour}" stroke="${colour}" stroke-width="${n(s.pen + extra)}"/>`
     : `<path d="${s.d}" fill="${colour}"/>`;
 
+/** Clip paths need names, and the same picture may be on the page twice. */
+let clips = 0;
+
 /** The drawing as SVG markup (a `<g>`), ready for an `<svg>` of the caller's choosing. */
 export function draw(parts: readonly Part[], o: DrawOptions = {}): string {
   const ink = o.ink ?? 5;
@@ -90,7 +98,9 @@ export function draw(parts: readonly Part[], o: DrawOptions = {}): string {
   }
   for (const p of parts) {
     if (p.ink > 0) for (const s of p.shapes) out += stroke(s, INK, 2 * ink * p.ink);
+    if (p.within) out += `<clipPath id="ink${++clips}"><path d="${p.within}"/></clipPath><g clip-path="url(#ink${clips})">`;
     for (const s of p.shapes) out += stroke(s, s.fill, 0);
+    if (p.within) out += '</g>';
   }
   return `${out}</g>`;
 }
