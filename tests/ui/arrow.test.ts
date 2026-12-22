@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ARROW_GEOMETRY as G, arrowZones, newArrowPlacement, placeArrow, type ArrowZones } from '../../src/ui/arrow';
+import { unit } from '../../src/ui/hud/layout';
 import { INSET_PRESETS, type Insets } from '../../src/ui/safeArea';
 
 // iPhone SE / 8 (667×375), 14 (844×390) and 15 Pro Max (932×430), landscape, with and without a notch.
@@ -9,6 +10,8 @@ const VIEWS: [number, number, Insets][] = [
   [844, 390, INSET_PRESETS.none],
   [844, 390, INSET_PRESETS.notch],
   [932, 430, INSET_PRESETS.island],
+  [1024, 768, INSET_PRESETS.none],
+  [1280, 640, INSET_PRESETS.none],
 ];
 
 const out = newArrowPlacement();
@@ -42,9 +45,9 @@ describe('objective arrow', () => {
       const p = placeArrow(behind(z, 0, -80), z, out);
       expect(p.show).toBe(true);
       expect(p.angle).toBeCloseTo(Math.PI / 2, 5);
-      expect(z.heroClear).toBeGreaterThanOrEqual(G.heroClear);
+      expect(z.heroClear).toBeGreaterThanOrEqual(50);
       expect(p.x).toBeCloseTo(w / 2 + z.heroClear, 5);
-      expect(p.y).toBeCloseTo(h - ins.bottom - G.reach - G.gap, 5);
+      expect(p.y).toBeCloseTo(h - ins.bottom - z.reach - G.gap, 5);
       // Just to the left of dead behind, it stands on the left of the hero.
       expect(placeArrow(behind(z, -0.02), z, out).x).toBeCloseTo(w / 2 - z.heroClear, 5);
     }
@@ -55,7 +58,7 @@ describe('objective arrow', () => {
       const z = arrowZones(w, h, ins);
       for (let a = 0.2; a < Math.PI - 0.2; a += 0.01) {
         for (const p of [placeArrow(front(z, a, 5000), z, out), placeArrow(behind(z, a - Math.PI / 2), z, out)]) {
-          if (p.y > h - ins.bottom - G.reach - G.gap - 1) expect(Math.abs(p.x - w / 2)).toBeGreaterThanOrEqual(z.heroClear - 1e-6);
+          if (p.y > h - ins.bottom - z.reach - G.gap - 1) expect(Math.abs(p.x - w / 2)).toBeGreaterThanOrEqual(z.heroClear - 1e-6);
         }
       }
     }
@@ -82,10 +85,10 @@ describe('objective arrow', () => {
   it('clamps an objective off to one side to that edge', () => {
     for (const [w, h, ins] of VIEWS) {
       const z = arrowZones(w, h, ins);
-      const r = placeArrow(front(z, 0.05, 2000), z, out);
+      const r = placeArrow(front(z, -0.05, 2000), z, out);
       expect(r.x).toBeCloseTo(z.right, 5);
-      expect(r.angle).toBeCloseTo(0.05, 5);
-      const l = placeArrow(front(z, Math.PI - 0.05, 2000), z, out);
+      expect(r.angle).toBeCloseTo(-0.05, 5);
+      const l = placeArrow(front(z, -Math.PI + 0.05, 2000), z, out);
       expect(l.x).toBeCloseTo(z.left, 5);
     }
   });
@@ -95,11 +98,12 @@ describe('objective arrow', () => {
       const z = arrowZones(w, h, ins);
       for (let a = -Math.PI; a < 0; a += 0.01) {
         const p = placeArrow(front(z, a, 5000), z, out);
-        // The pointer may reach up `reach` px: never into the top row's chips or pause button.
-        expect(p.y - G.reach).toBeGreaterThanOrEqual(ins.top + G.chipsBottom - 1e-6);
-        // Nor anywhere into the meter's box.
-        const mx0 = w - ins.right - G.meterRight - G.meterWidth;
-        if (p.x + G.reach > mx0) expect(p.y - G.reach).toBeGreaterThanOrEqual(ins.top + G.meterBottom - 1e-6);
+        // The pointer may reach up `reach` px: never into the top row's card or pause button.
+        const s = unit(w, h) / 10;
+        expect(p.y - z.reach).toBeGreaterThanOrEqual(ins.top + G.chipsBottom * s - 1e-6);
+        // Nor anywhere into the cluster's box.
+        const mx0 = w - ins.right - (G.meterRight + G.meterWidth) * s;
+        if (p.x + z.reach > mx0) expect(p.y - z.reach).toBeGreaterThanOrEqual(ins.top + G.meterBottom * s - 1e-6);
       }
       // Straight up: centred under the chips.
       const up = placeArrow(front(z, -Math.PI / 2, 5000), z, out);
@@ -107,20 +111,16 @@ describe('objective arrow', () => {
     }
   });
 
-  it('never covers a hand indicator and stays inside the safe area', () => {
+  it('never covers the stick or a button and stays inside the safe area', () => {
     for (const [w, h, ins] of VIEWS) {
       const z = arrowZones(w, h, ins);
       for (let a = -Math.PI; a < Math.PI; a += 0.005) {
         for (const p of [placeArrow(front(z, a, 5000), z, out), placeArrow(behind(z, Math.max(-1.55, Math.min(1.55, a))), z, out)]) {
-          // The pointer (reach) never comes within `gap` of a hand indicator's box.
-          for (const hand of z.hands) {
-            const ox = Math.max(0, Math.abs(p.x - hand.x) - G.handSize / 2);
-            const oy = Math.max(0, Math.abs(p.y - hand.y) - G.handSize / 2);
-            expect(Math.hypot(ox, oy)).toBeGreaterThanOrEqual(G.reach + 3);
-          }
-          expect(p.x - G.reach).toBeGreaterThanOrEqual(ins.left);
-          expect(p.x + G.reach).toBeLessThanOrEqual(w - ins.right);
-          expect(p.y + G.reach).toBeLessThanOrEqual(h - ins.bottom);
+          // The badge is a little over half the arrow's reach; only the tip of its pointer may come nearer.
+          for (const c of z.controls) expect(Math.hypot(p.x - c.x, p.y - c.y)).toBeGreaterThanOrEqual(c.r + z.reach * 0.6);
+          expect(p.x - z.reach).toBeGreaterThanOrEqual(ins.left);
+          expect(p.x + z.reach).toBeLessThanOrEqual(w - ins.right);
+          expect(p.y + z.reach).toBeLessThanOrEqual(h - ins.bottom);
         }
       }
     }
@@ -133,9 +133,9 @@ describe('objective arrow', () => {
     let jumps = 0;
     for (let a = -Math.PI + 0.002; a < Math.PI; a += 0.002) {
       placeArrow(front(z, a, 5000), z, p);
-      // A step of 0.002 rad never moves it more than a few pixels, corners and cut-backs included,
+      // A step of 0.002 rad (a tenth of a degree) never moves it far, corners and cut-backs included,
       // except once: across the hero, straight down.
-      if (Math.hypot(p.x - prev.x, p.y - prev.y) >= 6) {
+      if (Math.hypot(p.x - prev.x, p.y - prev.y) >= 14) {
         jumps++;
         expect(Math.abs(prev.x - p.x)).toBeCloseTo(2 * z.heroClear, 0);
       }

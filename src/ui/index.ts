@@ -4,9 +4,13 @@
  * nothing about the simulation or the renderer. See README.md in this directory for the API.
  */
 import type { ControlScheme, GameEvent, Hand, PlayerSnapshot, Progress, Settings } from '../contracts/game';
-import css from './ui.css?inline';
+import { css } from './styles';
+import { MetaView } from './meta';
+import { StoryView } from './story';
 import { h } from './dom';
-import { Hud, type HudStick } from './hud';
+import { Hud, type HudStick, type InputDevice } from './hud';
+import { unit, type ControlsLayout } from './hud/layout';
+import { Nav } from './nav';
 import { Dialog, Loader, RotateCard, Toast } from './overlays';
 import { isChallengeUnlocked, medalCounts, nextChallenge, recordChallengeResult } from './progress';
 import { applyInsets, insetsFromSearch, measureInsets, type Insets } from './safeArea';
@@ -25,7 +29,8 @@ import type { ChallengeDescriptor, HudInfo, ResultsData, ScreenName, UICallbacks
 
 export * from './types';
 export { isUiTarget, UI_ATTR, UI_SELECTOR } from './target';
-export type { HudStick } from './hud';
+export type { HudStick, InputDevice } from './hud';
+export { buttonAt, controlsLayout, unit, type ControlsLayout } from './hud/layout';
 export { Preferences, MemoryStore, browserStore, loadSettings, saveSettings, loadProgress, saveProgress, newProgress, STORAGE_KEYS } from './storage';
 export type { KeyValueStore } from './storage';
 export { formatTime, formatTimeShort, formatKmh, kmh, formatDistance, parseSeed, randomSeed } from './format';
@@ -40,9 +45,17 @@ export type { PauseOptions, PauseStats } from './screens/pause';
 
 /** Screens that sit on the menu, and Back returns to whatever opened them. */
 const SUBSCREENS = new Set<ScreenName>(['challenges', 'settings', 'newplanet', 'credits']);
+/** Screens the app opens with something to show (`ui.meta`), and closes again. */
+const META_SCREENS = new Set<ScreenName>(['garage', 'album', 'map', 'photo']);
+
+const WAY_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape']);
 
 export interface UI {
   readonly root: HTMLElement;
+  /** What the story asks for (contracts/story.ts). */
+  readonly story: StoryView;
+  /** Fame, garage, album, map, photo mode (contracts/meta.ts). */
+  readonly meta: MetaView;
   /** Settings and progress, as saved on the device. */
   readonly prefs: Preferences;
   /** The screen on top. */
@@ -55,7 +68,13 @@ export interface UI {
   update(dt: number, snapshot: PlayerSnapshot, info?: HudInfo): void;
   /** Per game event: HUD flashes and tutorial conditions. */
   onEvent(e: GameEvent): void;
-  readonly menu: { setContinue(on: boolean): void; setSeed(seed: number): void };
+  readonly menu: {
+    /** Continue instead of Play; `next` says with what, on the button: "CAR WITH HAT?". */
+    setContinue(on: boolean, next?: string): void;
+    setSeed(seed: number): void;
+    /** The story is over: the logo has lost its question mark, for good. */
+    setFinished(on: boolean): void;
+  };
   readonly hud: {
     update(snapshot: PlayerSnapshot, info?: HudInfo): void;
     onEvent(e: GameEvent): void;
@@ -65,6 +84,12 @@ export interface UI {
     setControls(c: ControlScheme): void;
     /** The stick scheme, every frame: the stick as the input layer has it, and the action button. */
     setStick(stick: HudStick, actionHeld: boolean): void;
+    /** The SLAP button, down or up. */
+    setSlap(down: boolean): void;
+    /** What the player is using, for the glyphs: thumbs, a keyboard, a gamepad (`InputController.lastDevice`). */
+    setInput(device: InputDevice): void;
+    /** Where the stick and the two buttons are drawn (CSS px), for the input layer to feel them there. */
+    readonly buttons: Readonly<ControlsLayout>;
     readonly visible: boolean;
   };
   readonly pause: { open(o?: PauseOptions): void };
@@ -133,11 +158,15 @@ class UIShell implements UI {
   private readonly probe: HTMLElement;
   private stack: ScreenName[] = ['none'];
   private readonly views: Partial<Record<ScreenName, { el: HTMLElement }>>;
+  private readonly pages = h('div', { class: 'ps-pages' });
+  private readonly nav: Nav;
+  /** What the menu came from, so that it only makes an entrance when it has one to make. */
+  private before: ScreenName = 'none';
   private readonly menuScreen = new MenuScreen();
   private readonly challengesScreen = new ChallengesScreen();
   private readonly settingsScreen: SettingsScreen;
   private readonly newPlanetScreen: NewPlanetScreen;
-  private readonly creditsScreen: CreditsScreen;
+  private creditsScreen: CreditsScreen | null = null;
   private readonly pauseScreen = new PauseScreen();
   private readonly resultsScreen = new ResultsScreen();
   private readonly hudView = new Hud();
@@ -146,12 +175,13 @@ class UIShell implements UI {
   private readonly rotateCard = new RotateCard();
   private readonly dialog = new Dialog();
   private readonly toastView = new Toast();
+  readonly story: StoryView;
+  readonly meta: MetaView;
   private readonly unlockAll: boolean;
   private readonly defaultSeed: number;
   private seed: number;
   private blocked = false;
   private pressed: Element | null = null;
-  private keyboardUser = false;
   private reduceQuery: MediaQueryList | null = null;
   private readonly cleanups: Array<() => void> = [];
   private disarmGesture: (() => void) | null = null;
@@ -184,39 +214,47 @@ class UIShell implements UI {
 
     this.settingsScreen = new SettingsScreen(this.changeSetting);
     this.newPlanetScreen = new NewPlanetScreen(this.defaultSeed);
-    this.creditsScreen = new CreditsScreen(options.version ?? '');
     this.probe = h('div', {
       'aria-hidden': 'true',
       style: 'position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;padding:var(--sa-t) var(--sa-r) var(--sa-b) var(--sa-l)',
     });
     this.root = h('div', { class: 'ps-ui' });
+    this.story = new StoryView({
+      cue: (cue, strength) => this.cb.onEvent?.({ type: 'cue', cue, strength }),
+      reduced: () => this.root.classList.contains('is-reduced'),
+      view: () => {
+        const i = measureInsets(this.probe);
+        const { width, height } = this.viewSize();
+        return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
+      },
+      written: () => this.prefs.settings.subtitles,
+      mark: (what, on) => this.root.classList.toggle(what, on),
+    }, this.hudView);
+    this.meta = new MetaView(this.hudView);
     this.tutorialView = new TutorialView(this.root);
-    this.root.append(
-      this.probe,
-      this.hudView.el,
-      this.tutorialView.el,
-      this.menuScreen.el,
-      this.challengesScreen.el,
-      this.settingsScreen.el,
-      this.newPlanetScreen.el,
-      this.creditsScreen.el,
-      this.pauseScreen.el,
-      this.resultsScreen.el,
-      this.dialog.el,
-      this.toastView.el,
-      this.loaderView.el,
-      this.rotateCard.el,
-    );
-    container.append(this.root);
+    this.nav = new Nav(this.root, { layer: () => this.layer(), back: () => this.goBack() });
     this.views = {
       menu: this.menuScreen,
       challenges: this.challengesScreen,
       settings: this.settingsScreen,
       newplanet: this.newPlanetScreen,
-      credits: this.creditsScreen,
       pause: this.pauseScreen,
       results: this.resultsScreen,
     };
+    this.pages.append(...Object.values(this.views).map((v) => v.el));
+    this.root.append(
+      this.probe,
+      this.hudView.el,
+      this.tutorialView.el,
+      this.pages,
+      this.story.el,
+      this.dialog.el,
+      this.toastView.el,
+      this.loaderView.el,
+      this.rotateCard.el,
+      this.nav.el,
+    );
+    container.append(this.root);
 
     applyInsets(this.root, options.insets === undefined ? insetsFromSearch(params.toString()) : options.insets);
     this.challengesScreen.set(options.challenges ?? []);
@@ -231,7 +269,8 @@ class UIShell implements UI {
     this.listen(window, 'pointercancel', () => this.release());
     this.listen(this.root, 'keydown', (e) => this.onInputKey(e as KeyboardEvent));
     this.listen(window, 'keydown', (e) => this.onKey(e as KeyboardEvent));
-    this.listen(window, 'pointerdown', () => (this.keyboardUser = false), true);
+    this.listen(window, 'pointerdown', () => this.nav.pointer(), true);
+    this.listen(window, 'gamepadconnected', () => this.nav.sync());
     this.listen(window, 'resize', () => this.onResize());
     this.listen(window, 'orientationchange', () => this.onResize());
     // The interface's own size, reported after layout: iOS can send the window's resize and the
@@ -258,8 +297,12 @@ class UIShell implements UI {
 
     // The public faces of the parts.
     this.menu = {
-      setContinue: (on) => this.menuScreen.setContinue(on),
+      setContinue: (on, next) => this.menuScreen.setContinue(on, next),
       setSeed: (seed) => this.setSeed(seed),
+      setFinished: (on) => {
+        this.menuScreen.setFinished(on, this.reduced);
+        this.loaderView.setFinished(on);
+      },
     };
     const hud = this.hudView;
     this.hud = {
@@ -269,6 +312,15 @@ class UIShell implements UI {
       press: (hand) => hud.press(hand),
       setControls: (c) => hud.setControls(c),
       setStick: (stick, held) => hud.setStick(stick, held),
+      setSlap: (down) => hud.setSlap(down),
+      setInput: (device) => {
+        if (device === hud.device) return;
+        hud.setInput(device);
+        this.placeStory();
+      },
+      get buttons() {
+        return hud.buttons;
+      },
       get visible() {
         return hud.isVisible;
       },
@@ -302,9 +354,15 @@ class UIShell implements UI {
     };
     const loader = this.loaderView;
     this.loader = {
-      show: (label, tip) => loader.show(label, tip),
+      show: (label, tip) => {
+        loader.show(label, tip);
+        this.nav.point();
+      },
       progress: (f, label) => loader.progress(f, label),
-      hide: () => loader.hide(),
+      hide: () => {
+        loader.hide();
+        this.nav.sync();
+      },
       get visible() {
         return loader.visible;
       },
@@ -337,7 +395,7 @@ class UIShell implements UI {
     if (screen === 'pause' || screen === 'results') this.stack = ['play', screen];
     else if (SUBSCREENS.has(screen)) this.stack = ['menu', screen];
     else this.stack = [screen];
-    if (screen === 'pause') this.pauseScreen.configure({ restart: this.lastMode() === 'challenge', stats: this.lastStats() });
+    if (screen === 'pause') this.pauseScreen.configure(this.pauseOptions());
     this.sync();
   }
 
@@ -351,6 +409,7 @@ class UIShell implements UI {
   update(dt: number, snapshot: PlayerSnapshot, info?: HudInfo): void {
     this.hudView.update(snapshot, info);
     this.tutorialView.update(dt);
+    this.story.update();
   }
 
   onEvent(e: GameEvent): void {
@@ -396,6 +455,8 @@ class UIShell implements UI {
     this.loaderView.hide();
     this.toastView.hide();
     this.tutorialView.stop();
+    this.story.dispose();
+    this.nav.dispose();
     this.root.remove();
     this.style.remove();
   }
@@ -404,18 +465,51 @@ class UIShell implements UI {
 
   private sync(): void {
     const top = this.screen;
+    if (top === 'credits' && !this.creditsScreen) {
+      // Seventeen portraits: drawn when somebody wants to see them.
+      this.creditsScreen = this.views.credits = new CreditsScreen(this.options.version ?? '');
+      this.pages.append(this.creditsScreen.el);
+    }
+    if (top === 'menu') this.refreshMenu();
+    if (top === 'challenges') this.challengesScreen.render(this.prefs.progress, this.unlockAll);
+    if (top === 'settings') this.settingsScreen.render(this.prefs.settings, this.prefs.persistent);
+    if (top === 'newplanet' && this.before !== 'newplanet') this.newPlanetScreen.reset();
     for (const [name, view] of Object.entries(this.views) as [ScreenName, { el: HTMLElement }][]) {
       const open = name === top;
       if (view.el.classList.contains('is-open') !== open) view.el.classList.toggle('is-open', open);
     }
-    const base = this.stack[0];
-    this.hudView.setVisible(base === 'play' && (top === 'play' || top === 'pause' || top === 'results'));
-    if (top === 'menu') this.refreshMenu();
-    if (top === 'challenges') this.challengesScreen.render(this.prefs.progress, this.unlockAll);
-    if (top === 'settings') this.settingsScreen.render(this.prefs.settings, this.prefs.persistent);
-    if (top === 'newplanet') this.newPlanetScreen.reset();
+    if (top === 'menu' && this.before !== 'menu') this.menuScreen.enter(!SUBSCREENS.has(this.before) && !META_SCREENS.has(this.before), this.reduced);
+    this.hudView.setVisible(top === 'play');
     if (top !== 'newplanet' && document.activeElement === this.newPlanetScreen.input) this.newPlanetScreen.input.blur();
-    if (this.keyboardUser) this.views[top]?.el.querySelector<HTMLElement>('[data-action]')?.focus({ preventScroll: true });
+    this.before = top;
+    this.nav.sync();
+  }
+
+  /** What has the player's attention and the keys: null while that is the game. */
+  private layer(): HTMLElement | null {
+    if (this.blocked || this.loaderView.visible) return null;
+    if (this.dialog.open) return this.dialog.el;
+    if (this.story.paper.open) return this.story.paper.el;
+    return this.views[this.screen]?.el ?? null;
+  }
+
+  /** Esc or B, in a menu. */
+  private goBack(): boolean {
+    if (this.dialog.open) {
+      this.dialog.close(false);
+      this.nav.sync();
+      return true;
+    }
+    if (this.story.paper.open) return true;
+    if (SUBSCREENS.has(this.screen) && this.stack.length > 1) {
+      this.back();
+      return true;
+    }
+    return false;
+  }
+
+  private get reduced(): boolean {
+    return this.root.classList.contains('is-reduced');
   }
 
   private push(screen: ScreenName): void {
@@ -443,6 +537,17 @@ class UIShell implements UI {
       case 'newplanet':
       case 'credits':
         this.push(action);
+        return;
+      case 'garage':
+      case 'album':
+      case 'map':
+      case 'photo':
+        this.openMeta(action);
+        return;
+      case 'beep':
+        this.pauseScreen.honk(this.reduced);
+        if (this.cb.onBeep) this.cb.onBeep();
+        else this.cb.onEvent?.({ type: 'cue', cue: 'honk', strength: 0.8 });
         return;
       case 'back':
         this.back();
@@ -496,7 +601,7 @@ class UIShell implements UI {
         this.ui('tap');
         this.changeSetting('tutorialDone', false, false);
         this.cb.onReplayTutorial?.();
-        this.toast('The tutorial will play next time you press Play.');
+        this.toast('The ropes will be shown next time you press Play.');
         return;
       case 'reset-progress':
         this.ui('open');
@@ -520,6 +625,10 @@ class UIShell implements UI {
       case 'dialog-cancel':
         this.ui('close');
         this.dialog.close(false);
+        return;
+      case 'settings-tab':
+        this.ui('tap');
+        this.settingsScreen.handle(action, el);
         return;
       case 'toggle':
       case 'seg':
@@ -546,19 +655,23 @@ class UIShell implements UI {
   };
 
   private async confirmReset(): Promise<void> {
-    const ok = await this.dialog.confirm({
-      title: 'Reset progress?',
-      body: 'This clears every medal, best time and collected spark on this device. Your settings stay as they are.',
-      confirm: 'Reset',
+    const asked = this.dialog.confirm({
+      title: 'Forget everything?',
+      body: 'Every mission, medal, sticker, hat, bolt and fan on this device. The car will have to introduce itself again. Your settings stay as they are.',
+      confirm: 'Forget it all',
+      cancel: 'Keep it',
       danger: true,
     });
+    this.nav.sync();
+    const ok = await asked;
+    this.nav.sync();
     if (!ok) return;
     this.ui('tap');
     this.prefs.resetProgress();
     this.refreshMenu();
     if (this.screen === 'challenges') this.challengesScreen.render(this.prefs.progress, this.unlockAll);
     this.cb.onResetProgress?.();
-    this.toast('Progress reset.');
+    this.toast('Forgotten. Pleased to meet you.');
   }
 
   private startChallenge(id: string): void {
@@ -581,11 +694,29 @@ class UIShell implements UI {
     this.newPlanetScreen.setSeed(seed);
   }
 
+  /** What the pause screen can tell without being told: the objective, or the run's tallies. */
+  private pauseOptions(o: PauseOptions = {}): PauseOptions {
+    return {
+      restart: o.restart ?? this.lastMode() === 'challenge',
+      subtitle: o.subtitle,
+      stats: o.stats === undefined ? this.lastStats() : o.stats,
+      objective: o.objective === undefined ? this.hudView.goalText : o.objective,
+    };
+  }
+
   private openPause(o?: PauseOptions): void {
-    this.pauseScreen.configure({ restart: o?.restart ?? this.lastMode() === 'challenge', subtitle: o?.subtitle, stats: o?.stats === undefined ? this.lastStats() : o.stats });
+    this.pauseScreen.configure(this.pauseOptions(o));
     this.ui('open');
     this.stack = ['play', 'pause'];
     this.sync();
+  }
+
+  /** The app is asked for what goes in there and opens it (`ui.meta`); the screen changes when it does. */
+  private openMeta(which: 'garage' | 'album' | 'map' | 'photo'): void {
+    this.ui('tap');
+    const open = { garage: this.cb.onGarageOpen, album: this.cb.onAlbumOpen, map: this.cb.onMapOpen, photo: this.cb.onPhotoOpen }[which];
+    if (open) open.call(this.cb);
+    else this.toast({ garage: 'The garage door is painted on. For now.', album: 'The album is at the printer’s.', map: 'The map is still being folded.', photo: 'The camera has its cap on.' }[which]);
   }
 
   private openResults(d: ResultsData): void {
@@ -646,8 +777,21 @@ class UIShell implements UI {
   private onResize(): void {
     const insets: Insets = measureInsets(this.probe);
     const { width, height } = this.viewSize();
+    // The style sheet works this out as well; here it is exact where `vh` is not (a browser's bars).
+    document.documentElement.style.fontSize = `${unit(width, height).toFixed(2)}px`;
     this.hudView.layout(width, height, insets);
+    this.placeStory();
+    this.nav.point();
     this.checkRotate();
+  }
+
+  /** Where who is speaking may stand: between the stick and the buttons, or anywhere when there are none. */
+  private placeStory(): void {
+    const { width, height } = this.viewSize();
+    const rem = unit(width, height);
+    const { stick, hand, slap } = this.hudView.buttons;
+    if (this.hudView.device !== 'touch') this.story.layout(width, width * 0.16, width * 0.16, rem);
+    else this.story.layout(width, stick.x + stick.r + 12, width - Math.min(slap.x - slap.r, hand.x - hand.r) + 12, rem);
   }
 
   private checkRotate(): void {
@@ -690,10 +834,12 @@ class UIShell implements UI {
   }
 
   private onKey(e: KeyboardEvent): void {
-    if (e.key === 'Tab') this.keyboardUser = true;
-    if (e.key !== 'Escape') return;
-    if (this.dialog.open) this.dialog.close(false);
-    else if (SUBSCREENS.has(this.screen)) this.back();
+    // A key a menu has used is not a key of the game: the input layer listens on the window as well,
+    // after us, and would hop with the Enter that pressed Play.
+    if (this.nav.key(e)) {
+      if (WAY_KEYS.has(e.key)) e.preventDefault();
+      e.stopImmediatePropagation();
+    }
   }
 
   private ui(action: 'tap' | 'open' | 'close' | 'back' | 'toggle'): void {

@@ -1,56 +1,63 @@
-/**
- * Credits: the three generators the world is made by, the renderer, and the synthesised sound.
- */
+/** Credits: who played whom, and what the world is made with. */
+import type { SpeakerId } from '../../contracts/story';
+import { portrait } from '../art/cast';
+import { FINE } from '../copy/fine';
 import { h, svg } from '../dom';
-import { icon, type IconName } from '../icons';
 import { logoSvg } from '../logo';
-import { sheet } from './sheet';
+import { page } from './parts';
 
-interface Credit {
-  name: string;
-  what: string;
-  icon: IconName;
-  colour: string;
-}
+export const CREDITS: readonly { name: string; what: string }[] = [
+  { name: 'Tiny Planet', what: 'The planet: terrain, oceans, forests, clouds and air' },
+  { name: 'BuildingInterior (Storey)', what: 'Every tower, house and warehouse' },
+  { name: 'Spline-road-mesh', what: 'Roads, junctions, kerbs, pavements, crossings' },
+  { name: 'Three.js', what: 'Draws all of it, many times a second' },
+  { name: 'Web Audio', what: 'Every sound and all the music, made in code' },
+];
 
-export const CREDITS: readonly Credit[] = [
-  { name: 'Tiny Planet', what: 'The planet generator: terrain, oceans, forests, clouds and the atmosphere.', icon: 'planet', colour: '#2f8fe0' },
-  { name: 'BuildingInterior (Storey)', what: 'The building generator: every tower, house and warehouse.', icon: 'building', colour: '#8f7bff' },
-  { name: 'Spline-road-mesh', what: 'The streets: roads, junctions, kerbs, sidewalks and crossings.', icon: 'road', colour: '#ff6b57' },
-  { name: 'Three.js', what: '3D rendering in the browser.', icon: 'sparkle', colour: '#19c6b5' },
-  { name: 'Sound', what: 'All sound and music is synthesised in code with the Web Audio API: no recordings.', icon: 'music', colour: '#ff55da' },
+const CAST: readonly [SpeakerId, string, string][] = [
+  ['nana', 'Nana', 'Herself, with both pairs of glasses'],
+  ['pip', 'Pip', 'Somebody with a sign'],
+  ['mayor', 'Mayor Biggs', 'The office of the Mayor'],
+  ['norm', 'Inspector Norm', 'A normal man'],
+  ['perigee', 'Professor Perigee', 'Was right about one thing'],
+  ['legs', 'Car With Legs', 'Does his own walking'],
+  ['olive', 'Chef Olive', 'Also catering'],
+  ['bo', 'Farmer Bo', 'He does that'],
+  ['gary', 'The Announcer', 'Paid by the pause'],
+  ['director', 'The Director', 'Not in this picture'],
+  ['moon', 'The Moon', 'Early start, late finish'],
+  ['crowd1', 'Woman with bagel', 'Bagel by arrangement'],
 ];
 
 export class CreditsScreen {
   readonly el: HTMLElement;
 
   constructor(version: string) {
-    const s = sheet('credits', 'Credits');
-    this.el = s.el;
-    s.body.append(
+    const p = page('credits', 'CREDITS', { paint: 'pink', fine: `*${FINE.credits}`, colour: '#33205c' });
+    this.el = p.el;
+    p.body.classList.add('cr');
+    const face = (id: SpeakerId) => {
+      const el = h('span', { class: 'cr__face', 'aria-hidden': 'true' });
+      el.innerHTML = portrait(id).face;
+      return el;
+    };
+    p.body.append(
       h(
         'div',
-        { class: 'ps-credits ps-enter' },
-        h(
-          'div',
-          null,
-          h('div', { class: 'ps-credits__logo' }, svg(logoSvg())),
-          h('p', { class: 'ps-credits__tag' }, 'A car with arms, and a city wrapped all the way round a tiny planet.'),
-          version ? h('p', { class: 'ps-credits__version' }, `VERSION ${version}`) : null,
-        ),
-        h(
-          'div',
-          { class: 'ps-credits__list' },
-          ...CREDITS.map((c) =>
-            h(
-              'div',
-              { class: 'ps-credit' },
-              h('span', { class: 'ps-credit__icon', style: `--k:${c.colour}` }, icon(c.icon)),
-              h('span', { class: 'ps-credit__name' }, c.name),
-              h('span', { class: 'ps-credit__what' }, c.what),
-            ),
-          ),
-        ),
+        { class: 'cr__left' },
+        h('div', { class: 'cr__logo' }, svg(logoSvg())),
+        h('p', { class: 'cr__tag' }, 'A car, two arms, and a city wrapped all the way round a small planet.'),
+        version ? h('p', { class: 'cr__version' }, `Version ${version}. It gets better.`) : null,
+      ),
+      h(
+        'div',
+        { class: 'cr__roll ps-scroll', tabindex: '0', role: 'group', 'aria-label': 'Credits' },
+        h('h3', null, 'Appearing'),
+        h('div', { class: 'cr__cast' }, ...CAST.map(([id, name, as]) => h('div', { class: 'cr__one' }, face(id), h('b', null, name), h('small', null, as)))),
+        h('h3', null, 'Made with'),
+        h('dl', { class: 'cr__made' }, ...CREDITS.map((c) => h('div', null, h('dt', null, c.name), h('dd', null, c.what)))),
+        h('h3', null, 'And also'),
+        h('p', { class: 'cr__also' }, 'No cows were moved without being asked. The cat was asked and moved himself. The arms are played by the arms.'),
       ),
     );
   }
