@@ -78,8 +78,11 @@ export type ActorGesture =
 export interface Actor {
   readonly who: CastId;
   readonly root: Object3D;
-  /** Feet position and unit heading (tangent to the planet), at once. */
-  place(position: Vec3, heading: Vec3): void;
+  /**
+   * Feet position and unit heading, at once; `up` when it is not standing upright (hanging in a chain).
+   * May be called every frame, for what rides on something: it does not disturb the gesture.
+   */
+  place(position: Vec3, heading: Vec3, up?: Vec3): void;
   /** Walk (or glide, or gallop) there over the ground at `speed` m/s; `arrived` turns true. */
   goTo(target: Vec3, speed: number): void;
   readonly arrived: boolean;
