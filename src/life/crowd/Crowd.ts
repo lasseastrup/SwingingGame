@@ -717,6 +717,7 @@ export class Crowd implements CrowdSystem {
   /** One of a mood's gestures: signs only for people who have made one. */
   pick(c: Citizen, list: readonly GestureName[]): GestureName {
     const g = this.rng.pick(list);
+    if (c.person.aid && (g === 'jump' || g === 'faint' || g === 'panic')) return 'cheer';
     if (g !== 'holdSign') return g;
     return c.person.sign >= 0 && !c.person.aid ? g : 'cheer';
   }
@@ -773,7 +774,8 @@ export class Crowd implements CrowdSystem {
       let play = r.play;
       const seconds = rng.range(r.for[0], r.for[1]);
       if (up && (play === 'none' || play === 'shrug' || play === 'think')) play = 'lookUp';
-      if (play === 'holdSign' && (c.person.sign < 0 || c.person.aid)) play = 'cheer';
+      if (c.person.aid && (play === 'jump' || play === 'faint' || play === 'dance' || play === 'holdSign')) play = 'cheer';
+      if (play === 'holdSign' && c.person.sign < 0) play = 'cheer';
       if (play === 'film' && this.busyHands(c)) play = 'wave';
       c.watch(1);
       // An unknown car with arms is worth a bagel.
