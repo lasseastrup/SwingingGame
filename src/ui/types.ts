@@ -4,6 +4,7 @@
  * callbacks (DESIGN §12).
  */
 import type { GameEvent, Medal, Progress, Settings } from '../contracts/game';
+import type { MetaCallbacks } from '../contracts/meta';
 import type { KeyValueStore } from './storage';
 import type { Insets } from './safeArea';
 
@@ -127,11 +128,19 @@ export function hudInfoFromStatus(status: Readonly<ModeStatus>, info: HudInfo): 
  * - `menu`, `challenges`, `settings`, `newplanet`, `credits`: the menus (§12.1, §12.4);
  * - `play`: no screen, the HUD only;
  * - `pause`, `results`: over the HUD (§12.6);
+ * - `garage`, `album`, `map`, `photo`: opened by the app through `ui.meta`, over the menu or the pause;
  * - `none`: nothing at all (e.g. while the camera dives from orbit).
  */
-export type ScreenName = 'menu' | 'challenges' | 'settings' | 'newplanet' | 'credits' | 'pause' | 'results' | 'play' | 'none';
+export type ScreenName =
+  | 'menu' | 'challenges' | 'settings' | 'newplanet' | 'credits' | 'garage' | 'album' | 'map' | 'photo' | 'pause' | 'results' | 'play' | 'none';
 
-export interface UICallbacks {
+/**
+ * What the interface tells the app. All optional. `MetaCallbacks` (contracts/meta.ts) are given here
+ * too: a tile whose `on…Open` is missing says that it is not open yet.
+ */
+export interface UICallbacks extends Partial<MetaCallbacks> {
+  /** The pause screen's horn was pressed. Without it the interface sends the cue `honk` itself. */
+  onBeep?(): void;
   /**
    * Called once, from inside the first user-activation event (pointerup, touchend, mousedown,
    * keydown) anywhere on the page: start or resume audio here, iOS allows it only then.

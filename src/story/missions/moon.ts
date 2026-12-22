@@ -1,0 +1,743 @@
+/**
+ * 9. CAR WITH MOON? Up the Needle, through everything that has come loose, to the end of the city and
+ * then the length of an arm further. Up there is a small quiet world with somebody asleep on it. It
+ * was never falling. It heard somebody ask for a hand, once, and gave both of its own; it only wanted
+ * to see what they were up to. The car gives them back.
+ */
+import type { DynamicBody, VehicleKind } from '../../contracts/life';
+import type { Actor } from '../../contracts/story';
+import type { Vec3 } from '../../contracts/world';
+import { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, rotateAround, scale, sub, v3 } from '../../sim/vec';
+import { RoundWorld, type Relief } from '../../world/roundWorld';
+import { beside, dolly, smooth, type Shot } from '../camera';
+import type { Flow } from '../flow';
+import type { Mission } from '../mission';
+import type { Piece } from '../pieces';
+import type { Places, Spot, Stretch } from '../places';
+import type { Stage } from '../stage';
+import { above, meet, titleShot, upAt } from './kit';
+
+const GRAVITY = 0.33;
+/** The climb: metres from one loose thing to the next, and how far above the Needle the last one hangs. */
+const STEP = 11.5;
+const BEYOND = 46;
+/** Metres from the planet's centre to the Moon's: near enough to fill the sky, far enough for a planet to be one. */
+const FAR = 3300;
+const MOON = 60;
+
+function foot(p: Places): Stretch {
+  const n = needle(p);
+  return p.stretch([n.x, n.z], 60, { turn: 3 });
+}
+function needle(p: Places): { x: number; z: number; height: number } {
+  return p.landmark('needle') ?? { x: 0, z: 0, height: 120 };
+}
+
+export const moon: Mission = {
+  id: 'moon',
+  number: 9,
+  title: { lead: 'CAR WITH', word: 'MOON?', line: 'title.moon', colour: 'night', finePrint: 'Moon not to scale. Moon much, much bigger.' },
+  giver: { who: 'perigee' },
+  where: (p) => p.kerb(foot(p), 30, 'right', 0.2),
+  place: 'The Needle, and up',
+  reward: { fans: 250_000, bolts: 500 },
+  front: { headline: 'MOON HAS ARMS', subhead: 'Car has not' },
+  scenes: ['climb', 'moon', 'moonRadio'],
+  leadsOn: true,
+  *play(k, giver) {
+    const { a: perigee, at } = meet(k, moon, giver, 5);
+    k.traffic(0);
+    k.clearRoad(at.point, 90, 400);
+    k.host.sim.setGravity(GRAVITY);
+    k.own(() => k.host.sim.setGravity(1));
+    // Night, and it hangs right over the Needle.
+    const up = upAt(at.point);
+    const over = addScaled(v3(), scale(v3(), up, Math.sin(1.32)), at.ahead, Math.cos(1.32));
+    k.look({ hour: 22.6, wind: 0.5, moonToward: over, moonSize: 9.5, moonFace: 1, moonEyes: 0, moonArms: false });
+    const steps = loose(k);
+    yield* k.part((k) => goodLuck(k, perigee, at));
+    yield* k.part((k) => climb(k, steps));
+    yield* k.part((k) => longestArm(k, over, steps[steps.length - 1]));
+    yield* k.part((k) => onTheMoon(k, over));
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
+// Up
+
+interface Loose {
+  body: DynamicBody;
+  /** Metres above the street its top is, more or less. */
+  height: number;
+  /** Something to stand on without spilling anything. */
+  broad: boolean;
+}
+
+/** What came loose first is highest. */
+const LOOSE: readonly (VehicleKind | 'cow' | 'wreckage')[] = [
+  'bus', 'taxi', 'cow', 'icecream', 'wreckage', 'bus', 'limo', 'cow', 'hotdog', 'wreckage', 'truck', 'taxi', 'cow', 'garbage', 'wreckage', 'cow', 'pizza',
+];
+
+/** A stair of things that ought not to be up there, round and round the Needle and off its end; the last is a bus. */
+function loose(k: Stage): Loose[] {
+  const n = needle(k.places);
+  const top = n.height + BEYOND;
+  const count = Math.round(top / STEP);
+  const out: Loose[] = [];
+  const contacts = Array.from({ length: 2 }, () => ({ point: v3(), normal: v3(), depth: 0, surface: 'wall' as const, objectId: -1 }));
+  for (let i = 0; i < count; i++) {
+    const last = i === count - 1;
+    const h = 13 + ((top - 13) * i) / (count - 1);
+    // Close round the tower, which gets thinner; over its tip they drift together.
+    const want = last ? 0 : h < n.height ? 36 - (13 * h) / n.height : Math.max(4, 23 * (1 - (h - n.height) / BEYOND));
+    let at: Spot | null = null;
+    for (const [dr, da] of [[0, 0], [3, 0.2], [-3, -0.2], [6, 0], [0, 0.4], [6, 0.35], [-4, 0.35], [10, 0.2], [0, 0.6]] as const) {
+      const a = i * 0.92 + da;
+      const r = Math.max(last ? 0 : 3, want + (last ? 0 : dr));
+      const s = k.places.spot(n.x + Math.cos(a) * r, n.z + Math.sin(a) * r, -Math.sin(a), Math.cos(a), h);
+      at ??= s;
+      if (last || k.host.query.collideSphere(s.point, 6, contacts as never) > 0) continue;
+      at = s;
+      break;
+    }
+    const kind = last ? 'bus' : LOOSE[i % LOOSE.length];
+    out.push(adrift(k, kind, at!, h, i));
+  }
+  return out;
+}
+
+/** One of them, turning over very slowly in the air. */
+function adrift(k: Stage, kind: VehicleKind | 'cow' | 'wreckage', s: Spot, height: number, i: number): Loose {
+  const hired = kind !== 'cow' && kind !== 'wreckage' ? k.hire(kind, s) : null;
+  const body = hired?.body ?? k.body(kind === 'cow' ? 'cow' : 'platform', kind === 'cow' ? { x: 0.75, y: 0.85, z: 1.35 } : { x: 2.4, y: 0.25, z: 2.4 });
+  const cow = kind === 'cow' ? k.actor('cow', s, { seed: 30 + i }) : null;
+  const piece: Piece | null = hired || cow ? null : k.piece('wreckage', s, { seed: i });
+  cow?.play('float');
+  const up = upAt(s.point);
+  const at = v3();
+  const before = v3();
+  const tilt = v3();
+  let t = i * 1.3;
+  const place = (gdt: number) => {
+    t += gdt;
+    copy(before, at);
+    addScaled(at, s.point, up, 0.7 * Math.sin(t * 0.55));
+    // A bus lies as good as flat: people like to know where they stand.
+    const lean = (kind === 'bus' || kind === 'truck' ? 0.05 : 0.14) * Math.sin(t * 0.4);
+    rotateAround(body.forward, s.ahead, up, t * (i % 2 ? 0.07 : -0.06));
+    cross(tilt, body.forward, up);
+    normalize(tilt, tilt);
+    rotateAround(body.up, up, tilt, lean);
+    cross(body.right, body.forward, body.up);
+    normalize(body.right, body.right);
+    cross(body.forward, body.up, body.right);
+    addScaled(body.position, at, up, body.half.y);
+    if (gdt > 0) for (const c of ['x', 'y', 'z'] as const) body.velocity[c] = (at[c] - before[c]) / gdt;
+    cow?.place(at, body.forward, body.up);
+    piece?.place(at, body.forward, body.up);
+  };
+  place(0);
+  body.velocity.x = body.velocity.y = body.velocity.z = 0;
+  k.each(place);
+  return { body, height: height + body.half.y * 2, broad: body.half.x * body.half.z > 3 };
+}
+
+/** The whole street has come to see it off. */
+function* goodLuck(k: Stage, perigee: Actor, at: Spot): Flow {
+  yield* k.scene(
+    function* (k) {
+      k.music('moon');
+      const s = foot(k.places);
+      const friends = (['pip', 'mayor', 'norm', 'legs', 'olive', 'bo'] as const).map((who, i) => {
+        const a = k.actor(who, k.places.kerb(s, 21 + i * 2.6 + (i > 2 ? 3 : 0), i % 2 ? 'left' : 'right', 0.1));
+        a.face(k.hero.at);
+        return a;
+      });
+      k.crowd({ center: k.places.on(s, 30).point, count: 24, radius: 18, inner: 9, focus: above(at.point, 90), mood: 'watch' });
+      const eye = beside(at.point, at.ahead, 9, 1.1, 5, v3());
+      const top = above(at.point, needle(k.places).height + 30);
+      // From the people to what they are looking at, and what is over that.
+      k.camera.cut((t, out) => {
+        const f = smooth((t - 0.8) / 4);
+        copy(out.position, eye);
+        lerpV(out.target, above(at.point, 1.5), top, f);
+        copy(out.up, upAt(eye));
+        out.fov = 44 + 18 * f;
+      });
+      for (const a of friends) a.play('lookUp');
+      perigee.play('lookUp');
+      yield* k.wait(4.6);
+      yield* k.say('climb.goodLuck');
+      k.camera.cut(k.portrait({ distance: 5, distanceTo: 4.2, yaw: 14, yawTo: 4, pitch: 2 }));
+      k.hero.feel('worried', 1.5);
+      yield* k.wait(0.9);
+      k.hero.feel('focus');
+      k.hero.gesture('flex', 1.1);
+      yield* k.wait(1.1);
+      for (const a of friends) a.play('cheer', 3);
+      k.camera.cut(k.overThem(friends[0], -1));
+      k.cue('crowdCheer', at.point);
+      yield* k.wait(1.2);
+      yield* titleShot(k, moon, { yaw: -150, yawTo: -166, pitch: -14, pitchTo: -20, distance: 9, distanceTo: 8, fov: 58 });
+    },
+    { release: 0.5 },
+  );
+}
+
+function* climb(k: Stage, steps: readonly Loose[]): Flow {
+  const { hero } = k;
+  const last = steps[steps.length - 1];
+  const o = k.objective('Up');
+  k.music('challenge');
+  const top = (s: Loose) => addScaled(v3(), s.body.position, s.body.up, s.body.half.y);
+  const next = () => steps.find((s) => s.height > hero.now.altitude + 3) ?? last;
+  k.marker(() => above(top(next()), 0.8), { label: 'Up' });
+  k.hint({ button: 'hand', action: 'tap', text: 'Tap HAND to pull yourself up' }, () => hero.now.altitude < 26 && !hero.swinging);
+  // What pulls at everything pulls at the car as well: nobody falls far tonight.
+  let kept = 0;
+  let lifting = false;
+  k.each((gdt) => {
+    const h = hero.now.altitude;
+    if (hero.grounded) for (const s of steps) if (s.broad && Math.abs(h - s.height) < 4) kept = Math.max(kept, s.height);
+    const up = upAt(hero.at);
+    const rise = dot(hero.now.velocity, up);
+    if (!lifting && !hero.swinging && kept > 20 && h < kept - 24 && rise < 2) {
+      lifting = true;
+      k.cue('gust', hero.at);
+      k.shout('THE MOON HAS GOT YOU', 'good');
+    }
+    if (lifting && (h > kept + 3 || hero.swinging)) lifting = false;
+    if (lifting) {
+      k.host.sim.push(scale(v3(), up, (17 - rise) * Math.min(1, gdt * 2.5)));
+      if (Math.random() < gdt * 20) k.burst('moondust', hero.at, 0.4, up);
+    }
+    o.meter(Math.min(1, h / last.height), `${Math.max(0, Math.round(h))} m`, 'good');
+  });
+  let at = 0;
+  k.wish('up', () => hero.now.altitude < last.height - 3, () => {
+    at = Math.min(steps.length - 1, at + 2);
+    k.host.sim.teleport(above(top(steps[at]), 1.2), steps[at].body.forward);
+  });
+  const when = (share: number, line: string) =>
+    k.fork(
+      (function* () {
+        yield* k.until(() => hero.now.altitude > last.height * share);
+        yield* k.say(line, { patience: 3 });
+      })(),
+    );
+  when(0.12, 'climb.jump');
+  when(0.42, 'climb.behindYou');
+  when(0.62, 'climb.licensed');
+  when(0.82, 'climb.theBus');
+  yield* k.until(() => hero.grounded && hero.now.altitude > last.height - 3);
+  k.cue('success');
+}
+
+/** As far as it goes, and then as far as it goes again. */
+function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
+  yield* k.scene(
+    function* (k) {
+      k.noObjective();
+      k.music('moon');
+      const { hero } = k;
+      const level = projectOnPlane(v3(), moonward, upAt(bus.body.position));
+      normalize(level, level);
+      // It stands on a bus over the city, and there is nothing left to hold on to but one thing.
+      const roof = addScaled(v3(), bus.body.position, bus.body.up, bus.body.half.y);
+      k.host.sim.teleport(above(roof, 1.05), level);
+      k.play.placed();
+      hero.update();
+      const eye = beside(roof, level, -7.5, 0.4, 2.2, v3());
+      k.camera.cut(dolly(eye, beside(roof, level, -5.6, 0.2, 1.4, v3()), () => addScaled(v3(), hero.at, moonward, 5), { seconds: 5, fov: 62, fovTo: 54 }));
+      hero.look(addScaled(v3(), hero.at, moonward, 500));
+      hero.feel('surprised');
+      yield* k.wait(1.6);
+      k.prompt({ button: 'hand', action: 'hold', text: 'Hold HAND' });
+      yield* k.until(() => k.handDown);
+      k.prompt(null);
+      hero.feel('focus');
+      // The arm: from the shoulder to wherever it has got to, on a slow curve.
+      const arm = k.piece('longArm', null);
+      const acting = k.play.acts.out.right;
+      const from = v3();
+      const tip = v3();
+      const side = cross(v3(), moonward, upAt(roof));
+      normalize(side, side);
+      let reach = 3;
+      const stretch = () => {
+        beside(hero.at, hero.ahead, 0.2, 0.55, 0.95, from);
+        addScaled(tip, from, moonward, reach);
+        addScaled(tip, tip, side, 14 * Math.sin(Math.min(1, reach / 900) * Math.PI) * Math.sin(k.time * 1.1));
+        arm.place(from, moonward);
+        arm.reachTo(tip);
+        // The car's own arm points the way and lets the long one do the rest.
+        copy(acting.target, addScaled(v3(), from, moonward, 1.6));
+        copy(acting.palm, moonward);
+        acting.shape = 'open';
+        acting.weight = 1;
+      };
+      k.own(() => void (acting.weight = 0));
+      k.each(stretch);
+      k.cue('armPop', hero.at);
+      let speed = 14;
+      // It goes on for as long as somebody wants it to.
+      k.each((gdt) => {
+        const holding = k.handDown || k.fast;
+        speed += ((holding ? 60 + reach * 0.85 : -20) - speed) * Math.min(1, gdt * 2.5);
+        reach = Math.max(3, reach + speed * gdt);
+      });
+      k.hint({ button: 'hand', action: 'hold', text: 'Keep going' }, () => !k.handDown);
+      yield* k.until(() => reach > 60, 20);
+      k.fork(k.say('climb.longest', { patience: 2 }));
+      // Along with the glove, up through whatever is up there.
+      k.camera.cut((t, out) => {
+        const f = smooth(t / 3);
+        copy(out.up, side);
+        cross(out.up, side, moonward);
+        addScaled(out.position, tip, moonward, -6 - 3 * f);
+        addScaled(out.position, out.position, out.up, 1.7);
+        addScaled(out.position, out.position, side, 1.3 - 0.9 * f);
+        addScaled(out.target, tip, moonward, 40);
+        out.fov = 56 + 16 * f;
+      });
+      k.fork(k.turn('moonSize', 12, 5));
+      yield* k.until(() => reach > 420, 20);
+      // How far that is, from beside it: a line from a small town to the sky.
+      const beyond = addScaled(v3(), addScaled(v3(), roof, side, -150), moonward, 230);
+      k.camera.cut(dolly(beyond, addScaled(v3(), beyond, moonward, 60), () => addScaled(v3(), from, moonward, Math.min(260, reach * 0.4)), { seconds: 3.5, fov: 70 }));
+      yield* k.until(() => reach > 1500, 20);
+      k.prompt(null);
+      yield* k.fade(1, 0.35, '#0b1030');
+    },
+    { release: 0, skip: true },
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The Moon
+
+/** Its relief, until somebody has seen it from near by. */
+const RELIEF: Relief = () => 1;
+
+/** The Moon as a place: a ball that looks home. Everything here is reckoned from its middle. */
+class Luna {
+  /** The way its face looks (at the planet), the top of its head, and its right hand side. */
+  readonly f = v3();
+  readonly u = v3();
+  readonly r = v3();
+  readonly world: RoundWorld;
+
+  constructor(moonward: Vec3, side: Vec3) {
+    scale(this.f, moonward, -1);
+    normalize(this.f, this.f);
+    projectOnPlane(this.u, side, this.f);
+    normalize(this.u, this.u);
+    cross(this.r, this.f, this.u);
+    this.world = new RoundWorld(MOON, RELIEF, { right: this.r, up: this.u, ahead: this.f });
+  }
+
+  /** On the ground `below` degrees from the tip of its nose, down over the chin or `aside` of that (degrees), facing the nose. */
+  spot(below: number, aside = 0, height = 0): Spot {
+    const b = (below * Math.PI) / 180;
+    const a = (aside * Math.PI) / 180;
+    const out = v3();
+    addScaled(out, scale(out, this.f, Math.cos(b)), this.u, -Math.cos(a) * Math.sin(b));
+    addScaled(out, out, this.r, Math.sin(a) * Math.sin(b));
+    const ahead = projectOnPlane(v3(), this.f, out);
+    if (normalize(ahead, ahead) === 0) copy(ahead, this.u);
+    scale(out, out, this.world.height(out) + height);
+    return { point: out, ahead, x: 0, z: 0 };
+  }
+
+  /** How far a point is from the tip of the nose, along the ground (degrees). */
+  from(p: Vec3): number {
+    return (Math.acos(Math.min(1, Math.max(-1, dot(p, this.f) / len(p)))) * 180) / Math.PI;
+  }
+
+  /** From out in space: `yaw` to its left or right, `pitch` above or below, degrees off its nose. */
+  shot(o: { distance: number; distanceTo?: number; yaw?: number; yawTo?: number; pitch?: number; fov: number; fovTo?: number; seconds?: number; look?: number }): Shot {
+    const d = v3();
+    return (t, out) => {
+      const e = smooth(t / (o.seconds ?? 6));
+      const yaw = (((o.yaw ?? 0) + ((o.yawTo ?? o.yaw ?? 0) - (o.yaw ?? 0)) * e) * Math.PI) / 180;
+      const pitch = ((o.pitch ?? 0) * Math.PI) / 180;
+      scale(d, this.f, Math.cos(pitch) * Math.cos(yaw));
+      addScaled(d, d, this.r, Math.cos(pitch) * Math.sin(yaw));
+      addScaled(d, d, this.u, Math.sin(pitch));
+      scale(out.position, d, o.distance + ((o.distanceTo ?? o.distance) - o.distance) * e);
+      scale(out.target, this.f, o.look ?? MOON * 0.4);
+      copy(out.up, this.u);
+      out.fov = o.fov + ((o.fovTo ?? o.fov) - o.fov) * e;
+    };
+  }
+}
+
+/** The Moon talks from everywhere: it is what one is standing on. */
+function* says(k: Stage, id: string, gap = 0.5): Flow {
+  const near = v3();
+  yield* k.say(id, { at: () => addScaled(near, k.speech.ears.position, k.speech.ears.forward, 0.01), gap });
+}
+
+function* onTheMoon(k: Stage, moonward: Vec3): Flow {
+  const luna = new Luna(moonward, k.hero.ahead);
+  k.visit({ query: luna.world, centre: scale(v3(), moonward, FAR) });
+  k.host.sim.setGravity(0.42);
+  k.hero.speedLimit(14);
+  k.own(() => k.hero.speedLimit(Infinity));
+  // What was the Moon in the sky is now the ground.
+  k.look({ moonSize: 0, wind: 0, fog: 0, rain: 0, snap: true });
+  const moon = k.actor('moon', { point: v3(), ahead: luna.f, x: 0, z: 0 }, { scale: MOON });
+  moon.place(v3(), luna.f, luna.u);
+  moon.play('faint');
+  const cat = k.actor('cat', luna.spot(0.6, 180));
+  cat.play('sit');
+  // The one nobody had an explanation for.
+  const cow = k.actor('cow', luna.spot(74, 24), { seed: 77 });
+  cow.play('idle');
+  yield* k.part((k) => quiet(k, luna, cat));
+  yield* k.part((k) => wake(k, luna, moon, cat));
+  yield* k.part((k) => itsYou(k, luna, moon));
+  yield* k.part((k) => theyreYours(k, luna, moon));
+  yield* k.part((k) => highBumper(k, luna, moon));
+}
+
+/** A hand comes down out of the dark, and after it a car. */
+function* quiet(k: Stage, luna: Luna, cat: Actor): Flow {
+  const at = luna.spot(126, 10);
+  yield* k.scene(
+    function* (k) {
+      k.hero.place(at);
+      k.music('moon');
+      const arm = k.piece('longArm', null);
+      const sky = addScaled(v3(), addScaled(v3(), at.point, upAt(at.point), 160), luna.f, 220);
+      const grip = beside(at.point, at.ahead, 6, 0.4, 0.6, v3());
+      const car = v3();
+      let f = 0;
+      let slack = 0;
+      k.each((gdt) => {
+        f = Math.min(1, f + gdt / 1.1);
+        slack = f >= 1 ? Math.min(1, slack + gdt / 1.5) : 0;
+        lerpV(car, sky, beside(at.point, at.ahead, 0, 1.2, 0, v3()), smooth(slack));
+        arm.place(car, at.ahead);
+        arm.reachTo(lerpV(v3(), sky, grip, smooth(f)));
+      });
+      k.host.sim.teleport(sky, at.ahead);
+      k.each(() => {
+        if (slack < 1) k.host.sim.teleport({ ...car }, at.ahead);
+      });
+      k.ui.fade(0, 0.6, '#0b1030');
+      const eye = beside(at.point, at.ahead, 13, 1.4, -5, v3());
+      k.camera.cut(dolly(eye, beside(at.point, at.ahead, 11, 1.2, -4, v3()), () => (slack > 0.7 ? k.hero.at : grip), { seconds: 4, fov: 46 }));
+      yield* k.wait(1.2);
+      k.cue('splat', grip, 0.6);
+      k.burst('moondust', grip, 2);
+      yield* k.wait(1.5);
+      k.cue('boing', at.point, 0.7);
+      k.burst('moondust', at.point, 3);
+      k.host.sim.punch(0, 0.3);
+      k.hero.feel('surprised', 2);
+      yield* k.wait(0.9);
+      k.camera.cut(k.portrait({ distance: 6, distanceTo: 7.4, yaw: 24, yawTo: 40, pitch: 5 }));
+      k.hero.gesture('stretch', 1.4);
+      yield* k.wait(1.1);
+      yield* k.say('moonRadio.quiet');
+    },
+    { release: 1.2 },
+  );
+  // Over the edge of the world, and there is home.
+  k.objective('Have a look round');
+  k.marker(() => cat.head(v3()), { hidden: () => luna.from(k.hero.at) > 100 });
+  k.wish('round', () => luna.from(k.hero.at) > 95, () => k.hero.place(luna.spot(90)));
+  let seen = false;
+  k.each(() => {
+    if (seen || luna.from(k.hero.at) > 98) return;
+    seen = true;
+    k.hero.feel('love', 2);
+    k.photograph();
+  });
+  const snore = k.fork(
+    (function* () {
+      for (;;) {
+        yield* k.wait(3.4);
+        if (luna.from(k.hero.at) < 80) {
+          k.cue('gust', luna.spot(14).point, 0.5);
+          k.burst('moondust', luna.spot(9).point, 1.2);
+        }
+      }
+    })(),
+  );
+  yield* k.until(() => luna.from(k.hero.at) < 14);
+  k.fork(k.say('moonRadio.already', { patience: 1.5 }));
+  yield* k.until(() => k.hero.to(cat.position(v3())) < 7);
+  snore.cancel();
+}
+
+/** One knocks. Gently: it has been asleep since before there were doors. */
+function* wake(k: Stage, luna: Luna, moon: Actor, cat: Actor): Flow {
+  yield* k.scene(
+    function* (k) {
+      k.hero.place(luna.spot(4.2));
+      k.host.music('moon');
+      k.camera.cut(luna.shot({ distance: 190, distanceTo: 165, yaw: 24, yawTo: 14, pitch: -6, fov: 46 }));
+      yield* k.wait(1.6);
+      k.camera.cut(k.overCar(cat, 1, { back: 4.6, up: 2.4, fov: 52 }));
+      yield* k.wait(0.7);
+      k.prompt({ button: 'slap', action: 'tap', text: 'Knock' });
+      for (let n = 1; n <= 3; n++) {
+        yield* k.until(() => k.slapPressed);
+        k.hero.gesture('knock', 0.55);
+        yield* k.wait(0.16);
+        k.cue('boing', k.hero.at, 0.4);
+        k.burst('moondust', luna.spot(2.4).point, 0.7);
+        k.cue('moonStir', luna.f, 0.3 + 0.2 * n);
+        k.host.sim.punch(0, 0.12 * n);
+        yield* k.wait(0.45);
+      }
+      k.prompt(null);
+      cat.play('panic', 0.6);
+      yield* k.wait(0.6);
+      k.camera.cut(luna.shot({ distance: 150, distanceTo: 128, yaw: -4, pitch: 2, fov: 44, seconds: 5 }));
+      moon.play('idle');
+      moon.face(k.hero.at);
+      k.cue('moonWake', luna.f);
+      yield* k.wait(3.2);
+      yield* says(k, 'moon.oh', 0.9);
+    },
+    { release: 0, skip: false },
+  );
+}
+
+/** Why somebody who lives up there comes down here. */
+function* itsYou(k: Stage, luna: Luna, moon: Actor): Flow {
+  yield* k.scene(
+    function* (k) {
+      k.hero.place(luna.spot(4.2));
+      // From its own nose it takes both eyes to see a car.
+      moon.face(k.hero.at);
+      const wide = (yaw: number, fov = 40) => luna.shot({ distance: 158, distanceTo: 150, yaw, yawTo: yaw * 0.7, pitch: 1, fov });
+      // Down on the nose, the whole sky is somebody looking at you.
+      const down = (side: number) => dolly(beside(luna.spot(4.2).point, luna.spot(4.2).ahead, -8.5, 2.3, 2.4 * side, v3()), beside(luna.spot(4.2).point, luna.spot(4.2).ahead, -7.4, 2.1, 1.9 * side, v3()), () => above(k.hero.at, 3.4), { seconds: 6, fov: 62 });
+      k.camera.cut(wide(-6));
+      moon.play('talk');
+      yield* says(k, 'moon.itsYou', 0.4);
+      k.camera.cut(down(1));
+      k.hero.feel('happy', 3);
+      k.hero.gesture('wave', 1.6);
+      yield* k.wait(1.8);
+      k.camera.cut(wide(8));
+      yield* says(k, 'moon.looking', 0.7);
+      k.camera.cut(luna.shot({ distance: 104, distanceTo: 96, yaw: 20, yawTo: 14, pitch: 6, fov: 44, look: MOON * 0.7 }));
+      yield* says(k, 'moon.asked', 0.7);
+      k.camera.cut(k.portrait({ distance: 4.6, distanceTo: 4, yaw: 16, yawTo: 6 }));
+      k.hero.feel('surprised', 3);
+      yield* says(k, 'moon.gaveMine', 0.4);
+      // Oh.
+      k.hero.gesture('inspect', 1.8);
+      yield* k.wait(1.9);
+      k.camera.cut(wide(-9));
+      yield* says(k, 'moon.lovelyTime', 0.6);
+      // What it has been looking at, all this time: from here one can cover it with a glove.
+      const home = beside(luna.spot(4.2).point, luna.spot(4.2).ahead, 0, 3, 0, v3());
+      k.camera.cut((t, out) => {
+        copy(out.up, luna.u);
+        addScaled(out.position, home, luna.f, 1);
+        addScaled(out.target, home, luna.f, 200);
+        out.fov = 44 - 10 * smooth(t / 6);
+      });
+      yield* says(k, 'moon.tuesday', 0.8);
+      k.camera.cut(down(-1));
+      k.hero.feel('joy', 2);
+      k.prompt({ button: 'hand', action: 'hold', text: 'High five?' });
+      yield* k.until(() => k.handDown);
+      k.prompt(null);
+      k.hero.gesture('offer', 3.4);
+      yield* k.wait(1.5);
+      k.camera.cut(wide(5, 36));
+      moon.play('think');
+      yield* says(k, 'moon.cant', 1.1);
+      k.camera.cut(k.portrait({ distance: 4.8, distanceTo: 3.8, yaw: 0, yawTo: 0, seconds: 4 }));
+      k.hero.gesture(null);
+      k.hero.feel('sad');
+      yield* k.wait(2.2);
+    },
+    { release: 0 },
+  );
+}
+
+/** They are in the title. */
+function* theyreYours(k: Stage, luna: Luna, moon: Actor): Flow {
+  yield* k.scene(
+    function* (k) {
+      const { hero } = k;
+      const acting = k.play.acts.out;
+      hero.place(luna.spot(4.2));
+      k.music('sad');
+      k.camera.cut(k.portrait({ distance: 4.4, distanceTo: 3.8, yaw: -14, yawTo: -4, pitch: 9, seconds: 6 }));
+      hero.gesture('inspect', 3.2);
+      yield* k.wait(2.4);
+      yield* k.say('moonRadio.inTheTitle');
+      yield* k.wait(0.4);
+      // The one thing in this game that must be held for longer than is comfortable.
+      yield* pull(k, { button: 'both', action: 'hold', text: 'Hold both' }, () => k.bothDown, 2.4);
+      acting.leftGone = true;
+      k.hero.feel('surprised', 1);
+      yield* k.wait(0.7);
+      yield* k.part((k) => across(k, luna, moon, 'left'));
+      k.camera.cut(luna.shot({ distance: 120, distanceTo: 112, yaw: -16, yawTo: -10, pitch: 3, fov: 42, look: MOON * 0.6 }));
+      moon.play('talk');
+      yield* says(k, 'moon.sure', 0.8);
+      k.camera.cut(k.portrait({ distance: 4.6, distanceTo: 3.9, yaw: 12, yawTo: 2 }));
+      hero.feel('love');
+      yield* pull(k, { button: 'hand', action: 'hold', text: 'Hold it out' }, () => k.handDown, 1.8);
+      acting.rightGone = true;
+      yield* k.wait(0.6);
+      yield* k.part((k) => across(k, luna, moon, 'right'));
+      moon.limb?.('left', 1);
+      moon.limb?.('right', 1);
+      k.host.sim.setArms(false, false);
+      k.camera.cut(luna.shot({ distance: 185, distanceTo: 172, yaw: 0, pitch: 2, fov: 46, look: MOON * 0.2 }));
+      moon.play('think');
+      yield* says(k, 'moon.warm', 0.9);
+      moon.play('cheer');
+      k.camera.cut(luna.shot({ distance: 205, distanceTo: 190, yaw: 10, yawTo: -6, pitch: -4, fov: 50, look: 0 }));
+      yield* k.title({ lead: 'MOON WITH', word: 'ARMS?', colour: 'night', finePrint: 'One previous owner. Two, really.' }, 'title.moonArms');
+      k.photograph();
+    },
+    { release: 0, skip: false },
+  );
+  // Whoever skips the rest has given them away all the same.
+  k.play.acts.out.leftGone = k.play.acts.out.rightGone = true;
+}
+
+/** Hold, and it comes; let go, and it stays. */
+function* pull(k: Stage, p: { button: 'both' | 'hand'; action: 'hold'; text: string }, held: () => boolean, seconds: number): Flow {
+  k.prompt(p);
+  let f = 0;
+  let creak = 0;
+  k.hero.gesture('pullOff', 0);
+  while (f < 1 && !k.fast) {
+    yield;
+    const on = held();
+    f = Math.max(0, f + (on ? k.dt / seconds : -k.dt * 0.7));
+    k.look({ vignette: 0.2 + 0.5 * f });
+    creak -= k.dt;
+    if (on && creak <= 0) {
+      creak = 0.34 - 0.16 * f;
+      k.cue('boing', k.hero.at, 0.15 + 0.5 * f);
+      k.host.sim.punch(-1.2 * f, 0.1 + 0.2 * f);
+    }
+  }
+  k.prompt(null);
+  k.hero.gesture(null);
+  k.cue('armPop', k.hero.at);
+  k.burst('stars', k.hero.at, 1);
+  k.host.sim.punch(5, 0.5);
+}
+
+/** An arm on its own, from a very small shoulder to a very large one, growing on the way. */
+function* across(k: Stage, luna: Luna, moon: Actor, side: 'left' | 'right'): Flow {
+  const arm = k.piece('arm', null);
+  const from = above(k.hero.at, 1);
+  const shoulder = v3();
+  scale(shoulder, luna.r, side === 'right' ? MOON * 0.98 : -MOON * 0.98);
+  addScaled(shoulder, shoulder, luna.u, -MOON * 0.15);
+  addScaled(shoulder, shoulder, luna.f, MOON * 0.12);
+  const p = v3();
+  const out = scale(v3(), luna.f, 70);
+  const k1 = side === 'right' ? 1 : -1;
+  k.camera.cut(luna.shot({ distance: 150, distanceTo: 176, yaw: 7 * k1, yawTo: 16 * k1, pitch: 2, fov: 46, look: MOON * 0.3, seconds: 4.5 }));
+  k.cue('float', from);
+  for (let t = 0; t < 1; ) {
+    yield;
+    t = Math.min(1, t + (k.fast ? 1 : k.dt / 3));
+    const f = smooth(t);
+    lerpV(p, from, shoulder, f);
+    addScaled(p, p, out, 4 * f * (1 - f) * 0.5);
+    arm.place(p, luna.f, luna.u);
+    arm.turn(0, 0, t * 5 * k1);
+    arm.scale(1 + 22 * f * f);
+    if (Math.random() < k.dt * 12) k.burst('stars', p, 0.3 + f);
+  }
+  arm.visible = false;
+  k.cue('armPop', shoulder);
+  k.burst('moondust', shoulder, 4);
+  for (let t = 0; t < 1; ) {
+    yield;
+    t = Math.min(1, t + (k.fast ? 1 : k.dt / 0.8));
+    // In with a wobble: it has been a while.
+    moon.limb?.(side, Math.min(1.15, 0.55 + 0.45 * t + 0.16 * Math.sin(t * Math.PI * 2.5) * (1 - t)));
+  }
+  moon.limb?.(side, 1);
+  yield* k.wait(0.6);
+}
+
+/** One of them has hands and one has not. There is a way round that. */
+function* highBumper(k: Stage, luna: Luna, moon: Actor): Flow {
+  const { hero } = k;
+  yield* k.scene(
+    function* (k) {
+      hero.place(luna.spot(4.2));
+      k.music('moon');
+      k.camera.cut(luna.shot({ distance: 160, distanceTo: 150, yaw: -8, yawTo: -4, pitch: 0, fov: 46, look: MOON * 0.3 }));
+      moon.play('talk');
+      yield* says(k, 'moon.tides', 0.5);
+      hero.feel('happy');
+      k.camera.cut(k.portrait({ distance: 5.4, distanceTo: 5, yaw: 20, yawTo: 14 }));
+      yield* says(k, 'moon.askAgain', 0.8);
+      moon.play('highFive');
+      k.camera.cut(luna.shot({ distance: 178, distanceTo: 170, yaw: 14, yawTo: 8, pitch: 0, fov: 48, look: MOON * 0.2 }));
+      yield* k.wait(1.2);
+      hero.look(moon.palm(v3()));
+      yield* k.wait(0.6);
+      yield* says(k, 'moon.bumper', 0.2);
+      k.prompt({ button: 'stick', action: 'hold', text: 'Drive!' });
+      yield* k.until(() => Math.hypot(k.s.input.stick.x, k.s.input.stick.y) > 0.3 || k.handDown || k.slapDown);
+      k.prompt(null);
+      // Off its cheek and into its hand.
+      const palm = moon.palm(v3());
+      const aside = dot(palm, luna.r) >= 0 ? 90 : -90;
+      const from = luna.spot(34, aside);
+      const way = sub(v3(), palm, from.point);
+      normalize(way, way);
+      hero.place({ ...from, ahead: way }, 1);
+      hero.speedLimit(Infinity);
+      k.host.sim.setGravity(0.02);
+      k.music('chase');
+      hero.feel('joy');
+      k.camera.cut((t, out) => {
+        addScaled(out.position, hero.at, way, -7 + 2 * t);
+        addScaled(out.position, out.position, luna.f, 2.4);
+        addScaled(out.target, hero.at, way, 30);
+        copy(out.up, luna.f);
+        out.fov = 66 + 8 * t;
+      });
+      let there = false;
+      k.each(() => {
+        // Straight at it: nobody misses this one.
+        sub(way, palm, hero.at);
+        const d = len(way);
+        normalize(way, way);
+        const v = hero.now.velocity;
+        if (!there) k.host.sim.push(sub(v3(), scale(v3(), way, 30), v));
+        if (d < 7) there = true;
+      });
+      yield* k.until(() => there, 6);
+      k.slow(0.04, 0.02);
+      k.cue('giantFive', palm);
+      k.burst('stars', palm, 6);
+      k.burst('moondust', palm, 6);
+      k.burst('fireworks', palm, 4);
+      k.shout('HIGH BUMPER', 'great');
+      k.camera.cut(luna.shot({ distance: 190, distanceTo: 200, yaw: aside * 0.3, pitch: 4, fov: 48, look: 0 }));
+      yield* k.wait(1.1);
+      moon.play('cheer');
+      k.slow(1, 0.4);
+      // Home is that way, and downhill.
+      there = true;
+      k.host.sim.push(sub(v3(), scale(v3(), luna.f, 95), hero.now.velocity));
+      yield* k.wait(1.4);
+      yield* k.fade(1, 0.7, '#ffffff');
+    },
+    { release: 0, skip: false },
+  );
+}

@@ -28,8 +28,8 @@ const MAX_CATCH_UP = 0.25;
 const PAIR_WINDOW = 0.3;
 
 interface QueuedInput {
-  /** A hand, or the action button of the stick scheme. */
-  hand: Hand | 'action';
+  /** A hand, or one of the round buttons: the stick scheme's HAND, and SLAP. */
+  hand: Hand | 'action' | 'slap';
   kind: 'press' | 'release';
   /** Simulation time (s). */
   t: number;
@@ -56,6 +56,11 @@ export interface SimExtras {
   diveTime: number;
   /** Feet on a street, roof or the sea. */
   supported: boolean;
+  /** SLAP is held; how many of its presses so far were slaps (the rest were tricks). */
+  slapHeld: boolean;
+  slaps: number;
+  /** A vehicle is pulling the hero along. */
+  towed: boolean;
 }
 
 export class Simulation {
@@ -73,7 +78,7 @@ export class Simulation {
   assist: AssistLevel;
   /** Two hands, or the stick and the action button (DESIGN §2.4): `setControls`. */
   controls: ControlScheme = 'hands';
-  readonly extras: SimExtras = { altitude: 0, gaitPhase: 0, perfectStreak: 0, diveTime: 0, supported: false };
+  readonly extras: SimExtras = { altitude: 0, gaitPhase: 0, perfectStreak: 0, diveTime: 0, supported: false, slapHeld: false, slaps: 0, towed: false };
 
   private readonly targetLeft: TargetSnapshot = newPlayerSnapshot().targetLeft;
   private readonly targetRight: TargetSnapshot = newPlayerSnapshot().targetRight;
@@ -171,12 +176,14 @@ export class Simulation {
    */
   update(input: InputFrame, nowMs: number): number {
     this.events.length = 0;
+    this.player.clearTouches();
     // A broken clock reading runs nothing (a NaN here would freeze the clock for good); this
     // frame's input waits for the next good one.
     if (!Number.isFinite(nowMs)) {
       if (this.synced) {
         for (const e of input.events) this.pushInput(e);
         for (const e of input.actions) this.pushAction(e);
+        for (const e of input.slaps) this.pushSlap(e);
       }
       return 0;
     }
@@ -196,6 +203,7 @@ export class Simulation {
     const queued = this.queue.length;
     for (const e of input.events) this.pushInput(e);
     for (const e of input.actions) this.pushAction(e);
+    for (const e of input.slaps) this.pushSlap(e);
     // Input from the part of the hitch that was skipped: at once, in the order it happened.
     if (clamped) for (let i = queued; i < this.queue.length; i++) this.queue[i].t = Math.max(this.time, this.queue[i].t);
     let steps = 0;
@@ -229,7 +237,12 @@ export class Simulation {
     this.enqueue('action', e.kind, e.time);
   }
 
-  private enqueue(hand: Hand | 'action', kind: 'press' | 'release', time: number): void {
+  /** Queue a press or release of SLAP (time on the input clock, ms). */
+  pushSlap(e: ActionEvent): void {
+    this.enqueue('slap', e.kind, e.time);
+  }
+
+  private enqueue(hand: QueuedInput['hand'], kind: 'press' | 'release', time: number): void {
     const q = this.spare.pop() ?? { hand: 'left', kind: 'press', t: 0 };
     q.hand = hand;
     q.kind = kind;
@@ -251,6 +264,9 @@ export class Simulation {
           if (q.hand === 'action') {
             if (q.kind === 'press') p.actionPress(q.t);
             else p.actionRelease(q.t);
+          } else if (q.hand === 'slap') {
+            if (q.kind === 'press') p.slapPress();
+            else p.slapRelease();
           } else if (q.kind === 'press') p.press(q.hand, q.t);
           else p.release(q.hand, q.t);
           this.spare.push(q);
@@ -280,6 +296,12 @@ export class Simulation {
   /** Recompute one hand's anchor now. */
   updateAim(hand: Hand): TargetSnapshot {
     const target = hand === 'left' ? this.targetLeft : this.targetRight;
+    if (!this.player.arms[hand]) {
+      // That arm is busy, or gone: it has nothing to reach for.
+      target.valid = false;
+      target.objectId = -1;
+      return target;
+    }
     this.aimState.altitude = this.player.altitude;
     // Pair with the other hand's line if it has only just gone out (a double swing in the making).
     const other = this.player.rope(hand === 'left' ? 'right' : 'left');
@@ -318,6 +340,9 @@ export class Simulation {
     s.drift = p.driftAmount();
     s.driftLevel = p.driftLevel;
     s.boost = p.boost;
+    s.trick.id = p.tricks.id;
+    s.trick.angle = p.tricks.angle;
+    s.trick.turns = p.tricks.turns;
     s.gravityScale = p.gravityScale;
     const x = this.extras;
     x.altitude = p.altitude;
@@ -325,6 +350,9 @@ export class Simulation {
     x.perfectStreak = p.perfectStreak;
     x.diveTime = p.diveTime;
     x.supported = p.supported;
+    x.slapHeld = p.slapHeld;
+    x.slaps = p.slaps;
+    x.towed = p.towed;
   }
 
   private recycleQueue(): void {

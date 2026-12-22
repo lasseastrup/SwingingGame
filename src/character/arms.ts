@@ -1,322 +1,173 @@
 /**
  * The car's arms (CAR WITH ARMS?): rubber-hose cartoon arms, smooth bendy tubes with no elbow, in
  * white cartoon gloves, coming out of the side windows (the left arm is the `left` hand's line, the
- * right arm the `right` one's). The simulation's line physics is the arm: when a line fires, the
- * arm shoots out after its tip, thinning as it stretches, and the glove balls into a fist on the
- * anchor when the line lands; it pulls taut while the car swings and bows a little when slack, and
- * on release it snaps back into the window with a springy overshoot and a wobble. Between lines
- * the arms rest out of the windows, flap in the wind with speed and wave in the air.
+ * right arm the `right` one's).
  *
- * Both arms and both gloves are one dynamic mesh, rebuilt on the CPU each frame in the root's
- * frame (one draw call, lit like the car). A stretched arm 40 m long is thinner than a pixel at
- * that distance, so its vertex shader fattens any tube ring or glove that would come out smaller
- * than a few device pixels, about its own centre: the arm still reads as a line across the sky,
- * and the glove as a blob on the wall, at a hundred metres.
+ * Who moves a hand, strongest first:
+ *
+ * 1. `HeroActing.left/right` (slaps, high fives, a held-out arm, the story): at weight 1 the middle of
+ *    the palm is exactly on the target, facing the way it was asked to, with no smoothing; below 1 it
+ *    is that far from the hand's own pose.
+ * 2. The simulation's line: when one fires the arm shoots out after its tip, thinning as it stretches,
+ *    and the glove slaps on to the anchor when it lands; it pulls taut while the car swings, bows when
+ *    slack, and on release snaps back into the window with a springy overshoot. On its wheels with a
+ *    line on something (a tow), the hand hooks over it instead.
+ * 3. What the actor wishes (wish.ts): gestures, carrying, the ways it holds its arms when driving,
+ *    flying and waiting; a spring takes the hand there.
+ *
+ * Nothing here touches a vertex: an arm is a chain of rings and a hand a set of joints, all of them
+ * bones of the hero's rig (hero/rig.ts), in the car's frame. A stretched arm 40 m long is thinner than
+ * a pixel at that distance, so the vertex shader keeps rings and gloves a few pixels wide.
  */
 import * as THREE from 'three';
 import type { GameEvent, Hand } from '../contracts/game';
-import { createLitMaterial } from '../render/litMaterial';
+import type { HandActing, HeroActing } from '../contracts/story';
 import { CAR, CAR_COLORS } from './carModel';
 import type { CarPose } from './carPose';
 import { type FrameState, type RopeFrame, smoothstep } from './frame';
-import { HERO_COLORS } from './model';
-import { Spring, VecSpring, hz } from './spring';
+import { type HandShape, JOINTS, PALM, SHAPES, hideHand, writeHand } from './hero/hands';
+import { ARM_RINGS, type CarRig, armBone } from './hero/rig';
+import type { HeroUniforms } from './hero/shader';
+import { type SpringCoefficients, Spring, VecSpring, hz, springCoefficients } from './spring';
+import type { HandWish, Wishes } from './wish';
 
-/**
- * Arm colours that were tried: the car's maroon, and cartoon black. Black is the default: it reads
- * against brick, glass and sky alike and is the rubber-hose look; maroon blends into brick.
- */
-export const ARM_COLORS = { maroon: CAR_COLORS.maroon, black: 0x1f1d24 } as const;
+/** Arm colours that were tried: the car's maroon, and cartoon black (which reads against everything). */
+export const ARM_COLORS = { maroon: CAR_COLORS.maroon, black: 0x24232a } as const;
 
-const SEG = 22;
+const SEG = ARM_RINGS - 1;
 /** Segments along an arm (rings: one more). */
 export const ARM_SEGMENTS = SEG;
-const SIDES = 8;
-const RINGS = SEG + 1;
-const ARM_VERTS = RINGS * SIDES;
+const RINGS = ARM_RINGS;
 /** Tube radius at rest (m), and the arm length up to which it keeps it. */
-const R0 = 0.062;
-const L0 = 1.0;
-const GLOVE_SCALE = 1.3;
-/** From the wrist to the knuckles of a fist, along the glove (m): how far the wrist stays off the wall. */
-export const FIST_REACH = 0.18 * GLOVE_SCALE;
-/** Smallest radius on screen (device pixels): the tube, and the glove. */
-const ARM_MIN_PX = 2.4;
-const GLOVE_MIN_PX = 9;
+const R0 = CAR.armRadius;
+const L0 = 1.05;
+/** From the wrist to the middle of the palm (m): how far the wrist stays off what it holds. */
+export const FIST_REACH = PALM.length();
+/** How much a glove grows while it is asked to hit something: a cartoon hand arrives big. */
+const GROW = 0.24;
 
 export type ArmPhase = 'rest' | 'reach' | 'hold' | 'retract' | 'poke';
-type Phase = ArmPhase;
 
 interface Arm {
   hand: Hand;
   /** +1 for the left (the car's +x), −1 for the right. */
   side: number;
-  phase: Phase;
-  /** The wrist and the glove's frame (root frame): the glove points along `point`, its back `back`. */
+  phase: ArmPhase;
+  /** The wrist and the palm's frame (car frame), as drawn. */
   readonly wrist: THREE.Vector3;
-  readonly point: THREE.Vector3;
-  readonly back: THREE.Vector3;
-  /** The resting hand, in the body's frame (sprung, so it lags and overshoots). */
+  readonly q: THREE.Quaternion;
+  /** The hand's own pose: sprung, in the body's frame, so it lags and overshoots. */
   readonly rest: VecSpring;
-  /** Where a retract or a poke started (root frame), its clock and length. */
+  readonly point: VecSpring;
+  readonly palm: VecSpring;
+  /** Where a retract started (root frame), the hand's turn then (car frame), its clock and length. */
   readonly from: THREE.Vector3;
+  readonly fromQ: THREE.Quaternion;
   t: number;
   dur: number;
-  readonly pokeDir: THREE.Vector3;
-  /** The anchor's surface normal: from the aim target when the line fired. */
+  /** The anchor's surface normal (root frame): from the event or the aim target when the line fired. */
   readonly normal: THREE.Vector3;
   wantNormal: boolean;
+  /** How far the hand has closed on what it holds. */
+  grab: number;
   /** A wobble across the arm (amplitude m, phase). */
   amp: number;
   wob: number;
   lastTension: number;
-  /** This frame: the fist the glove is closing to, how taut the arm is, how far it sags (m), its length. */
-  curlTarget: number;
+  /** This frame: how taut the arm is, how far it sags (m), its length, its arrival at the wrist. */
   taut: number;
   slack: number;
   length: number;
-  /** 0 open hand … 1 fist. */
-  readonly curl: Spring;
-  /** The curl the glove's vertices were last bent to. */
-  bent: number;
-  /** Glove vertices bent by the curl, in the glove's frame. */
-  readonly gPos: Float32Array;
-  readonly gNrm: Float32Array;
+  shape: HandShape;
+  weight: number;
+  /** The joints, sprung together. */
+  readonly joints: Float32Array;
+  readonly jointsV: Float32Array;
+  readonly mix: Float32Array;
+  /** Out of the window: 0 tucked away … 1 out (it overshoots: the pop). */
+  readonly out: Spring;
+  /** The glove squashed against what it hit. */
+  readonly hit: Spring;
+  gone: boolean;
+  /** Rings as last written (car frame): centres and radii. */
+  readonly centres: Float32Array;
+  readonly radii: Float32Array;
 }
 
 // Scratch.
 const S = new THREE.Vector3();
 const O = new THREE.Vector3();
+const U = new THREE.Vector3();
 const P1 = new THREE.Vector3();
 const P2 = new THREE.Vector3();
 const D = new THREE.Vector3();
 const T0 = new THREE.Vector3();
 const T3 = new THREE.Vector3();
+const G = new THREE.Vector3();
 const sag = new THREE.Vector3();
 const lat = new THREE.Vector3();
-const restW = new THREE.Vector3();
+const palmAt = new THREE.Vector3();
+const restP = new THREE.Vector3();
+const goalP = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 const tmp2 = new THREE.Vector3();
 const nrm = new THREE.Vector3();
 const bin = new THREE.Vector3();
 const tan = new THREE.Vector3();
+const zAx = new THREE.Vector3();
+const yAx = new THREE.Vector3();
+const xAx = new THREE.Vector3();
+const scale = new THREE.Vector3();
+const restQ = new THREE.Quaternion();
+const goalQ = new THREE.Quaternion();
 const qInv = new THREE.Quaternion();
-const gloveM = new THREE.Matrix4();
-const gloveX = new THREE.Vector3();
-const RING_COS = Float32Array.from({ length: SIDES }, (_, s) => Math.cos((s / SIDES) * Math.PI * 2));
-const RING_SIN = Float32Array.from({ length: SIDES }, (_, s) => Math.sin((s / SIDES) * Math.PI * 2));
-const centres = new Float32Array(RINGS * 3);
+const palmM = new THREE.Matrix4();
+const basis = new THREE.Matrix4();
 const tangents = new Float32Array(RINGS * 3);
-const radii = new Float32Array(RINGS);
-
-// ---------------------------------------------------------------------------------------------
-// The glove, built once: a flared cuff, a palm, three sausage fingers and a thumb (a right hand,
-// thumb on +x, pointing +z with its back up; the left is its mirror image).
-
-interface GloveGeometry {
-  pos: Float32Array;
-  nrm: Float32Array;
-  col: Float32Array;
-  /** 0 the palm and cuff, 1–3 fingers, 4 the thumb. */
-  part: Uint8Array;
-  index: number[];
-}
-
-const FINGER_X = [-0.054, 0, 0.054];
-const FINGER_PIVOT_Z = 0.1;
-
-function buildGlove(cuffColor: number): GloveGeometry {
-  const pos: number[] = [];
-  const nrmA: number[] = [];
-  const colA: number[] = [];
-  const part: number[] = [];
-  const index: number[] = [];
-  const white = new THREE.Color(0xfbfaf4);
-  const band = new THREE.Color(cuffColor);
-  const add = (g: THREE.BufferGeometry, p: number, color: (y: number) => THREE.Color) => {
-    g.computeVertexNormals();
-    const base = pos.length / 3;
-    const ga = g.getAttribute('position');
-    const na = g.getAttribute('normal');
-    for (let i = 0; i < ga.count; i++) {
-      pos.push(ga.getX(i) * GLOVE_SCALE, ga.getY(i) * GLOVE_SCALE, ga.getZ(i) * GLOVE_SCALE);
-      nrmA.push(na.getX(i), na.getY(i), na.getZ(i));
-      const c = color(ga.getZ(i));
-      colA.push(c.r, c.g, c.b);
-      part.push(p);
-    }
-    if (g.index) for (let i = 0; i < g.index.count; i++) index.push(base + g.index.getX(i));
-    else for (let i = 0; i < ga.count; i++) index.push(base + i);
-    g.dispose();
-  };
-  // Cuff: a lathe round +y, turned to run along −z from the wrist; a band in the hand's colour.
-  const profile = [
-    [0.05, 0.005],
-    [0.056, -0.03],
-    [0.066, -0.065],
-    [0.068, -0.068],
-    [0.078, -0.1],
-    [0.08, -0.103],
-    [0.092, -0.125],
-    [0.094, -0.138],
-    [0.082, -0.15],
-    [0.055, -0.152],
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-  const cuff = new THREE.LatheGeometry(profile.reverse(), 16);
-  cuff.rotateX(Math.PI / 2);
-  add(cuff, 0, (z) => (z < -0.066 && z > -0.103 ? band : white));
-  add(new THREE.SphereGeometry(1, 16, 10).scale(0.088, 0.055, 0.085).translate(0, 0, 0.05), 0, () => white);
-  for (let k = 0; k < 3; k++) {
-    const f = new THREE.CapsuleGeometry(0.031, 0.075 - Math.abs(k - 1) * 0.012, 3, 8).rotateX(Math.PI / 2).translate(FINGER_X[k], 0.006, 0.165 - Math.abs(k - 1) * 0.008);
-    add(f, k + 1, () => white);
-  }
-  const thumb = new THREE.CapsuleGeometry(0.03, 0.055, 3, 8).rotateX(Math.PI / 2).rotateY(0.65).translate(0.105, 0.0, 0.075);
-  add(thumb, 4, () => white);
-  return { pos: new Float32Array(pos), nrm: new Float32Array(nrmA), col: new Float32Array(colA), part: new Uint8Array(part), index };
-}
-
-const qCurl = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
-const pivots = [new THREE.Vector3(), ...FINGER_X.map((x) => new THREE.Vector3(x * GLOVE_SCALE, 0, FINGER_PIVOT_Z * GLOVE_SCALE)), new THREE.Vector3(0.06 * GLOVE_SCALE, 0, 0.035 * GLOVE_SCALE)];
-const axisX = new THREE.Vector3(1, 0, 0);
-const thumbAxis = new THREE.Vector3(0.25, 0.3, 1).normalize();
-
-/** Bend a glove's fingers into a fist by `curl` (mirrored in x for a left glove). */
-function bendGlove(g: GloveGeometry, curl: number, mirror: boolean, outP: Float32Array, outN: Float32Array): void {
-  for (let k = 0; k < 3; k++) qCurl[k + 1].setFromAxisAngle(axisX, curl * (2.25 + 0.12 * (k - 1)));
-  qCurl[4].setFromAxisAngle(thumbAxis, -curl * 1.5);
-  const n = g.part.length;
-  for (let i = 0; i < n; i++) {
-    const p = g.part[i];
-    tmp.fromArray(g.pos, i * 3);
-    tmp2.fromArray(g.nrm, i * 3);
-    if (p > 0 && curl > 1e-4) {
-      tmp.sub(pivots[p]).applyQuaternion(qCurl[p]).add(pivots[p]);
-      tmp2.applyQuaternion(qCurl[p]);
-    }
-    if (mirror) {
-      tmp.x = -tmp.x;
-      tmp2.x = -tmp2.x;
-    }
-    tmp.toArray(outP, i * 3);
-    tmp2.toArray(outN, i * 3);
-  }
-}
-
-// ---------------------------------------------------------------------------------------------
-
-const ARM_VERTEX_DECL = /* glsl */ `#include <common>
-attribute vec3 aCentre;
-attribute vec2 aSize;
-uniform float uPixelAngle;`;
+const co: SpringCoefficients = { a: 1, b: 0, c: 0, d: 1 };
 
 /**
- * Never smaller than aSize.y device pixels in radius: scale the vertex about its ring's (or its
- * glove's) centre. Distances are measured in world units against world units, so the game group's
- * scale cancels out.
+ * A palm frame from where the fingers point and which way the palm faces: exact in `lead` (the one
+ * that matters more here), as near as it can be in the other.
  */
-const ARM_VERTEX_BEGIN = /* glsl */ `#include <begin_vertex>
-{
-  vec4 armCentreW = modelMatrix * vec4(aCentre, 1.0);
-  float armUnit = length(modelMatrix[0].xyz);
-  float armNeed = aSize.y * uPixelAngle * length(cameraPosition - armCentreW.xyz);
-  float armHave = max(aSize.x * armUnit, 1e-6);
-  transformed = aCentre + (transformed - aCentre) * max(1.0, armNeed / armHave);
-}`;
-
-const camSize = new THREE.Vector2();
-const DYNAMIC: readonly string[] = ['position', 'normal', 'aCentre', 'aSize'];
+function palmFrame(point: THREE.Vector3, palm: THREE.Vector3, palmLeads: boolean, out: THREE.Quaternion): THREE.Quaternion {
+  zAx.copy(point);
+  yAx.copy(palm).negate();
+  if (!(zAx.lengthSq() > 1e-8)) zAx.set(0, -1, 0);
+  if (!(yAx.lengthSq() > 1e-8)) yAx.set(0, 0, -1);
+  zAx.normalize();
+  yAx.normalize();
+  if (palmLeads) {
+    zAx.addScaledVector(yAx, -zAx.dot(yAx));
+    if (zAx.lengthSq() < 1e-4) zAx.set(yAx.y, yAx.z, yAx.x).addScaledVector(yAx, -(yAx.x * yAx.y + yAx.y * yAx.z + yAx.z * yAx.x));
+    zAx.normalize();
+  } else {
+    yAx.addScaledVector(zAx, -yAx.dot(zAx));
+    if (yAx.lengthSq() < 1e-4) yAx.set(zAx.y, zAx.z, zAx.x).addScaledVector(zAx, -(zAx.x * zAx.y + zAx.y * zAx.z + zAx.z * zAx.x));
+    yAx.normalize();
+  }
+  xAx.crossVectors(yAx, zAx).normalize();
+  return out.setFromRotationMatrix(basis.makeBasis(xAx, yAx, zAx));
+}
 
 export interface ArmOptions {
-  /** The arms' colour (sRGB); the gloves are white with a cuff band in the hand's colour. */
+  /** The arms' colour (sRGB) when no gloves say otherwise. */
   color?: number;
 }
 
 export class CarArms {
-  readonly mesh: THREE.Mesh;
-  readonly material: THREE.Material;
-  private readonly geometry: THREE.BufferGeometry;
-  private readonly pos: Float32Array;
-  private readonly nrm: Float32Array;
-  private readonly centre: Float32Array;
-  private readonly size: Float32Array;
-  private readonly glove: Record<Hand, GloveGeometry>;
-  private readonly gloveBase: number;
-  private readonly gloveVerts: number;
   readonly arms: Record<Hand, Arm>;
-  private readonly pixelAngle = { value: 0.002 };
   private time = 0;
+  /** The shapes last asked for by `HeroActing` (left, right). */
+  private readonly askedShape: [HandShape, HandShape] = ['flat', 'flat'];
+  /** Fingers read as a jaw (a sock puppet): how open the mouth is instead of a shape. */
+  puppet = false;
 
-  constructor(o: ArmOptions = {}) {
-    const armColor = new THREE.Color(o.color ?? ARM_COLORS.black);
-    this.glove = { left: buildGlove(HERO_COLORS.left), right: buildGlove(HERO_COLORS.right) };
-    const gv = this.glove.left.part.length;
-    this.gloveVerts = gv;
-    this.gloveBase = 2 * ARM_VERTS;
-    const total = 2 * ARM_VERTS + 2 * gv;
-    this.pos = new Float32Array(total * 3);
-    this.nrm = new Float32Array(total * 3);
-    this.centre = new Float32Array(total * 3);
-    this.size = new Float32Array(total * 2);
-    const color = new Float32Array(total * 3);
-    const index: number[] = [];
-    // The tubes: open at both ends (the shoulder is inside the car, the wrist inside the cuff).
-    for (let a = 0; a < 2; a++) {
-      const base = a * ARM_VERTS;
-      for (let i = 0; i < ARM_VERTS; i++) {
-        // A touch darker along the underside of the hose would need lighting; the paint is flat.
-        armColor.toArray(color, (base + i) * 3);
-        this.size[(base + i) * 2 + 1] = ARM_MIN_PX;
-      }
-      for (let r = 0; r < SEG; r++) {
-        for (let s = 0; s < SIDES; s++) {
-          const i0 = base + r * SIDES + s;
-          const i1 = base + r * SIDES + ((s + 1) % SIDES);
-          const j0 = i0 + SIDES;
-          const j1 = i1 + SIDES;
-          index.push(i0, j0, i1, i1, j0, j1);
-        }
-      }
-    }
-    // The gloves: the left mirrored, so its winding flips.
-    (['left', 'right'] as const).forEach((h, a) => {
-      const g = this.glove[h];
-      const base = this.gloveBase + a * gv;
-      color.set(g.col, base * 3);
-      for (let i = 0; i < gv; i++) {
-        this.size[(base + i) * 2] = 0.12 * GLOVE_SCALE;
-        this.size[(base + i) * 2 + 1] = GLOVE_MIN_PX;
-      }
-      for (let t = 0; t < g.index.length; t += 3) {
-        if (h === 'left') index.push(base + g.index[t], base + g.index[t + 2], base + g.index[t + 1]);
-        else index.push(base + g.index[t], base + g.index[t + 1], base + g.index[t + 2]);
-      }
-    });
-    const geo = new THREE.BufferGeometry();
-    const dyn = (arr: Float32Array, n: number) => new THREE.BufferAttribute(arr, n).setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('position', dyn(this.pos, 3));
-    geo.setAttribute('normal', dyn(this.nrm, 3));
-    geo.setAttribute('aCentre', dyn(this.centre, 3));
-    geo.setAttribute('aSize', dyn(this.size, 2));
-    geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
-    geo.setIndex(total > 65535 ? new THREE.Uint32BufferAttribute(index, 1) : new THREE.Uint16BufferAttribute(index, 1));
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
-    this.geometry = geo;
-    const material = createLitMaterial({ name: 'car-arms', vertexColors: true });
-    const pixelAngle = this.pixelAngle;
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.uPixelAngle = pixelAngle;
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', ARM_VERTEX_DECL).replace('#include <begin_vertex>', ARM_VERTEX_BEGIN);
-    };
-    this.material = material;
-    this.mesh = new THREE.Mesh(geo, material);
-    this.mesh.name = 'car-arms';
-    this.mesh.frustumCulled = false;
-    this.mesh.onBeforeRender = (renderer, _scene, camera) => {
-      renderer.getDrawingBufferSize(camSize);
-      const fov = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? (camera as THREE.PerspectiveCamera).fov : 60;
-      pixelAngle.value = (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(1, camSize.y);
-    };
-    this.arms = { left: newArm('left', 1, gv), right: newArm('right', -1, gv) };
+  constructor(
+    private readonly rig: CarRig,
+    private readonly uniforms: HeroUniforms,
+  ) {
+    this.arms = { left: newArm('left', 1), right: newArm('right', -1) };
   }
 
   onEvent(e: GameEvent): void {
@@ -328,6 +179,7 @@ export class CarArms {
         const a = this.arms[e.hand];
         a.amp = 0.3;
         a.wob = 0;
+        a.hit.v += 7;
         if (e.normal && Number.isFinite(e.normal.x + e.normal.y + e.normal.z) && e.normal.x * e.normal.x + e.normal.y * e.normal.y + e.normal.z * e.normal.z > 0.25) {
           a.normal.set(e.normal.x, e.normal.y, e.normal.z).normalize();
           a.wantNormal = false;
@@ -343,6 +195,26 @@ export class CarArms {
         }
         break;
       }
+      case 'highFive': {
+        const a = this.arms[e.hand];
+        a.hit.v += 9 + 6 * (Number.isFinite(e.quality) ? Math.min(1, Math.max(0, e.quality)) : 0);
+        a.amp = Math.max(a.amp, 0.16);
+        a.wob = 0;
+        break;
+      }
+      case 'slap':
+        if (e.hit !== 'air') {
+          this.arms[e.hand].hit.v += 11;
+          this.arms[e.hand].amp = Math.max(this.arms[e.hand].amp, 0.18);
+        }
+        break;
+      case 'landed': {
+        // The hands carry on down.
+        const k = Math.min(1, Math.max(0, (Number.isFinite(e.impact) ? e.impact : 0) / 20));
+        this.arms.left.rest.v.y -= 5 * k;
+        this.arms.right.rest.v.y -= 5 * k;
+        break;
+      }
       default:
         break;
     }
@@ -355,96 +227,122 @@ export class CarArms {
       a.phase = 'rest';
       a.amp = 0;
       a.t = 0;
+      a.grab = 0;
       a.rest.x.set(NaN, 0, 0);
+      a.hit.snap(0);
+      a.joints.fill(NaN);
     }
   }
 
-  /** The wrist of `hand` (root frame). */
-  wristOf(hand: Hand, out: THREE.Vector3): THREE.Vector3 {
-    return out.copy(this.arms[hand].wrist);
+  /** Throw the resting hands about (body frame, m/s): a pop, a sneeze. */
+  fling(x: number, y: number, z: number): void {
+    this.arms.left.rest.v.add(tmp.set(x, y, z));
+    this.arms.right.rest.v.add(tmp.set(-x, y, z));
   }
 
-  /** Where the glove's knuckles are (root frame): the end of the arm, on the anchor while it holds. */
-  fistOf(hand: Hand, out: THREE.Vector3): THREE.Vector3 {
+  /** The middle of the palm of `hand` (car frame): on the anchor while it holds, on the target of a slap. */
+  palmOf(hand: Hand, out: THREE.Vector3): THREE.Vector3 {
     const a = this.arms[hand];
-    return out.copy(a.wrist).addScaledVector(a.point, FIST_REACH);
+    return out.copy(PALM).applyQuaternion(a.q).add(a.wrist);
   }
 
-  /** The centre of ring `i` (0 at the shoulder … ARM_SEGMENTS at the wrist) of `hand`'s arm, as last built. */
+  /** The centre of ring `i` (0 at the shoulder … ARM_SEGMENTS at the wrist), car frame, as last posed. */
   ring(hand: Hand, i: number, out: THREE.Vector3): THREE.Vector3 {
-    const k = ((hand === 'left' ? 0 : 1) * ARM_VERTS + Math.min(SEG, Math.max(0, i)) * SIDES) * 3;
-    return out.fromArray(this.centre, k);
+    return out.fromArray(this.arms[hand].centres, Math.min(SEG, Math.max(0, i)) * 3);
   }
 
   /** The radius of ring `i` of `hand`'s arm, before the shader's minimum size. */
   ringRadius(hand: Hand, i: number): number {
-    return this.size[((hand === 'left' ? 0 : 1) * ARM_VERTS + Math.min(SEG, Math.max(0, i)) * SIDES) * 2];
+    return this.arms[hand].radii[Math.min(SEG, Math.max(0, i))];
   }
 
   /** What the arm of `hand` is doing. */
-  phase(hand: Hand): Phase {
+  phase(hand: Hand): ArmPhase {
     return this.arms[hand].phase;
   }
 
-  /** The arm's length from its shoulder to its wrist, as last built (m). */
+  /** The arm's length from its shoulder to its wrist, as last posed (m). */
   length(hand: Hand): number {
     return this.arms[hand].length;
   }
 
-  update(f: FrameState, pose: CarPose, dt: number): void {
+  update(f: FrameState, pose: CarPose, wishes: Wishes, acting: HeroActing | null, dt: number): void {
     dt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0;
     this.time += dt;
-    qInv.copy(pose.carQ).multiply(pose.bodyQ).invert();
-    this.arm(this.arms.left, f.left, f, pose, dt, 0);
-    this.arm(this.arms.right, f.right, f, pose, dt, 1);
-    const g = this.geometry;
-    for (let i = 0; i < DYNAMIC.length; i++) (g.getAttribute(DYNAMIC[i]) as THREE.BufferAttribute).needsUpdate = true;
-  }
-
-  dispose(): void {
-    this.geometry.dispose();
-    this.material.dispose();
+    qInv.copy(pose.carQ).invert();
+    U.set(0, 1, 0).applyQuaternion(pose.bodyQ);
+    const L = this.arms.left;
+    const R = this.arms.right;
+    L.gone = acting?.leftGone === true && !(wishes.pull > 0);
+    R.gone = acting?.rightGone === true && !(wishes.pull < 0);
+    const out = acting ? (Number.isFinite(acting.arms) ? Math.min(1, Math.max(0, acting.arms)) : 1) : 1;
+    // (An arm held open at the side has its fingers as far apart as they go.)
+    this.askedShape[0] = acting ? (acting.left.shape === 'open' ? 'spread' : acting.left.shape) : 'flat';
+    this.askedShape[1] = acting ? (acting.right.shape === 'open' ? 'spread' : acting.right.shape) : 'flat';
+    // An arm being taken off hangs from the hand (or the mouth) that pulls: that one is posed first.
+    const first = wishes.pull > 0 ? R : L;
+    const second = first === L ? R : L;
+    this.arm(first, f, pose, wishes, acting, out, dt);
+    this.arm(second, f, pose, wishes, acting, out, dt);
   }
 
   // -------------------------------------------------------------------------------------------
 
-  /**
-   * One arm: what it is doing and where its hand is, the curve from the window to the hand, the
-   * tube round it and the glove on its end. Split in four so each part stays small enough for the
-   * JIT to optimise (an unoptimised loop boxes every number it computes).
-   */
-  private arm(a: Arm, rope: RopeFrame, f: FrameState, pose: CarPose, dt: number, slot: number): void {
-    S.set(a.side * CAR.shoulder.x, CAR.shoulder.y, CAR.shoulder.z).applyMatrix4(pose.bodyMatrix);
-    O.copy(pose.left).multiplyScalar(a.side);
-    this.place(a, rope, f, pose, dt);
-    this.curve(a, rope, f, pose);
-    this.writeTube(slot);
-    this.writeGlove(a, pose, slot, dt);
+  /** One arm: where its hand is, the curve to it from the window, the bones along it, the hand's joints. */
+  private arm(a: Arm, f: FrameState, pose: CarPose, wishes: Wishes, acting: HeroActing | null, out: number, dt: number): void {
+    const slot = a.side > 0 ? 0 : 1;
+    const wish = a.side > 0 ? wishes.left : wishes.right;
+    const rope = a.side > 0 ? f.left : f.right;
+    out = Math.min(out, wish.out);
+    a.out.step(out, dt);
+    if (!Number.isFinite(a.out.x + a.out.v)) a.out.snap(out);
+    const shown = out <= 0 && a.out.x < 0.05 ? 0 : Math.min(1.3, Math.max(0, a.out.x));
+    // The window opens as soon as anything wants out of it.
+    const pane = smoothstep(0.02, 0.3, shown);
+    const cabin = this.uniforms.uCabin.value;
+    if (slot === 0) cabin.x = a.gone ? 0 : pane;
+    else cabin.y = a.gone ? 0 : pane;
+    if (a.gone || shown < 0.02) {
+      for (let i = 0; i < RINGS; i++) this.rig.hide(armBone(a.side > 0) + i);
+      hideHand(this.rig, a.side > 0);
+      a.length = 0;
+      a.phase = 'rest';
+      a.wrist.set(a.side * CAR.shoulder.x, CAR.shoulder.y, CAR.shoulder.z).applyMatrix4(pose.bodyLocal);
+      this.uniforms.uHandAt.value[slot].copy(a.wrist);
+      a.rest.x.set(NaN, 0, 0);
+      return;
+    }
+    S.set(a.side * CAR.shoulder.x, CAR.shoulder.y, CAR.shoulder.z).applyMatrix4(pose.bodyLocal);
+    O.set(a.side, 0, 0).applyQuaternion(pose.bodyQ);
+    this.own(a, wish, rope, f, pose, dt);
+    const hand = acting ? (a.side > 0 ? acting.left : acting.right) : null;
+    this.asked(a, hand, f, pose);
+    this.tuck(a, shown, pose);
+    this.place(a, dt);
+    this.curve(a, wish, wishes, rope, f, pose);
+    this.write(a, slot);
+    this.finish(a, wish, f, slot, dt);
   }
 
-  /** Where the hand goes this frame: resting, reaching for the line's tip, a fist on its anchor. */
-  private place(a: Arm, rope: RopeFrame, f: FrameState, pose: CarPose, dt: number): void {
-    const side = a.side;
-    // Where the hand rests: on the door; streaming back in the wind at speed; waving in the air.
-    const wind = smoothstep(4, 24, f.speed);
-    const t = this.time;
-    let rx: number;
-    let ry: number;
-    let rz: number;
-    if (pose.grounded) {
-      rx = side * (1.02 + 0.08 * wind + 0.05 * wind * Math.sin(t * 9.7 + side));
-      ry = 0.74 + 0.3 * wind + 0.11 * wind * Math.sin(t * 13 + side * 2);
-      rz = 0.12 - 0.85 * wind + 0.06 * wind * Math.sin(t * 11.3 + 1);
-    } else {
-      rx = side * (1.1 + 0.08 * Math.sin(t * 5 + side));
-      ry = 1.45 + 0.12 * Math.sin(t * 7.5 + side * 1.7);
-      rz = 0.15 + 0.22 * Math.sin(t * 6.1 + side * 1.3) - 0.5 * wind;
+  /** The hand's own pose: on its line, or where the actor's wish and the springs have it. Into palmAt, a.q. */
+  private own(a: Arm, wish: HandWish, rope: RopeFrame, f: FrameState, pose: CarPose, dt: number): void {
+    // The resting hand is always kept up, so there is somewhere to come back to.
+    a.rest.omega = hz(wish.hz);
+    a.rest.zeta = wish.zeta;
+    a.point.omega = a.palm.omega = hz(wish.hz * 1.25);
+    a.point.zeta = a.palm.zeta = Math.min(1, wish.zeta + 0.1);
+    if (Number.isFinite(a.rest.x.x)) {
+      a.rest.step(wish.wrist, dt);
+      a.point.step(wish.point, dt);
+      a.palm.step(wish.palm, dt);
     }
-    tmp.set(rx, ry, rz);
-    if (!Number.isFinite(a.rest.x.x)) a.rest.snap(tmp);
-    else a.rest.step(tmp, dt);
-    if (!Number.isFinite(a.rest.x.x + a.rest.x.y + a.rest.x.z + a.rest.v.x + a.rest.v.y + a.rest.v.z)) a.rest.snap(tmp);
-    restW.copy(a.rest.x).applyMatrix4(pose.bodyMatrix);
+    if (!Number.isFinite(a.rest.x.x + a.rest.x.y + a.rest.x.z + a.rest.v.x + a.rest.v.y + a.rest.v.z + a.point.x.x + a.point.x.y + a.point.x.z + a.palm.x.x + a.palm.x.y + a.palm.x.z)) {
+      a.rest.snap(wish.wrist);
+      a.point.snap(wish.point);
+      a.palm.snap(wish.palm);
+    }
+    palmFrame(a.point.x, a.palm.x, false, restQ).premultiply(pose.bodyQ);
+    restP.copy(PALM).applyQuaternion(restQ).add(tmp.copy(a.rest.x).applyMatrix4(pose.bodyLocal));
 
     // The anchor's normal, once the line is out.
     if (a.wantNormal && rope.active) {
@@ -455,34 +353,52 @@ export class CarArms {
     }
     if (!(a.normal.lengthSq() > 0.5)) a.normal.copy(f.up);
 
-    if (rope.active) a.phase = rope.phase === 'attached' ? 'hold' : 'reach';
-    else if (a.phase === 'reach' || a.phase === 'hold') {
+    if (rope.active) {
+      if (a.phase !== 'hold' && rope.phase === 'attached') a.grab = 0;
+      a.phase = rope.phase === 'attached' ? 'hold' : 'reach';
+    } else if (a.phase === 'reach' || a.phase === 'hold') {
       a.phase = 'retract';
-      a.from.copy(a.wrist);
+      this.palmOf(a.hand, tmp).applyMatrix4(pose.carMatrix);
+      a.from.copy(tmp);
+      a.fromQ.copy(a.q);
       a.t = 0;
-      a.dur = Math.min(0.32, 0.1 + a.wrist.distanceTo(S) / 220);
+      a.dur = Math.min(0.32, 0.1 + a.length / 220);
     }
-    a.curlTarget = 0.3;
+    a.shape = wish.shape;
     a.taut = 0;
     a.slack = 0;
     switch (a.phase) {
-      case 'reach':
-        a.wrist.copy(rope.tip);
-        a.curlTarget = 0;
+      case 'reach': {
+        // The wrist is on the line's tip, the open hand ahead of it.
+        toCar(rope.tip, pose, tmp);
+        D.subVectors(tmp, S);
+        if (!(D.lengthSq() > 1e-8)) D.copy(O);
+        palmFrame(D, tmp2.copy(U).negate(), false, a.q);
+        palmAt.copy(PALM).applyQuaternion(a.q).add(tmp);
+        a.shape = 'spread';
         break;
+      }
       case 'hold': {
-        // A fist on the anchor, knuckles to the surface: the glove points into the wall, turned a
-        // little along the arm, and the wrist stays a fist's reach back along it.
-        D.subVectors(rope.anchor, S).normalize();
-        a.point.copy(a.normal).negate().addScaledVector(D, 1.2);
-        if (a.point.lengthSq() < 1e-6) a.point.copy(D);
-        a.point.normalize();
-        a.wrist.copy(rope.anchor).addScaledVector(a.point, -FIST_REACH);
-        a.curlTarget = 1;
-        // A zip reels the car in along a taut arm, whatever the line's rest length says.
-        a.taut = f.mode === 'zipping' ? 1 : Math.min(1, rope.tension * 3);
+        toCar(rope.anchor, pose, palmAt);
+        D.subVectors(palmAt, S).normalize();
+        a.grab = Math.min(1, a.grab + dt / 0.07);
+        if (pose.towed) {
+          // Holding on to a bumper: fingers hooked over it, knuckles up.
+          palmFrame(D, tmp2.copy(U).negate(), false, a.q);
+          a.shape = 'hook';
+          a.taut = 1;
+        } else {
+          // Slapped flat on the wall, fingers on past where the arm comes from.
+          palmFrame(D, tmp2.copy(U).negate(), false, goalQ);
+          tmp2.copy(a.normal).negate().applyQuaternion(qInv);
+          palmFrame(tmp.copy(D).addScaledVector(U, 0.15), tmp2, true, a.q);
+          if (a.grab < 1) a.q.copy(goalQ.slerp(a.q, a.grab));
+          a.shape = 'cling';
+          // A zip reels the car in along a taut arm, whatever the line's rest length says.
+          a.taut = f.mode === 'zipping' ? 1 : Math.min(1, rope.tension * 3);
+        }
         const slack = Math.max(0, rope.length - rope.anchor.distanceTo(f.position));
-        const span = a.wrist.distanceTo(S);
+        const span = palmAt.distanceTo(S);
         a.slack = Math.min(0.3 * span, Math.sqrt((3 / 8) * span * slack)) * (1 - a.taut);
         // Going slack kicks a lazy wobble.
         if (a.lastTension > 0.3 && rope.tension < 0.05) a.amp = Math.max(a.amp, 0.2);
@@ -493,33 +409,40 @@ export class CarArms {
         a.t += dt;
         const u = Math.min(1, a.t / Math.max(a.dur, 1e-3));
         // Accelerating, like a tape measure, all the way into the window.
-        a.wrist.copy(a.from).lerp(restW, u * u);
-        a.curlTarget = 0.5;
+        toCar(a.from, pose, tmp);
+        palmAt.copy(tmp).lerp(restP, u * u);
+        a.q.slerpQuaternions(a.fromQ, restQ, u);
+        a.shape = u < 0.8 ? 'relaxed' : wish.shape;
         if (u >= 1) {
           a.phase = 'rest';
           // Arrive with the speed it came in at: the resting hand overshoots and wobbles.
-          tmp.subVectors(restW, a.from);
+          tmp.subVectors(restP, tmp);
           const l = tmp.length();
-          if (l > 1e-6) a.rest.v.addScaledVector(tmp.applyQuaternion(qInv).divideScalar(l), -Math.min(7, 2 + l * 0.3));
+          if (l > 1e-6) a.rest.v.addScaledVector(tmp.applyQuaternion(tmpQ.copy(pose.bodyQ).invert()).divideScalar(l), Math.min(7, 2 + l * 0.3));
           a.amp = Math.max(a.amp, 0.14);
         }
         break;
       }
       case 'poke': {
-        // A press that found nothing: a quick punch out and back.
+        // A press that found nothing: a quick grab at the air and back.
         a.t += dt;
         const u = Math.min(1, a.t / a.dur);
-        a.pokeDir.copy(pose.forward).multiplyScalar(0.55).addScaledVector(pose.up, 0.6).addScaledVector(O, 0.6).normalize();
-        a.wrist.copy(restW).addScaledVector(a.pokeDir, 2.4 * Math.sin(Math.PI * u));
-        a.curlTarget = 1;
+        const k = Math.sin(Math.PI * u);
+        tmp.set(0.6 * a.side, 0.62, 0.55).normalize().applyQuaternion(pose.bodyQ);
+        palmFrame(tmp, tmp2.copy(U).negate(), false, goalQ);
+        a.q.slerpQuaternions(restQ, goalQ, Math.min(1, 2 * k));
+        palmAt.copy(restP).addScaledVector(tmp, 2.4 * k);
+        a.shape = u < 0.45 ? 'spread' : 'fist';
         if (u >= 1) a.phase = 'rest';
         break;
       }
       default:
-        a.wrist.copy(restW);
+        palmAt.copy(restP);
+        a.q.copy(restQ);
     }
-    if (!Number.isFinite(a.wrist.x + a.wrist.y + a.wrist.z)) a.wrist.copy(restW);
-    if (!Number.isFinite(a.wrist.x + a.wrist.y + a.wrist.z)) a.wrist.copy(S);
+    if (!Number.isFinite(palmAt.x + palmAt.y + palmAt.z)) palmAt.copy(restP);
+    if (!Number.isFinite(palmAt.x + palmAt.y + palmAt.z)) palmAt.copy(S);
+    if (!Number.isFinite(a.q.x + a.q.y + a.q.z + a.q.w)) a.q.identity();
 
     // The wobble: kicked by a landing line or a snap back, damped hard once taut.
     a.amp *= Math.exp(-(3 + 9 * a.taut) * dt);
@@ -527,8 +450,105 @@ export class CarArms {
     if (a.wob > 1e4) a.wob -= 1e4;
   }
 
+  /** On top of that, what the play layer or the story asks of this very hand. */
+  private asked(a: Arm, ask: HandActing | null, f: FrameState, pose: CarPose): void {
+    const w = ask && ask.weight > 0 ? Math.min(1, ask.weight) : 0;
+    a.weight = Number.isFinite(w) ? w : 0;
+    scale.setScalar(1);
+    if (!ask || a.weight <= 0) return;
+    toCar(ask.target, pose, goalP);
+    if (!Number.isFinite(goalP.x + goalP.y + goalP.z)) {
+      a.weight = 0;
+      return;
+    }
+    D.subVectors(goalP, S);
+    if (D.lengthSq() < 1e-8) D.copy(O);
+    D.normalize();
+    tmp2.set(ask.palm.x, ask.palm.y, ask.palm.z);
+    const faces = tmp2.lengthSq() > 0.25;
+    const pushes = ask.shape === 'flat' || ask.shape === 'open';
+    if (faces) {
+      tmp2.normalize().applyQuaternion(qInv);
+      // Fingers up for a five; along the arm for a grip.
+      if (ask.shape === 'open') tmp.copy(D).multiplyScalar(0.8).addScaledVector(U, 0.62);
+      else if (pushes) tmp.copy(U).addScaledVector(D, 0.45);
+      else tmp.copy(D);
+      palmFrame(tmp, tmp2, true, goalQ);
+    } else if (pushes) palmFrame(tmp.copy(U).addScaledVector(D, 0.3), D, true, goalQ);
+    else palmFrame(D, tmp2.copy(U).negate(), false, goalQ);
+    const own = tmp.copy(palmAt);
+    if (a.weight >= 1) {
+      palmAt.copy(goalP);
+      a.q.copy(goalQ);
+    } else {
+      palmAt.lerpVectors(own, goalP, a.weight);
+      a.q.slerp(goalQ, a.weight);
+    }
+    if (pushes) scale.setScalar(1 + GROW * a.weight);
+    // Rubber: an arm held out bounces in the wind (the palm stays where it was asked to be).
+    const wind = smoothstep(4, 26, f.speed) * a.weight;
+    a.amp = Math.max(a.amp, 0.075 * wind);
+    if (a.phase !== 'hold' && a.phase !== 'reach') a.taut = Math.max(a.taut, 0.35 * a.weight);
+  }
+
+  /** On its way out of the window (or back in): inside, fingertips over the sill, out. */
+  private tuck(a: Arm, shown: number, pose: CarPose): void {
+    if (Math.abs(shown - 1) < 1e-4) return;
+    if (shown < 1) {
+      const out = smoothstep(0.42, 1, shown);
+      tmp.set(a.side * 0.3, 0.86, 0.04).lerp(tmp2.set(a.side * 0.585, 0.985, 0.06), smoothstep(0.08, 0.4, shown)).applyMatrix4(pose.bodyLocal);
+      palmFrame(tmp2.set(a.side * 0.75, 0.1, 0.1).applyQuaternion(pose.bodyQ), P1.copy(U).negate(), false, goalQ);
+      palmAt.lerpVectors(tmp, palmAt, out);
+      a.q.copy(goalQ.slerp(a.q, out));
+      scale.multiplyScalar(0.5 + 0.5 * smoothstep(0.1, 0.75, shown));
+      if (out < 0.5) a.shape = 'claw';
+    } else {
+      // Past 1 the spring overshoots: the arm is thrown out further than it is long.
+      palmAt.addScaledVector(O, (shown - 1) * 1.6);
+      scale.multiplyScalar(1 + (shown - 1) * 0.6);
+    }
+  }
+
+  /** The glove squashes on what it hits; the wrist follows from the palm. */
+  private place(a: Arm, dt: number): void {
+    a.hit.step(0, dt);
+    if (!Number.isFinite(a.hit.x + a.hit.v)) a.hit.snap(0);
+    const h = Math.min(0.9, Math.max(-0.5, a.hit.x));
+    scale.x *= 1 + 0.28 * h;
+    scale.z *= 1 + 0.2 * h;
+    scale.y *= 1 - 0.5 * h;
+    a.wrist.copy(PALM).multiply(scale).applyQuaternion(a.q).negate().add(palmAt);
+    palmM.compose(a.wrist, a.q, scale);
+  }
+
   /** The arm's centre line: a cubic Bézier out of the window and round to the hand, sagging and wobbling. */
-  private curve(a: Arm, rope: RopeFrame, f: FrameState, pose: CarPose): void {
+  private curve(a: Arm, wish: HandWish, wishes: Wishes, rope: RopeFrame, f: FrameState, pose: CarPose): void {
+    const pulled = wishes.pull * a.side > 0;
+    let from = 0;
+    if (pulled) {
+      // Where the other hand (or the mouth) has hold of it.
+      if (wishes.bite) G.copy(CAR.mouth).applyMatrix4(pose.bodyLocal);
+      else this.palmOf(a.side > 0 ? 'right' : 'left', G);
+      if (!wishes.loose) {
+        // Stretched thin from the socket to the grip, then on to its own limp end.
+        from = Math.round(SEG * 0.4);
+        D.subVectors(G, S);
+        const l = D.length() || 1;
+        for (let i = 0; i < from; i++) {
+          const k = i * 3;
+          const u = i / from;
+          a.centres[k] = S.x + D.x * u;
+          a.centres[k + 1] = S.y + D.y * u + 0.03 * Math.sin(Math.PI * u) * Math.sin(this.time * 70);
+          a.centres[k + 2] = S.z + D.z * u;
+          tangents[k] = D.x / l;
+          tangents[k + 1] = D.y / l;
+          tangents[k + 2] = D.z / l;
+          a.radii[i] = R0 * Math.max(0.42, 1 - 1.1 * wishes.strain * Math.sin(Math.PI * Math.min(1, u * 1.15)));
+        }
+      }
+      S.copy(G);
+      O.set(0, -1, 0);
+    }
     D.subVectors(a.wrist, S);
     let L = D.length();
     if (L < 1e-4) {
@@ -537,16 +557,21 @@ export class CarArms {
     } else D.divideScalar(L);
     a.length = L;
     const long = smoothstep(1.2, 4, L);
-    T0.copy(O).addScaledVector(pose.up, 0.25 * (1 - long)).addScaledVector(D, 0.4 + 1.6 * long).normalize();
-    if (a.phase === 'hold') T3.copy(a.point);
-    else if (a.phase === 'rest' || a.phase === 'retract') T3.copy(D).addScaledVector(pose.up, -0.9 * (1 - long)).normalize();
-    else T3.copy(D);
-    if (!(T3.lengthSq() > 0.5)) T3.copy(D);
-    P1.copy(S).addScaledVector(T0, Math.min(0.4, 0.5 * L));
-    P2.copy(a.wrist).addScaledVector(T3, -Math.min(0.42, 0.45 * L));
+    if (!pulled && wish.root.lengthSq() > 0.01 && a.phase === 'rest' && a.weight < 0.5) T0.copy(wish.root).applyQuaternion(pose.bodyQ).normalize();
+    else T0.copy(O).addScaledVector(U, pulled ? 0 : 0.25 * (1 - long)).addScaledVector(D, 0.4 + 1.6 * long).normalize();
+    // Into the wrist: along the hand when the arm is loose, straight at it when it is stretched.
+    zAx.set(0, 0, 1).applyQuaternion(a.q);
+    T3.copy(zAx).multiplyScalar(0.85 - 0.75 * long).addScaledVector(D, 0.45 + 0.6 * long);
+    if (!(T3.lengthSq() > 1e-3)) T3.copy(D);
+    T3.normalize();
+    // A loose arm is longer than the way to its hand: the rest of it goes into the elbow.
+    const spare = Math.max(0, L0 + wish.slack - L);
+    P1.copy(S).addScaledVector(T0, Math.min(0.42, 0.42 * L) + 0.5 * spare);
+    P2.copy(a.wrist).addScaledVector(T3, -(Math.min(0.42, 0.4 * L) + 0.46 * spare));
     // Sag down the planet's up, a wobble across.
-    sag.copy(f.up).negate().addScaledVector(D, f.up.dot(D));
-    if (sag.lengthSq() < 1e-8) sag.copy(pose.up).negate().addScaledVector(D, pose.up.dot(D));
+    sag.copy(f.up).negate().applyQuaternion(qInv);
+    sag.addScaledVector(D, -sag.dot(D));
+    if (sag.lengthSq() < 1e-8) sag.set(0, -1, 0).addScaledVector(D, D.y);
     if (sag.lengthSq() < 1e-8) sag.set(1, 0, 0).addScaledVector(D, -D.x);
     sag.normalize();
     lat.crossVectors(D, sag).normalize();
@@ -559,21 +584,22 @@ export class CarArms {
     const pinch = 0.25 * smoothstep(1.5, 12, L);
     const w1 = Math.sin(a.wob);
     const w2 = Math.sin(1.7 * a.wob + 1);
-    for (let i = 0; i < RINGS; i++) {
-      const u = i / SEG;
+    const c = a.centres;
+    const n = SEG - from;
+    for (let i = from; i < RINGS; i++) {
+      const u = (i - from) / n;
       const v = 1 - u;
       const env = Math.sin(Math.PI * u);
       const off = depth * 4 * u * v;
       const wob = (a.amp * (env * w1 + 0.45 * Math.sin(2 * Math.PI * u) * w2) + flying * env * Math.sin(u * 16 - this.time * 50)) * lateral;
-      // Cubic Bézier, plus the sag and the wobble.
       const b0 = v * v * v;
       const b1 = 3 * v * v * u;
       const b2 = 3 * v * u * u;
       const b3 = u * u * u;
       const k = i * 3;
-      centres[k] = S.x * b0 + P1.x * b1 + P2.x * b2 + a.wrist.x * b3 + sag.x * off + lat.x * wob;
-      centres[k + 1] = S.y * b0 + P1.y * b1 + P2.y * b2 + a.wrist.y * b3 + sag.y * off + lat.y * wob;
-      centres[k + 2] = S.z * b0 + P1.z * b1 + P2.z * b2 + a.wrist.z * b3 + sag.z * off + lat.z * wob;
+      c[k] = S.x * b0 + P1.x * b1 + P2.x * b2 + a.wrist.x * b3 + sag.x * off + lat.x * wob;
+      c[k + 1] = S.y * b0 + P1.y * b1 + P2.y * b2 + a.wrist.y * b3 + sag.y * off + lat.y * wob;
+      c[k + 2] = S.z * b0 + P1.z * b1 + P2.z * b2 + a.wrist.z * b3 + sag.z * off + lat.z * wob;
       // Its derivative.
       const d0 = 3 * v * v;
       const d1 = 6 * v * u;
@@ -589,134 +615,152 @@ export class CarArms {
       tangents[k] = tan.x;
       tangents[k + 1] = tan.y;
       tangents[k + 2] = tan.z;
-      radii[i] = r * (1 - pinch * env) * (i === SEG ? 0.9 : 1);
+      const muscle = (u - 0.6) / 0.13;
+      a.radii[i] = r * (1 - pinch * env) * (i === SEG ? 0.9 : 1) * (1 + 1.9 * wish.bulge * Math.exp(-muscle * muscle));
     }
-    // The first ring's frame, for parallel transport: the car's up across the arm.
-    nrm.copy(pose.up);
+    // An arm that has come off ends in a rounded stub, not an open pipe.
+    if (pulled && wishes.loose) {
+      a.radii[0] = 0.0001;
+      a.radii[1] *= 0.86;
+    }
+    // The first ring's frame, for parallel transport: up across the arm.
+    nrm.copy(U);
     tan.fromArray(tangents, 0);
     nrm.addScaledVector(tan, -nrm.dot(tan));
-    if (nrm.lengthSq() < 1e-8) nrm.copy(pose.forward).addScaledVector(tan, -pose.forward.dot(tan));
+    if (nrm.lengthSq() < 1e-8) nrm.set(0, 0, 1).addScaledVector(tan, -tan.z);
     if (nrm.lengthSq() < 1e-8) nrm.copy(sag);
     nrm.normalize();
   }
 
-  /** The tube: a ring of vertices round each point of the curve, framed by parallel transport. */
-  private writeTube(slot: number): void {
-    const base = slot * ARM_VERTS;
-    const pos = this.pos;
-    const nrmA = this.nrm;
-    const cen = this.centre;
-    const size = this.size;
+  /** The rings' bones, framed by parallel transport. */
+  private write(a: Arm, slot: number): void {
+    const first = armBone(a.side > 0);
+    const c = a.centres;
     for (let i = 0; i < RINGS; i++) {
-      const k3 = i * 3;
-      tan.set(tangents[k3], tangents[k3 + 1], tangents[k3 + 2]);
+      const k = i * 3;
+      tan.set(tangents[k], tangents[k + 1], tangents[k + 2]);
       nrm.addScaledVector(tan, -nrm.dot(tan));
       if (nrm.lengthSq() < 1e-10) nrm.copy(sag);
       nrm.normalize();
       bin.crossVectors(tan, nrm);
-      const cx = centres[k3];
-      const cy = centres[k3 + 1];
-      const cz = centres[k3 + 2];
-      const ri = radii[i];
-      for (let s = 0; s < SIDES; s++) {
-        const c = RING_COS[s];
-        const sn = RING_SIN[s];
-        const nx = nrm.x * c + bin.x * sn;
-        const ny = nrm.y * c + bin.y * sn;
-        const nz = nrm.z * c + bin.z * sn;
-        const v = base + i * SIDES + s;
-        const k = v * 3;
-        pos[k] = cx + nx * ri;
-        pos[k + 1] = cy + ny * ri;
-        pos[k + 2] = cz + nz * ri;
-        nrmA[k] = nx;
-        nrmA[k + 1] = ny;
-        nrmA[k + 2] = nz;
-        cen[k] = cx;
-        cen[k + 1] = cy;
-        cen[k + 2] = cz;
-        size[v * 2] = ri;
+      const s = a.radii[i] / R0;
+      this.rig.axes(first + i, nrm.x * s, nrm.y * s, nrm.z * s, bin.x * s, bin.y * s, bin.z * s, tan.x, tan.y, tan.z, c[k], c[k + 1], c[k + 2]);
+    }
+    this.uniforms.uHose.value[slot].x = 1 - smoothstep(1.3, 3, a.length);
+  }
+
+  /** The hand's joints: its shape, fluttering in the wind, trailing behind the hand's own movement. */
+  private finish(a: Arm, wish: HandWish, f: FrameState, slot: number, dt: number): void {
+    const own = SHAPES[a.shape] ?? SHAPES.relaxed;
+    const m = a.mix;
+    m.set(own);
+    const acted = a.weight;
+    if (a.phase === 'rest') {
+      for (let k = 0; k < 3; k++) {
+        m[k * 3] += wish.curl[k];
+        m[k * 3 + 1] += wish.curl[k] * 0.8;
+      }
+      // Fingers lag behind the palm: moving palm first bends them back.
+      tmp.copy(a.palm.x);
+      const lag = Math.min(0.5, Math.max(-0.5, 0.055 * tmp.dot(a.rest.v)));
+      for (let k = 0; k < 3; k++) m[k * 3] -= lag;
+    }
+    this.joints(a, m, acted, f, slot, dt);
+  }
+
+  private joints(a: Arm, m: Float32Array, acted: number, f: FrameState, slot: number, dt: number): void {
+    if (acted > 0) {
+      const ask = this.askedShape[slot];
+      const to = SHAPES[ask] ?? SHAPES.flat;
+      for (let i = 0; i < JOINTS; i++) m[i] += (to[i] - m[i]) * Math.min(1, acted * 1.6);
+    }
+    const wind = smoothstep(8, 40, f.speed) * (a.phase === 'hold' ? 0 : 1);
+    if (wind > 0) for (let k = 0; k < 3; k++) m[k * 3] += 0.1 * wind * Math.sin(this.time * 34 + k * 1.9 + slot * 2.6);
+    const x = a.joints;
+    const v = a.jointsV;
+    if (!Number.isFinite(x[0])) {
+      x.set(m);
+      v.fill(0);
+    }
+    springCoefficients(hz(acted > 0.5 ? 16 : 8.5), 0.62, dt, co);
+    for (let i = 0; i < JOINTS; i++) {
+      const d = x[i] - m[i];
+      x[i] = m[i] + co.a * d + co.b * v[i];
+      v[i] = co.c * d + co.d * v[i];
+      if (!Number.isFinite(x[i] + v[i])) {
+        x[i] = m[i];
+        v[i] = 0;
       }
     }
+    // The cuff turns part of the way towards the arm that comes into it.
+    tan.fromArray(tangents, SEG * 3).applyQuaternion(tmpQ.copy(a.q).invert());
+    const cuff = Math.min(0.75, Math.max(-0.75, 0.65 * Math.atan2(-tan.y, Math.max(tan.z, 0.2))));
+    writeHand(this.rig, a.side > 0, palmM, this.puppet ? jaw(x, m) : x, Number.isFinite(cuff) ? cuff : 0);
+    this.uniforms.uHandAt.value[slot].copy(a.wrist);
   }
 
-  /** The glove on the arm's end: pointing along it (or into the wall), its back up or outward. */
-  private writeGlove(a: Arm, pose: CarPose, slot: number, dt: number): void {
-    a.curl.step(a.curlTarget, dt);
-    if (!Number.isFinite(a.curl.x + a.curl.v)) a.curl.snap(a.curlTarget);
-    const bend = Math.min(1, Math.max(0, a.curl.x));
-    if (Math.abs(bend - a.bent) > 0.003) {
-      bendGlove(this.glove[a.hand], bend, a.side > 0, a.gPos, a.gNrm);
-      a.bent = bend;
-    }
-    if (a.phase !== 'hold') a.point.fromArray(tangents, SEG * 3);
-    if (a.phase === 'rest' || a.phase === 'retract') a.back.copy(O);
-    else a.back.copy(pose.up);
-    a.back.addScaledVector(a.point, -a.back.dot(a.point));
-    if (a.back.lengthSq() < 1e-6) a.back.copy(pose.forward).addScaledVector(a.point, -pose.forward.dot(a.point));
-    if (a.back.lengthSq() < 1e-6) a.back.set(a.point.y, a.point.z, a.point.x).addScaledVector(a.point, -a.point.dot(tmp.set(a.point.y, a.point.z, a.point.x)));
-    a.back.normalize();
-    gloveX.crossVectors(a.back, a.point);
-    gloveM.makeBasis(gloveX, a.back, a.point).setPosition(a.wrist);
-    const e = gloveM.elements;
-    const gb = this.gloveBase + slot * this.gloveVerts;
-    const gcx = a.wrist.x + a.point.x * 0.05;
-    const gcy = a.wrist.y + a.point.y * 0.05;
-    const gcz = a.wrist.z + a.point.z * 0.05;
-    const pos = this.pos;
-    const nrmA = this.nrm;
-    const cen = this.centre;
-    const gp = a.gPos;
-    const gn = a.gNrm;
-    for (let i = 0, n = this.gloveVerts; i < n; i++) {
-      const j = i * 3;
-      const x = gp[j];
-      const y = gp[j + 1];
-      const z = gp[j + 2];
-      const k = (gb + i) * 3;
-      pos[k] = e[0] * x + e[4] * y + e[8] * z + e[12];
-      pos[k + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
-      pos[k + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
-      const nx = gn[j];
-      const ny = gn[j + 1];
-      const nz = gn[j + 2];
-      nrmA[k] = e[0] * nx + e[4] * ny + e[8] * nz;
-      nrmA[k + 1] = e[1] * nx + e[5] * ny + e[9] * nz;
-      nrmA[k + 2] = e[2] * nx + e[6] * ny + e[10] * nz;
-      cen[k] = gcx;
-      cen[k + 1] = gcy;
-      cen[k + 2] = gcz;
-    }
-  }
 }
 
-function newArm(hand: Hand, side: number, gloveVerts: number): Arm {
-  const rest = new VecSpring(hz(4.5), 0.32);
+const tmpQ = new THREE.Quaternion();
+
+/** A sock puppet's jaw from any shape: open hands are open mouths. */
+function jaw(x: Float32Array, out: Float32Array): Float32Array {
+  const shut = Math.min(1, Math.max(0, (x[0] + x[3] + x[6]) / 3 / 1.2));
+  for (let k = 0; k < 3; k++) {
+    out[k * 3] = 0.05 + 0.2 * shut - 0.12 * (1 - shut);
+    out[k * 3 + 1] = 0.12 + 0.3 * shut;
+    out[k * 3 + 2] = k === 0 ? -0.2 : k === 2 ? 0.22 : 0;
+  }
+  // The thumb is the lower jaw, under the palm.
+  const drop = 0.95 * (1 - shut) + 0.12;
+  out[9] = 0.02;
+  out[10] = -Math.sin(drop + 0.25);
+  out[11] = Math.cos(drop + 0.25);
+  out[12] = 0;
+  out[13] = -Math.sin(drop);
+  out[14] = Math.cos(drop);
+  return out;
+}
+
+/** A place in the root's frame (planet-local metres) in the car's. */
+function toCar(p: { x: number; y: number; z: number }, pose: CarPose, out: THREE.Vector3): THREE.Vector3 {
+  return out.set(p.x - pose.carPos.x, p.y - pose.carPos.y, p.z - pose.carPos.z).applyQuaternion(qInv);
+}
+
+function newArm(hand: Hand, side: number): Arm {
+  const rest = new VecSpring(hz(4.5), 0.5);
   rest.x.set(NaN, 0, 0);
   return {
     hand,
     side,
     phase: 'rest',
     wrist: new THREE.Vector3(),
-    point: new THREE.Vector3(0, 0, 1),
-    back: new THREE.Vector3(0, 1, 0),
+    q: new THREE.Quaternion(),
     rest,
+    point: new VecSpring(hz(6), 0.6),
+    palm: new VecSpring(hz(6), 0.6),
     from: new THREE.Vector3(),
+    fromQ: new THREE.Quaternion(),
     t: 0,
     dur: 0.2,
-    pokeDir: new THREE.Vector3(),
     normal: new THREE.Vector3(0, 1, 0),
     wantNormal: false,
+    grab: 0,
     amp: 0,
     wob: 0,
     lastTension: 0,
-    curlTarget: 0.3,
     taut: 0,
     slack: 0,
     length: 0,
-    curl: new Spring(0.3, hz(9), 0.8),
-    bent: -1,
-    gPos: new Float32Array(gloveVerts * 3),
-    gNrm: new Float32Array(gloveVerts * 3),
+    shape: 'relaxed',
+    weight: 0,
+    joints: new Float32Array(JOINTS).fill(NaN),
+    jointsV: new Float32Array(JOINTS),
+    mix: new Float32Array(JOINTS),
+    out: new Spring(1, hz(3.6), 0.42),
+    hit: new Spring(0, hz(8), 0.3),
+    gone: false,
+    centres: new Float32Array(RINGS * 3),
+    radii: new Float32Array(RINGS).fill(R0),
   };
 }

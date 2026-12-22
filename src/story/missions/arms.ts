@@ -1,0 +1,318 @@
+/**
+ * 1. CAR WITH ARMS? The high street has never seen anything unusual. A child puts a hand up, and then
+ * so does everybody else. Also a cat. Teaches driving, the two buttons and letting go.
+ */
+import { around, beside } from '../camera';
+import type { Mission } from '../mission';
+import type { Stage } from '../stage';
+import { v3 } from '../../sim/vec';
+import type { Stretch } from '../places';
+import type { Places } from '../places';
+
+/** How high the car falls from (m): long enough for the title, short enough to want more. */
+const FALL = 640;
+const HANDS = 14;
+
+export function highStreet(p: Places): Stretch {
+  return p.stretch([0, 0], 150, { minWidth: 6 });
+}
+
+export const arms: Mission = {
+  id: 'arms',
+  number: 1,
+  title: { lead: 'CAR WITH', word: 'ARMS?', line: 'title.arms', colour: 'coral', finePrint: 'Arms not included. Arms extremely included.' },
+  giver: null,
+  where: (p) => p.lane(highStreet(p), 30),
+  place: 'The high street',
+  reward: { fans: 500, bolts: 100 },
+  front: { headline: 'CAR HAS ARMS, SAY ALL', subhead: 'Cat “satisfied with the arrangement”' },
+  scenes: ['arms', 'armsRadio', 'armsCall'],
+  *play(k) {
+    const street = highStreet(k.places);
+    k.traffic(0.35);
+    yield* k.part((k) => fall(k, street));
+    const pip = k.actor('pip', k.places.kerb(street, 62, 'right', 0.5));
+    pip.visible = false;
+    // Each beat is a part: its markers and its people go when it does.
+    yield* k.part((k) => firstLook(k, street, pip));
+    yield* k.part((k) => firstFive(k, street, pip));
+    yield* k.part((k) => streetOfHands(k, street));
+    yield* k.part((k) => theCat(k, street, pip));
+  },
+  *after(k) {
+    yield* k.call(
+      'nana',
+      'armsCall.myCar', 0.3,
+      'armsCall.beige', 0.2,
+      'armsCall.noRush', 0.4,
+      'armsCall.toot',
+    );
+    // Whoever does not toot is on the way regardless.
+    yield* k.teach({ button: 'slap', action: 'tap', text: 'Toot' }, () => k.slapPressed, 0, 7);
+    k.host.horn();
+    k.hero.feel('happy', 1.5);
+    yield* k.wait(0.9);
+    yield* k.say('armsCall.yes', { channel: 'radio' });
+  },
+};
+
+/** Out of the sky, title first. */
+function* fall(k: Stage, street: Stretch) {
+  k.hero.place(k.places.lane(street, 24), FALL);
+  k.music('play');
+  k.clearRoad(k.places.on(street, 60).point, 90, 60);
+  k.hero.feel('surprised', 3);
+  k.ui.fade(0, 0.5, '#ffffff');
+  yield* k.wait(0.6);
+  k.chat('advert.delivery');
+  yield* k.wait(2.2);
+  yield* k.title({ ...arms.title, kicker: undefined, seconds: 4 }, 'title.arms');
+  k.music('play');
+  k.marker(() => k.places.on(street, 34).point, { label: 'Deliveries' });
+  k.piece('deliveryBay', k.places.on(street, 34));
+  k.fork(k.teach({ button: 'hand', action: 'hold', text: 'Hold HAND to grab something' }, () => k.hero.swinging || k.hero.grounded, 0.2));
+  const bay = k.places.stand(k.places.on(street, 34));
+  yield* k.until(() => k.hero.grounded && k.hero.to(bay) < 22);
+}
+
+/** Nobody says it. Then somebody says it. */
+function* firstLook(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
+  yield* k.scene(function* (k) {
+    const mark = k.places.on(street, 34);
+    k.hero.place(mark);
+    k.hero.feel('worried');
+    const watching = k.crowd({ center: mark.point, count: 14, radius: 9, inner: 6.5, focus: k.hero.at, mood: 'watch' });
+    k.music('dialogue');
+    k.camera.cut(around(k.hero.at, k.hero.ahead, { distance: 11, yaw: 168, yawTo: 150, pitch: 7, pitchTo: 5, fov: 40, seconds: 6 }));
+    yield* k.wait(1.4);
+    const near = (yaw: number) => beside(k.hero.at, k.hero.ahead, Math.cos(yaw) * 7, 0.6, Math.sin(yaw) * 7, v3());
+    yield* k.say('arms.isThat', { at: near(0.5) });
+    k.camera.cut(k.portrait({ yaw: -30, yawTo: -22, distance: 5 }));
+    yield* k.say('arms.itsGot', { at: near(1.2) });
+    k.hero.gesture('inspect', 1.8);
+    yield* k.say('arms.dontSay', { at: near(-0.8) });
+    yield* k.wait(0.5);
+    yield* k.say('arms.armsThen', { at: near(1.2) });
+    k.camera.cut(around(k.hero.at, k.hero.ahead, { distance: 7.5, yaw: 0, pitch: 4, fov: 38, distanceTo: 7 }));
+    k.hero.gesture('wave', 1.6);
+    yield* k.wait(0.6);
+    watching.mood = 'shy';
+    k.cue('crowdGasp', mark.point);
+    yield* k.wait(1.5);
+    // One of them is nine years old and has been waiting for this all her life.
+    pip.visible = true;
+    const stand = k.places.kerb(street, 41, 'right', 0.2);
+    pip.place(k.places.kerb(street, 46, 'right', 2).point, stand.ahead);
+    k.camera.cut(k.overCar(pip, 1));
+    yield* k.walk(pip, k.before(pip, 2.6), 2.4);
+    pip.face(k.hero.at);
+    k.camera.cut(k.closeUp(pip, 1));
+    pip.play('highFive');
+    yield* k.say('arms.highFive');
+    k.camera.cut(k.portrait({ distance: 4.6 }));
+    k.hero.gesture('inspect', 1.3);
+    yield* k.wait(1.5);
+    k.camera.cut(k.closeUp(pip, -1));
+    yield* k.say('arms.holdIt');
+    watching.disperse();
+    // Back to the end of the street for a run at it.
+    k.hero.feel('neutral');
+    pip.place(k.places.kerb(street, 62, 'right', 0.5).point, k.places.kerb(street, 62, 'right').ahead);
+    k.hero.place(k.places.on(street, 16));
+  });
+}
+
+function* firstFive(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
+  k.objective('High five Pip');
+  k.marker(() => pip.head(v3()), { kind: 'person' });
+  const patience = k.fork(
+    (function* () {
+      yield* k.wait(11);
+      yield* k.say('arms.upHere');
+    })(),
+  );
+  const hint = k.fork(k.teach({ button: 'slap', action: 'tap', text: 'SLAP as you pass' }, () => false, 0.6));
+  yield* k.five(pip, { reach: 7 });
+  patience.cancel();
+  hint.cancel();
+  k.prompt(null);
+  k.noObjective();
+  // The first one is worth a good look, from more than one side.
+  k.slow(0.12, 0.05);
+  k.photograph();
+  k.cue('giantFive', pip.palm(v3()), 0.7);
+  k.burst('stars', pip.palm(v3()), 1.6);
+  k.ui.flash('#fff6d8', 0.35);
+  yield* k.wait(0.75);
+  k.slow(1, 0.35);
+  yield* k.scene(function* (k) {
+    yield* theMoonNotices(k);
+    k.hero.place(k.places.on(street, 56));
+    pip.place(k.places.kerb(street, 61, 'right', -0.6).point, k.places.kerb(street, 61, 'right').ahead);
+    k.music('dialogue');
+    pip.play('jump');
+    k.hero.feel('joy');
+    yield* k.converse(pip, 'arms.best', 0.35, 'arms.castle');
+    yield* k.answer('thumbsUp', 1.1);
+    k.camera.cut(k.closeUp(pip, 1, { distance: 3, distanceTo: 5.5, pitch: -6, fov: 42 }));
+    pip.play('cheer');
+    yield* k.say('arms.everybody');
+    k.hero.feel('neutral');
+  });
+}
+
+/** Far above, something four and a half billion years old feels a small, warm tap. */
+export function* theMoonNotices(k: Stage) {
+  k.camera.cut((t, out) => {
+    // Up past the roofs, to where the Moon hangs.
+    const up = k.hero.up;
+    const m = k.moonward();
+    out.position.x = k.hero.at.x + up.x * 7;
+    out.position.y = k.hero.at.y + up.y * 7;
+    out.position.z = k.hero.at.z + up.z * 7;
+    out.target.x = out.position.x + m.x * 100;
+    out.target.y = out.position.y + m.y * 100;
+    out.target.z = out.position.z + m.z * 100;
+    out.up.x = up.x;
+    out.up.y = up.y;
+    out.up.z = up.z;
+    out.fov = 22 - 2.5 * Math.min(1, t / 1.6);
+  });
+  yield* k.wait(0.45);
+  k.cue('moonStir');
+  const { moonEyes } = k.host.look;
+  k.host.look.moonEyes = 0.45;
+  yield* k.wait(0.5);
+  k.host.look.moonEyes = moonEyes;
+  yield* k.wait(0.65);
+}
+
+/** Both sides of the street, all at once. This is the game. */
+function* streetOfHands(k: Stage, street: Stretch) {
+  const half = street.length / 2;
+  for (const side of ['left', 'right'] as const) {
+    const c = k.places.kerb(street, half, side, 0.4);
+    const end = k.places.kerb(street, half + 10, side, 0.4);
+    k.crowd({
+      center: c.point,
+      count: 26,
+      radius: half - 6,
+      along: { x: end.point.x - c.point.x, y: end.point.y - c.point.y, z: end.point.z - c.point.z },
+      focus: k.places.on(street, half).point,
+      mood: 'handsUp',
+    });
+  }
+  k.music('errand');
+  const o = k.objective('Give the high street a high five', HANDS);
+  let met = 0;
+  k.on('highFive', () => {
+    met++;
+    o.add();
+  });
+  k.fork(k.teach({ button: 'slap', action: 'tap', text: 'SLAP as you pass a hand' }, () => met >= 2, 0.8));
+  k.chat('arms.meNext', 1.2, 'arms.notTouching');
+  yield* k.until(() => met >= 4, 40);
+  k.chat('armsRadio.handbook');
+  k.fork(k.teach({ button: 'slap', action: 'hold', text: 'Hold SLAP: arms out!' }, () => met >= 9 || k.slapDown, 0.3));
+  yield* k.until(() => o.full);
+  k.cue('crowdCheer', k.hero.at);
+  k.burst('confetti', k.hero.at, 2);
+  k.shout('HANDS SHAKEN: ALL', 'great');
+  k.hero.feel('joy', 3);
+  k.photograph();
+  yield* k.talk(0.5, 'arms.touched', 0.2, 'armsRadio.quiteGood');
+}
+
+/** He went up for a meeting. */
+function* theCat(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
+  const mid = k.places.on(street, street.length / 2);
+  const roof = k.places.roof([mid.x, mid.z], { min: 16, max: 48, atLeast: 20, within: 190 }) ?? k.places.roofs[0];
+  const ledge = k.places.edge(roof, mid.x, mid.z, 1.4);
+  const cat = k.actor('cat', ledge);
+  cat.play('sit');
+  const home = k.places.kerb(street, 74, 'right', 0.3);
+  yield* k.scene(function* (k) {
+    pip.place(home.point, home.ahead);
+    k.hero.place(k.places.on(street, 68));
+    k.music('dialogue');
+    k.camera.cut(k.closeUp(pip, 1));
+    pip.play('point');
+    yield* k.say('arms.cat');
+    k.camera.cut(around(ledge.point, ledge.ahead, { distance: 13, distanceTo: 4.4, yaw: 24, yawTo: 10, pitch: -8, pitchTo: 2, lift: 0.4, seconds: 3.4, fov: 40 }));
+    yield* k.wait(1.2);
+    k.cue('meow', ledge.point);
+    yield* k.say('arms.meeting');
+    yield* k.wait(0.6);
+    k.camera.cut(k.overCar(pip, -1));
+    yield* k.say('arms.reach');
+    yield* k.answer('flex', 1.3);
+  });
+  pip.play('idle');
+  k.music('play');
+  yield* k.part(function* (k) {
+    k.objective('Fetch Mister Business from the roof');
+    k.marker(() => cat.head(v3()), { label: 'Mister Business' });
+    k.fork(k.teach({ button: 'hand', action: 'hold', text: 'Hold HAND to throw an arm and swing' }, () => k.hero.swinging, 0.5));
+    let shown = false;
+    k.fork(
+      (function* () {
+        yield* k.until(() => k.hero.swinging);
+        yield* k.wait(1.1);
+        if (shown) return;
+        shown = true;
+        yield* k.teach({ button: 'hand', action: 'release', text: 'Let go to fly' }, () => !k.hero.swinging, 0, 4);
+      })(),
+    );
+    const at = v3();
+    yield* k.until(() => k.hero.to(cat.position(at)) < 5.5 && k.hero.grounded);
+  });
+  yield* k.scene(function* (k) {
+    k.hero.place(k.before(cat, 4.2));
+    k.music('dialogue');
+    k.camera.cut(k.overCar(cat, 1, { fov: 44 }));
+    yield* k.wait(0.9);
+    k.camera.cut(k.closeUp(cat, 1, { distance: 2.4, distanceTo: 2 }));
+    yield* k.wait(1.1);
+    k.cue('meow', ledge.point);
+    k.camera.cut(k.portrait({ distance: 5 }));
+    k.hero.gesture('offer', 1.4);
+    yield* k.wait(1);
+    // He considers the hand. He takes the roof.
+    cat.visible = false;
+    k.play.carry.take('cat', { roof: true });
+    k.cue('purr', k.hero.at);
+    k.hero.feel('love', 3);
+    yield* k.wait(1.8);
+    k.photograph();
+  });
+  yield* k.part(function* (k) {
+    k.music('errand');
+    k.objective('Bring Mister Business back to Pip');
+    k.marker(() => pip.head(v3()), { kind: 'person', label: 'Pip' });
+    pip.play('wave');
+    const at = v3();
+    yield* k.until(() => k.hero.to(pip.position(at)) < 9 && k.hero.grounded && k.hero.speed < 14);
+  });
+  yield* k.scene(
+    function* (k) {
+      k.hero.place(k.before(pip, 4.4));
+      k.music('dialogue');
+      k.hero.feel('happy');
+      k.camera.cut(k.closeUp(pip, -1));
+      pip.play('clap');
+      yield* k.say('arms.likes');
+      k.camera.cut(around(k.hero.at, k.hero.ahead, { distance: 5.4, yaw: 14, yawTo: -8, pitch: 6, lift: 0.7, fov: 36 }));
+      k.cue('purr', k.hero.at);
+      yield* k.wait(1.6);
+      k.play.carry.free();
+      cat.visible = true;
+      cat.place(k.places.kerb(street, 75.6, 'right', 0.4).point, home.ahead);
+      cat.play('sit');
+      k.camera.cut(k.overCar(pip, 1, { back: 5, up: 2.6 }));
+      pip.play('highFive');
+      k.hero.gesture('thumbsUp', 1.4);
+      yield* k.wait(1.6);
+    },
+    { release: 0 },
+  );
+}

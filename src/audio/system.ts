@@ -26,6 +26,7 @@ import { SfxPlayer } from './sfxplayer';
 import { SoundBank, type BankStats } from './synth/bank';
 import type { OfflineContextClass } from './synth/render';
 import { TONIC, chimeHarmony, isChordTone, nextChimeMidi, pickVoicing, voicingCandidates, type Chord } from './theory';
+import { SpeechPlayer } from './voice';
 
 export type AudioContextClass = new (options?: AudioContextOptions) => AudioContext;
 
@@ -82,6 +83,8 @@ export interface GameAudio extends AudioSystem {
   readonly context: AudioContext | null;
   readonly graph: MixGraph | null;
   readonly music: MusicPlayer | null;
+  /** The cast. Speaks (silently) even without a context: the story runs on its clock. */
+  readonly voice: SpeechPlayer;
   /** A snapshot for debugging displays (allocates; not for every frame). */
   info(): AudioInfo;
   /** Close the context and stop listening for gestures. */
@@ -121,6 +124,7 @@ class AudioSystemImpl implements GameAudio {
   readonly ready: Promise<void>;
   graph: MixGraph | null = null;
   music: MusicPlayer | null = null;
+  readonly voice: SpeechPlayer;
   private ctx: BaseAudioContext | null = null;
   private readonly offline: boolean;
   private readonly timeSource: (() => number) | null;
@@ -190,6 +194,7 @@ class AudioSystemImpl implements GameAudio {
         this.car?.attach();
       };
     this.ready = this.bank.ready;
+    this.voice = new SpeechPlayer({ offlineClass: o.offlineClass });
     this.offline = !!o.offlineContext;
     this.timeSource = o.timeSource ?? null;
     if (o.offlineContext) {
@@ -253,6 +258,7 @@ class AudioSystemImpl implements GameAudio {
     try {
       this.musicVolume = s.musicVolume;
       this.sfxVolume = s.sfxVolume;
+      this.voice.setVolume(s.voiceVolume);
       const g = this.graph;
       if (!g) return;
       const now = this.now();
@@ -307,6 +313,7 @@ class AudioSystemImpl implements GameAudio {
       const step = dt > 0 ? (dt < 0.25 ? dt : 0.25) : 0;
       this.clock += step;
       this.lastUpdateWall = wallClock();
+      this.voice.update();
       if (!this.graph || !this.isRunning()) return;
       const now = this.now();
       this.tickMusic(now);
@@ -327,6 +334,7 @@ class AudioSystemImpl implements GameAudio {
   suspend(): void {
     try {
       this.wantRunning = false;
+      this.voice.sleep(true);
       const ctx = this.context;
       if (ctx && ctx.state === 'running') ctx.suspend().catch(noop);
     } catch (e) {
@@ -337,6 +345,7 @@ class AudioSystemImpl implements GameAudio {
   resume(): void {
     try {
       this.wantRunning = true;
+      this.voice.sleep(false);
       const ctx = this.context;
       if (!ctx || ctx.state === 'running') return;
       // Outside a gesture iOS may refuse; then the next gesture unlocks.
@@ -437,6 +446,7 @@ class AudioSystemImpl implements GameAudio {
     // The car is on the effects bus (dry, close): the effects volume and pause apply to it.
     this.car = new CarLayers(ctx, g.world, this.bank, this.seed);
     this.fall = new SmoothParam(g.musicFall.frequency, 0.03, 0.03, 0.03, 5);
+    this.voice.attach(ctx, g, () => this.now(), () => this.isRunning());
     this.applyScene(this.scene, true);
     // Keeps the music scheduled when the game loop stops calling update() (a stall, a menu that
     // does not tick). update() itself does the scheduling whenever it runs.
