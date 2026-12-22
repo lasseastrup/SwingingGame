@@ -23,7 +23,9 @@ import {
   corners,
   detailsAt,
   floorBase,
+  floorH,
   fpAt,
+  groundKind,
   host,
   isPitched,
   partyMemo,
@@ -37,6 +39,7 @@ import {
   type StoreyBuilding,
   type XZ,
 } from '../../vendor/storey/storey.js';
+import { DEFAULT_LOOK, lookTexels, type FacadeLook } from './facade';
 import { LANDMARK_COLOURS, landmarkGeometry, type LocalAnchor } from './landmarks';
 import { planLot, type LotPlan } from './lot';
 import { KIND_WALL, MassingBuilder, normalise, type V3 } from './mesh';
@@ -45,10 +48,6 @@ import { installWindowHooks } from './windows';
 
 /** Chart size of a massing cell (DESIGN §15.7). */
 export const CELL_SIZE = 128;
-/** `aTag` = building index + LOD tag × 65536: 2 for massing (hidden while the building shows a finer LOD), 3 always shown. */
-export const TAG_STRIDE = 65536;
-export const TAG_MASSING = 2;
-export const TAG_ALWAYS = 3;
 
 const ANCHOR_KINDS: readonly AnchorKind[] = ['roofCorner', 'ledge', 'spire', 'tree', 'crane', 'other'];
 const SURFACE_ROOF = SURFACE_KINDS.indexOf('roof');
@@ -71,6 +70,8 @@ export interface BuildingRecord {
   skirt: number;
   /** Column-major 4×4: the building's own metres (x east, y up, z south) to planet-local metres. */
   matrix: number[];
+  /** Unit vector along its street front (planet-local): what the patterns on its roofs line up with. */
+  front: V3;
   /** The building's bounding box in its own metres. */
   bounds: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number };
   /** Bounding sphere, planet-local: centre and radius. */
@@ -97,6 +98,7 @@ export interface CellData {
   fac: Float32Array;
   fac2: Float32Array;
   slot: Float32Array;
+  /** Each vertex's building: its index in the city's records. */
   tag: Float32Array;
   /** Each vertex's window seed (windows.ts): its facade run's, 0 where there are no windows. */
   win: Uint16Array;
@@ -135,7 +137,6 @@ interface LocalMassing {
   /** Window seeds per vertex, or none (no windows). */
   win: ArrayLike<number> | null;
   idx: ArrayLike<number>;
-  lodTag: number;
 }
 
 /** What `buildingGeometry` makes for one building. */
@@ -181,7 +182,8 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
 
   if (b) {
     const L = buildLOD2(b, index, rec);
-    parts.push({ pos: L.posD, nrm: L.nrm, fac: L.fac, fac2: L.fac2, slot: L.slot, win: L.win, idx: L.idx, lodTag: TAG_MASSING });
+    parts.push({ pos: L.posD, nrm: L.nrm, fac: L.fac, fac2: L.fac2, slot: L.slot, win: L.win, idx: L.idx });
+    writeLooks(b, rec.slots ?? [], plan.look);
     const surface: number[] = new Array(L.count);
     for (let v = 0; v < L.count; v++) surface[v] = L.nrm[v * 3 + 1] > 0.7 * 127 ? SURFACE_ROOF : SURFACE_WALL;
     collide.push({ pos: L.posD, idx: L.idx, surface });
@@ -189,9 +191,10 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
     partyMemo.delete(b.id);
 
     // Foundation skirt: the base storey's outer wall line carried down below the curved ground, in the plinth's
-    // colour, always shown (every LOD stands on it).
+    // colour.
     const C = colorsOf(styleAt(b, 0));
     const skirtSlot = slotWrite(rec, { wall: C.plinth, trim: C.trim, glassDark: C.glassDark, roof: C.roof });
+    writeLook(skirtSlot, { ...DEFAULT_LOOK, material: 'stone' }, 0, 0, false);
     const sk = new MassingBuilder().use(skirtSlot, KIND_WALL);
     const outer = offsetPolygon(b.footprint, T_EXT) ?? b.footprint;
     const sg = area2(outer) > 0 ? 1 : -1;
@@ -202,7 +205,7 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
       const n: V3 = [(sg * (c.z - a.z)) / L2, 0, (-sg * (c.x - a.x)) / L2];
       sk.poly([[a.x, -skirt, a.z], [c.x, -skirt, c.z], [c.x, 0, c.z], [a.x, 0, a.z]], n);
     }
-    parts.push(toPart(sk, TAG_ALWAYS));
+    parts.push(toPart(sk));
     collide.push({ pos: sk.pos, idx: sk.idx, surface: new Array(sk.count).fill(SURFACE_WALL) });
     roof = roofY(b);
     buildingAnchors(b, anchors);
@@ -213,8 +216,9 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
     const g = landmarkGeometry(plan.landmark, -skirt);
     const cl = LANDMARK_COLOURS[plan.landmark.kind];
     const slot = slotWrite(rec, { wall: col(cl.wall), trim: col(cl.trim), glassDark: [0, 0, 0], roof: col(cl.roof) });
+    writeLook(slot, { ...DEFAULT_LOOK, material: LANDMARK_MATERIALS[plan.landmark.kind], roofing: 'seam' }, 0, 0, false);
     g.draw.slot.fill(slot);
-    parts.push(toPart(g.draw, TAG_ALWAYS));
+    parts.push(toPart(g.draw));
     const surf = plan.landmark.kind === 'spire' ? SURFACE_WALL : SURFACE_PROP;
     collide.push({ pos: g.collide.pos, idx: g.collide.idx, surface: new Array(g.collide.count).fill(surf) });
     anchors.push(...g.anchors);
@@ -238,6 +242,8 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
   const c: V3 = [(bounds.x0 + bounds.x1) / 2, (bounds.y0 + bounds.y1) / 2, (bounds.z0 + bounds.z1) / 2];
   const r = Math.hypot(bounds.x1 - bounds.x0, bounds.y1 - bounds.y0, bounds.z1 - bounds.z0) / 2;
   const sc = apply(matrix, c);
+  const o = plan.frame.outline;
+  const along = plan.building ? plan.building.footprint : o;
   const record: BuildingRecord = {
     index,
     lotId: plan.lot.id,
@@ -248,6 +254,7 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
     sink,
     skirt,
     matrix,
+    front: normalise(rotate3(matrix, [along[1].x - along[0].x, 0, along[1].z - along[0].z])),
     bounds,
     sphere: [sc[0], sc[1], sc[2], r],
     cell: -1,
@@ -258,8 +265,40 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
   return { record, parts, collide, anchors };
 }
 
-function toPart(m: MassingBuilder, lodTag: number): LocalMassing {
-  return { pos: m.pos, nrm: m.nrm.map((v) => Math.round(v * 127)), fac: null, fac2: m.fac2, slot: m.slot, win: null, idx: m.idx, lodTag };
+function toPart(m: MassingBuilder): LocalMassing {
+  return { pos: m.pos, nrm: m.nrm.map((v) => Math.round(v * 127)), fac: null, fac2: m.fac2, slot: m.slot, win: null, idx: m.idx };
+}
+
+const LANDMARK_MATERIALS = { crane: 'plaster', waterTower: 'corrugated', spire: 'panel' } as const;
+
+/** A parameter row's last two texels (the ones Storey leaves free): what the facade shader needs beyond Storey's own. */
+function writeLook(slot: number, look: FacadeLook, base: number, ground: 0 | 1 | 2, wideRooms: boolean): void {
+  const t = host.params!;
+  t.arr.set(lookTexels(look, base, ground, wideRooms), slot * 32 + 24);
+}
+
+/**
+ * The look of every row `buildLOD2` wrote for a building, in the order it writes them: for each setback tier the
+ * tier's own row (its roof, parapet and soffits), then one per run of storeys of one height, the ground storey alone.
+ */
+function writeLooks(b: StoreyBuilding, slots: readonly number[], look: FacadeLook): void {
+  let i = 0;
+  const N = b.floors.length;
+  for (const t of tiers(b)) {
+    const st = styleAt(b, t.k0);
+    const roofed = t.k1 === N || !!terraceRoofParts(b, t.k1);
+    writeLook(slots[i++], roofed ? look : { ...look, roofing: 'pavers' }, floorBase(b, t.k0), 0, false);
+    const wide = st.windows === 'ribbon' || st.windows === 'curtain';
+    for (let k = t.k0; k < t.k1; ) {
+      const h = floorH(b, k);
+      let k1 = k + 1;
+      if (k > 0) while (k1 < t.k1 && Math.abs(floorH(b, k1) - h) < 1e-6) k1++;
+      const ground = k > 0 ? 0 : groundKind(st) === 'storefront' ? 1 : look.rooms === 'office' ? 2 : 0;
+      writeLook(slots[i++], look, floorBase(b, k), ground, wide && k > 0);
+      k = k1;
+    }
+  }
+  if (i !== slots.length) throw new Error(`buildings: ${slots.length} parameter rows, ${i} looks`);
 }
 
 /**
@@ -531,7 +570,7 @@ function mergeCell(key: string, o: V3, members: BuildingGeometry[], cellIndex: n
     const M = g.record.matrix;
     for (const p of g.parts) {
       const base = v;
-      const t = g.record.index + p.lodTag * TAG_STRIDE;
+      const t = g.record.index;
       for (let j = 0, n = p.pos.length / 3; j < n; j++, v++) {
         const x = p.pos[j * 3], y = p.pos[j * 3 + 1], z = p.pos[j * 3 + 2];
         const px = M[0] * x + M[4] * y + M[8] * z + M[12] - o[0];

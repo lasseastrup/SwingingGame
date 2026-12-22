@@ -223,7 +223,6 @@ export class GameWorld implements WorldRuntime {
   private disposed = false;
   /** The city centre's longitude: the time-of-day setting is about it (DESIGN §9.7), and the menu's orbit sways round it. */
   private readonly cityLongitude = CITY_LONGITUDE;
-  private readonly drawSize = new THREE.Vector2();
   private readonly ground = newGroundSample();
   private readonly chart = { x: 0, y: 0, z: 0 };
   private readonly focus = new THREE.Vector3();
@@ -310,7 +309,7 @@ export class GameWorld implements WorldRuntime {
     this.finish('layout');
     const buildings = generateCityBuildings(layout, {
       worker: workers ?? typeof Worker !== 'undefined',
-      lod: { detailPx: this.quality.tier === 'high' || this.quality.tier === 'ultra' ? 24 : Infinity, renderer: this.renderer },
+      tier: this.quality.tier,
     });
     // Whichever finishes first is put in place first.
     const roadsDone = this.city.roads.then((r) => this.placeRoads(r.roads, r.ms));
@@ -495,7 +494,7 @@ export class GameWorld implements WorldRuntime {
     const city = this.buildings;
     const R = GROUND_RADIUS - 2;
     if (city) {
-      city.lod.update(camera, this.renderer.getDrawingBufferSize(this.drawSize).y, eye);
+      city.lod.update(camera, eye);
       // Once the merged sectors draw the cascade, the cells are only in the planet-wide map.
       this.frameStats.cascadeCells = focus && !this.farCells ? this.restoreCascadeCasters(city) : 0;
       this.updateFarCity(eye, R);
@@ -673,7 +672,7 @@ export class GameWorld implements WorldRuntime {
     if (q.shadowMapSize !== this.quality.shadowMapSize) this.staticShadowsPending = true;
     this.quality = q;
     this.planet.setQuality(q);
-    if (this.buildings) this.buildings.lod.opts.detailPx = q.tier === 'high' || q.tier === 'ultra' ? 24 : Infinity;
+    this.buildings?.setQuality(q.tier);
   }
 
   /** Compile every program the world draws with, a frame at a time, ahead of its first draw. */
@@ -719,7 +718,7 @@ export class GameWorld implements WorldRuntime {
       load: roundAll(this.timings),
       tier: this.quality.tier,
       buildings: this.buildings ? { count: this.buildings.records.length, colliderTris: this.buildings.stats.colliderTris, anchors: this.buildings.anchors.length } : null,
-      lod: lod ? { ...lod.stats, shown: [...lod.stats.shown], resident: [...lod.stats.resident], residentMB: +(lod.residentBytes() / 1048576).toFixed(2) } : null,
+      lod: lod ? { ...lod.stats } : null,
       roads: this.roads ? { chunks: this.cullables.length, culled: this.frameStats.culledChunks } : null,
       cascadeCells: this.frameStats.cascadeCells,
       farSectors: this.frameStats.farSectors,

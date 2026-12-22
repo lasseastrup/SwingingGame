@@ -202,13 +202,14 @@ function install() {
     before?.();
     app.step(1 / 60, performance.now());
   };
-  /** Step until the buildings' shells have streamed in (or `max` frames). */
+  /** Step until the city is dressed (or `max` frames). */
   const settle = async (max, before) => {
-    const lod = app.world.buildings?.lod;
+    let dressed = false;
+    app.world.buildings?.dressed.then(() => (dressed = true));
     for (let i = 0; i < max; i++) {
       step(before);
       await sleep(i < 10 ? 30 : 15);
-      if (i >= 8 && lod?.settled()) return i + 1;
+      if (i >= 8 && dressed) return i + 1;
     }
     return max;
   };
@@ -402,7 +403,7 @@ function install() {
           cats,
           cascadeCats,
           longTasks: longTasks.map((x) => x.ms).sort((a, b) => b - a).slice(0, 3),
-          lod: lod ? { shown: [...lod.shown], cellsDrawn: lod.cellsDrawn, resident: [...lod.resident] } : null,
+          lod: lod ? { ...lod } : null,
           gpuMB: app.world.stats().gpuMB,
         });
       } finally {

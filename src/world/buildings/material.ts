@@ -1,187 +1,160 @@
 /**
- * The buildings' materials (DESIGN §15.7). Both come from the shared lit-material factory, so they take the
- * planet's lighting when workstream A fills it in:
+ * The buildings' material (DESIGN §15.7, VISION §7): one program for every wall, window, shopfront and roof of the
+ * city, on the massing geometry alone, at every distance. It is the shared lit-material factory's (so it takes the
+ * planet's lighting), with the facade shader (facade.ts) in front of the lighting and its glass behind it:
  *
- * - **Massing** (cells): Storey's facade shader (`facadeColor`, vendor/storey/shader.js) sets the diffuse colour
- *   from the per-run parameter rows (wall, trim, glass and roof colours, window spec, storey height, bands,
- *   parapet), so windows are drawn, not modelled. A per-building state texture says which LOD each building
- *   shows; the vertex stage moves a building's massing out of the clip volume while it shows a finer LOD, so a
- *   cell never rebuilds for LOD changes and nothing is discarded (no `discard`: Apple GPUs keep hidden-surface
- *   removal).
- * - **Shells and full detail**: plain vertex colours.
- *
- * Both light their windows at dusk and night (windows.ts): the massing from the window the facade shader found
- * under the fragment and its run's seed (`aWin`), shells and full detail from each pane's tag (`aWin`), as
- * emission, so it shows whatever the sun does and blooms on the tiers that bloom.
+ * - the vertex stage hands on where the fragment is on its facade (`aFac`, `aFac2`), its run's parameter row
+ *   (`aSlot`) and window seed (`aWin`), and its building's up and front, from a small per-building texture;
+ * - before the lighting, `facadeShade` ray-casts the window, the room and the wall, and sets the colour and the
+ *   normal the lighting gets, and what shines by itself (rooms, lamps at night: windows.ts);
+ * - the lighting's two sun functions pass through the facade's own (`fcKeepShadow`, `fcKeepFilter`), which keep
+ *   what they say; so the reveals of the windows cast shadows, and
+ * - after it, `facadeGlass` adds what the panes reflect and the sun's glint, in the light the lighting found.
  *
  * The patches chain onto whatever `onBeforeCompile` the factory's material already has, and find their way into
- * the shader through three.js's standard chunks; if a chunk is missing they warn once and leave the material
- * as it is. They run before the planet lighting's own patch, and read its sun and position only when the
- * planet lighting is installed (`planetLighting()`), which is also what the program cache key follows.
+ * the shader through three.js's standard chunks; if a chunk is missing they warn once and leave the material as it
+ * is. They run before the planet lighting's own patch, and read its sun and position only when the planet lighting
+ * is installed (`planetLighting()`), which is also what the program cache key follows.
  */
 import * as THREE from 'three';
 import { createLitMaterial, planetLighting } from '../../render/litMaterial';
-import { MASS_FRAG_DECL } from '../../vendor/storey/shader.js';
-import { TAG_STRIDE } from './massing';
+import type { QualityTier } from '../../render/quality';
+import { FACADE_GLSL } from './facade';
 import { WINDOW_GLSL, windowUniforms } from './windows';
 
-/** The per-building LOD a massing cell reads, and the facade parameter rows. */
+/** Shared by the building materials: how much of the facade shader runs (0 no rooms, 1 rooms, 2 with things in them). */
+export const facadeUniforms: { uFacadeDetail: THREE.IUniform<number> } = { uFacadeDetail: { value: 2 } };
+
+/** The facade shader's share of a quality tier: a uniform, so switching tiers compiles nothing. */
+export function setFacadeQuality(tier: QualityTier): void {
+  facadeUniforms.uFacadeDetail.value = tier === 'low' ? 0 : tier === 'medium' ? 1 : 2;
+}
+
+/** What the facade shader reads: the parameter rows, each building's frame, and the pictures behind the windows. */
 export class BuildingTextures {
   readonly params: THREE.DataTexture;
-  readonly state: THREE.DataTexture;
-  private readonly stateData: Float32Array;
+  /** Two texels a building: its up, its street front's direction (planet-local). */
+  readonly frames: THREE.DataTexture;
+  /** The rooms atlas (rooms.ts): one plain texel until it is drawn. */
+  readonly rooms: THREE.DataTexture;
 
-  constructor(params: Float32Array, width: number, rows: number, buildings: number) {
+  constructor(params: Float32Array, width: number, rows: number, buildings: readonly { matrix: readonly number[]; front: readonly number[] }[]) {
     this.params = new THREE.DataTexture(params, width, rows, THREE.RGBAFormat, THREE.FloatType);
     this.params.needsUpdate = true;
-    const h = Math.max(1, Math.ceil(buildings / 256));
-    this.stateData = new Float32Array(256 * h).fill(2);
-    this.state = new THREE.DataTexture(this.stateData, 256, h, THREE.RedFormat, THREE.FloatType);
-    this.state.needsUpdate = true;
+    const h = Math.max(1, Math.ceil(buildings.length / 128));
+    const frames = new Float32Array(256 * h * 4);
+    buildings.forEach(({ matrix: m, front: f }, i) => frames.set([m[4], m[5], m[6], 0, f[0], f[1], f[2], 0], i * 8));
+    this.frames = new THREE.DataTexture(frames, 256, h, THREE.RGBAFormat, THREE.FloatType);
+    this.frames.needsUpdate = true;
+    this.rooms = new THREE.DataTexture(new Uint8Array([150, 135, 115, 0]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+    this.rooms.colorSpace = THREE.SRGBColorSpace;
+    this.rooms.magFilter = THREE.LinearFilter;
+    this.rooms.minFilter = THREE.LinearMipmapLinearFilter;
+    this.rooms.generateMipmaps = true;
+    this.rooms.needsUpdate = true;
   }
 
-  /** The LOD building `i` shows (0 full detail, 1 shell, 2 massing): its massing draws only at 2. */
-  setShown(i: number, lod: number): void {
-    if (this.stateData[i] === lod) return;
-    this.stateData[i] = lod;
-    this.state.needsUpdate = true;
-  }
-
-  shown(i: number): number {
-    return this.stateData[i];
+  /** Put the drawn atlas in place of the plain texel. */
+  setRooms(data: Uint8ClampedArray<ArrayBuffer> | Uint8Array<ArrayBuffer>, width: number, height: number): void {
+    // A texture's storage is allocated for good at its first upload: a new size needs a new one.
+    this.rooms.dispose();
+    this.rooms.image = { data: new Uint8Array(data.buffer), width, height };
+    this.rooms.needsUpdate = true;
   }
 
   dispose(): void {
     this.params.dispose();
-    this.state.dispose();
+    this.frames.dispose();
+    this.rooms.dispose();
   }
 }
 
 let warned = false;
 
-/** The massing material: the factory's lit material with Storey's facade colours and the per-building LOD clip. */
+/** The buildings' material: the factory's lit material with the facade shader. */
 export function createMassingMaterial(tex: BuildingTextures, name = 'building-massing'): THREE.Material {
   const m = createLitMaterial({ name });
   const prev = m.onBeforeCompile;
   const prevKey = m.customProgramCacheKey;
   m.onBeforeCompile = (shader, renderer) => {
     prev.call(m, shader, renderer);
-    shader.uniforms.uParams = { value: tex.params };
-    shader.uniforms.uBState = { value: tex.state };
     const vs = shader.vertexShader;
     const fs = shader.fragmentShader;
     const hooks = [
       [vs, '#include <common>'],
       [vs, '#include <begin_vertex>'],
-      [vs, '#include <project_vertex>'],
       [fs, '#include <common>'],
-      [fs, '#include <color_fragment>'],
       [fs, '#include <emissivemap_fragment>'],
+      [fs, '#include <opaque_fragment>'],
     ] as const;
     if (hooks.some(([src, h]) => !src.includes(h))) {
-      if (!warned) console.warn('buildings: the lit material lacks a chunk the facade shader needs; massings draw plain');
+      if (!warned) console.warn('buildings: the lit material lacks a chunk the facade shader needs; buildings draw plain');
       warned = true;
       return;
     }
+    shader.uniforms.uParams = { value: tex.params };
+    shader.uniforms.uFrames = { value: tex.frames };
+    shader.uniforms.uRooms = { value: tex.rooms };
     shader.uniforms.uWindowNight = windowUniforms.uWindowNight;
+    shader.uniforms.uFacadeDetail = facadeUniforms.uFacadeDetail;
     shader.vertexShader = vs
       .replace(
         '#include <common>',
         `#include <common>
 attribute vec4 aFac; attribute vec2 aFac2; attribute float aSlot; attribute float aTag; attribute float aWin;
-uniform highp sampler2D uBState;
-varying vec4 vFac; varying vec2 vFac2; varying float vSlot; flat varying float vWinSeed;`,
+uniform highp sampler2D uFrames;
+varying vec4 vFac; varying vec2 vFac2; varying float vSlot; varying vec3 vFacP;
+flat varying float vWinSeed; flat varying vec3 vFacUp; flat varying vec3 vFacFront;`,
       )
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vFac = aFac; vFac2 = aFac2; vSlot = aSlot; vWinSeed = aWin;')
       .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
   {
-    // A building showing a finer LOD hides its massing here: its triangles are moved out of the clip volume.
-    float lodTag = floor((aTag + 0.5) / ${TAG_STRIDE.toFixed(1)});
-    if (lodTag < 2.5) {
-      int ib = int(aTag - lodTag * ${TAG_STRIDE.toFixed(1)} + 0.5);
-      if (texelFetch(uBState, ivec2(ib % 256, ib / 256), 0).r < 1.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    }
+    vFac = aFac; vFac2 = aFac2; vSlot = aSlot; vWinSeed = aWin;
+    // The scene's units to a metre: the game's group is scaled into the planet renderer's units.
+    float unit = length(modelMatrix[0].xyz);
+    vFacP = (modelMatrix * vec4(position, 1.0)).xyz / unit;
+    int fr = int(aTag + 0.5) * 2;
+    vFacUp = mat3(modelMatrix) * texelFetch(uFrames, ivec2(fr % 256, fr / 256), 0).xyz / unit;
+    vFacFront = mat3(modelMatrix) * texelFetch(uFrames, ivec2(fr % 256 + 1, fr / 256), 0).xyz / unit;
   }`,
       );
     shader.fragmentShader = `${planetLighting() ? '#define WINDOW_SUN\n' : ''}${fs}`
-      .replace('#include <common>', `#include <common>\n${MASS_FRAG_DECL}\nflat varying float vWinSeed;\n${WINDOW_GLSL}\n${FACADE_GLOW}`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= facadeColor();')
+      .replace('#include <common>', `#include <common>\nflat varying float vWinSeed;\n${WINDOW_GLSL}\n${FACADE_GLSL}\n${KEEP_SUN}`)
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-  {
-    float wShare = windowShare(windowNight());
-    if (wShare > 0.0) totalEmissiveRadiance += facadeGlow(wShare);
-  }`,
+  vec3 fcView = normalize((vec4(-vViewPosition, 0.0) * viewMatrix).xyz);
+  diffuseColor.rgb = facadeShade(normalize((vec4(normal, 0.0) * viewMatrix).xyz), fcView);
+  normal = normalize((viewMatrix * vec4(fcN, 0.0)).xyz);
+  totalEmissiveRadiance += fcEmit;`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+    vec3 fcUp = normalize(vFacUp);
+#ifdef WINDOW_SUN
+    vec3 fcSun = uSunColor * fcSunFilter * smoothstep(-0.07, 0.12, dot(normalize(vLitWorldPos - uPlanetCenter), uSunDir));
+#else
+    vec3 fcSun = vec3(2.4, 2.26, 2.0);
+#endif
+    // Kept finite: one stray pixel would spread through the bloom's whole chain.
+    outgoingLight = clamp(outgoingLight + fcSunBehind * fcSun * fcSunVis + facadeGlass(fcView, fcUp, fcSun), vec3(0.0), vec3(50.0));
+  }
+#include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => `${prevKey.call(m)}|storey-massing`;
+  m.customProgramCacheKey = () => `${prevKey.call(m)}|facade`;
   return m;
 }
 
 /**
- * The massing's window light: the window the facade shader found under the fragment (`facadeWin`,
- * `facadeCell`), its light value from its run's seed, bay and storey. Lit windows stay themselves down to about
- * a pixel a bay, as a shell's panes do (geometry does not blur), so the switch between the two matches. Below
- * that, a storey glows with its windows' average (as bright as its occupancy) and, where storeys blur too, the
- * facade with the average of all of them, both dimmed: a uniform glow reads as a lit wall, not as windows, and
- * the eye takes a field of points as brighter than its average anyway.
+ * The planet lighting's calls for the sun go through the facade's own functions from here on. (A macro that names
+ * itself is not expanded again: the original is what runs inside.)
  */
-const FACADE_GLOW = /* glsl */ `
-vec3 facadeGlow(float share) {
-  if (facadeWin.y <= 0.0) return vec3(0.0);
-  float occ = windowOccupancy(vWinSeed, facadeCell.y);
-  float v = windowHash(vWinSeed, facadeCell.y, facadeCell.x) / occ;
-  float sharpU = smoothstep(0.6, 1.8, facadeCell.z);
-  float sharpV = smoothstep(0.6, 1.8, facadeCell.w);
-  float px = sqrt(facadeCell.z * facadeWin.y * facadeCell.w * facadeWin.w);   // the window's size on screen
-  vec3 storey = mix(windowMean(share * occ) * (0.6 * facadeWin.y), windowLight(v, share, px) * facadeWin.x, sharpU);
-  return mix(windowMean(share) * (0.45 * facadeWin.y * facadeWin.w), storey * facadeWin.z, sharpV);
-}
+const KEEP_SUN = /* glsl */ `
+#ifdef WINDOW_SUN
+  #define sunShadowMap(p, n) fcKeepShadow(sunShadowMap(p, n))
+  #define sunTransmittance(p) fcKeepFilter(sunTransmittance(p))
+#endif
 `;
-
-let warnedShell = false;
-
-/**
- * Shells (LOD1) and full detail (LOD0): vertex colours, lit by the factory; window panes carry their light's
- * tag in `aWin` (1 + the window's light value, windows.ts; 0 elsewhere, and where the attribute is missing).
- */
-export function createShellMaterial(name = 'building-shell'): THREE.Material {
-  const m = createLitMaterial({ name, vertexColors: true });
-  const prev = m.onBeforeCompile;
-  const prevKey = m.customProgramCacheKey;
-  m.onBeforeCompile = (shader, renderer) => {
-    prev.call(m, shader, renderer);
-    const vs = shader.vertexShader;
-    const fs = shader.fragmentShader;
-    if (![vs.includes('#include <common>'), vs.includes('#include <begin_vertex>'), fs.includes('#include <common>'), fs.includes('#include <emissivemap_fragment>')].every(Boolean)) {
-      if (!warnedShell) console.warn('buildings: the lit material lacks a chunk the window lights need; shells stay dark at night');
-      warnedShell = true;
-      return;
-    }
-    shader.uniforms.uWindowNight = windowUniforms.uWindowNight;
-    shader.vertexShader = vs
-      .replace('#include <common>', '#include <common>\nattribute float aWin;\nflat varying float vWin;\nvarying float vWinUnit;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWin = aWin;\n  vWinUnit = length(modelMatrix[0].xyz);');
-    shader.fragmentShader = `${planetLighting() ? '#define WINDOW_SUN\n' : ''}${fs}`
-      .replace('#include <common>', `#include <common>\nflat varying float vWin;\nvarying float vWinUnit;\n${WINDOW_GLSL}`)
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-  {
-    // A pane's size on screen, for the bright ones' bloom: the root of its area in pixels, taking a pane as
-    // 1.8 by 1.25 m against the surface a pixel covers here (vWinUnit is the scene's units to a metre). Worked out
-    // before the branch, as derivatives need.
-    float wPx = 1.5 * vWinUnit * inversesqrt(max(length(cross(dFdx(vViewPosition), dFdy(vViewPosition))), 1e-30));
-    if (vWin >= 1.0) {
-      float wShare = windowShare(windowNight());
-      if (wShare > 0.0) totalEmissiveRadiance += windowLight(vWin - 1.0, wShare, wPx);
-    }
-  }`,
-      );
-  };
-  m.customProgramCacheKey = () => `${prevKey.call(m)}|storey-shell`;
-  return m;
-}
