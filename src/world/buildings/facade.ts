@@ -79,9 +79,9 @@ export function packHex(hex: string): number {
  * The two texels of a parameter row that Storey leaves free, for a run whose base is `base` metres above the
  * ground and whose storeys are shopfronts or not.
  *   6: wall material, style bits, frame colour, accent colour
- *   7: base (m above the ground), ground floor (0 no, 1 shops, 2 lobby), roofing, mirror
+ *   7: base (m above the ground), ground floor (0 no, 1 shops, 2 lobby, 3 roller doors), roofing, mirror
  */
-export function lookTexels(l: FacadeLook, base: number, ground: 0 | 1 | 2, wideRooms: boolean): number[] {
+export function lookTexels(l: FacadeLook, base: number, ground: 0 | 1 | 2 | 3, wideRooms: boolean): number[] {
   const bits =
     MUNTINS.indexOf(l.muntins) |
     (l.shutters ? 8 : 0) |
@@ -315,8 +315,8 @@ const vec3 FC_PAINTS[8] = vec3[8](
   vec3(0.36, 0.47, 0.62), vec3(0.72, 0.68, 0.62), vec3(0.52, 0.55, 0.36), vec3(0.64, 0.42, 0.44));
 // Shop paint: teal, cherry, navy, bottle green, plum, cream, coral, slate.
 const vec3 FC_SHOPS[8] = vec3[8](
-  vec3(0.035, 0.22, 0.22), vec3(0.38, 0.035, 0.05), vec3(0.028, 0.055, 0.16), vec3(0.03, 0.13, 0.07),
-  vec3(0.16, 0.04, 0.13), vec3(0.66, 0.56, 0.40), vec3(0.62, 0.15, 0.10), vec3(0.09, 0.11, 0.13));
+  vec3(0.040, 0.20, 0.20), vec3(0.25, 0.045, 0.05), vec3(0.028, 0.055, 0.15), vec3(0.03, 0.13, 0.07),
+  vec3(0.13, 0.045, 0.11), vec3(0.60, 0.51, 0.38), vec3(0.50, 0.17, 0.12), vec3(0.09, 0.11, 0.13));
 
 /**
  * The room behind the glass. o: where the ray enters (x from the room's middle, y above its floor); v: the ray
@@ -452,7 +452,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
     c = mix(c, trim * shade * (0.96 - 0.3 * fcLines(H, 0.46, 0.03, f.y)), stone);
   }
 
-  bool shops = more.y > 0.5 && more.y < 1.5;
+  bool shops = more.y > 0.5 && more.y < 1.5, gates = more.y > 2.5;
   float ww = sp.x >= 0.0 ? bay - sp.x : min(sp.y, bay - 0.5);
   bool windows = bay > 0.0 && sp.w > sp.z + 0.4 && ww >= 0.45 && u > uS - 0.4 && u < uE + 0.4;
   float pxBay = bay / f.x, pxStorey = h / f.y;
@@ -486,6 +486,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
       p *= 1.0 - 0.35 * fcIn(lv, y0 - 0.05, y0, f.y) - 0.30 * fcLines(lv - y1 - 0.10, 40.0, 0.05, f.y);
       p *= 1.0 - 0.25 * (1.0 - fcBox(x, hw - 0.12, f.x)) * fcIn(lv, 0.10, y0 - 0.08, f.y);
       c = mix(c, p * shade, board * near);
+      lean *= 1.0 - board * near;          // paint fills the joints
       frame = paint * 0.8 + 0.02;
     } else {
       float close = smoothstep(8.0, 20.0, min(pxBay, pxStorey));
@@ -543,12 +544,23 @@ vec3 facadeShade(vec3 N, vec3 V) {
         bars = max(bars, 1.0 - smoothstep(0.55, 0.55 + f.y, g.y));
       } else if (shops) {
         bars = max(bars, fcIn(g.y, y1 - 0.62, y1 - 0.56, f.y));
+      } else if (gates) {
+        bars = 0.0;
       } else if (cut == 1) bars = max(bars, fcBox(g.x, 0.035, f.x));
       else if (cut == 2) bars = max(bars, fcBox(my - wh * 0.52, 0.04, f.y));
       else if (cut == 3) bars = max(bars, max(fcBox(g.x, 0.03, f.x), fcBox(my - wh * 0.62, 0.03, f.y)));
       else if (cut == 4) bars = max(bars, max(fcLines(g.x, ww / 3.0, 0.045, f.x), fcLines(my, wh / 4.0, 0.045, f.y)));
       else if (cut == 5) bars = max(bars, fcIn(my, wh * 0.74, wh * 0.74 + 0.07, f.y));
       bars *= detail;
+      vec3 roller = frame;
+      if (gates) {
+        // Roller doors: most of them down, some up, one or two stuck half way.
+        float lip = y0 + wh * (r1 < 0.24 ? 0.88 : (r1 < 0.34 ? 0.42 : 0.0));
+        bars = mix(0.78, clamp((g.y - lip) / f.y + 0.5, 0.0, 1.0), detail);
+        roller = (r2 < 0.45 ? accent * 0.8 : (r2 < 0.75 ? trim * 0.92 : wall * 0.75)) * (0.80 + 0.26 * fcNoise(vec2(u * 1.3, lv * 2.0)));
+        roller *= 1.0 - detail * (0.42 * fcLines(g.y, 0.17, 0.035, f.y) + 0.5 * fcBox(g.y - lip - 0.05, 0.05, f.y));
+        lean.y += detail * bars * 0.35 * (fract(g.y / 0.17) - 0.5);
+      }
 
       // The sun on the frame's plane, past the opening's edge.
       vec2 sh = g + s.xy * (deep / max(s.z, 0.05));
@@ -575,8 +587,8 @@ vec3 facadeShade(vec3 N, vec3 V) {
         float bigW = shops ? bays * bay : (wide ? 2.0 * bay : bay);
         float mid = shops ? (inUnit + 0.5 - 0.5 * bays) * bay : (wide ? (mod(bi, 2.0) - 0.5) * bay : 0.0);
         int kindOf = (bits >> 6) & 3;
-        vec2 tiles = shops ? ${range(R.shop)} : (more.y > 1.5 ? ${range(R.lobby)} : (kindOf == 0 ? ${range(R.office)} : (kindOf == 1 ? ${range(R.home)} : ${range(R.workshop)})));
-        float depth = shops ? 2.3 : (more.y > 1.5 ? 6.5 : (kindOf == 0 ? 5.0 : 3.6));
+        vec2 tiles = shops ? ${range(R.shop)} : (more.y > 1.5 && !gates ? ${range(R.lobby)} : (kindOf == 0 ? ${range(R.office)} : (kindOf == 1 ? ${range(R.home)} : ${range(R.workshop)})));
+        float depth = shops ? 2.3 : (more.y > 1.5 && !gates ? 6.5 : (kindOf == 0 ? 5.0 : 3.6));
         vec3 size = vec3(bigW, h - 0.3, depth);
         float lod = max(log2(foot / max(-dot(V, N), 0.25) * ${(128).toFixed(1)} / max(size.x, size.y)), 0.0);
         float thing = -1.0;
@@ -607,7 +619,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
       } else seen = farSeen;
 
       // Put the window together: reveal, frame, glass.
-      vec3 paint = mix(frame, frame * 0.94, 0.5);
+      vec3 paint = gates ? roller : frame * 0.97;
       vec3 rc = wall * 0.92;
       if (detail > 0.0 && back < 1.0) {
         float side = ((vr.x < 0.0 ? -hw : hw) - x) / fcNz(vr.x);
@@ -649,6 +661,8 @@ vec3 facadeShade(vec3 N, vec3 V) {
     fcSunIn = mix(fcSunIn, 1.0, band);
     fcN = normalize(mix(fcN, N + U * (0.55 * smoothstep(h - 0.07, h, lv)), band));
   }
+  // By night the street lights the walls from below: lamps, headlights, windows across the way.
+  fcEmit += c * vec3(1.0, 0.60, 0.30) * (night * (1.0 - fcGlass) * (0.30 * exp(-max(H, 0.0) * 0.13) + (shops ? 0.22 : 0.0)));
   return c;
 }
 

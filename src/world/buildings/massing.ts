@@ -272,7 +272,7 @@ function toPart(m: MassingBuilder): LocalMassing {
 const LANDMARK_MATERIALS = { crane: 'plaster', waterTower: 'corrugated', spire: 'panel' } as const;
 
 /** A parameter row's last two texels (the ones Storey leaves free): what the facade shader needs beyond Storey's own. */
-function writeLook(slot: number, look: FacadeLook, base: number, ground: 0 | 1 | 2, wideRooms: boolean): void {
+function writeLook(slot: number, look: FacadeLook, base: number, ground: 0 | 1 | 2 | 3, wideRooms: boolean): void {
   const t = host.params!;
   t.arr.set(lookTexels(look, base, ground, wideRooms), slot * 32 + 24);
 }
@@ -293,8 +293,12 @@ function writeLooks(b: StoreyBuilding, slots: readonly number[], look: FacadeLoo
       const h = floorH(b, k);
       let k1 = k + 1;
       if (k > 0) while (k1 < t.k1 && Math.abs(floorH(b, k1) - h) < 1e-6) k1++;
-      const ground = k > 0 ? 0 : groundKind(st) === 'storefront' ? 1 : look.rooms === 'office' ? 2 : 0;
-      writeLook(slots[i++], look, floorBase(b, k), ground, wide && k > 0);
+      const kind = groundKind(st);
+      const ground = k > 0 ? 0 : kind === 'storefront' ? 1 : kind === 'none' ? 3 : look.rooms === 'office' ? 2 : 0;
+      const slot = slots[i++];
+      // A warehouse has no windows at street level; it has doors a lorry fits through, one to a bay.
+      if (ground === 3) host.params!.arr.set([1.1, 0, 0.06, Math.min(h - 0.9, 4)], slot * 32 + 16);
+      writeLook(slot, look, floorBase(b, k), ground, wide && k > 0);
       k = k1;
     }
   }
