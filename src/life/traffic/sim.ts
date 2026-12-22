@@ -30,6 +30,8 @@ const STOP_BACK = 1.4;
 /** Room kept to a standing car ahead (m), and the time gap to a moving one (s). */
 const STAND_GAP = 1.7;
 const TIME_GAP = 0.95;
+/** And behind the hero as much again as the camera needs (m): nobody wants to play a boot lid. */
+const CAMERA_ROOM = 6.5;
 /** Braking that nobody spills their coffee at, and the most there is (m/s²). */
 const COMFORT = 3.2;
 const HARDEST = 11;
@@ -54,6 +56,10 @@ export interface Hazard {
   r: number;
   /** The hero: honked at, swerved round. */
   hero: boolean;
+  /** Which way the hero is looked at (unit): whoever stops behind it leaves the camera its place. */
+  lx: number;
+  ly: number;
+  lz: number;
   /** Set to a car's index when it is that car itself (a knocked one), which does not mind itself. */
   car: number;
 }
@@ -198,7 +204,7 @@ export class TrafficSim {
       this.asking.push([]);
     }
     this.random = mulberry32(seed);
-    for (let i = 0; i < 24; i++) this.hazards.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 1, hero: false, car: -1 });
+    for (let i = 0; i < 24; i++) this.hazards.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 1, hero: false, lx: 0, ly: 0, lz: 0, car: -1 });
   }
 
   // -------------------------------------------------------------------------------------------
@@ -710,8 +716,9 @@ export class TrafficSim {
       const side = (h.x - P.x) * (Q.y * uz - Q.z * uy) + (h.y - P.y) * (Q.z * ux - Q.x * uz) + (h.z - P.z) * (Q.x * uy - Q.y * ux);
       const clear = c.halfWidth + h.r + 0.22;
       const speed = h.vx * Q.x + h.vy * Q.y + h.vz * Q.z;
-      const gap = along - h.r - front;
       const round = c.passing !== 0 && c.passHazard === i;
+      const room = h.hero && !round && c.hx * h.lx + c.hy * h.ly + c.hz * h.lz > 0.3 ? CAMERA_ROOM : 0;
+      const gap = along - h.r - front - room;
       if (Math.abs(side - c.lat) < clear && gap > -c.halfLength * 2) {
         const closing = c.v - speed;
         if (gap < 7 || gap < 3 + closing * 1.6) blocked = true;
