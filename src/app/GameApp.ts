@@ -152,6 +152,8 @@ export class GameApp {
   private readonly profile: FrameProfile = { total: 0, sim: 0, views: 0, world: 0, other: 0, render: 0, calls: 0, triangles: 0, mainCalls: 0, mainTriangles: 0 };
   /** Frames drawn since the start (the ?stats=1 overlay takes the frame rate from it). */
   frameCount = 0;
+  /** The harness's fast-forward: frames run in full but are not drawn (`h.ff`). */
+  private skipDraw = false;
 
   constructor(
     private readonly container: HTMLElement,
@@ -644,7 +646,7 @@ export class GameApp {
       this.ui.update(this.state === 'play' ? dt : 0, sim.current, this.hudInfo);
     }
     const t4 = performance.now();
-    world.render(this.renderer, this.camera, dt);
+    if (!this.skipDraw) world.render(this.renderer, this.camera, dt);
     const t5 = performance.now();
 
     prof.total = t5 - t0;
@@ -940,6 +942,26 @@ export class GameApp {
         return { mean: +(s.reduce((x, y) => x + y, 0) / s.length).toFixed(3), p50: +s[Math.floor(s.length / 2)].toFixed(3), p95: +s[Math.floor(s.length * 0.95)].toFixed(3), max: +s[s.length - 1].toFixed(3) };
       };
       return { frames, total: stat('total'), sim: stat('sim'), views: stat('views'), world: stat('world'), other: stat('other'), render: stat('render'), calls: stat('calls'), triangles: stat('triangles'), mainCalls: stat('mainCalls'), mainTriangles: stat('mainTriangles') };
+    };
+    // Fast-forward: stop the loop, run `seconds` of the game at `fps` without drawing, then draw the
+    // last frame. A software renderer plays a minute of the game in a second or two this way. The
+    // loop stays stopped (so a screenshot shows exactly this frame) until `h.live()`.
+    h.ff = (seconds: number, fps = 60, draw = true) => {
+      this.renderer.setAnimationLoop(null);
+      const frames = Math.max(1, Math.round(seconds * fps));
+      this.skipDraw = true;
+      try {
+        for (let i = 0; i < frames - 1; i++) this.step(1 / fps, performance.now());
+        this.skipDraw = !draw;
+        this.step(1 / fps, performance.now());
+      } finally {
+        this.skipDraw = false;
+      }
+      return this.state;
+    };
+    h.live = () => {
+      this.last = performance.now();
+      this.renderer.setAnimationLoop((time) => this.frame(time));
     };
     h.teleport = (position: number[], heading: number[]) => {
       if (!this.sim) return false;
