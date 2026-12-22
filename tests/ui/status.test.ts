@@ -29,11 +29,11 @@ describe('hudInfoFromStatus', () => {
 });
 
 describe('formatCount', () => {
-  it('groups thousands with thin spaces and never shows a broken tally', () => {
+  it('groups thousands with commas and never shows a broken tally', () => {
     expect(formatCount(0)).toBe('0');
     expect(formatCount(999.9)).toBe('999');
-    expect(formatCount(12480)).toBe('12 480');
-    expect(formatCount(1234567)).toBe('1 234 567');
+    expect(formatCount(12480)).toBe('12,480');
+    expect(formatCount(1234567)).toBe('1,234,567');
     expect(formatCount(-5)).toBe('0');
     expect(formatCount(Number.NaN)).toBe('0');
   });

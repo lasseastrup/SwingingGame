@@ -6,30 +6,45 @@
  *               └──── quit ─────┘   results (a challenge's end: Retry, Next or Menu)
  *
  * The menu shows as soon as the planet exists; the city fills in behind it (DESIGN §15.4). Play
- * before the city is ready waits under the loader. Play is Free Swing; a challenge from the list
- * dives to its start instead (workstream H's modes). Per frame in play: input → simulation (fixed
- * steps, then the camera rig) → the mode (sparks, rings, the clock) → the simulation's and the
- * mode's events to audio, hero, effects, the modes' view and the HUD → hero posed between the last
- * two steps → camera placed → effects (which face the camera) → world (shadow focus, LOD, culling)
- * → audio → HUD (with the mode's status and the objective's arrow) → render.
+ * before the city is ready waits under the loader. Play is the story and the city it leaves the
+ * player in (VISION §4, `src/story/`); a challenge from the list dives to its start instead.
+ *
+ * Per frame in play: the player's input, or the story's while it holds the reins → the clock (slow
+ * motion, hit-stops) → the city's life → simulation (fixed steps, then the camera rig) → the mode
+ * (sparks, rings) → the play layer (hands, chain) → the story → hero posed between the last two steps
+ * → camera, the chase's or the story's → effects (which face the camera) → world (shadow focus, LOD,
+ * culling) → audio → HUD → render. Whatever happens on the way is an event in one queue, and every
+ * event goes to everybody (`drain`).
  *
  * The harness drives the game through `window.__sandbox` (the hooks object the sandbox scenes use,
  * so `node tools/shoot.mjs game` works): `ready` once the menu is up, `playable` once Play can dive.
  */
 import * as THREE from 'three';
-import type { ControlScheme, GameEvent, Hand, Settings } from '../contracts/game';
+import type { Loadout } from '../contracts/cosmetics';
+import type { ControlScheme, GameEvent, Hand, InputFrame, Settings } from '../contracts/game';
+import type { HudMetaView } from '../contracts/meta';
 import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
 import { InputController } from '../input';
 import { CityLife, newLifeFocus } from '../life';
+import { Career, fameView } from '../meta/career';
+import { Play } from '../play';
+import { STORY, Story } from '../story';
+import type { Elsewhere, StoryHost, StudioSet } from '../story/host';
+import { NO_PIECES } from '../story/pieces';
+import { Places } from '../story/places';
+import { Robot } from '../story/robot';
+import { SilentVoice } from '../story/speech';
 import type { GameQuality } from '../render/quality';
 import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
 import { Bodies, LivingWorld } from '../world/bodies';
+import { Underfoot } from '../world/roundWorld';
 import type { CityContent } from '../world/content/types';
 import { FramePacer } from './framePacer';
 import { QualityControl } from './quality';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
+import { seamOf, type Seam } from './uiSeam';
 
 export type AppState = 'loading' | 'menu' | 'dive' | 'play' | 'pause' | 'results';
 
@@ -89,6 +104,8 @@ export class GameApp {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.001, 10);
   readonly ui: UI;
+  /** The story's and the meta-game's part of the interface. */
+  readonly seam: Seam;
   readonly quality: QualityControl;
   readonly views: Views;
   world: WorldRuntime | null = null;
@@ -97,8 +114,20 @@ export class GameApp {
   /** Traffic, people, loose things, the sky and the cast (VISION §6). */
   life: CityLife | null = null;
   private readonly lifeFocus = newLifeFocus();
-  /** Events the city raised while it moved, sent out with the simulation's. */
-  private readonly lifeEvents: GameEvent[] = [];
+  /** The hands, the chain, what the car carries (VISION §5), and the story it is all in (§4). */
+  playing: Play | null = null;
+  story: Story | null = null;
+  readonly career: Career;
+  /** Somebody to play the story while its pictures are looked at (the harness). */
+  private robot: Robot | null = null;
+  /** What has happened and has not been told to everybody yet. */
+  private readonly queue: GameEvent[] = [];
+  private readonly emit = (e: GameEvent): void => void this.queue.push(e);
+  /** The story's say over the controls, and whether it wants the aids to play out of the picture. */
+  private storyControls: ControlScheme | null = null;
+  private staged = false;
+  private readonly metaView: HudMetaView = { fame: fameView(0), bolts: 0, chain: null, fives: 0, sparks: null };
+  private saveIn = 0;
   /** The game modes on this planet: Free Swing (kept for the planet, with its sparks) and the running one. */
   private content: CityContent | null = null;
   private freeSwing: FreeSwingMode | null = null;
@@ -191,7 +220,9 @@ export class GameApp {
       onResetProgress: () => this.resetProgress(),
       onEvent: (e) => this.views.audio?.onEvent(e),
     });
+    this.seam = seamOf(this.ui);
     this.settings = { ...this.ui.settings.get(), ...this.overrides };
+    this.career = new Career(this.ui.progress.get(), this.emit);
     this.quality = new QualityControl(this.settings.quality);
     this.renderer = options.createRenderer(container, this.quality);
     // Frames count their draw calls and triangles over every pass (shadows, scene, post).
@@ -280,7 +311,8 @@ export class GameApp {
     if (token !== this.loadToken) return;
     // The simulation plays in the static world with everything that moves in it.
     const bodies = new Bodies();
-    this.sim = this.options.createSim({ ...playable, query: new LivingWorld(playable.query, bodies) }, this.settings);
+    this.underfoot = new Underfoot(playable.query);
+    this.sim = this.options.createSim({ ...playable, query: new LivingWorld(this.underfoot, bodies) }, this.settings);
     this.playable = playable;
     this.life = new CityLife({
       seed,
@@ -288,9 +320,10 @@ export class GameApp {
       query: playable.query,
       bodies,
       quality: this.quality.quality,
-      emit: (e) => this.lifeEvents.push(e),
+      emit: this.emit,
     });
     for (const r of this.life.roots) world.dynamicGroup.add(r);
+    this.openCity(world, playable, bodies);
     const { character, effects } = this.views;
     if (character) world.dynamicGroup.add(character.root);
     if (effects) world.dynamicGroup.add(effects.root);
@@ -334,6 +367,9 @@ export class GameApp {
     this.hooks.playable = false;
     this.views.character?.root.removeFromParent();
     this.views.effects?.root.removeFromParent();
+    this.story?.abort();
+    this.story = null;
+    this.playing = null;
     this.life?.dispose();
     this.life = null;
     this.modesView?.root.removeFromParent();
@@ -347,6 +383,105 @@ export class GameApp {
     this.ui.loader.show('Shaping a new planet');
     await this.load(seed);
   }
+
+  /** The play layer and the story in a new city: everything they are given to work with. */
+  private openCity(world: WorldRuntime, playable: PlayableWorld, bodies: Bodies): void {
+    const { life, sim, ui } = this;
+    if (!life || !sim) return;
+    const { audio, effects } = this.views;
+    const query = new LivingWorld(this.underfoot!, bodies);
+    const play = new Play({ query, bodies, crowd: life.crowd, props: life.props, traffic: life.traffic, emit: this.emit }, sim);
+    play.applySettings(this.settings, this.controls);
+    this.playing = play;
+    const projected = new THREE.Vector3();
+    const app = this;
+    const host: StoryHost = {
+      sim,
+      play,
+      places: new Places(playable.layout, playable.query),
+      query,
+      bodies,
+      traffic: life.traffic,
+      crowd: life.crowd,
+      props: life.props,
+      sky: life.sky,
+      cast: life.cast,
+      pieces: NO_PIECES,
+      look: world.look,
+      ui: this.seam.story,
+      voice: audio?.voice ?? new SilentVoice(),
+      progress: ui.progress.get().story,
+      emit: this.emit,
+      music: (scene) => audio?.setScene(scene),
+      burst: (kind, at, direction, scale) => effects?.burst?.(kind, at, direction, scale),
+      stat: (what) => this.career.stat(what),
+      horn: () => audio?.horn?.(),
+      wear: (outfit) => {
+        this.outfit = outfit;
+        this.dress();
+      },
+      photograph: (w, h) => (this.skipDraw ? Promise.resolve(null) : world.photograph(w, h)),
+      controls: (c) => {
+        this.storyControls = c;
+        this.updateControls();
+      },
+      staging: (on) => {
+        this.staged = on;
+        this.showAids();
+      },
+      studio: this.studio,
+      elsewhere: (place) => this.visit(place),
+      sunward: (out) => {
+        if (world.sunward) return world.sunward(out);
+        copy3(sim.current.up, out);
+        return out;
+      },
+      project: (p, out) => {
+        const v = projected.set(p.x, p.y, p.z).applyMatrix4(world.dynamicGroup.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
+        out.behind = v.z > 0;
+        v.applyMatrix4(this.camera.projectionMatrix);
+        out.x = ((v.x + 1) / 2) * this.viewWidth;
+        out.y = ((1 - v.y) / 2) * this.viewHeight;
+      },
+      get screen() {
+        return { width: app.viewWidth, height: app.viewHeight };
+      },
+    };
+    this.story = new Story(host, STORY, {
+      mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => ({ name: i.name, slot: i.slot })),
+      save: () => ui.progress.save(),
+    });
+  }
+
+  /** What is under the wheels: the city, or wherever the story has taken the car. */
+  private underfoot: Underfoot | null = null;
+
+  /**
+   * To another world, or home again. What moves is drawn round that world's centre from now on
+   * (`WorldRuntime.visit`); the city's own life waits where it is.
+   */
+  private visit(place: Elsewhere | null): void {
+    const { life, underfoot } = this;
+    if (!underfoot || (place === null) === !underfoot.away) return;
+    underfoot.go(place?.query ?? null);
+    this.world?.visit?.(place?.centre ?? null);
+    if (life) for (const s of [life.traffic, life.crowd, life.props, life.sky]) s.root.visible = place === null;
+    this.showAids();
+  }
+
+  /** What the story has the car wear, over what the player chose. */
+  private outfit: Partial<Loadout> | null = null;
+
+  /** The car's looks and sounds, as chosen in the garage and overruled by the story. */
+  dress(): void {
+    const l: Loadout = { ...this.career.progress.loadout, ...this.outfit };
+    this.views.character?.applyLoadout?.(l);
+    this.views.effects?.applyLoadout?.(l);
+    this.views.audio?.applyLoadout?.(l);
+  }
+
+  /** The advert's set (none yet: the story goes straight to the sky). */
+  private readonly studio: StudioSet | null = null;
 
   /**
    * Draw the start of play once, hidden under the menu's frame (both render in one animation
@@ -388,6 +523,7 @@ export class GameApp {
         break;
       case 'menu':
         if (this.ui.screen !== 'menu') this.ui.show('menu');
+        this.seam.setFinished(this.story?.finished ?? false);
         audio?.setScene('menu');
         this.orbitMeasureIn = 0;
         // The markers and the sparks would be drawn their full size from orbit.
@@ -400,7 +536,10 @@ export class GameApp {
       case 'play':
         this.showPlayViews(true);
         if (this.ui.screen !== 'play') this.ui.show('play');
-        audio?.setScene(this.mode instanceof ChallengeMode ? 'challenge' : 'play');
+        audio?.voice?.pause?.(false);
+        // Coming back from a pause the story's music goes on; it knows what it was.
+        if (from !== 'pause' || !this.story?.busy) audio?.setScene(this.mode instanceof ChallengeMode ? 'challenge' : 'play');
+        if (this.mode === this.freeSwing) this.story?.begin();
         // The tutorial teaches the two hands: with the stick there is nothing of it to do.
         if (from === 'dive' && !this.settings.tutorialDone && this.sim && this.mode instanceof FreeSwingMode && this.controls === 'hands') {
           const sim = this.sim;
@@ -408,6 +547,7 @@ export class GameApp {
         }
         break;
       case 'pause':
+        audio?.voice?.pause?.(true);
         audio?.setScene('pause');
         break;
       case 'results':
@@ -428,7 +568,11 @@ export class GameApp {
       return;
     }
     if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
-    this.startDive();
+    // The first time there is no city to dive into yet: there is only an advert.
+    if (this.story && !this.story.host.progress.opened) {
+      this.seam.story.fade(1, 0);
+      this.enter('play');
+    } else this.startDive();
   }
 
   /**
@@ -445,6 +589,7 @@ export class GameApp {
     }
     void this.views.audio?.unlock();
     this.ui.tutorial.stop();
+    this.story?.abort();
     this.setMode(challenge);
     if (this.state === 'menu') this.startDive();
     else {
@@ -461,6 +606,7 @@ export class GameApp {
     this.hudInfo.mode = mode.status.mode;
     const start = mode.start();
     this.sim?.teleport(start.position, start.heading);
+    this.playing?.reset();
   }
 
   private startDive(): void {
@@ -493,6 +639,8 @@ export class GameApp {
     // Free Swing carries on from where the hero is: the menu offers Continue. After a challenge (or
     // a quit during the dive) the next Play starts Free Swing at its start.
     const carryOn = this.mode !== null && this.mode === this.freeSwing && this.state !== 'dive';
+    this.story?.abort();
+    this.playing?.reset();
     if (!carryOn) {
       if (this.freeSwing) this.setMode(this.freeSwing);
       else this.sim.reset();
@@ -505,6 +653,7 @@ export class GameApp {
   /** Pause → Restart: the mode's start again (a challenge's clock and rings reset). */
   restart(): void {
     if (!this.sim || !this.mode) return;
+    this.story?.abort();
     this.setMode(this.mode);
     this.input.poll();
     if (this.ui.screen !== 'play') this.ui.show('play');
@@ -520,6 +669,10 @@ export class GameApp {
     const playable = this.playable;
     if (!content || !playable) return;
     const running = this.mode === this.freeSwing;
+    // The story begins again with the rest, from the next Play.
+    this.story?.abort();
+    this.career.progress = this.ui.progress.get();
+    if (this.story) Object.assign(this.story.host, { progress: this.ui.progress.get().story });
     this.freeSwing = createFreeSwing(content, this.ui.progress.get(), { spawn: playable.spawn });
     if (running) {
       this.mode = this.freeSwing;
@@ -533,6 +686,14 @@ export class GameApp {
     if (this.views.effects) this.views.effects.root.visible = on;
     if (this.life) for (const r of this.life.roots) r.visible = on;
     if (this.modesView) this.modesView.root.visible = on;
+    if (on) this.showAids();
+  }
+
+  /** Markers and sparks: out of the picture while a scene is on. */
+  private showAids(): void {
+    const away = this.underfoot?.away ?? false;
+    if (this.modesView) this.modesView.root.visible = !this.staged && !away;
+    this.views.effects?.applySettings(this.staged || away ? { ...this.settings, anchorMarkers: false } : this.settings);
   }
 
   /**
@@ -541,8 +702,9 @@ export class GameApp {
    * input, the simulation and the HUD all switch together.
    */
   private updateControls(): void {
-    const c: ControlScheme = this.mode !== null && this.mode === this.freeSwing && this.settings.controls === 'stick' ? 'stick' : 'hands';
+    const c: ControlScheme = this.mode !== null && this.mode === this.freeSwing ? (this.storyControls ?? this.settings.controls) : 'hands';
     this.controls = c;
+    this.playing?.applySettings(this.settings, c);
     this.input.setScheme(c);
     this.sim?.setControls(c);
     this.ui.hud.setControls(c);
@@ -633,23 +795,24 @@ export class GameApp {
       world.update(dt, this.camera, this.pose, e > 0.5 ? sim.current.position : null);
       if (t >= 1) this.enter('play');
     } else if (this.state === 'play') {
+      this.driveRobot(dt);
       const input = this.input.poll();
+      let vdt = 0;
       if (input.pause) {
         this.pause();
       } else {
         for (const e of input.events) if (e.kind === 'press') this.ui.hud.press(e.hand);
         if (this.controls === 'stick') this.ui.hud.setStick(this.input.stickView, input.action.down);
-        this.updateLife(sim, world, dt);
-        sim.advance(input, dt, now);
-        this.dispatch(sim.events);
-        this.runMode(sim, dt);
+        this.seam.setSlap(input.slap.down);
+        vdt = this.runPlay(sim, world, input, dt, now);
       }
       t1 = performance.now();
-      const vdt = this.state === 'play' ? dt : 0;
       this.poseHero(sim, vdt, sim.alpha);
       sim.cameraPose(this.pose);
+      this.story?.view(dt, this.pose);
       world.applyCamera(this.camera, this.pose, 'street');
       this.poseEffects(sim, vdt, sim.alpha);
+      this.story?.present();
       t2 = performance.now();
       world.update(dt, this.camera, this.pose, sim.current.position);
     } else {
@@ -692,10 +855,48 @@ export class GameApp {
     if (this.frameMs.length > 300) this.frameMs.shift();
   }
 
+  /** One frame of play. Returns how much time passed in the city: less than `dt` in slow motion. */
+  private runPlay(sim: SimRuntime, world: WorldRuntime, input: InputFrame, dt: number, now: number): number {
+    const { playing: play, story, career } = this;
+    const told = story !== null && this.mode === this.freeSwing;
+    const gdt = play ? play.clock.frame(dt) : dt;
+    if (play) play.chain.audience = career.audience;
+    this.updateLife(sim, world, gdt);
+    sim.advance(told ? story.steer(input, now) : input, gdt, now);
+    for (const e of sim.events) this.queue.push(e);
+    this.runMode(sim, gdt);
+    play?.update(gdt);
+    this.drain();
+    if (told && this.state === 'play') story.update(dt, gdt, { night: this.lifeFocus.night, rain: world.look.rain });
+    career.update(sim.current);
+    this.drain();
+    for (const r of career.raised.splice(0)) this.seam.meta.fameUp(r.fame, r.unlocked);
+    // Fans trickle in all the time; the phone's storage hears about it now and then.
+    this.saveIn -= dt;
+    if (career.dirty && this.saveIn <= 0) {
+      career.dirty = false;
+      this.saveIn = 10;
+      this.ui.progress.save();
+    }
+    return gdt;
+  }
+
+  /** The harness's stand-in player, if there is one. */
+  private driveRobot(dt: number): void {
+    const r = this.robot;
+    if (!r) return;
+    r.update(dt);
+    if (r.fingers.hand) this.input.pressAction();
+    else this.input.releaseAction();
+    if (r.fingers.slap) this.input.pressSlap();
+    else this.input.releaseSlap();
+  }
+
   /** The hero between the last two steps, with the suit's trim glowing as night falls. */
   private poseHero(sim: SimRuntime, dt: number, alpha: number): void {
     const character = this.views.character;
     if (!character) return;
+    if (this.playing) character.act?.(this.playing.acts.out);
     character.update(sim.prev, sim.current, alpha, dt);
     if (character.setNightGlow && this.world) {
       const day = this.world.daylightAt(sim.current.position);
@@ -724,12 +925,12 @@ export class GameApp {
     const v = this.objective.subVectors(this.pose.target, this.pose.position).normalize();
     copy3(v, f.cameraForward);
     f.night = THREE.MathUtils.smoothstep(-world.daylightAt(s.position), -0.1, 0.3);
+    f.fame = this.career.level / 8;
+    f.lift = THREE.MathUtils.clamp((1 - s.gravityScale) / 0.7, 0, 1);
     f.time += dt;
-    life.update(dt, f);
-    if (this.lifeEvents.length > 0) {
-      this.dispatch(this.lifeEvents);
-      this.lifeEvents.length = 0;
-    }
+    // Away from home only the cast is about: nobody else came along.
+    if (this.underfoot?.away) life.cast.update(dt, f);
+    else life.update(dt, f);
   }
 
   /** The effects: after the hero (they read its hands and feet) and the camera (they face it). */
@@ -737,17 +938,24 @@ export class GameApp {
     this.views.effects?.update(sim.prev, sim.current, alpha, dt, this.camera);
   }
 
-  private dispatch(events: readonly GameEvent[]): void {
+  /** Tell everybody everything that has happened, including what happens on hearing it. */
+  private drain(): void {
     const { audio, character, effects } = this.views;
-    for (const e of events) {
+    const q = this.queue;
+    for (let i = 0; i < q.length; i++) {
+      const e = q[i];
       audio?.onEvent(e);
       character?.onEvent(e);
       effects?.onEvent(e);
       this.life?.onEvent(e);
       this.ui.onEvent(e);
+      this.playing?.onEvent(e);
+      this.career.onEvent(e);
+      if (this.story?.running) this.story.onEvent(e);
       if (e.type === 'nearMiss') this.wallProximity = Math.max(this.wallProximity, 1 - e.distance / 2);
       if (this.eventLog.length < 4000) this.eventLog.push(e);
     }
+    q.length = 0;
   }
 
   /**
@@ -761,8 +969,8 @@ export class GameApp {
     const out = this.modeEvents;
     out.length = 0;
     mode.update(dt, sim.current, sim.events, out);
-    this.dispatch(out);
     for (const e of out) {
+      this.queue.push(e);
       this.modesView?.onEvent(e);
       if (e.type === 'collect' && e.kind === 'spark' && this.content) {
         if (collectSpark(this.ui.progress.get(), this.content.seed, e.id)) this.ui.progress.save();
@@ -776,6 +984,7 @@ export class GameApp {
   /** The HUD's mode read-outs from the running mode, and the objective's place on the screen. */
   private syncHud(sim: SimRuntime): void {
     const info = this.hudInfo;
+    this.syncMeta();
     const st = this.mode?.status;
     if (!st) return;
     // Sparks, clock, rings, other progress (the Lap's gates) and Free Swing's tallies.
@@ -797,6 +1006,19 @@ export class GameApp {
     t.x = ((v.x + 1) / 2) * this.viewWidth;
     t.y = ((1 - v.y) / 2) * this.viewHeight;
     t.show = true;
+  }
+
+  /** Fame, bolts, the running chain and the high fives in a row. */
+  private syncMeta(): void {
+    const v = this.metaView;
+    const p = this.career.progress;
+    if (v.fame.fans !== p.fans) v.fame = fameView(p.fans);
+    v.bolts = p.bolts;
+    v.chain = this.playing?.chain.view() ?? null;
+    v.fives = this.playing?.hands.fives ?? 0;
+    const st = this.mode?.status;
+    v.sparks = st?.mode === 'free' ? (st.sparks ?? null) : null;
+    this.seam.meta.hud(v);
   }
 
   private updateListener(world: WorldRuntime, sim: SimRuntime | null, dt: number): void {
@@ -934,6 +1156,7 @@ export class GameApp {
     h.release = (hand: Hand) => this.input.release(hand);
     /** The stick scheme from the harness: the action button, the stick (x right, y up, 0..1), and which controls are in play. */
     h.action = (down: boolean) => (down ? this.input.pressAction() : this.input.releaseAction());
+    h.slap = (down: boolean) => (down ? this.input.pressSlap() : this.input.releaseSlap());
     h.stick = (x: number, y: number) => this.input.holdStick(x, y);
     h.controls = () => this.controls;
     h.snapshot = () => (this.sim ? structuredClone(this.sim.current) : null);
@@ -954,6 +1177,31 @@ export class GameApp {
         turnSpot: c.tutorial.turnSpot !== null,
         saved: (this.ui.progress.get().sparks[String(c.seed)] ?? []).length,
       };
+    };
+    /** The story from the harness: go to a mission, let a robot play it, and see where it is. */
+    h.mission = (id: string, done: string[] = []) => {
+      const story = this.story;
+      if (!story) return false;
+      const p = story.host.progress;
+      p.opened = true;
+      for (const d of done) if (!p.done.includes(d)) p.done.push(d);
+      story.abort();
+      const ok = story.start(id);
+      if (this.state === 'menu') {
+        this.ui.show('play');
+        this.enter('play');
+      }
+      return ok;
+    };
+    h.robot = (on: boolean, o: { skip?: boolean; pace?: number } = {}) => {
+      const { story, sim } = this;
+      this.robot = on && story && sim ? new Robot(story, { ...o, teleport: (p, a) => sim.teleport(p, a) }) : null;
+      return this.robot !== null;
+    };
+    h.robotLog = () => this.robot?.log.slice() ?? [];
+    h.storyState = () => {
+      const st = this.story;
+      return st ? { running: st.running, mission: st.mission?.id ?? null, time: +st.s.time.toFixed(2), held: st.s.hero.held, objective: st.s.objective?.view.text ?? null, done: [...st.host.progress.done], markers: st.s.markers.size } : null;
     };
     /** Seconds the app has run, whatever the state (game time: slows with long frames). */
     h.clock = () => this.time;

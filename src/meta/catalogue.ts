@@ -48,7 +48,8 @@ const SHELF: { [S in CosmeticSlot]: Row[] } = {
     ['paws', 'Toe Beans', 'Mister Business is not flattered.', gloves(12)],
     ['lobster', 'Catch of the Day', 'Applauds sideways.', bolts(700)],
     ['gold', 'Midas', 'Everything it touches is a door handle.', gloves(24)],
-    ['moon', 'Moonlight', 'On loan.', mission('nana')],
+    ['moon', 'Moonlight', 'On loan.', mission('moon')],
+    ['wool', 'Good as New', 'Better. Those are wool.', mission('nana')],
   ],
   hat: [
     ['none', 'Nothing', 'A bold choice. The wind says thank you.', start],

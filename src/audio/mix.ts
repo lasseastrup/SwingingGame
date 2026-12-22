@@ -224,6 +224,13 @@ export const MASTER = {
 /** Pause: the music is ducked and muffled, the world dimmed and muffled; UI sounds stay clear. */
 export const PAUSE = { musicDb: -10, musicCutoff: 700, worldDb: -9, worldCutoff: 900 };
 
+/**
+ * While somebody speaks: how far the music, the ambience and the effects step back (dB), how deep the
+ * dip in the music is where words live, and how that comes and goes (time constants, s). `hold` keeps
+ * everything down over the gap between two lines, so a conversation does not pump.
+ */
+export const SPEECH_DUCK = { musicDb: -6, wordsDb: -5, ambienceDb: -6, worldDb: -2.5, attack: 0.06, hold: 0.45, release: 0.4 };
+
 // ---------------------------------------------------------------------------------------------
 // Gain maths
 

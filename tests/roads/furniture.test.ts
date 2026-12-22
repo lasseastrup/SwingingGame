@@ -8,6 +8,8 @@ import { contains, pointSegment2, type Polygon } from '../../src/world/layout/po
 import { StaticWorldQuery, SURFACE_KINDS, sphereGround } from '../../src/world/physics/staticWorld';
 import { buildCityRoads, treeAnchors, treeColliders, TREE_ID_BASE } from '../../src/world/roads/index';
 import { TREE_CROWN_R, TREE_CROWN_Y, treeMatrix } from '../../src/world/roads/furniture';
+import { GroundLight } from '../../src/world/roads/light';
+import { cityYards, wallSpans } from '../../src/world/roads/yards';
 
 vi.setConfig({ testTimeout: 120_000 });
 
@@ -64,10 +66,13 @@ describe('street lamps', () => {
 });
 
 describe('trees', () => {
-  it('grow only on the lawns and the planted median', () => {
+  it('grow only on the lawns, the planted median and where a yard has room between its walls', () => {
     expect(trees.length).toBeGreaterThan(150);
     let median = 0;
     let park = 0;
+    let yard = 0;
+    const yards = cityYards(city);
+    const walls = new GroundLight(wallSpans(city.layout));
     const stray: string[] = [];
     for (const t of trees) {
       const onMedian = roads.medians.some((m) => {
@@ -79,6 +84,7 @@ describe('trees', () => {
       const inPark = roads.parks.some((p) => p.lawns.some((lawn) => contains(lawn, t.x, t.z) && edgeDistance(lawn, t.x, t.z) >= 4 - 1e-9));
       if (onMedian) median++;
       else if (inPark) park++;
+      else if (yards.some((y) => contains(y.polygon, t.x, t.z)) && walls.room(t.x, t.z) >= TREE_CROWN_R * t.scale) yard++;
       else if (stray.length < 5) stray.push(`${t.x.toFixed(1)},${t.z.toFixed(1)}`);
       // Never on a footway, and in the park never on a road. (The road generator paves the
       // boulevard's median as road; the planter stands on it.)
@@ -88,6 +94,8 @@ describe('trees', () => {
     expect(stray, `trees off the lawns at ${stray.join(' ')}`).toEqual([]);
     expect(median).toBeGreaterThan(25);
     expect(park).toBeGreaterThan(80);
+    expect(yard).toBeGreaterThan(100);
+    expect(yard).toBeLessThan(500);
   });
 
   it('give one anchor each, in the upper crown, with its own id', () => {

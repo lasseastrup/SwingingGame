@@ -10,14 +10,11 @@
  * and brightness; a few bright ones clear the bloom threshold on the tiers that have bloom (luminance 2.2, before
  * the night's exposure boost, so the rest stay well under it), while they are small on screen.
  *
- * **The same window at every LOD.** A window is named by its building, its footprint edge, the first storey
- * of its facade run (a run of storeys with one height, as Storey's massing splits them), its storey in the
- * run and its bay along the edge. The massing's facade shader finds the bay and storey under each fragment
- * from the same numbers the geometry uses; each facade quad carries its run's 16-bit seed (`windowSeed`,
- * written by Storey's `buildLOD2` through `host.windowSeed`), and the shader hashes seed, storey and bay with
- * the same integer hash as here (`WINDOW_GLSL`). Shells and full detail tag each window pane's vertices with
- * the finished light value (`windowTag`, through `host.windowTag`). So the switch between LODs lights the
- * same windows in the same places. Where a massing's windows are smaller than a pixel, they glow with what
+ * **Naming a window.** By its building, its footprint edge, the first storey of its facade run (a run of storeys
+ * with one height, as Storey's massing splits them), its storey in the run and its bay along the edge. Each facade
+ * quad carries its run's 16-bit seed (`windowSeed`, written by Storey's `buildLOD2` through `host.windowSeed`), and
+ * the facade shader hashes seed, storey and bay with the same integer hash as here (`WINDOW_GLSL`); what is in the
+ * room behind it (facade.ts) hangs on the same hash. Where windows are smaller than a pixel, they glow with what
  * they average to instead of sparkling, along each axis on its own: a facade seen edge-on keeps its floors
  * as bands of light, each as bright as its occupancy.
  *
@@ -29,7 +26,7 @@
  * Deterministic and cheap: integer hashes, no textures, no extra draw calls, no `discard`.
  */
 import type * as THREE from 'three';
-import { floorH, host, tierStart, type StoreyBuilding } from '../../vendor/storey/storey.js';
+import { host } from '../../vendor/storey/storey.js';
 
 /** The integer hash both sides use (lowbias32, Chris Wellons): the same bits as `windowHash32` in GLSL. */
 export function hash32(x: number): number {
@@ -63,28 +60,9 @@ export function windowValue(seed: number, storeyInRun: number, bay: number): num
   return windowHash(seed, storeyInRun, bay) / windowOccupancy(seed, storeyInRun);
 }
 
-/**
- * The first storey of the facade run storey `k` belongs to, as Storey's `buildLOD2` splits a setback tier:
- * the ground storey alone, then runs of consecutive storeys of one height.
- */
-export function runBase(b: StoreyBuilding, k: number): number {
-  let base = tierStart(b, k);
-  for (let j = base + 1; j <= k; j++) {
-    if (base === 0 || Math.abs(floorH(b, j) - floorH(b, base)) >= 1e-6) base = j;
-  }
-  return base;
-}
-
-/** The light tag of the window in bay `j` of edge `i` on storey `k`: 1 + its light value (0 means no window). */
-export function windowTag(b: StoreyBuilding, building: number, k: number, i: number, j: number): number {
-  const base = runBase(b, k);
-  return 1 + windowValue(windowSeed(building, i, base), k - base, j);
-}
-
-/** Point Storey's hooks at these, before generating massings or shells. */
+/** Point Storey's hook at these, before generating massings. */
 export function installWindowHooks(): void {
   host.windowSeed = (_b, idx, i, k0) => windowSeed(idx, i, k0);
-  host.windowTag = (b, idx, k, i, j) => (j === undefined ? 0 : windowTag(b, idx, k, i, j));
 }
 
 /** Shared by every building material. `uWindowNight` < 0 follows the sun; 0–1 forces a night amount. */

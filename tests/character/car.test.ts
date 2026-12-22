@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { Color, Euler, Matrix3, Matrix4, PerspectiveCamera, Quaternion, Vector2, Vector3 } from 'three';
-import type { Hand, PlayerMode, PlayerSnapshot } from '../../src/contracts/game';
+import type { Hand, PlayerMode, PlayerSnapshot, TrickId } from '../../src/contracts/game';
+import type { CarryId, FaceMood } from '../../src/contracts/story';
 import { copyPlayerSnapshot, newPlayerSnapshot } from '../../src/contracts/game';
 import { SCENARIO_NAMES } from '../../src/character/synthetic';
 import { CarView } from '../../src/character/carView';
 import { CAR } from '../../src/character/carModel';
 import { ARM_SEGMENTS, FIST_REACH } from '../../src/character/arms';
+import { newHeroActing } from '../../src/character/acting';
+import { MOODS } from '../../src/character/face';
+import { HERO_GESTURES } from '../../src/character/gestures';
 import { FxView } from '../../src/fx/view';
 import { mulberry32 } from '../../src/core/rng';
 import { playCar, recordCar } from './carHelpers';
 
 const ALL_MODES: PlayerMode[] = ['running', 'airborne', 'diving', 'swinging', 'slingshot', 'zipping', 'wallrun', 'perched', 'rolling', 'stumbling', 'waterRun'];
 const HANDS: Hand[] = ['left', 'right'];
+const TRICKS: TrickId[] = ['frontflip', 'backflip', 'rollLeft', 'rollRight', 'spinLeft', 'spinRight', 'jazz'];
+const CARRIED: CarryId[] = ['pizza', 'cat', 'hat', 'clamp', 'person', 'icecream', 'balloon', 'flag', 'box', 'sign', 'knitting', 'arm', 'flowers'];
 
 /**
  * Most the car's body may turn in one 60 fps frame (degrees). The peaks are a barrel roll after a
@@ -144,7 +150,7 @@ describe('tricks', () => {
 });
 
 describe('the arms', () => {
-  it('reach from the window to the line: the tip in flight, a fist on the anchor once attached', () => {
+  it('reach from the window to the line: the tip in flight, the palm on the anchor once attached', () => {
     const shoulder = new Vector3();
     const ring = new Vector3();
     let flying = 0;
@@ -156,17 +162,17 @@ describe('the arms', () => {
           const rope = hand === 'left' ? f.car.frame.left : f.car.frame.right;
           // The arm always starts inside its window.
           shoulder.set(hand === 'left' ? CAR.shoulder.x : -CAR.shoulder.x, CAR.shoulder.y, CAR.shoulder.z).applyMatrix4(f.car.pose.bodyMatrix);
-          expect(arms.ring(hand, 0, ring).distanceTo(shoulder)).toBeLessThan(1e-3);
+          expect(arms.ring(hand, 0, ring).applyMatrix4(f.car.pose.carMatrix).distanceTo(shoulder)).toBeLessThan(2e-3);
           if (!rope.active) continue;
-          const wrist = arms.ring(hand, ARM_SEGMENTS, ring);
+          const wrist = arms.ring(hand, ARM_SEGMENTS, ring).applyMatrix4(f.car.pose.carMatrix);
           if (rope.phase === 'flying') {
             expect(wrist.distanceTo(rope.tip)).toBeLessThan(0.05);
             flying++;
           } else {
-            // The wrist stays a fist's reach off the surface, the knuckles on the anchor.
+            // The palm is on the anchor, the wrist a palm's reach off it.
             expect(wrist.distanceTo(rope.anchor)).toBeLessThan(FIST_REACH + 0.05);
-            const fist = f.car.gripPoint(hand, new Vector3());
-            expect(fist.distanceTo(rope.anchor)).toBeLessThan(0.02);
+            const palm = f.car.gripPoint(hand, new Vector3());
+            expect(palm.distanceTo(rope.anchor)).toBeLessThan(0.02);
             holding++;
           }
         }
@@ -189,7 +195,7 @@ describe('the arms', () => {
       for (const hand of HANDS) {
         const rope = hand === 'left' ? f.car.frame.left : f.car.frame.right;
         const len = arms.length(hand);
-        const r = arms.ringRadius(hand, ARM_SEGMENTS / 2);
+        const r = arms.ringRadius(hand, Math.floor(ARM_SEGMENTS / 2));
         if (arms.phase(hand) === 'rest' && len < 1.5) restRadius = Math.max(restRadius, r);
         if (len > longest) {
           longest = len;
@@ -253,6 +259,7 @@ describe('robustness', () => {
     const car = new CarView();
     const fx = new FxView({ hero: car });
     const camera = new PerspectiveCamera(60, 2, 0.1, 5000);
+    const acting = newHeroActing();
     const prev: PlayerSnapshot = newPlayerSnapshot();
     const next: PlayerSnapshot = newPlayerSnapshot();
     const finite = (a: ArrayLike<number>, n = a.length) => {
@@ -306,6 +313,34 @@ describe('robustness', () => {
       if (rnd() < 0.05) car.onEvent({ type: 'stumble' });
       if (rnd() < 0.05) car.onEvent({ type: 'driftStart', side: hand });
       if (rnd() < 0.05) car.onEvent({ type: 'boost', level: 3, duration: 1.4 });
+      if (rnd() < 0.05) car.onEvent({ type: 'trickBail', trick: 'frontflip' });
+      if (rnd() < 0.05) car.onEvent({ type: 'highFive', hand, position: vec(700), quality: pick([1, NaN, 0.3]), chain: 3 });
+      if (rnd() < 0.05) car.onEvent({ type: 'propHit', prop: 'hydrant', position: unitOrZero(), speed: 9, slapped: false });
+      s.trick.id = rnd() < 0.3 ? pick(TRICKS) : null;
+      s.trick.angle = pick([0, r(0, 20), NaN]);
+      s.gravityScale = pick([1, 0.2, NaN]);
+      if (rnd() < 0.2) {
+        acting.gesture = pick([null, ...HERO_GESTURES]);
+        acting.gestureTime = pick([0, r(0, 4), NaN, -1]);
+        acting.gestureLength = pick([0, r(0, 3), NaN]);
+        acting.mood = pick(Object.keys(MOODS) as FaceMood[]);
+        acting.arms = pick([0, 1, rnd(), NaN]);
+        acting.leftGone = rnd() < 0.2;
+        acting.rightGone = rnd() < 0.2;
+        acting.disguise = rnd() < 0.1;
+        acting.looking = rnd() < 0.4;
+        acting.lookAt = pick([vec(800), { ...s.position }, { x: NaN, y: 0, z: 0 }]);
+        acting.carry.item = pick([null, ...CARRIED]);
+        acting.carry.roof = rnd() < 0.5;
+        acting.carry.count = pick([0, 1, 7, NaN]);
+        acting.carry.leanX = pick([0, 0.3, NaN]);
+        for (const h of [acting.left, acting.right]) {
+          h.weight = pick([0, 0, 1, rnd(), NaN, -1]);
+          h.target = pick([vec(800), { ...s.position }, { x: NaN, y: 0, z: 0 }]);
+          h.palm = unitOrZero();
+        }
+      }
+      if (rnd() < 0.3) car.act(acting);
       if (rnd() < 0.05) fx.onEvent({ type: 'driftLevel', level: pick([1, 2, 3] as const) });
       if (rnd() < 0.05) fx.onEvent({ type: 'boost', level: 2, duration: 0.9 });
       if (rnd() < 0.05) fx.onEvent({ type: 'driftStart', side: hand });
@@ -316,13 +351,13 @@ describe('robustness', () => {
       camera.updateMatrixWorld();
       fx.update(prev, next, alpha, dt, camera);
       const p = car.pose;
-      const nums = [p.carPos.x, p.carPos.y, p.carPos.z, p.carQ.x, p.carQ.y, p.carQ.z, p.carQ.w, p.bodyQ.x, p.bodyQ.w, p.bodyLift, p.bodyScale.x, p.bodyScale.y, p.bodyScale.z, p.spinFront, p.spinRear, p.steerAngle, p.look.x, p.look.y, p.mouth, p.blink];
+      const nums = [p.carPos.x, p.carPos.y, p.carPos.z, p.carQ.x, p.carQ.y, p.carQ.z, p.carQ.w, p.bodyQ.x, p.bodyQ.w, p.bodyLift, p.bodyScale.x, p.bodyScale.y, p.bodyScale.z, p.spinFront, p.spinRear, p.steerAngle, p.accel.x, p.accel.y, p.accel.z];
       if (!finite(nums)) expect.fail(`NaN in the pose at step ${i}`);
       if (!finite(p.bodyMatrix.elements)) expect.fail(`NaN in the body matrix at step ${i}`);
-      for (const mesh of [car.meshes.wheels, car.meshes.eyes, car.meshes.face]) if (!finite(mesh.instanceMatrix.array)) expect.fail(`NaN in ${mesh.name} at step ${i}`);
-      for (const name of ['position', 'normal', 'aCentre', 'aSize']) {
-        if (!finite(car.arms.mesh.geometry.getAttribute(name).array as Float32Array)) expect.fail(`NaN in the arms' ${name} at step ${i}`);
-      }
+      if (!finite(car.rig.matrices)) expect.fail(`NaN in the bones at step ${i} (bone ${Math.floor(car.rig.matrices.findIndex((x) => !Number.isFinite(x)) / 16)})`);
+      if (!finite(car.face.now)) expect.fail(`NaN in the face at step ${i}`);
+      const u = car.uniforms;
+      for (const v of [u.uGaze, u.uLidL, u.uLidR, u.uMouth, u.uMouth2, u.uTail, u.uCabin, u.uMisc]) if (!finite(v.value.toArray())) expect.fail(`NaN in a uniform at step ${i}`);
       const iPos = fx.particles.mesh.geometry.getAttribute('iPos').array as Float32Array;
       if (!finite(iPos, fx.particles.count * 3)) expect.fail(`NaN in particles at step ${i}`);
       const glow = fx.glow.batch.mesh.geometry.getAttribute('position').array as Float32Array;

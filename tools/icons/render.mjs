@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Renders the app icons from the SVG emblem in src/ui/art.ts into public/icons/, with the
+ * Renders the app icons from the SVG emblem in src/ui/art/emblem.ts into public/icons/, with the
  * preinstalled Chromium (the harness's), so the PNGs match the SVG exactly:
  *
  *   node tools/icons/render.mjs
@@ -19,7 +19,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { appIconSvg } from '../../src/ui/art.ts';
+import { appIconSvg } from '../../src/ui/art/emblem.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const out = join(root, 'public/icons');

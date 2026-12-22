@@ -3,7 +3,8 @@
  * `PlayerMode` (DESIGN §2–§4, §15.5).
  *
  * One fixed step (`step`) runs, in order:
- *   timers and buffered presses → lines in flight (attach, zip) → forces (gravity, drag, soft catch,
+ *   into the frame of what moves with the hero (a bus underneath, a blimp overhead) → timers and
+ *   buffered presses → tricks → lines in flight (attach, zip) → forces (gravity, drag, soft catch,
  *   slingshot elastic, pump, steering, running, wall-run) → integrate → line constraints → collision
  *   and support → contacts become modes (landing, roll, wall-run, bounce, water, roof edge) →
  *   heading and mode → flow, near misses, footsteps → swing angles.
@@ -14,10 +15,11 @@
  *
  * Engine-free and allocation-free in the step (events are the only objects made, a few a second).
  */
-import type { DriftLevel, FlowLevel, GameEvent, Hand, PlayerMode, TargetSnapshot } from '../contracts/game';
+import type { DriftLevel, FlowLevel, GameEvent, Hand, PlayerMode, TargetSnapshot, TrickId } from '../contracts/game';
 import type { GroundSample, RayHit, SphereContact, StreetSample, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
-import { newGroundSample, newRayHit, newSphereContact, newStreetSample } from '../contracts/world';
+import { OBJECT_IDS, newGroundSample, newRayHit, newSphereContact, newStreetSample } from '../contracts/world';
 import { Rope } from './rope';
+import { Tricks } from './tricks';
 import type { Tuning } from './tuning';
 import { dragCoefficient } from './tuning';
 import {
@@ -46,6 +48,20 @@ export interface TargetSource {
 }
 
 export type EventSink = (e: GameEvent) => void;
+
+/** The hero met something that moves: for the play layer to pass on to whoever owns it. */
+export interface BodyTouch {
+  /** The body's `objectId`. */
+  id: number;
+  how: 'bump' | 'land' | 'grab';
+  /** Where the hero was. */
+  point: Vec3;
+  /** The push the hero gives it (m/s, for something the hero's size). */
+  impulse: Vec3;
+}
+
+/** More than this many in one frame are not worth telling. */
+const MAX_TOUCHES = 6;
 
 /**
  * Where the hero's mechanical energy goes, by cause, in J/kg (½|v|² + g·r: gravity alone moves
@@ -249,6 +265,19 @@ const DRIFT_FULL = 30 * DEG;
  * so the car slides round at speed instead of scrubbing it off sideways; the rest is the slide.
  */
 const DRIFT_CARRY = 0.65;
+/** Bumps into moving things slower than this are only leaning on them; faster ones than BUMP_HOP also hop (m/s). */
+const BUMP_MIN = 2.5;
+const BUMP_HOP = 9;
+/** A moving thing that jumps further than this in one step was put somewhere else: let go of it (m). */
+const FRAME_JUMP = 3;
+/**
+ * Hopped off (or on) a moving thing, the car goes on facing the way it did there for this long (s), which
+ * is a hop's length, then comes round to its travel at this rate (rad/s).
+ */
+const RIDE_HOLD = 0.85;
+const RIDE_TURN = 4;
+/** The stick this far over picks a trick; nearer the middle it is jazz hands. */
+const TRICK_STICK = 0.35;
 /** A hero this close to a street's line, running within this angle of it, is in that street (m, °). */
 const IN_STREET_MARGIN = 8;
 const IN_STREET_COS = Math.cos(30 * DEG);
@@ -384,6 +413,41 @@ export class Player {
    * runs the simulation; a change moves no energy by itself, so the ledger is off by it for one step.
    */
   gravityScale = 1;
+  // --- Hands beyond the lines, tricks, and things that move (VISION §5, §6) ---------------------
+  readonly tricks = new Tricks(
+    (e) => this.emit(e),
+    () => this.addFlow(this.tuning.flowTrick),
+  );
+  /** The SLAP button: held now, and how many presses so far were slaps rather than tricks. */
+  slapHeld = false;
+  slaps = 0;
+  /**
+   * Which arms there are to throw: one may be carrying a pizza, and for a while there are none
+   * (VISION §4). The aim offers an arm that is not there nothing.
+   */
+  readonly arms = { left: true, right: true };
+  /** The fastest the stick may drive the car (m/s), below its own top speed: the Normal Vehicle Test. */
+  speedLimit = Infinity;
+  /** Whether SLAP in free air is a trick; off, it is a slap there too (something to throw, a hand to meet). */
+  tricksOn = true;
+  /** What the hero met that moves, since `clearTouches`. */
+  readonly touches: BodyTouch[] = Array.from({ length: MAX_TOUCHES }, () => ({ id: -1, how: 'bump' as const, point: v3(), impulse: v3() }));
+  touchCount = 0;
+  /** What the feet are on (its `objectId`; −1 the ground), and when that moves: the hero's place and nose in its frame. */
+  private supportId = -1;
+  private rideId = -1;
+  private readonly rideLocal = v3();
+  private readonly rideNose = v3();
+  /** The step runs in the frame of what is ridden, or hung from: its velocity, taken out of `v` until the step's end. */
+  private framed = false;
+  private readonly frameV = v3();
+  /** The velocity of the thing ridden at the end of the last step: the hero's own is on top of it. */
+  private readonly rideV = v3();
+  /** Time in the air since leaving a moving thing (s); −1 otherwise: see `updateHeading`. */
+  private offRide = -1;
+  /** Speed over whatever is underneath (m/s): on a bus, the car's own. */
+  private groundSpeed = 0;
+  private readonly bodyV = v3();
   /** The drift: which way it turns (+1 left, −1 right, 0 none), how long it has charged (s), its level. */
   driftSide = 0;
   private driftTime = 0;
@@ -483,6 +547,12 @@ export class Player {
     this.boost = 0;
     this.turnRadius = 0;
     this.turnCheckAt = -1;
+    this.tricks.reset();
+    this.slapHeld = false;
+    this.supportId = this.rideId = -1;
+    this.framed = false;
+    this.offRide = -1;
+    this.touchCount = 0;
     // Settle onto whatever is underneath so a spawn on a roof starts running, not falling.
     this.supportCheck(1 / 120, false);
     this.setMode(this.supported ? (this.supportWater ? 'waterRun' : 'running') : 'airborne', false);
@@ -582,6 +652,113 @@ export class Player {
       rotateAround(this.heading, this.heading, this.up, angle);
       rotateAround(this.v, this.v, this.up, angle);
     }
+  }
+
+  // --- The SLAP button, and what the play layer does to the hero (VISION §5) -----------------
+
+  /**
+   * SLAP pressed. In free air it is a trick, which one the stick says; on the ground, on a line or on
+   * a wall it is a slap: counted here, dealt by the play layer, which knows what is there to hit.
+   */
+  slapPress(): void {
+    if (this.slapHeld) return;
+    this.slapHeld = true;
+    this.standing = false;
+    if (this.tricksOn && this.inFreeAir()) this.tricks.press(this.trickWanted());
+    else this.slaps++;
+  }
+
+  slapRelease(): void {
+    if (!this.slapHeld) return;
+    this.slapHeld = false;
+    this.tricks.release();
+    for (const rope of this.ropes()) if (rope.active && rope.tow) this.dropLine(rope);
+  }
+
+  /** Nothing underneath, no line, no wall: room to turn over. */
+  private inFreeAir(): boolean {
+    return !this.supported && !this.left.active && !this.right.active && !this.perchZip && (this.mode === 'airborne' || this.mode === 'diving' || this.mode === 'zipping');
+  }
+
+  /**
+   * The trick the stick asks for, judged from the way the car faces: forward and back flip, straight
+   * to a side rolls that way, in between spins. With two hands there is no stick: the held side picks.
+   */
+  private trickWanted(): TrickId {
+    if (!this.stickMode) return this.handLeft.down === this.handRight.down ? 'frontflip' : this.handLeft.down ? 'rollLeft' : 'rollRight';
+    if (this.stickAmount < TRICK_STICK || !this.stickAlong()) return 'jazz';
+    const off = this.angleTo(this.heading, this.stickHere) / DEG;
+    const abs = Math.abs(off);
+    if (abs < 32) return 'frontflip';
+    if (abs > 148) return 'backflip';
+    if (abs > 62 && abs < 118) return off > 0 ? 'rollLeft' : 'rollRight';
+    return off > 0 ? 'spinLeft' : 'spinRight';
+  }
+
+  /**
+   * A push that is not the player's doing (m/s, added): a hydrant's jet, a mattress, a cow. Upward, it
+   * takes the hero off the ground.
+   */
+  push(dv: Vec3): void {
+    this.mark('other');
+    this.standing = false;
+    addScaled(this.v, this.v, dv, 1);
+    if (dot(dv, this.up) > JUMP_SPEED) {
+      this.supported = false;
+      if (this.mode === 'perched') this.setMode('airborne');
+    }
+    this.mark('jump');
+  }
+
+  /** Take an arm away (it is carrying something, or gone) or give it back; a line it holds is let go. */
+  setArms(left: boolean, right: boolean): void {
+    if (this.arms.left && !left) this.dropLine(this.left);
+    if (this.arms.right && !right) this.dropLine(this.right);
+    this.arms.left = left;
+    this.arms.right = right;
+  }
+
+  /**
+   * Hold on to a moving thing close by (`point` on it), to be pulled along the ground behind it for as
+   * long as SLAP is held. False when that hand is busy, or the thing does not move.
+   */
+  tow(hand: Hand, objectId: number, point: Vec3): boolean {
+    const rope = this.rope(hand);
+    if (!this.slapHeld || rope.active || !this.arms[hand] || !this.world.toObject) return false;
+    rope.reset();
+    if (!this.world.toObject(objectId, point, rope.local)) return false;
+    rope.active = true;
+    rope.phase = 'flying';
+    rope.tow = true;
+    rope.bodyId = objectId;
+    rope.objectId = objectId;
+    rope.kind = 'body';
+    rope.surface = 'prop';
+    copy(rope.anchor, point);
+    copy(rope.normal, this.up);
+    this.handPosition(hand, rope.tip);
+    rope.flightTime = rope.flightLeft = Math.max(0.06, this.distanceTo(point) / (this.tuning.lineSpeed * 0.25));
+    rope.firedAt = this.time;
+    this.emit({ type: 'lineFired', hand, target: { x: point.x, y: point.y, z: point.z } });
+    return true;
+  }
+
+  /** Whether a vehicle is pulling the hero along. */
+  get towed(): boolean {
+    return this.left.towing || this.right.towing;
+  }
+
+  clearTouches(): void {
+    this.touchCount = 0;
+  }
+
+  private touch(id: number, how: BodyTouch['how'], x: number, y: number, z: number): void {
+    if (this.touchCount >= MAX_TOUCHES) return;
+    const t = this.touches[this.touchCount++];
+    t.id = id;
+    t.how = how;
+    copy(t.point, this.p);
+    set(t.impulse, x, y, z);
   }
 
   // --- The stick and the action button (DESIGN §2.4) ----------------------------------------
@@ -721,8 +898,14 @@ export class Player {
   step(dt: number): void {
     this.mark('other');
     this.updateUp();
+    this.enterFrame(dt);
     this.tickTimers(dt);
     this.mark('jump');
+    if (this.tricks.id) {
+      // A line or a wall ends a trick where it is; in free air it turns on.
+      if (this.inFreeAir()) this.tricks.step(dt, this.tuning, this.trickWanted());
+      else if (!this.supported) this.tricks.end();
+    }
     this.flyLines(dt);
     this.mark('attach');
 
@@ -771,6 +954,7 @@ export class Player {
       this.mark('integrate');
     }
     this.solveLines(dt);
+    this.solveTow(dt);
     this.mark(this.shrinkLeft > 0 || this.shrinkRight > 0 ? 'reel' : 'lines');
     copy(this.preV, this.v);
     const wasSupported = this.supported;
@@ -780,6 +964,126 @@ export class Player {
     this.afterContacts(dt, wasSupported);
     this.mark('contacts');
     this.finishStep(dt);
+  }
+
+  // --- Things that move ---------------------------------------------------------------------
+
+  /**
+   * What the hero stands on or hangs from may itself be moving. The whole step then runs in its frame:
+   * the hero is carried along with it first, and its velocity is taken out of the hero's until
+   * `leaveFrame`. Driving on a bus is driving on a street, and a swing from a blimp is a swing, with
+   * nothing in between knowing better. On the standing city none of this touches a number.
+   */
+  private enterFrame(dt: number): void {
+    this.framed = false;
+    const world = this.world;
+    if (this.rideId >= 0) {
+      const id = this.rideId;
+      this.rideId = -1;
+      const q = this.t0;
+      if (!this.supported) this.offRide = 0; // jumped since
+      else if (world.fromObject!(id, this.rideLocal, q) && this.distanceTo(q) < FRAME_JUMP && world.velocityOf!(id, this.frameV)) {
+        this.framed = true;
+        copy(this.p, q);
+        this.updateUp();
+        // It turns: the car on it turns too.
+        world.fromObject!(id, this.rideNose, this.t1);
+        sub(this.heading, this.t1, this.p);
+        this.normalizeHeading();
+        // What the hero moves at on it is kept: taken off the speed it had then, given the one it has
+        // now. It speeds up, brakes and corners without throwing anybody off.
+        addScaled(this.v, this.v, this.rideV, -1);
+      }
+    }
+    const riding = this.framed;
+    // Anchors on moving things go where those have gone; the pivots with them.
+    for (const rope of this.ropes()) {
+      if (!rope.active || rope.bodyId < 0) continue;
+      const q = this.t0;
+      const there = world.fromObject!(rope.bodyId, rope.local, q) && world.velocityOf!(rope.bodyId, this.bodyV);
+      sub(this.t1, q, rope.anchor);
+      if (!there || len(this.t1) > FRAME_JUMP) {
+        this.dropLine(rope);
+        continue;
+      }
+      addScaled(rope.pivot, rope.pivot, this.t1, 1);
+      copy(rope.anchor, q);
+      if (rope.phase === 'attached') copy(rope.tip, q);
+      if (rope.attached && !this.framed) {
+        this.framed = true;
+        copy(this.frameV, this.bodyV);
+      }
+    }
+    if (!this.framed || riding) return;
+    addScaled(this.p, this.p, this.frameV, dt);
+    this.updateUp();
+    addScaled(this.v, this.v, this.frameV, -1);
+  }
+
+  /** Out of the moving frame again, and remember the place on whatever is underneath for the next step. */
+  private leaveFrame(): void {
+    if (this.framed) {
+      addScaled(this.v, this.v, this.frameV, 1);
+      this.framed = false;
+    }
+    const world = this.world;
+    if (!this.supported || this.supportId < OBJECT_IDS.DYNAMIC || !world.toObject) return;
+    if (!world.toObject(this.supportId, this.p, this.rideLocal)) return;
+    addScaled(this.t0, this.p, this.heading, 1);
+    world.toObject(this.supportId, this.t0, this.rideNose);
+    world.velocityOf!(this.supportId, this.rideV);
+    this.rideId = this.supportId;
+  }
+
+  /**
+   * Into something that moves (or would, if hit): it gets the shove and the hero bounces off, keeping
+   * the speed along it, with a hop when it was a hard one. No stumble and no running along it: a
+   * taxi is a bumper car, not a wall. False when it is not such a thing after all.
+   */
+  private bump(n: Vec3, id: number): boolean {
+    const V = this.bodyV;
+    if (!this.world.velocityOf?.(id, V)) return false;
+    if (this.framed) addScaled(V, V, this.frameV, -1);
+    const vn = (this.v.x - V.x) * n.x + (this.v.y - V.y) * n.y + (this.v.z - V.z) * n.z;
+    if (vn >= 0) return true;
+    const floor = dot(n, this.up) > FLOOR_UP; // its roof: the feet take care of that
+    const hard = !floor && -vn > BUMP_MIN;
+    addScaled(this.v, this.v, n, -vn * (hard ? 1 + this.tuning.bumpRestitution : 1));
+    if (!hard) return true;
+    if (-vn > BUMP_HOP) {
+      addScaled(this.v, this.v, this.up, Math.min(5, -vn * 0.25));
+      this.supported = false;
+    }
+    this.touch(id, 'bump', n.x * vn, n.y * vn, n.z * vn);
+    return true;
+  }
+
+  /**
+   * Pulled along behind a vehicle: the arm is a rope on the ground. It draws in to a comfortable
+   * length, and past its length the hero comes along at the vehicle's speed; steering is still theirs.
+   */
+  private solveTow(dt: number): void {
+    for (const rope of this.ropes()) {
+      if (!rope.towing) continue;
+      if (!this.world.velocityOf!(rope.bodyId, this.bodyV)) continue;
+      if (this.framed) addScaled(this.bodyV, this.bodyV, this.frameV, -1);
+      rope.length = Math.max(rope.targetLength, rope.length - 7 * dt);
+      sub(this.t0, this.p, rope.anchor);
+      const d = normalize(this.t0, this.t0);
+      rope.taut = d >= rope.length - 0.02;
+      rope.tension = rope.taut ? 0.5 : 0;
+      if (d <= rope.length) {
+        // Caught up with it: the arm is as long as it needs to be.
+        rope.length = Math.max(this.tuning.towMin * 0.6, Math.min(rope.length, d + 0.5));
+        continue;
+      }
+      addScaled(this.p, this.p, this.t0, rope.length - d);
+      const vr = (this.v.x - this.bodyV.x) * this.t0.x + (this.v.y - this.bodyV.y) * this.t0.y + (this.v.z - this.bodyV.z) * this.t0.z;
+      if (vr > 0) {
+        addScaled(this.v, this.v, this.t0, -vr);
+        rope.tension = clamp(0.4 + vr * 0.3, 0.4, 1);
+      }
+    }
   }
 
   /** ½|v|² + g·r per kilogram: what the ledger follows. */
@@ -874,6 +1178,7 @@ export class Player {
     copy(rope.normal, target.normal);
     rope.kind = target.kind;
     rope.objectId = target.objectId;
+    if (target.objectId >= OBJECT_IDS.DYNAMIC && this.world.toObject?.(target.objectId, target.point, rope.local)) rope.bodyId = target.objectId;
     this.handPosition(hand, rope.tip);
     const d = Math.sqrt((rope.tip.x - rope.anchor.x) ** 2 + (rope.tip.y - rope.anchor.y) ** 2 + (rope.tip.z - rope.anchor.z) ** 2);
     rope.flightTime = Math.max(1 / 120, d / this.tuning.lineSpeed);
@@ -882,7 +1187,7 @@ export class Player {
     rope.liftOff = this.supported || this.mode === 'running' || this.mode === 'rolling' || this.mode === 'waterRun';
     rope.diveTime = this.mode === 'diving' ? this.diveTime : 0;
     // Surface kind for the attach event: what the ray hit, or a feature's building.
-    rope.surface = target.kind === 'tree' ? 'tree' : target.kind === 'surface' ? 'wall' : 'roof';
+    rope.surface = target.kind === 'tree' ? 'tree' : target.kind === 'body' ? 'prop' : target.kind === 'surface' ? 'wall' : 'roof';
     this.emit({ type: 'lineFired', hand, target: { x: target.point.x, y: target.point.y, z: target.point.z } });
   }
 
@@ -906,6 +1211,20 @@ export class Player {
     rope.phase = 'attached';
     copy(rope.tip, rope.anchor);
     rope.attachedAt = this.time;
+    if (rope.bodyId >= 0) {
+      // The far end feels it: a tug toward the hero.
+      sub(this.t0, this.p, rope.anchor);
+      normalize(this.t0, this.t0);
+      this.touch(rope.bodyId, 'grab', this.t0.x * 3, this.t0.y * 3, this.t0.z * 3);
+    }
+    this.tricks.airTurns = 0; // caught by a line: that flight has paid in the swing
+    if (rope.tow) {
+      copy(rope.pivot, rope.anchor);
+      rope.length = this.distanceTo(rope.anchor);
+      rope.targetLength = clamp(rope.length, this.tuning.towMin, this.tuning.towMax);
+      this.emit({ type: 'lineAttached', hand: rope.hand, point: { x: rope.anchor.x, y: rope.anchor.y, z: rope.anchor.z }, surface: rope.surface, normal: { x: rope.normal.x, y: rope.normal.y, z: rope.normal.z } });
+      return;
+    }
     if (rope.zipOnAttach) {
       this.zip(rope, this.time);
       return;
@@ -1091,6 +1410,7 @@ export class Player {
    * a roof corner is on the edge already; a wall point is probed from just above the edge.
    */
   private findPerch(rope: Rope): boolean {
+    if (rope.bodyId >= 0) return false; // a blimp is no place to crouch: zip up to it and land
     const T = this.tuning;
     const up = this.t1;
     normalize(up, rope.anchor);
@@ -1412,6 +1732,8 @@ export class Player {
    * slip away (`driveGrip`), so the travel follows the nose a moment later; in a drift they barely
    * do (`driftGrip`) while the nose turns faster, and the car slides round the turn nose first,
    * charging a mini-turbo. A boost drives it past its top speed whether the stick is pushed or not.
+   * Pulled along by a vehicle it is a water-ski: with the stick let go it follows the arm, and the
+   * tyres hold it loosely, so it can be steered wide and comes swinging back.
    */
   private drive(dt: number): void {
     const T = this.tuning;
@@ -1421,8 +1743,10 @@ export class Player {
     projectOnPlane(this.t0, this.v, up);
     const speed = len(this.t0);
     const stick = this.stickAmount > 0 && this.stickAlong();
+    const towed = this.towed;
+    const led = !stick && towed && this.towAlong();
     let off = 0;
-    if (stick) {
+    if (stick || led) {
       off = this.angleTo(h, this.stickHere);
       // A drift keeps its side: a stick straight behind is still on the drift's side of the nose.
       if (this.driftSide !== 0 && off * this.driftSide < 0 && Math.abs(off) > DRIFT_BEHIND) off += this.driftSide * 2 * Math.PI;
@@ -1431,7 +1755,7 @@ export class Player {
 
     const max = T.driveTurn * DEG * clamp(speed / T.driveTurnSpeed, 0.35, 1);
     const turnMax = max * (this.driftSide !== 0 ? T.driftTurn : 1);
-    const rate = stick ? clamp(off * DRIVE_GAIN, -turnMax, turnMax) : 0;
+    const rate = stick || led ? clamp(off * DRIVE_GAIN, -turnMax, turnMax) : 0;
     rotateAround(h, h, up, rate * dt);
     if (this.driftSide !== 0) rotateAround(this.v, this.v, up, DRIFT_CARRY * rate * dt);
     this.wheelSteer = clamp(rate / (T.driveTurn * DEG), -1, 1);
@@ -1443,9 +1767,9 @@ export class Player {
     const lz = this.v.z - up.z * vu - h.z * along;
     const water = this.supportWater;
     this.throttle = stick ? this.stickAmount : 0;
-    let target = T.driveSpeed * this.throttle * (1 - (1 - DRIVE_SLOW) * smoothstep(DRIVE_SLOW_FROM, DRIVE_SLOW_TO, Math.abs(off)));
+    let target = Math.min(T.driveSpeed, this.speedLimit) * this.throttle * (1 - (1 - DRIVE_SLOW) * smoothstep(DRIVE_SLOW_FROM, DRIVE_SLOW_TO, Math.abs(off)));
     let accel = T.driveAccel;
-    if (this.boost > 0) {
+    if (this.boost > 0 && this.speedLimit > T.driveSpeed) {
       target = Math.max(target, T.boostSpeed);
       accel = T.boostAccel;
     }
@@ -1455,11 +1779,19 @@ export class Player {
     const lat2 = lx * lx + ly * ly + lz * lz;
     const targetAlong = Math.sqrt(Math.max(0, target * target - lat2));
     if (along < targetAlong) along = Math.min(targetAlong, along + accel * dt);
-    else along = Math.max(targetAlong, along - (stick ? 0.5 : 1) * T.driveBrake * dt);
-    const grip = Math.exp(-(this.driftSide !== 0 ? T.driftGrip : water ? T.driveWaterGrip : T.driveGrip) * dt);
+    else along = Math.max(targetAlong, along - (towed ? 0.15 : stick ? 0.5 : 1) * T.driveBrake * dt);
+    const grip = Math.exp(-(this.driftSide !== 0 ? T.driftGrip : water || towed ? T.driveWaterGrip : T.driveGrip) * dt);
     this.v.x = h.x * along + lx * grip + up.x * vu;
     this.v.y = h.y * along + ly * grip + up.y * vu;
     this.v.z = h.z * along + lz * grip + up.z * vu;
+  }
+
+  /** The way the arm pulls, along the ground, into `stickHere`; false when nothing does. */
+  private towAlong(): boolean {
+    const rope = this.left.towing ? this.left : this.right;
+    sub(this.stickHere, rope.anchor, this.p);
+    projectOnPlane(this.stickHere, this.stickHere, this.up);
+    return normalize(this.stickHere, this.stickHere) > 1;
   }
 
   /**
@@ -2206,7 +2538,7 @@ export class Player {
           const stop = this.hit.distance - R / Math.max(0.25, cosI);
           if (stop < travel) {
             addScaled(this.p, this.prevP, this.t0, Math.max(0, stop));
-            this.contact(this.hit.normal, this.hit.surface);
+            this.contact(this.hit.normal, this.hit.surface, this.hit.objectId);
           }
         }
       }
@@ -2233,7 +2565,7 @@ export class Player {
         if (remaining <= 0) continue;
         if (this.vault(c)) continue;
         addScaled(this.p, this.p, c.normal, Math.min(remaining, c.depth) + 1e-4);
-        this.contact(c.normal, c.surface);
+        this.contact(c.normal, c.surface, c.objectId);
       }
     }
   }
@@ -2261,7 +2593,11 @@ export class Player {
   }
 
   /** Classify one contact normal and take the velocity into it out. */
-  private contact(n: Vec3, surface: SurfaceKind): void {
+  private contact(n: Vec3, surface: SurfaceKind, objectId: number): void {
+    if (objectId >= OBJECT_IDS.DYNAMIC && this.bump(n, objectId)) {
+      this.surface = surface;
+      return;
+    }
     const upDot = dot(n, this.up);
     const vn = dot(this.v, n);
     if (vn < 0) addScaled(this.v, this.v, n, -vn);
@@ -2294,6 +2630,7 @@ export class Player {
     let h = hGround;
     let surface: SurfaceKind = this.ground.surface;
     let water = this.ground.water;
+    let on = -1;
     copy(this.t2, this.ground.normal);
     const reach = T.standHeight + (wasSupported ? SNAP_DOWN : 0.05);
     set(this.t1, -up.x, -up.y, -up.z);
@@ -2301,6 +2638,7 @@ export class Player {
       h = this.hit.distance;
       surface = this.hit.surface;
       water = false;
+      on = this.hit.objectId;
       copy(this.t2, this.hit.normal);
     }
     const vu = dot(this.v, up);
@@ -2312,6 +2650,7 @@ export class Player {
       addScaled(this.p, this.p, up, lift);
       if (vu < 0) addScaled(this.v, this.v, up, -vu);
       this.supported = true;
+      this.supportId = on;
       this.supportSurface = surface;
       this.supportWater = water;
       copy(this.supportNormal, this.t2);
@@ -2339,6 +2678,14 @@ export class Player {
     if (this.supported && !wasSupported) {
       const impact = Math.max(0, -dot(this.preV, this.up));
       for (const rope of this.ropes()) if (rope.attached) rope.touchedGround = true;
+      if (this.supportId >= OBJECT_IDS.DYNAMIC && impact > 1) this.touch(this.supportId, 'land', -this.up.x * impact, -this.up.y * impact, -this.up.z * impact);
+      const trick = this.tricks.land(T);
+      if (trick === 'bail') {
+        this.wipeOut(impact);
+        return;
+      }
+      if (trick === 'clean') this.tricks.end();
+      if (this.tricks.airTurns > 0) this.landTurns();
       if (!anyLine && this.mode !== 'stumbling') {
         const roll = impact > T.rollImpact;
         if (roll) {
@@ -2404,6 +2751,31 @@ export class Player {
 
     // Lines that reach their anchor's side of a wall after a stumble or a slingshot reset.
     this.runTime = this.supported && this.mode === 'running' ? this.runTime + dt : 0;
+  }
+
+  /** On its wheels again: the whole turns of this flight pay out as a boost, as a jump does in any good kart. */
+  private landTurns(): void {
+    const turns = this.tricks.airTurns;
+    this.tricks.airTurns = 0;
+    if (!this.stickMode) return;
+    const level = Math.min(3, turns) as DriftLevel;
+    const duration = this.tuning.trickBoost[(level - 1) as 0 | 1 | 2];
+    this.boost = Math.max(this.boost, duration);
+    this.emit({ type: 'boost', level, duration });
+  }
+
+  /** Down in the middle of a trick: the car bounces on, dizzy, and the flow is mostly gone. */
+  private wipeOut(impact: number): void {
+    const vu = dot(this.v, this.up);
+    const hop = clamp(impact * 0.4, 3, 7);
+    set(this.v, (this.v.x - this.up.x * vu) * 0.5 + this.up.x * hop, (this.v.y - this.up.y * vu) * 0.5 + this.up.y * hop, (this.v.z - this.up.z * vu) * 0.5 + this.up.z * hop);
+    this.supported = false;
+    this.boost = 0;
+    this.perfectStreak = 0;
+    this.flow /= 3;
+    this.updateFlowLevel();
+    this.stumbleLeft = this.tuning.bailTime;
+    this.setMode('stumbling');
   }
 
   private startWallRun(climb: boolean): void {
@@ -2473,7 +2845,9 @@ export class Player {
 
   private finishStep(dt: number): void {
     this.updateUp();
-    this.updateHeading();
+    this.groundSpeed = len(this.v);
+    if (this.framed || this.supportId >= 0) this.leaveFrame();
+    this.updateHeading(dt);
     this.resolveMode(dt);
     this.flowStep(dt);
     this.stepCount++;
@@ -2495,13 +2869,23 @@ export class Player {
     this.modeTime += dt;
   }
 
-  private updateHeading(): void {
+  private updateHeading(dt: number): void {
     const up = this.up;
     if (!(this.supported && (this.mode === 'running' || this.mode === 'waterRun')) && this.mode !== 'perched') {
-      // In the air the hero faces where they are going.
+      // In the air the hero faces where they are going. Just off a bus, that would whip the car round
+      // to face the bus's way in every hop on the spot: it holds, then comes round.
       projectOnPlane(this.t0, this.v, up);
-      if (normalize(this.t0, this.t0) > 2) copy(this.heading, this.t0);
+      if (normalize(this.t0, this.t0) > 2) {
+        if (this.offRide < 0) copy(this.heading, this.t0);
+        else if (this.offRide > RIDE_HOLD) {
+          const off = this.angleTo(this.heading, this.t0);
+          const step = RIDE_TURN * dt;
+          if (Math.abs(off) <= step) this.offRide = -1;
+          rotateAround(this.heading, this.heading, up, clamp(off, -step, step));
+        }
+      }
     }
+    if (this.offRide >= 0) this.offRide = this.supported || this.left.attached || this.right.attached ? -1 : this.offRide + dt;
     this.normalizeHeading();
   }
 
@@ -2561,7 +2945,7 @@ export class Player {
     const onGround = this.supported && this.mode !== 'perched';
     const decay = (onGround ? T.flowDecayGround : T.flowDecayAir) + T.flowDecayPerPoint * this.flow;
     this.flow = Math.max(0, this.flow - decay * dt);
-    if (onGround && len(this.v) < 1) this.stillTime += dt;
+    if (onGround && this.groundSpeed < 1) this.stillTime += dt;
     else this.stillTime = 0;
     if (T.flowStillReset > 0 && this.stillTime > T.flowStillReset) this.flow = 0;
     this.updateFlowLevel();
@@ -2607,7 +2991,7 @@ export class Player {
       this.gaitPhase = 0;
       return;
     }
-    const speed = len(this.v);
+    const speed = this.groundSpeed;
     if (speed < 0.5) return;
     const before = Math.floor(this.gaitPhase);
     this.gaitPhase += (speed * dt) / (GAIT_BASE + GAIT_PER_MS * speed);
