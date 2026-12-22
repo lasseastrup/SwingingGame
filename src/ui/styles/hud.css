@@ -239,6 +239,7 @@
 .hq[data-at='stick'] .hq__beak { left: 5.2rem; }
 .hq[data-at='middle'] { left: 50%; bottom: calc(var(--sa-b) + 8.4rem); transform: translateX(-50%); }
 .hq[data-at='middle'] .hq__beak { display: none; }
+.is-talk .hq[data-at='middle'] { translate: 0 -2.4rem; }
 .hq__word { padding: .02em .42em .1em; margin: 0 .06em; border-radius: .45em; color: var(--ink); background: var(--teal); }
 .hq__word--slap { background: var(--coral-hi); }
 .hq__word--stick { background: var(--gold); }

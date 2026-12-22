@@ -54,7 +54,9 @@ export interface Letter {
 
 export interface TitleHooks {
   /** Something with a sound happens now (for the audio, through the interface's events). */
-  cue(id: 'titleSlam' | 'titleOut' | 'questionFall' | 'questionBounce' | 'boing', strength: number): void;
+  cue(id: 'titleSlam' | 'titleOut' | 'questionFall' | 'questionBounce' | 'boing' | 'paperShuffle' | 'stamp', strength: number): void;
+  /** A card is up, or down again: the HUD gives it the stage. */
+  active(on: boolean): void;
   reduced(): boolean;
   /** Free screen: size and safe-area insets in px. */
   view(): { w: number; h: number; left: number; right: number; bottom: number };
@@ -77,6 +79,9 @@ export class TitleCards {
     const stage = this.hooks.reduced() ? this.still(card, t) : this.perform(card, t);
     this.current = stage;
     this.el.append(stage);
+    this.hooks.active(true);
+    // The hand has nearly taken it away: the HUD may come back underneath.
+    this.at(t.end - 0.25, () => this.hooks.active(false));
     this.at(t.end + 0.05, () => this.drop());
     return t;
   }
@@ -88,6 +93,7 @@ export class TitleCards {
     this.timers = [];
     this.current = null;
     if (!el) return;
+    this.hooks.active(false);
     const a = el.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
     if (a) a.onfinish = () => el.remove();
     else el.remove();

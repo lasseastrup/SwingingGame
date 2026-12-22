@@ -18,7 +18,7 @@ import { ChainType } from './chain';
 import { Cluster } from './cluster';
 import { Controls, type HudStick, type InputDevice } from './controls';
 import { Fives } from './fives';
-import { controlsLayout, type ControlsLayout } from './layout';
+import { controlsLayout, unit, type ControlsLayout } from './layout';
 import { ObjectiveCard } from './objective';
 import { PromptBubble } from './prompt';
 import { Shouts, type ShoutTone } from './shout';
@@ -52,6 +52,8 @@ export class Hud {
   private told: ObjectiveView | null = null;
   private fromMode = false;
   private zones: ArrowZones = arrowZones(844, 390, { left: 0, top: 0, right: 0, bottom: 0 });
+  /** Somebody is speaking along the bottom: pins and hints keep above them. */
+  private talk = false;
   private place: ControlsLayout = controlsLayout(844, 390, { left: 0, top: 0, right: 0, bottom: 0 });
   private size = { w: 844, h: 390, insets: { left: 0, top: 0, right: 0, bottom: 0 } as Insets };
   private visible = false;
@@ -99,6 +101,10 @@ export class Hud {
     this.prompt.setDevice(d);
   }
 
+  get device(): InputDevice {
+    return (this.el.dataset.device ?? 'touch') as InputDevice;
+  }
+
   /** Where the buttons are drawn, for the input layer (`InputController.setButtons`). */
   get buttons(): Readonly<ControlsLayout> {
     return this.place;
@@ -123,12 +129,26 @@ export class Hud {
   /** The viewport and safe-area insets in CSS px (on resize). */
   layout(width: number, height: number, insets: Insets): void {
     this.size = { w: width, h: height, insets };
-    this.zones = arrowZones(width, height, insets);
     this.place = controlsLayout(width, height, insets);
     this.controls.place(this.place, width);
-    this.waypoints.setZones(this.zones);
-    this.modePins.setZones(this.zones);
+    this.rezone();
     this.shouts.layout(width, height);
+  }
+
+  setTalk(on: boolean): void {
+    if (on === this.talk) return;
+    this.talk = on;
+    this.el.classList.toggle('is-talk', on);
+    this.rezone();
+  }
+
+  private rezone(): void {
+    const { w, h: height, insets } = this.size;
+    const z = arrowZones(w, height, insets);
+    if (this.talk) z.bottom = Math.max(z.cy, z.bottom - 8.4 * unit(w, height));
+    this.zones = z;
+    this.waypoints.setZones(z);
+    this.modePins.setZones(z);
   }
 
   // -------------------------------------------------------------------------------------------

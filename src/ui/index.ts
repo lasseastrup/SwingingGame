@@ -214,6 +214,8 @@ class UIShell implements UI {
         const { width, height } = this.viewSize();
         return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
       },
+      written: () => this.prefs.settings.subtitles,
+      mark: (what, on) => this.root.classList.toggle(what, on),
     }, this.hudView);
     this.meta = new MetaView(this.hudView);
     this.tutorialView = new TutorialView(this.root);
@@ -297,7 +299,11 @@ class UIShell implements UI {
       setControls: (c) => hud.setControls(c),
       setStick: (stick, held) => hud.setStick(stick, held),
       setSlap: (down) => hud.setSlap(down),
-      setInput: (device) => hud.setInput(device),
+      setInput: (device) => {
+        if (device === hud.device) return;
+        hud.setInput(device);
+        this.placeStory();
+      },
       get buttons() {
         return hud.buttons;
       },
@@ -383,6 +389,7 @@ class UIShell implements UI {
   update(dt: number, snapshot: PlayerSnapshot, info?: HudInfo): void {
     this.hudView.update(snapshot, info);
     this.tutorialView.update(dt);
+    this.story.update();
   }
 
   onEvent(e: GameEvent): void {
@@ -428,6 +435,7 @@ class UIShell implements UI {
     this.loaderView.hide();
     this.toastView.hide();
     this.tutorialView.stop();
+    this.story.dispose();
     this.root.remove();
     this.style.remove();
   }
@@ -681,7 +689,17 @@ class UIShell implements UI {
     // The style sheet works this out as well; here it is exact where `vh` is not (a browser's bars).
     document.documentElement.style.fontSize = `${unit(width, height).toFixed(2)}px`;
     this.hudView.layout(width, height, insets);
+    this.placeStory();
     this.checkRotate();
+  }
+
+  /** Where who is speaking may stand: between the stick and the buttons, or anywhere when there are none. */
+  private placeStory(): void {
+    const { width, height } = this.viewSize();
+    const rem = unit(width, height);
+    const { stick, hand, slap } = this.hudView.buttons;
+    if (this.hudView.device !== 'touch') this.story.layout(width, width * 0.16, width * 0.16, rem);
+    else this.story.layout(width, stick.x + stick.r + 12, width - Math.min(slap.x - slap.r, hand.x - hand.r) + 12, rem);
   }
 
   private checkRotate(): void {

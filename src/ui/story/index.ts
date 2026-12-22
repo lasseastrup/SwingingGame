@@ -1,44 +1,105 @@
-/** What the story asks of the interface (`ui.story`): cards, voices, bars, objectives. */
-import type { ObjectiveView, PromptView, TitleCard, WaypointView } from '../../contracts/story';
+/** What the story asks of the interface (`ui.story`): cards, voices, bars, objectives, front pages. */
+import type { MissionResultView, ObjectiveView, PromptView, SpeakerId, StoryUI, SubtitleView, TitleCard, WaypointView } from '../../contracts/story';
 import { h } from '../dom';
 import type { Hud } from '../hud';
 import { TitleCards, type TitleHooks } from '../title/card';
 import type { TitleTiming } from '../title/timing';
+import { Cinema } from './cinema';
+import { Curtain } from './curtain';
+import { Dialogue } from './dialogue';
+import { Newspaper } from './newspaper';
 
-export class StoryView {
+export interface StoryHooks extends Omit<TitleHooks, 'active'> {
+  /** The cast's words are to be written (the subtitles setting). */
+  written(): boolean;
+  /** Mark the interface's root while the stage belongs to the story. */
+  mark(what: 'is-title' | 'is-cinema' | 'is-paper', on: boolean): void;
+}
+
+export class StoryView implements StoryUI {
   readonly el = h('div', { class: 'st' });
   private readonly titles: TitleCards;
+  private readonly bars: Cinema;
+  private readonly curtain: Curtain;
+  private readonly voices: Dialogue;
+  readonly paper: Newspaper;
 
   constructor(
-    hooks: TitleHooks,
+    hooks: StoryHooks,
     private readonly hud: Hud,
   ) {
-    this.titles = new TitleCards(hooks);
-    this.el.append(this.titles.el, hud.shouts.el);
+    this.titles = new TitleCards({ ...hooks, active: (on) => hooks.mark('is-title', on) });
+    this.bars = new Cinema((on) => hooks.mark('is-cinema', on));
+    this.curtain = new Curtain(() => hooks.reduced());
+    this.voices = new Dialogue(hooks);
+    this.paper = new Newspaper(hooks, (on) => hooks.mark('is-paper', on));
+    this.el.append(this.curtain.fadeEl, this.bars.el, hud.shouts.el, this.titles.el, this.curtain.fineEl, this.voices.el, this.curtain.flashEl, this.paper.el);
+  }
+
+  /** Every frame. */
+  update(): void {
+    this.bars.update();
+  }
+
+  /** The strip stands between the thumbs: `left` and `right` are what they need (px). */
+  layout(width: number, left: number, right: number, rem: number): void {
+    this.voices.layout(width, left, right, rem);
+    this.paper.layout();
   }
 
   titleCard(card: TitleCard): TitleTiming {
     return this.titles.show(card);
   }
-
+  subtitle(line: SubtitleView | null): void {
+    this.voices.subtitle(line);
+    this.hud.setTalk(this.voices.speaking);
+  }
+  voiceLevel(level: number): void {
+    this.voices.voiceLevel(level);
+  }
+  call(from: SpeakerId | null): void {
+    this.voices.call(from);
+    this.hud.setTalk(this.voices.speaking);
+  }
+  finePrint(line: string | null): void {
+    this.curtain.finePrint(line);
+  }
+  cinema(on: boolean, skip?: () => void): void {
+    this.bars.set(on, skip);
+  }
   objective(o: ObjectiveView | null): void {
     this.hud.setObjective(o);
   }
-
   prompt(p: PromptView | null): void {
     this.hud.setPrompt(p);
   }
-
   waypoints(list: readonly WaypointView[], count: number): void {
     this.hud.waypoints.set(list, count);
   }
-
+  fade(to: number, seconds: number, colour?: string): void {
+    this.curtain.fade(to, seconds, colour);
+  }
+  flash(colour: string, seconds: number): void {
+    this.curtain.flash(colour, seconds);
+  }
   shout(text: string, tone?: 'good' | 'great' | 'bad' | 'count'): void {
     this.hud.shout(text, tone);
+  }
+  result(r: MissionResultView | null): void {
+    this.paper.show(r);
   }
 
   clear(): void {
     this.titles.clear();
+    this.voices.clear();
+    this.bars.set(false);
+    this.curtain.clear();
+    this.paper.show(null);
     this.hud.clearStory();
+  }
+
+  dispose(): void {
+    this.clear();
+    this.bars.dispose();
   }
 }

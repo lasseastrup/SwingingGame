@@ -4,7 +4,7 @@
  * main path, and the photographs are fetched from the dev server by name, never imported.
  */
 import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
-import type { PromptView, TitleCard, WaypointView } from '../../contracts/story';
+import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } from '../../contracts/story';
 import type { UI } from '../index';
 
 const PHOTOS = ['downtown', 'oldtown', 'night', 'warm', 'space', 'garage'] as const;
@@ -39,6 +39,27 @@ const COLOURS: Record<string, TitleCard['colour']> = {
   'ARMS?': 'coral', 'PIZZA?': 'teal', 'HAT?': 'sky', 'LEGS?': 'pink', 'TICKET?': 'mustard', 'COW?': 'sky', 'DISGUISE?': 'mustard', 'FRIENDS?': 'pink', 'WHEELS?': 'teal', 'MOON?': 'night',
 };
 
+/** Lines out of the script, one for everybody who speaks. */
+const LINES: Record<SpeakerId, [name: string, text: string, channel: VoiceChannel]> = {
+  gary: ['The Announcer', 'Introducing the only car you will ever need. Probably.', 'announcer'],
+  director: ['The Director', 'Can somebody give me a hand? Anybody? A HAND!', 'off'],
+  nana: ['Nana', 'Hello, dear. It’s me. Is that my car? It sounds like it has company.', 'radio'],
+  pip: ['Pip', 'My cat’s on the roof. He’s not stuck. He’s just not coming down.', 'world'],
+  mayor: ['Mayor Biggs', 'The office of the Mayor wishes it to be known that it is windy.', 'world'],
+  norm: ['Inspector Norm', 'It’s in the name. Car. Not car and. Just car.', 'world'],
+  perigee: ['Professor Perigee', 'Has anybody looked at the Moon? I mean really looked at it? Recently?', 'radio'],
+  legs: ['Car With Legs', 'I don’t race. I arrive.', 'world'],
+  olive: ['Chef Olive', 'A cold pizza is not a pizza. It is a floor.', 'world'],
+  bo: ['Farmer Bo', 'They do that.', 'world'],
+  moon: ['The Moon', 'Hello.', 'world'],
+  crowd1: ['Woman with bagel', 'I dropped my bagel. I don’t even mind.', 'world'],
+  crowd2: ['Woman with hair', 'It waved at me. It had a hand and it waved it.', 'world'],
+  crowd3: ['Man with hat', 'I would raise my hat, but I may still return it.', 'world'],
+  crowd4: ['Fan with no voice left', '…!', 'world'],
+  crowd5: ['Man on principle', 'I’m not high-fiving a car. It’s the principle.', 'world'],
+  crowd6: ['Large man', 'I’m fine. Is everybody else fine?', 'world'],
+};
+
 const LINKS = ['HIGH FIVE', 'HIGH FIVE', 'NEAR MISS', 'BACKFLIP', 'HIGH FIVE', 'PERFECT RELEASE', 'BUS SURFING', 'BARREL ROLL', 'DRIFT', 'HYDRANT', 'WALL RUN', 'ZIP', 'HIGH FIVE', 'LANDED ON A COW', 'JAZZ HANDS', 'BACKFLIP ×2'];
 
 export class Workbench {
@@ -62,9 +83,39 @@ export class Workbench {
     void this.params;
   }
 
+  /** Loudness of whoever is talking; `level` in the options holds it still. */
+  private voice: number | null = null;
+
   /** Every frame of the sandbox. */
   tick(): void {
     if (this.live) this.ui.meta.hud(this.meta);
+    if (this.voice === null) return;
+    const t = performance.now() / 1000;
+    this.ui.story.voiceLevel(this.voice >= 0 ? this.voice : Math.max(0, Math.sin(t * 13) * 0.5 + Math.sin(t * 31) * 0.4 + 0.2));
+  }
+
+  /** A front page about something. */
+  private paper(o: Options): void {
+    const photo = document.createElement('canvas');
+    photo.width = 960;
+    photo.height = 600;
+    const img = new Image();
+    const go = () => {
+      const k = Math.max(960 / img.width, 600 / img.height);
+      photo.getContext('2d')?.drawImage(img, (960 - img.width * k) / 2, (600 - img.height * k) / 2, img.width * k, img.height * k);
+      this.ui.story.result({
+        title: str(o.title, 'CAR WITH PIZZA?'),
+        headline: str(o.headline, 'Pizza arrives before order'),
+        subhead: str(o.subhead, 'Customer “not even hungry yet, but delighted”'),
+        photo: o.photo === 'none' ? null : photo,
+        fans: num(o.fans, 1200),
+        bolts: num(o.bolts, 150),
+        unlocked: o.unlocked === 0 ? [] : [{ name: 'Chef’s Hat', slot: 'hat' }, { name: 'Oven Gloves', slot: 'gloves' }].slice(0, num(o.unlocked, 1)),
+        next: () => this.ui.story.result(null),
+      });
+    };
+    img.onload = go;
+    img.src = `/src/ui/dev/backdrops/${str(o.backdrop, 'oldtown')}.jpg`;
   }
 
   /** A chain of `links`, as the play layer would have it. */
@@ -177,6 +228,43 @@ export class Workbench {
         return true;
       case 'pins':
         this.pins(str(o.pins, 'on'));
+        return true;
+      case 'say': {
+        this.ui.show('play');
+        const who = str(o.who, 'nana') as SpeakerId;
+        const l = LINES[who];
+        this.voice = num(o.level, -1);
+        this.ui.story.subtitle({ speaker: who, name: l[0], text: str(o.text, l[1]), channel: (o.channel as VoiceChannel | undefined) ?? l[2] });
+        return true;
+      }
+      case 'hush':
+        this.voice = 0;
+        this.ui.story.subtitle(null);
+        return true;
+      case 'call':
+        this.ui.show('play');
+        this.ui.story.call(o.who === 'none' ? null : (str(o.who, 'nana') as SpeakerId));
+        return true;
+      case 'cinema':
+        this.ui.show('play');
+        this.ui.story.cinema(o.on !== 0, o.skip === 0 ? undefined : () => this.ui.story.cinema(false));
+        return true;
+      case 'fine':
+        this.ui.story.finePrint(o.text === '' ? null : str(o.text, 'Do not attempt. You have not got the arms for it.'));
+        return true;
+      case 'fade':
+        this.ui.story.fade(num(o.to, 1), num(o.seconds, 0.4), o.colour as string | undefined);
+        return true;
+      case 'flash':
+        this.ui.story.flash(str(o.colour, '#fff6d8'), num(o.seconds, 0.35));
+        return true;
+      case 'result':
+        this.ui.show('play');
+        if (o.on === 0) this.ui.story.result(null);
+        else this.paper(o);
+        return true;
+      case 'clear':
+        this.ui.story.clear();
         return true;
       case 'shout':
         this.ui.story.shout(str(o.text, 'PERFECT'), (o.tone as 'good' | undefined) ?? 'good');
