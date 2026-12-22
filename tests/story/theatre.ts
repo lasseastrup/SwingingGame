@@ -21,6 +21,7 @@ import { SilentVoice } from '../../src/story/speech';
 import { Story, type StoryScript } from '../../src/story/story';
 import { Bodies, LivingWorld } from '../../src/world/bodies';
 import { DEFAULT_PLANET_SEED } from '../../src/world/planet/config';
+import { Underfoot } from '../../src/world/roundWorld';
 
 const cities = new Map<number, HeadlessCity>();
 export function cityOf(seed = DEFAULT_PLANET_SEED): HeadlessCity {
@@ -37,17 +38,20 @@ export interface Notes {
   results: MissionResultView[];
   events: GameEvent[];
   shouts: string[];
+  /** The fine print, line by line. */
+  small: string[];
 }
 
 export function theatre(o: { seed?: number; script: StoryScript; done?: string[]; opened?: boolean; studio?: StudioSet | null }) {
   const city = cityOf(o.seed);
   const bodies = new Bodies();
-  const query = new LivingWorld(city.query, bodies);
+  const underfoot = new Underfoot(city.query);
+  const query = new LivingWorld(underfoot, bodies);
   const places = new Places(city.layout, city.query);
   const start = places.stand(places.on(places.stretch([0, 0], 150, { minWidth: 6 }), 10));
   const sim = new SimAdapter(query, { position: start, heading: { x: 1, y: 0, z: 0 } }, DEFAULT_SETTINGS);
   sim.setControls('stick');
-  const notes: Notes = { titles: [], said: [], objectives: [], prompts: [], results: [], events: [], shouts: [] };
+  const notes: Notes = { titles: [], said: [], objectives: [], prompts: [], results: [], events: [], shouts: [], small: [] };
   const queue: GameEvent[] = [];
   const emit = (e: GameEvent) => void queue.push(e);
   const nothing = { root: {} as never, update() {}, onEvent() {}, setQuality() {}, dispose() {} };
@@ -124,7 +128,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     },
     voiceLevel() {},
     call() {},
-    finePrint() {},
+    finePrint: (s) => void (s && notes.small.push(s)),
     cinema() {},
     objective(v: ObjectiveView | null) {
       if (v && notes.objectives.at(-1) !== v.text) notes.objectives.push(v.text);
@@ -152,13 +156,15 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     progress: progress.story,
     music() {},
     burst() {},
+    stat: () => 0,
     horn() {},
     wear() {},
     photograph: async () => null,
     controls() {},
     staging() {},
     studio: o.studio ?? null,
-    elsewhere() {},
+    elsewhere: (place) => underfoot.go(place?.query ?? null),
+    sunward: (out) => Object.assign(out, { x: 0.6, y: 0.8, z: 0 }),
     project(_p, out) {
       out.x = 400;
       out.y = 200;
@@ -213,7 +219,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     story.present();
   }
   return {
-    story, robot, notes, sim, play, host, progress, frame, places, groups, actors, hired, bodies, cast,
+    story, robot, notes, sim, play, host, progress, frame, places, groups, actors, hired, bodies, cast, underfoot,
     get subtitle() {
       return subtitle;
     },
@@ -222,6 +228,15 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       for (let t = 0; t < seconds; t += dt) {
         if (so()) return true;
         frame(dt);
+      }
+      return so();
+    },
+    /** The same with an eye on it, and with the robot's hands off the buttons if need be. */
+    untilBy(so: () => boolean, seconds: number, each: () => void, buttons = true, dt = 1 / 30): boolean {
+      for (let t = 0; t < seconds; t += dt) {
+        if (so()) return true;
+        frame(dt, buttons);
+        each();
       }
       return so();
     },

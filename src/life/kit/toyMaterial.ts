@@ -169,13 +169,13 @@ const FRAGMENT_GLOSS = /* glsl */ `#include <aomap_fragment>
   vec3 up = normalize(vLitWorldPos - uPlanetCenter);
   float sunDot = dot(up, uSunDir);
   float nv = clamp(dot(wN, wV), 0.0, 1.0);
-  float nl = max(dot(wN, uSunDir), 0.0);
+  float nl = max(dot(wN, uKeyDir), 0.0);
   float chrome = smoothstep(0.88, 0.97, gloss);
   float fresnel = pow(1.0 - nv, 5.0);
 
-  // The sun as the lighting found it here, through the air and the shadows.
+  // The sun (or the Moon) as the lighting found it here, through the air and the shadows.
   vec3 sun = nl > 0.015 ? reflectedLight.directDiffuse / (max(diffuseColor.rgb, vec3(0.002)) * nl) : vec3(0.0);
-  float nh = max(dot(wN, normalize(uSunDir + wV)), 0.0);
+  float nh = max(dot(wN, normalize(uKeyDir + wV)), 0.0);
   float tight = mix(24.0, 420.0, gloss * gloss);
   float lobe = pow(nh, tight) * (tight + 8.0) * 0.0398 * mix(0.05, 0.6, chrome) * min(1.0, nl * 4.0);
   vec3 shine = sun * min(lobe, 6.0) * smoothstep(0.02, 0.35, gloss);
@@ -188,8 +188,8 @@ const FRAGMENT_GLOSS = /* glsl */ `#include <aomap_fragment>
   float cell = floor(az);
   float roof = 0.05 + 0.33 * fract(sin(cell * 91.7) * 437.5) * smoothstep(0.02, 0.12, abs(fract(az) - 0.5) * -1.0 + 0.5);
   float open = smoothstep(roof - 0.03, roof + 0.03, ru);
-  vec3 sky = skyLight(r, up, sunDot) * (1.0 + 1.1 * exp(-max(ru, 0.0) * 5.0)) + nightLight(sunDot) * 1.5;
-  vec3 town = (uAmbient + skyLight(up, up, sunDot) * 0.34) * vec3(0.95, 0.86, 0.78) + uSunColor * max(sunDot, 0.0) * 0.05;
+  vec3 sky = skyRadiance(normalize(r + up * max(0.0, 0.02 - ru)), up, 0.0);
+  vec3 town = skyLight(up, up, sunDot) * vec3(0.42, 0.38, 0.34) + uSunColor * max(sunDot, 0.0) * 0.05;
   // By night the skyline has its lights on.
   town += vec3(1.0, 0.62, 0.3) * uToyNight * 0.16 * step(0.55, fract(sin(cell * 17.3 + floor(ru * 26.0) * 7.9) * 951.3)) * step(0.0, ru);
   vec3 mirror = mix(town * smoothstep(-0.75, 0.05, ru), sky, open);

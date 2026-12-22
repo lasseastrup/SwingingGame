@@ -31,7 +31,7 @@ export interface Rewards {
 export interface StoryScript {
   advert(k: Stage): Flow;
   missions: readonly Mission[];
-  /** After the last one, once: the credits and what comes after them. */
+  /** After the last one, before its front page: the credits and what comes after them. */
   credits(k: Stage): Flow;
 }
 
@@ -54,6 +54,8 @@ export class Story {
   private readonly projected = { x: 0, y: 0, behind: false };
   private night = 0;
   private rain = 0;
+  /** The mission just played runs straight into the next. */
+  private leads = false;
 
   constructor(
     readonly host: StoryHost,
@@ -114,6 +116,7 @@ export class Story {
     flow.return(undefined);
     root?.end();
     this.current = null;
+    this.leads = false;
     this.s.speech.hush();
     this.s.camera.reset();
     this.host.ui.clear();
@@ -229,7 +232,7 @@ export class Story {
   private *roam(k: Stage): Flow<{ mission: Mission; giver: Actor | null }> {
     const { host } = this;
     if (this.wanted) return this.take(null);
-    host.music('play');
+    if (!this.leads) host.music('play');
     this.quips.gary = true;
     k.own(() => void (this.quips.gary = false));
     // What was left to say about the last one.
@@ -253,7 +256,8 @@ export class Story {
     }
     this.preload([...next.scenes, 'title', 'free', 'bark']);
     if (!next.giver) {
-      // It follows on by itself, as soon as nobody is on the phone.
+      // It follows on by itself: at once, or when the game was left in between, in a moment.
+      if (this.leads) return { mission: next, giver: null };
       yield* k.wait(6);
       yield* k.until(() => !k.speech.busy || this.wanted !== null);
       return this.wanted ? this.take(null) : { mission: next, giver: null };
@@ -296,6 +300,7 @@ export class Story {
 
   private *run(m: Mission, giver: Actor | null): Flow {
     const { host, s } = this;
+    this.leads = false;
     const first = !this.isDone(m.id);
     this.current = m;
     s.photo = null;
@@ -313,7 +318,11 @@ export class Story {
       host.emit({ type: 'missionEnd', id: m.id, success: true });
       const unlocked = this.rewards.mission(m, first);
       this.rewards.save();
-      yield* this.frontPage(k, m, unlocked);
+      const following = this.script.missions[this.script.missions.indexOf(m) + 1];
+      this.leads = m.leadsOn === true && following !== undefined && !this.isDone(following.id) && !this.wanted;
+      // The credits belong to the last one, every time it is played.
+      if (m === this.script.missions[this.script.missions.length - 1]) yield* k.part((c) => this.script.credits(c));
+      if (!this.leads) yield* this.frontPage(k, m, unlocked);
     } finally {
       if (!finished) host.emit({ type: 'missionEnd', id: m.id, success: false });
       k.end();
@@ -321,7 +330,6 @@ export class Story {
       this.tidy();
       this.sky();
     }
-    if (first && this.finished) yield* this.root!.part((c) => this.script.credits(c));
   }
 
   /** The Handover, special edition. */

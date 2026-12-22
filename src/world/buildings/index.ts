@@ -5,5 +5,5 @@
 export { generateCityBuildings, generateCityBuildingsSync, type CityBuildings, type CityBuildingsOptions } from './city';
 export { buildingForLot, planLot, lotFrame, LOT_REACH, type BuildingForLotOptions, type LandmarkSpec, type LotFrame, type LotPlan } from './lot';
 export { buildCityData, placementOf, unpackAnchors, CELL_SIZE, type BuildingRecord, type CellData, type CityData } from './massing';
-export { BuildingLod, hiddenByHorizon, type BuildingLodOptions, type BuildingLodStats, type ShellSource } from './lod';
+export { BuildingLod, hiddenByHorizon, type BuildingLodOptions, type BuildingLodStats } from './lod';
 export { DISTRICT_PALETTES } from './districts';

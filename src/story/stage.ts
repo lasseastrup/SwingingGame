@@ -20,7 +20,7 @@ import { addScaled, copy, cross, dist, len, normalize, projectOnPlane, scale, su
 import { around, over, smooth, StageCamera, type AroundOptions, type At, type OverOptions, type Shot } from './camera';
 import { Flows, type Flow, type Task } from './flow';
 import { Hero } from './hero';
-import type { StoryHost } from './host';
+import type { Elsewhere, StoryHost } from './host';
 import type { Piece, PieceKind } from './pieces';
 import type { Spot } from './places';
 import { Ride } from './ride';
@@ -64,6 +64,8 @@ export class Production {
   time = 0;
   /** A scene is being skipped: nobody waits for anything. */
   fast = false;
+  /** What skips the scene that is on, if it may be skipped. */
+  skip: (() => void) | null = null;
   /** What the player's fingers are doing, whoever holds the reins. */
   input: InputFrame = newInputFrame();
   /** What has happened since the last frame. */
@@ -395,6 +397,8 @@ export class Stage {
 
   prompt(p: PromptView | null): void {
     this.ui.prompt(p);
+    // Holding a button is how a scene is skipped: not while holding a button is what it asks for.
+    if (this.s.skip) this.ui.cinema(true, p?.action === 'hold' ? undefined : this.s.skip);
     if (p) this.own(() => this.ui.prompt(null));
   }
 
@@ -441,15 +445,15 @@ export class Stage {
     m.remove();
   }
 
-  /** The words slam in, the Announcer reads them out. */
-  *title(card: Omit<TitleCard, 'seconds'> & { seconds?: number }, line?: string): Flow {
+  /** The words slam in, the Announcer reads them out (`after` seconds later). */
+  *title(card: Omit<TitleCard, 'seconds'> & { seconds?: number }, line?: string, after = 0.35): Flow {
     if (this.s.fast) return;
     const seconds = card.seconds ?? 3.4;
     this.music('title');
     this.ui.titleCard({ ...card, seconds });
     this.cue('titleSlam');
     const from = this.s.time;
-    yield* this.wait(0.35);
+    yield* this.wait(after);
     if (line) yield* this.say(line, { unwritten: true });
     yield* this.wait(seconds - 0.4 - (this.s.time - from));
     this.cue('titleOut');
@@ -599,6 +603,34 @@ export class Stage {
     return b;
   }
 
+  /** Take the play to another world: the caller places the car there. When the stage ends it is back on the high street. */
+  visit(place: Elsewhere): void {
+    this.host.elsewhere(place);
+    this.own(() => {
+      this.host.elsewhere(null);
+      this.hero.place(this.places.lane(this.places.stretch([0, 0], 150, { minWidth: 6 }), 24));
+    });
+  }
+
+  /** An ordinary car, with nothing to hold on with: the arms tucked in, or gone. */
+  armless(gone: boolean): void {
+    const { acts, hands } = this.play;
+    acts.out.arms = gone ? 1 : 0;
+    acts.out.leftGone = acts.out.rightGone = gone;
+    hands.enabled = false;
+    this.play.tricks = false;
+    this.host.sim.setArms(false, false);
+  }
+  /** And with them again. */
+  armed(): void {
+    const { acts, hands } = this.play;
+    acts.out.arms = 1;
+    acts.out.leftGone = acts.out.rightGone = false;
+    hands.enabled = true;
+    this.play.tricks = true;
+    this.host.sim.setArms(true, true);
+  }
+
   traffic(density: number): void {
     this.host.traffic.setDensity(density);
     this.own(() => this.host.traffic.setDensity(1));
@@ -669,7 +701,9 @@ export class Stage {
     this.play.chain.bank();
     this.play.scoring = false;
     this.host.staging(true);
-    if (o.bars !== false) this.ui.cinema(true, o.skip === false ? undefined : () => void (skip = true));
+    const outer = s.skip;
+    s.skip = o.bars === false || o.skip === false ? null : () => void (skip = true);
+    if (o.bars !== false) this.ui.cinema(true, s.skip ?? undefined);
     const k = new Stage(s);
     const flow = k.run(script(k));
     try {
@@ -684,6 +718,7 @@ export class Stage {
       }
     } finally {
       k.end();
+      s.skip = outer;
       this.play.scoring = scoring;
       this.host.staging(false);
       if (o.bars !== false) this.ui.cinema(false);

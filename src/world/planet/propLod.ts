@@ -11,13 +11,14 @@
  * past it, so the camera's sway cannot flicker it.
  *
  * What the simulation sees is untouched: the tree anchors come from the generator's prop data, not
- * from these meshes. The planet-wide shadow map (drawn once per sun position) gets every prop at
- * full detail (`showAll`, through the view's `beforeShadowMap`).
+ * from these meshes. Into the planet-wide shadow map, drawn a piece a frame as the sun moves, every
+ * prop casts all the time: a third mesh of the far model holds them all, on the shadow layer alone.
  */
 import * as THREE from 'three';
 import type { PropKind } from '../../vendor/tinyplanet/planet/props';
 import type { PlanetView } from '../../vendor/tinyplanet/render/PlanetView';
 import { propGeometryFar } from '../../vendor/tinyplanet/render/propGeometry';
+import { SHADOW_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
 import { behindHorizon } from './patches';
 
 interface Slot {
@@ -60,6 +61,7 @@ export class PropLod {
   private readonly lastEye = new THREE.Vector3(Infinity, Infinity, Infinity);
   private dirty = true;
   private readonly far: THREE.InstancedMesh[] = [];
+  private readonly casters: THREE.InstancedMesh[] = [];
 
   constructor(view: PlanetView, nearDistance: number) {
     this.nearDistance = nearDistance;
@@ -109,20 +111,18 @@ export class PropLod {
         this.far.push(far);
       }
       this.slots.push(slot);
+      // The mesh that casts for all of them. Its shape at a metre a texel: the far model's.
+      const caster = new THREE.InstancedMesh(farGeo ?? near.geometry, view.propMaterial, 0);
+      caster.instanceMatrix = new THREE.InstancedBufferAttribute(slot.matrices, 16);
+      caster.count = count;
+      caster.name = `PropsCast_${kind}${variant}`;
+      caster.layers.set(SHADOW_LAYER);
+      caster.frustumCulled = false;
+      caster.matrixAutoUpdate = false;
+      view.spin.add(caster);
+      this.casters.push(caster);
+      near.layers.disable(SHADOW_LAYER);
     }
-  }
-
-  /** Every prop at full detail (for the planet-wide shadow map); the next `update` sorts them again. */
-  showAll(): void {
-    for (const s of this.slots) {
-      let changed = false;
-      for (let i = 0; i < s.count; i++) {
-        if (s.state[i] !== 1) changed = true;
-        s.state[i] = 1;
-      }
-      if (changed || s.nearCount !== s.count) this.write(s);
-    }
-    this.dirty = true;
   }
 
   /**
@@ -213,6 +213,10 @@ export class PropLod {
   }
 
   dispose(): void {
+    for (const m of this.casters) {
+      m.removeFromParent();
+      m.dispose();
+    }
     for (const m of this.far) {
       m.removeFromParent();
       m.geometry.dispose();

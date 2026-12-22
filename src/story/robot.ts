@@ -4,8 +4,10 @@
  * turns every page. It is no test of whether a mission is fun, only of whether it can be finished, in
  * Node on every run of the tests and in the real game when its pictures are being looked at.
  */
-import type { Vec3 } from '../contracts/world';
-import { addScaled, copy, normalize, projectOnPlane, sub, v3 } from '../sim/vec';
+import { STAND_HEIGHT } from '../contracts/game';
+import type { PromptView } from '../contracts/story';
+import { newGroundSample, newRayHit, type Vec3 } from '../contracts/world';
+import { addScaled, copy, normalize, projectOnPlane, scale, sub, v3 } from '../sim/vec';
 import type { Story } from './story';
 
 export interface RobotOptions {
@@ -23,11 +25,15 @@ export class Robot {
   /** What the interface was given to press, by whoever wraps it (`watch`). */
   skipScene: (() => void) | null = null;
   turnPage: (() => void) | null = null;
+  private asked: PromptView | null = null;
   /** Deeds done, for the curious. */
   readonly log: string[] = [];
   private readonly p = v3();
   private readonly up = v3();
+  private readonly down = v3();
   private readonly d = v3();
+  private readonly hit = newRayHit();
+  private readonly ground = newGroundSample();
 
   constructor(
     private readonly story: Story,
@@ -38,6 +44,11 @@ export class Robot {
     ui.cinema = (on, skip) => {
       cinema(on, skip);
       this.skipScene = on ? (skip ?? null) : null;
+    };
+    const prompt = ui.prompt.bind(ui);
+    ui.prompt = (p) => {
+      prompt(p);
+      this.asked = p;
     };
     const result = ui.result.bind(ui);
     ui.result = (r) => {
@@ -52,10 +63,17 @@ export class Robot {
   update(dt: number): void {
     this.since += dt;
     this.n++;
-    // Prompts want buttons: press them all, now and then.
-    const beat = Math.floor(this.n / 24) % 3;
-    this.fingers.hand = beat === 0;
-    this.fingers.slap = beat !== 2;
+    // Prompts want buttons: what is to be held is held for a good while, and otherwise all of them get
+    // a press now and then.
+    if (this.asked?.action === 'hold') {
+      const on = this.n % 150 > 12;
+      this.fingers.hand = on && this.asked.button !== 'slap';
+      this.fingers.slap = on && this.asked.button !== 'hand';
+    } else {
+      const beat = Math.floor(this.n / 24) % 3;
+      this.fingers.hand = beat === 0;
+      this.fingers.slap = beat !== 2;
+    }
     if (this.turnPage) {
       const turn = this.turnPage;
       this.turnPage = null;
@@ -127,7 +145,12 @@ export class Robot {
     projectOnPlane(this.d, sub(this.d, at, hero.at), this.up);
     if (normalize(this.d, this.d) === 0) copy(this.d, hero.ahead);
     const p = addScaled(v3(), at, this.d, -away);
-    const s = this.story.host.places.floor(p, this.d);
-    this.o.teleport(this.story.host.places.stand(s), { ...this.d });
+    // Whatever there is to stand on just below: a roof, a bus, another world.
+    const { query } = this.story.host;
+    normalize(this.up, p);
+    scale(this.down, this.up, -1);
+    if (query.raycast(addScaled(this.p, p, this.up, 2.5), this.down, 9, this.hit)) copy(p, this.hit.point);
+    else scale(p, this.up, query.groundAt(p, this.ground).radius);
+    this.o.teleport(addScaled(p, p, this.up, STAND_HEIGHT + 0.02), { ...this.d });
   }
 }
