@@ -185,6 +185,36 @@ export class LivingWorld implements WorldQuery {
     out.z = b.velocity.z;
     return true;
   }
+
+  toObject(objectId: number, p: Vec3, out: Vec3): boolean {
+    const n = this.find(objectId);
+    if (!n) return false;
+    const { right, up, forward } = n.body;
+    const x = p.x - n.x;
+    const y = p.y - n.y;
+    const z = p.z - n.z;
+    out.x = x * right.x + y * right.y + z * right.z;
+    out.y = x * up.x + y * up.y + z * up.z;
+    out.z = x * forward.x + y * forward.y + z * forward.z;
+    return true;
+  }
+
+  fromObject(objectId: number, local: Vec3, out: Vec3): boolean {
+    const n = this.find(objectId);
+    if (!n) return false;
+    const { right, up, forward } = n.body;
+    const { x, y, z } = local;
+    out.x = n.x + right.x * x + up.x * y + forward.x * z;
+    out.y = n.y + right.y * x + up.y * y + forward.y * z;
+    out.z = n.z + right.z * x + up.z * y + forward.z * z;
+    return true;
+  }
+
+  /** The body `objectId` where it stands at this step; null once it is gone or far away. */
+  private find(objectId: number): Near | null {
+    for (let i = 0; i < this.count; i++) if (this.list[i].body.id === objectId) return this.list[i].body.active ? this.list[i] : null;
+    return null;
+  }
 }
 
 const EPS = 1e-9;

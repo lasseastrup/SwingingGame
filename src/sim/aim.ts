@@ -5,7 +5,8 @@
  * the **ideal line** for that hand, and collects candidates from a fan of rays round it and from
  * the anchor features near the hero. Each candidate is scored on direction, distance, height above
  * the hero and whether a swing from it would clear the ground; corners the heading points past
- * get a bonus and the current anchor gets a hysteresis bonus. The best few are then checked more
+ * get a bonus and the current anchor gets a hysteresis bonus. Things that move (a blimp, a balloon) are
+ * features like any other, asked for afresh more often. The best few are then checked more
  * carefully (line of sight for features, a wall check on the first part of the arc) and the winner
  * becomes the hand's target. Anchors on the wrong side of the hero are never candidates.
  *
@@ -13,7 +14,7 @@
  */
 import type { Hand, TargetSnapshot } from '../contracts/game';
 import type { AnchorFeature, AnchorKind, GroundSample, RayHit, Vec3, WorldQuery } from '../contracts/world';
-import { newAnchorFeature, newGroundSample, newRayHit } from '../contracts/world';
+import { OBJECT_IDS, newAnchorFeature, newGroundSample, newRayHit } from '../contracts/world';
 import type { Tuning } from './tuning';
 import { DEG, clamp, copy, cross, dot, lerp, normalize, set, smoothstep, v3 } from './vec';
 
@@ -44,6 +45,10 @@ const REFINE = 4;
 const MAX_FEATURES = 256;
 /** The anchor-feature query is reused while the hero stays this close to where it was made (m). */
 const FEATURE_REUSE = 3;
+/** With something that moves among them, the features are asked for again after this many updates (a hand's is 1/30 s). */
+const MOVING_REUSE = 4;
+/** A blimp overhead is worth grabbing: better than one more ledge. */
+const W_BODY = 0.35;
 const MAX_CANDIDATES = AIM_RAYS + MAX_FEATURES + 1;
 /** Rays leave from the shoulders, not the centre of mass. */
 const SHOULDER = 0.5;
@@ -118,6 +123,9 @@ export class AimAssist {
   private readonly features: AnchorFeature[] = Array.from({ length: MAX_FEATURES }, newAnchorFeature);
   private featureCount = -1;
   private featureRange = 0;
+  /** Something in the list moves; updates since it was made. */
+  private featuresMove = false;
+  private featureAge = 0;
   private readonly featureCentre = v3();
   private readonly hit: RayHit = newRayHit();
   private readonly ground: GroundSample = newGroundSample();
@@ -139,6 +147,7 @@ export class AimAssist {
   private readonly up = v3();
   private currentValid = false;
   private readonly current = v3();
+  private currentObject = -1;
   private pairing = false;
   private pairAhead = 0;
 
@@ -207,13 +216,15 @@ export class AimAssist {
 
     this.currentValid = target.valid;
     copy(this.current, target.point);
+    this.currentObject = target.kind === 'body' ? target.objectId : -1;
     this.pairing = s.pairWith !== null;
     if (s.pairWith) {
       this.pairAhead = (s.pairWith.x - o.x) * f.x + (s.pairWith.y - o.y) * f.y + (s.pairWith.z - o.z) * f.z;
     }
 
     // 1. The current anchor, so a marker does not jump to an equal point (hysteresis).
-    if (target.valid) this.consider(target.point, target.normal, target.kind, target.objectId, true, true);
+    //    One that moves is not where it was: it comes with the features, and is known by its number.
+    if (target.valid && target.kind !== 'body') this.consider(target.point, target.normal, target.kind, target.objectId, true, true);
 
     // 2. The ray fan.
     const hit = this.hit;
@@ -234,6 +245,8 @@ export class AimAssist {
       if (!this.world.raycast(o, d, T.aimRange, hit)) continue;
       // The ground, the sea and open terrain are not anchors (§5).
       if (hit.surface === 'ground' || hit.surface === 'water' || hit.surface === 'terrain') continue;
+      // Nor is the side of something that moves: it is held where it can be held (its feature).
+      if (hit.objectId >= OBJECT_IDS.DYNAMIC) continue;
       this.consider(hit.point, hit.normal, 'surface', hit.objectId, false, false);
     }
 
@@ -330,6 +343,7 @@ export class AimAssist {
       const ahead = dx * this.forward.x + dy * this.forward.y + dz * this.forward.z;
       score += W_PAIR * (1 - Math.min(1, Math.abs(ahead - this.pairAhead) / PAIR_TOLERANCE));
     }
+    if (kind === 'body') score += W_BODY + (objectId === this.currentObject ? T.aimHysteresis : 0);
     if (incumbent) score += T.aimHysteresis;
     else if (this.currentValid) {
       const ex = point.x - this.current.x, ey = point.y - this.current.y, ez = point.z - this.current.z;
@@ -355,12 +369,16 @@ export class AimAssist {
   private queryFeatures(o: Vec3, range: number): number {
     const c = this.featureCentre;
     const dx = o.x - c.x, dy = o.y - c.y, dz = o.z - c.z;
-    if (this.featureCount >= 0 && dx * dx + dy * dy + dz * dz < FEATURE_REUSE * FEATURE_REUSE && this.featureRange === range) {
+    const stale = this.featuresMove && ++this.featureAge >= MOVING_REUSE;
+    if (!stale && this.featureCount >= 0 && dx * dx + dy * dy + dz * dz < FEATURE_REUSE * FEATURE_REUSE && this.featureRange === range) {
       return this.featureCount;
     }
     copy(c, o);
     this.featureRange = range;
     this.featureCount = this.world.anchorFeaturesNear(o, range + FEATURE_REUSE, this.features);
+    // They come last in the list (world/bodies.ts).
+    this.featuresMove = this.featureCount > 0 && this.features[this.featureCount - 1].kind === 'body';
+    this.featureAge = 0;
     this.lastRayCount++;
     return this.featureCount;
   }
@@ -375,7 +393,7 @@ export class AimAssist {
     set(d, (c.point.x - this.origin.x) / c.distance, (c.point.y - this.origin.y) / c.distance, (c.point.z - this.origin.z) / c.distance);
     this.lastRayCount++;
     if (!this.world.raycast(this.origin, d, c.distance, this.hit)) return true;
-    return this.hit.distance >= c.distance - SIGHT_TOLERANCE || (c.kind === 'tree' && this.hit.objectId === c.objectId);
+    return this.hit.distance >= c.distance - SIGHT_TOLERANCE || ((c.kind === 'tree' || c.kind === 'body') && this.hit.objectId === c.objectId);
   }
 
   /**
