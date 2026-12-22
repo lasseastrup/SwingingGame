@@ -13,15 +13,16 @@
  * the releases of a thumb lifted during the pause or of the hands the input layer lets go when the
  * app goes to the background. So each frame, a hand the simulation still holds whose finger was up
  * when the frame began is let go first: otherwise its line stays on after a resume, and the next
- * press on that side is ignored. The stick scheme's action button is treated the same way.
+ * press on that side is ignored. The two round buttons are treated the same way.
  *
  * **The stick turns with the camera** (DESIGN §2.4): up on the stick is where the camera looks,
  * along the ground at the hero, right is its right. The simulation gets that direction each frame.
  */
 import * as THREE from 'three';
-import type { ActionEvent, ControlScheme, GameEvent, Hand, InputEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
+import type { ActionEvent, ControlScheme, GameEvent, Hand, HandState, InputEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
 import { newInputFrame } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
+import type { BodyTouch } from '../sim/index';
 import { CameraRig, Simulation } from '../sim/index';
 import type { CameraPose, SimRuntime } from './runtime';
 
@@ -33,9 +34,11 @@ export class SimAdapter implements SimRuntime {
   readonly rig: CameraRig;
   private clockMs = 0;
   private lastEventMs = 0;
+  private lastSlapMs = 0;
   private readonly mapped: InputFrame = newInputFrame();
   private readonly pool: InputEvent[] = [];
   private readonly actionPool: ActionEvent[] = [];
+  private readonly slapPool: ActionEvent[] = [];
   private controls: ControlScheme = 'hands';
   // Scratch for the stick's direction: the camera's forward and right along the ground, and the result.
   private readonly fwd = new THREE.Vector3();
@@ -83,23 +86,31 @@ export class SimAdapter implements SimRuntime {
     m.pause = input.pause;
     m.events.length = 0;
     m.actions.length = 0;
+    m.slaps.length = 0;
+    // The two round buttons and the hands are separate fingers: each keeps its own order.
+    if (this.sim.player.slapHeld && !downBeforeFrame(input.slaps, input.slap)) this.lastSlapMs = this.queueButton(m.slaps, this.slapPool, 'release', Math.max(start, this.lastSlapMs));
+    for (let i = 0; i < input.slaps.length; i++) {
+      const e = input.slaps[i];
+      const t = this.clockMs - Math.max(0, nowMs - e.time);
+      this.lastSlapMs = this.queueButton(m.slaps, this.slapPool, e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastSlapMs)));
+    }
     if (this.controls === 'stick') {
-      if (this.sim.player.actionDown() && !actionDownBefore(input)) this.pushAction('release', Math.max(start, this.lastEventMs));
+      if (this.sim.player.actionDown() && !downBeforeFrame(input.actions, input.action)) this.lastEventMs = this.queueButton(m.actions, this.actionPool, 'release', Math.max(start, this.lastEventMs));
       for (let i = 0; i < input.actions.length; i++) {
         const e = input.actions[i];
         const t = this.clockMs - Math.max(0, nowMs - e.time);
-        this.pushAction(e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastEventMs)));
+        this.lastEventMs = this.queueButton(m.actions, this.actionPool, e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastEventMs)));
       }
       this.steerFrom(input.stick.x, input.stick.y);
     } else {
       for (let h = 0; h < HANDS.length; h++) {
         const hand = HANDS[h];
-        if (this.sim.player.handDown(hand) && !downBefore(hand, input)) this.push(hand, 'release', Math.max(start, this.lastEventMs));
+        if (this.sim.player.handDown(hand) && !downBefore(hand, input)) this.queueHand(hand, 'release', Math.max(start, this.lastEventMs));
       }
       for (let i = 0; i < input.events.length; i++) {
         const e = input.events[i];
         const t = this.clockMs - Math.max(0, nowMs - e.time);
-        this.push(e.hand, e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastEventMs)));
+        this.queueHand(e.hand, e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastEventMs)));
       }
     }
     this.sim.update(m, this.clockMs);
@@ -107,7 +118,7 @@ export class SimAdapter implements SimRuntime {
   }
 
   /** Queue one press or release for this frame, at game-clock time `t` (ms). */
-  private push(hand: Hand, kind: InputEvent['kind'], t: number): void {
+  private queueHand(hand: Hand, kind: InputEvent['kind'], t: number): void {
     const m = this.mapped;
     const i = m.events.length;
     const out = this.pool[i] ?? (this.pool[i] = { hand: 'left', kind: 'press', time: 0 });
@@ -118,15 +129,13 @@ export class SimAdapter implements SimRuntime {
     m.events.push(out);
   }
 
-  /** Queue one press or release of the action button, at game-clock time `t` (ms). */
-  private pushAction(kind: ActionEvent['kind'], t: number): void {
-    const m = this.mapped;
-    const i = m.actions.length;
-    const out = this.actionPool[i] ?? (this.actionPool[i] = { kind: 'press', time: 0 });
+  /** Queue one press or release of a round button, at game-clock time `t` (ms), which it returns. */
+  private queueButton(list: ActionEvent[], pool: ActionEvent[], kind: ActionEvent['kind'], t: number): number {
+    const out = pool[list.length] ?? (pool[list.length] = { kind: 'press', time: 0 });
     out.kind = kind;
     out.time = t;
-    this.lastEventMs = t;
-    m.actions.push(out);
+    list.push(out);
+    return t;
   }
 
   /**
@@ -161,6 +170,58 @@ export class SimAdapter implements SimRuntime {
     this.sim.player.gravityScale = scale;
   }
 
+  setArms(left: boolean, right: boolean): void {
+    this.sim.player.setArms(left, right);
+  }
+
+  setSpeedLimit(metresPerSecond: number): void {
+    this.sim.player.speedLimit = metresPerSecond;
+  }
+
+  push(dv: Vec3): void {
+    this.sim.player.push(dv);
+  }
+
+  tow(hand: Hand, bodyId: number, point: Vec3): boolean {
+    return this.sim.player.tow(hand, bodyId, point);
+  }
+
+  addFlow(amount: number): void {
+    this.sim.player.addFlow(amount);
+  }
+
+  get slapHeld(): boolean {
+    return this.sim.player.slapHeld;
+  }
+
+  get slaps(): number {
+    return this.sim.player.slaps;
+  }
+
+  get towed(): boolean {
+    return this.sim.player.towed;
+  }
+
+  get touches(): readonly BodyTouch[] {
+    return this.sim.player.touches;
+  }
+
+  get touchCount(): number {
+    return this.sim.player.touchCount;
+  }
+
+  look(yaw: number, pitch: number): void {
+    this.rig.setLook(yaw, pitch);
+  }
+
+  zoom(share: number): void {
+    this.rig.zoom = share;
+  }
+
+  punch(fov: number, trauma: number): void {
+    this.rig.punch(fov, trauma);
+  }
+
   idle(dt: number): void {
     this.rig.update(dt, this.sim.previous, this.sim.snapshot, this.sim.alpha, NO_EVENTS);
   }
@@ -190,9 +251,9 @@ export class SimAdapter implements SimRuntime {
   }
 }
 
-/** Whether the action button was held when this frame began: its first event says, else its state now. */
-function actionDownBefore(input: InputFrame): boolean {
-  return input.actions.length > 0 ? input.actions[0].kind === 'release' : input.action.down;
+/** Whether a round button was held when this frame began: its first event says, else its state now. */
+function downBeforeFrame(events: readonly ActionEvent[], now: HandState): boolean {
+  return events.length > 0 ? events[0].kind === 'release' : now.down;
 }
 
 /** Whether `hand`'s finger was down when this frame began: its first event says, else its state now. */

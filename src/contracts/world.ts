@@ -122,6 +122,15 @@ export interface WorldQuery {
   velocityOf?(objectId: number, out: Vec3): boolean;
 
   /**
+   * A point fixed to the moving object `objectId`: `toObject` writes the world point `p` in the object's
+   * own frame as it stands at the current step, `fromObject` turns it back into the world at a later
+   * one. What hangs from a blimp or stands on a bus keeps its place by these, turns included. False
+   * for things that do not move, and once the object is gone.
+   */
+  toObject?(objectId: number, p: Vec3, out: Vec3): boolean;
+  fromObject?(objectId: number, local: Vec3, out: Vec3): boolean;
+
+  /**
    * The simulation is about to run a step with the hero at `center`; `ahead` (s) is how far the step's
    * end lies past the frame's (≤ 0 but for the odd step that runs over): where moving things are by then.
    */

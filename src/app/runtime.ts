@@ -8,10 +8,11 @@
 import type * as THREE from 'three';
 import type { CityLayout } from '../contracts/city';
 import type { LookState } from '../contracts/look';
-import type { ControlScheme, GameEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
+import type { ControlScheme, GameEvent, Hand, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
 import type { AudioListenerState } from '../contracts/systems';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import type { GameQuality } from '../render/quality';
+import type { BodyTouch } from '../sim/index';
 import type { CityContent } from '../world/content/types';
 
 /** A camera pose in planet-local metres. */
@@ -132,4 +133,28 @@ export interface SimRuntime {
   setControls(c: ControlScheme): void;
   /** How strong gravity is from now on, 1 the planet's own. */
   setGravity(scale: number): void;
+
+  // What the play layer and the story do to the hero (VISION §4, §5).
+  /** Which arms there are to throw: one may be carrying something, or be gone. */
+  setArms(left: boolean, right: boolean): void;
+  /** The fastest the stick may drive (m/s); Infinity: the car's own top speed. */
+  setSpeedLimit(metresPerSecond: number): void;
+  /** A push from outside (m/s, added): a hydrant's jet, a mattress. */
+  push(dv: Vec3): void;
+  /** Hold on to a moving body at `point`, to be pulled along for as long as SLAP is held. */
+  tow(hand: Hand, bodyId: number, point: Vec3): boolean;
+  addFlow(amount: number): void;
+  /** SLAP is held; how many of its presses so far were slaps (in free air they are tricks). */
+  readonly slapHeld: boolean;
+  readonly slaps: number;
+  readonly towed: boolean;
+  /** The moving bodies met during the last `advance`: the first `touchCount` of the pool. */
+  readonly touches: readonly BodyTouch[];
+  readonly touchCount: number;
+  /** Look round the hero (rad to the left, down), eased; (0, 0) goes back to the chase. */
+  look(yaw: number, pitch: number): void;
+  /** The chase camera's distance as a share of its own, eased. */
+  zoom(share: number): void;
+  /** Widen the view (deg) and shake it (0..1) for a moment. */
+  punch(fov: number, trauma: number): void;
 }
