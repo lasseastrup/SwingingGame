@@ -11,6 +11,7 @@ const F = 'fill="currentColor"';
 const ICONS = {
   play: `<path ${F} d="M8 5.6v12.8a1.2 1.2 0 0 0 1.8 1l10.3-6.4a1.2 1.2 0 0 0 0-2L9.8 4.6A1.2 1.2 0 0 0 8 5.6z"/>`,
   pause: `<rect ${F} x="6" y="4.5" width="4.4" height="15" rx="1.6"/><rect ${F} x="13.6" y="4.5" width="4.4" height="15" rx="1.6"/>`,
+  skip: `<path ${F} d="M4.2 6.6v10.8a1 1 0 0 0 1.55.84L12.6 13.5v3.9a1 1 0 0 0 1.55.84l7.1-5.4a1 1 0 0 0 0-1.68l-7.1-5.4a1 1 0 0 0-1.55.84v3.9L5.75 5.76A1 1 0 0 0 4.2 6.6z"/>`,
   back: `<path ${S} stroke-width="2.6" d="M14.5 5l-7 7 7 7"/>`,
   next: `<path ${S} stroke-width="2.6" d="M9.5 5l7 7-7 7"/>`,
   close: `<path ${S} stroke-width="2.6" d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>`,

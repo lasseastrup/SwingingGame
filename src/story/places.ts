@@ -1,0 +1,375 @@
+/**
+ * The location scout: finds the spots a story needs in whatever city the seed has made. A straight
+ * piece of high street, a kerb to stand on, a roof of the right height near by, its edge towards the
+ * street, the square, somebody's garden, the quay. Everything is read off the layout and checked by
+ * asking the world, so a mission is written once and plays on every planet.
+ *
+ * Spots are on the ground (or roof) for feet; the car's own centre stands `STAND_HEIGHT` above.
+ */
+import type { CityLayout, DistrictId, LandmarkKind, Lot, Point2, StreetLine } from '../contracts/city';
+import { STAND_HEIGHT } from '../contracts/game';
+import type { Vec3, WorldQuery } from '../contracts/world';
+import { newGroundSample, newRayHit } from '../contracts/world';
+import { chartToLocal, frameAt, localToChart, newFrame } from '../world/chart';
+import { chartDirection, chartLength, pointAlong, subRoute } from '../world/content/route';
+import { roofAt } from '../world/content/sparks';
+
+export interface Spot {
+  /** Where feet go (planet-local metres). */
+  point: Vec3;
+  /** The way one faces there: unit, along the ground. */
+  ahead: Vec3;
+  /** Chart metres. */
+  x: number;
+  z: number;
+}
+
+export interface RoofSpot extends Spot {
+  /** Metres above the city's ground. */
+  height: number;
+  lot: Lot;
+}
+
+/** A piece of street without corners. */
+export interface Stretch {
+  street: StreetLine;
+  /** The centreline, from its start to its end (chart metres). */
+  points: Point2[];
+  length: number;
+  /** Kerb to kerb. */
+  width: number;
+}
+
+/** From the kerb to where people stand on the pavement (m). */
+const PAVEMENT = 1.1;
+/** People on a roof stand this far in from its edge (m). */
+const PARAPET = 0.9;
+
+export class Places {
+  private roofList: RoofSpot[] | null = null;
+  private readonly ground = newGroundSample();
+  private readonly hit = newRayHit();
+  private readonly frame = newFrame();
+
+  constructor(
+    readonly layout: CityLayout,
+    readonly query: WorldQuery,
+  ) {}
+
+  /** On the ground at chart (x, z), facing the chart direction (dx, dz): whatever the ground is there. */
+  spot(x: number, z: number, dx = 1, dz = 0, height = 0): Spot {
+    const point = chartToLocal(x, 0, z, { x: 0, y: 0, z: 0 });
+    const r = Math.hypot(point.x, point.y, point.z);
+    const g = this.query.groundAt(point, this.ground).radius + height;
+    point.x *= g / r;
+    point.y *= g / r;
+    point.z *= g / r;
+    return { point, ahead: chartDirection(x, z, dx, dz), x, z };
+  }
+
+  /** On whatever floor there is just below a point (street, roof, quay), facing `ahead`. */
+  floor(p: Vec3, ahead: Vec3): Spot {
+    const r = Math.hypot(p.x, p.y, p.z);
+    const [x, z] = this.chart(p);
+    const from = { x: p.x * (1 + 2.5 / r), y: p.y * (1 + 2.5 / r), z: p.z * (1 + 2.5 / r) };
+    const down = { x: -p.x / r, y: -p.y / r, z: -p.z / r };
+    const s = this.spot(x, z);
+    if (this.query.raycast(from, down, 9, this.hit)) s.point = { x: this.hit.point.x, y: this.hit.point.y, z: this.hit.point.z };
+    s.ahead = { x: ahead.x, y: ahead.y, z: ahead.z };
+    return s;
+  }
+
+  /** Turned to face chart (x, z). */
+  facing(s: Spot, x: number, z: number): Spot {
+    return { ...s, ahead: chartDirection(s.x, s.z, x - s.x, z - s.z) };
+  }
+
+  /** Where a point is on the chart. */
+  chart(p: Vec3): Point2 {
+    const c = localToChart(p.x, p.y, p.z, { x: 0, y: 0, z: 0 });
+    return [c.x, c.z];
+  }
+
+  /**
+   * The straightest piece of street at least `length` metres long near a chart point: what a parade of
+   * raised hands, a chase or a quiet talk needs. `turn` is what a degree of bending costs in metres
+   * farther away.
+   */
+  stretch(near: Point2, length: number, o: { district?: DistrictId; minWidth?: number; maxWidth?: number; turn?: number; avoid?: readonly Point2[]; clear?: number } = {}): Stretch {
+    let best: Stretch | null = null;
+    let bestCost = Infinity;
+    for (const street of this.layout.streets) {
+      if (street.width < (o.minWidth ?? 0) || street.width > (o.maxWidth ?? Infinity)) continue;
+      if (o.district && street.district !== o.district) continue;
+      const line = street.closed ? [...street.points, ...street.points.slice(0, Math.min(street.points.length, 40))] : street.points;
+      const total = chartLength(line);
+      if (total < length) continue;
+      for (let s = 0; s + length <= total; s += 12) {
+        const mid = pointAlong(line, s + length / 2);
+        const far = Math.hypot(mid.x - near[0], mid.z - near[1]);
+        if (far >= bestCost) continue;
+        if (o.avoid?.some((a) => Math.hypot(a[0] - mid.x, a[1] - mid.z) < (o.clear ?? 80))) continue;
+        let bend = 0;
+        let px = 0;
+        let pz = 0;
+        for (let k = 0; k <= length; k += 8) {
+          const p = pointAlong(line, s + k);
+          if (k > 0) bend += Math.acos(Math.min(1, Math.max(-1, p.dx * px + p.dz * pz)));
+          px = p.dx;
+          pz = p.dz;
+        }
+        const cost = far + ((bend * 180) / Math.PI) * (o.turn ?? 6);
+        if (cost >= bestCost) continue;
+        bestCost = cost;
+        const points = subRoute(line, s, s + length);
+        best = { street, points, length: chartLength(points), width: street.width };
+      }
+    }
+    if (best) return best;
+    // Nothing that long, or not in that district: ask for less.
+    if (o.district || o.minWidth || o.maxWidth || o.avoid) return this.stretch(near, length, { turn: o.turn });
+    return this.stretch(near, length * 0.6, { turn: o.turn });
+  }
+
+  /** The same street the other way. */
+  reversed(s: Stretch): Stretch {
+    return { ...s, points: [...s.points].reverse() };
+  }
+
+  /** `along` metres down a stretch, `right` of its middle, facing down it. */
+  on(s: Stretch, along: number, right = 0): Spot {
+    const p = pointAlong(s.points, along);
+    return this.spot(p.x - p.dz * right, p.z + p.dx * right, p.dx, p.dz);
+  }
+
+  /** In the right-hand lane (traffic keeps right), for a car. */
+  lane(s: Stretch, along: number): Spot {
+    return this.on(s, along, Math.min(2.2, s.width * 0.25));
+  }
+
+  /** On the pavement `along` metres down a stretch, facing the street. */
+  kerb(s: Stretch, along: number, side: 'left' | 'right', back = PAVEMENT): Spot {
+    const k = side === 'right' ? 1 : -1;
+    const p = pointAlong(s.points, along);
+    const off = k * (s.width / 2 + back);
+    return this.spot(p.x - p.dz * off, p.z + p.dx * off, p.dz * k, -p.dx * k);
+  }
+
+  /** The car's centre when it stands on a spot. */
+  stand(s: Spot, lift = 0): Vec3 {
+    const r = Math.hypot(s.point.x, s.point.y, s.point.z);
+    const k = (r + STAND_HEIGHT + 0.02 + lift) / r;
+    return { x: s.point.x * k, y: s.point.y * k, z: s.point.z * k };
+  }
+
+  /** Every lot with a flat roof in its middle. */
+  get roofs(): readonly RoofSpot[] {
+    if (this.roofList) return this.roofList;
+    const out: RoofSpot[] = [];
+    for (const lot of this.layout.lots) {
+      if (lot.landmark) continue;
+      const [x, z] = middle(lot.outline);
+      const roof = roofAt(this.query, x, z);
+      if (!roof || roof.height < 4) continue;
+      let flat = true;
+      for (const [dx, dz] of [[2.2, 0], [-2.2, 0], [0, 2.2], [0, -2.2]] as const) {
+        const r = roofAt(this.query, x + dx, z + dz);
+        if (!r || Math.abs(r.height - roof.height) > 0.4) flat = false;
+      }
+      if (!flat) continue;
+      out.push({ point: roof.point, ahead: chartDirection(x, z, 1, 0), x, z, height: roof.height, lot });
+    }
+    this.roofList = out;
+    return out;
+  }
+
+  /** The best roof near a chart point: between two heights, no farther than `within`. Null when there is none. */
+  roof(near: Point2, o: { min: number; max: number; within?: number; atLeast?: number; district?: DistrictId; avoid?: readonly Point2[]; clear?: number }): RoofSpot | null {
+    let best: RoofSpot | null = null;
+    let bestD = o.within ?? Infinity;
+    for (const r of this.roofs) {
+      if (r.height < o.min || r.height > o.max) continue;
+      if (o.district && r.lot.district !== o.district) continue;
+      const d = Math.hypot(r.x - near[0], r.z - near[1]);
+      if (d >= bestD || d < (o.atLeast ?? 0)) continue;
+      if (o.avoid?.some((a) => Math.hypot(a[0] - r.x, a[1] - r.z) < (o.clear ?? 30))) continue;
+      best = r;
+      bestD = d;
+    }
+    return best;
+  }
+
+  /** How far the roof goes on flat round its spot, at least, in every direction (m; looked at up to 14). */
+  room(r: RoofSpot): number {
+    for (let d = 2; d <= 14; d += 1.5) {
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const q = roofAt(this.query, r.x + Math.cos(a) * d, r.z + Math.sin(a) * d);
+        if (!q || Math.abs(q.height - r.height) > 0.35) return d - 1.5;
+      }
+    }
+    return 14;
+  }
+
+  /** The edge of a roof towards a chart point: where somebody leans out over the street. */
+  edge(r: RoofSpot, x: number, z: number, inset = PARAPET): RoofSpot {
+    const d = Math.hypot(x - r.x, z - r.z) || 1;
+    const dx = (x - r.x) / d;
+    const dz = (z - r.z) / d;
+    let last = 0;
+    for (let s = 0.5; s < Math.min(40, d); s += 0.5) {
+      const p = roofAt(this.query, r.x + dx * s, r.z + dz * s);
+      if (!p || Math.abs(p.height - r.height) > 0.5) break;
+      last = s;
+    }
+    const s = Math.max(0, last - inset);
+    const ex = r.x + dx * s;
+    const ez = r.z + dz * s;
+    const p = roofAt(this.query, ex, ez);
+    return { point: p ? p.point : r.point, ahead: chartDirection(ex, ez, dx, dz), x: ex, z: ez, height: p ? p.height : r.height, lot: r.lot };
+  }
+
+  /** The top of a landmark, straight up its middle. */
+  landmark(kind: LandmarkKind, near: Point2 = [0, 0]): { lot: Lot; x: number; z: number; top: Vec3; height: number } | null {
+    let best: { lot: Lot; x: number; z: number; top: Vec3; height: number } | null = null;
+    let bestD = Infinity;
+    for (const lot of this.layout.lots) {
+      if (lot.landmark !== kind) continue;
+      const [x, z] = middle(lot.outline);
+      const d = Math.hypot(x - near[0], z - near[1]);
+      if (d >= bestD) continue;
+      const above = chartToLocal(x, 600, z, { x: 0, y: 0, z: 0 });
+      frameAt(x, z, this.frame);
+      const down = { x: -this.frame.up.x, y: -this.frame.up.y, z: -this.frame.up.z };
+      if (!this.query.raycast(above, down, 599, this.hit)) continue;
+      bestD = d;
+      const p = this.hit.point;
+      const g = this.query.groundAt(p, this.ground).radius;
+      best = { lot, x, z, top: { x: p.x, y: p.y, z: p.z }, height: Math.hypot(p.x, p.y, p.z) - g };
+    }
+    return best;
+  }
+
+  /** Open ground for a crowd: the middle of the park or square nearest a chart point, and how much room there is round it (m). */
+  square(near: Point2 = [0, 0]): Spot & { room: number } {
+    let best: (Spot & { room: number }) | null = null;
+    let bestCost = Infinity;
+    for (const outline of this.layout.parks) {
+      const [x, z] = middle(outline);
+      const room = insideBy(outline, x, z);
+      if (room < 9) continue;
+      const cost = Math.hypot(x - near[0], z - near[1]) - Math.min(40, room) * 2;
+      if (cost >= bestCost) continue;
+      if (this.blocked(x, z)) continue;
+      bestCost = cost;
+      best = { ...this.spot(x, z, near[0] - x, near[1] - z + 1e-6), room };
+    }
+    if (best) return best;
+    const s = this.stretch(near, 60, { minWidth: 10 });
+    return { ...this.on(s, 30), room: s.width / 2 };
+  }
+
+  /** Something stands over the ground at chart (x, z). */
+  blocked(x: number, z: number, height = 60): boolean {
+    const from = chartToLocal(x, height, z, { x: 0, y: 0, z: 0 });
+    frameAt(x, z, this.frame);
+    const down = { x: -this.frame.up.x, y: -this.frame.up.y, z: -this.frame.up.z };
+    if (!this.query.raycast(from, down, height + 30, this.hit)) return false;
+    return this.hit.surface !== 'ground' && this.hit.surface !== 'terrain' && this.hit.surface !== 'water';
+  }
+
+  /** Open country outside the city, in the direction of a chart point: grass, not sea, `beyond` metres out from the edge. */
+  meadow(toward: Point2, beyond = 45): Spot {
+    const a0 = Math.atan2(toward[1], toward[0]);
+    for (let k = 0; k < 36; k++) {
+      const a = a0 + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * (Math.PI / 18);
+      const r = this.edgeRadius(a) + beyond;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      const p = chartToLocal(x, 0, z, { x: 0, y: 0, z: 0 });
+      const g = this.query.groundAt(p, this.ground);
+      if (g.water || this.blocked(x, z)) continue;
+      const n = g.normal;
+      const up = Math.hypot(p.x, p.y, p.z);
+      if ((n.x * p.x + n.y * p.y + n.z * p.z) / up < 0.93) continue; // a hillside
+      return this.spot(x, z, -x, -z);
+    }
+    return this.spot(toward[0], toward[1], -toward[0], -toward[1]);
+  }
+
+  /** On the water off the quays nearest a chart point, `out` metres from the shore; null in a city without a sea. */
+  water(near: Point2, out = 18): Spot | null {
+    let best: Spot | null = null;
+    let bestD = Infinity;
+    for (let k = 0; k < 72; k++) {
+      const a = (k / 72) * Math.PI * 2;
+      const edge = this.edgeRadius(a);
+      for (let r = edge - 10; r < edge + 90; r += 4) {
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        const p = chartToLocal(x, 0, z, { x: 0, y: 0, z: 0 });
+        if (!this.query.groundAt(p, this.ground).water) continue;
+        const wx = Math.cos(a) * (r + out);
+        const wz = Math.sin(a) * (r + out);
+        const d = Math.hypot(wx - near[0], wz - near[1]);
+        if (d < bestD && this.query.groundAt(chartToLocal(wx, 0, wz, p), this.ground).water) {
+          bestD = d;
+          best = this.spot(wx, wz, -Math.sin(a), Math.cos(a));
+        }
+        break;
+      }
+    }
+    return best;
+  }
+
+  /** How far the city reaches in a direction from its centre (chart metres). */
+  private edgeRadius(angle: number): number {
+    let r = 330;
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    const o = this.layout.outline;
+    for (let i = 0; i < o.length; i++) {
+      const [ax, az] = o[i];
+      const [bx, bz] = o[(i + 1) % o.length];
+      const ex = bx - ax;
+      const ez = bz - az;
+      const det = dx * -ez + dz * ex;
+      if (Math.abs(det) < 1e-9) continue;
+      const t = (ax * -ez + az * ex) / det;
+      const u = (dx * az - dz * ax) / det;
+      if (t > 0 && u >= 0 && u <= 1) r = t;
+    }
+    return r;
+  }
+}
+
+/** The centroid of a polygon's area (chart metres). */
+function middle(outline: readonly Point2[]): Point2 {
+  let a = 0;
+  let cx = 0;
+  let cz = 0;
+  for (let i = 0; i < outline.length; i++) {
+    const [x0, z0] = outline[i];
+    const [x1, z1] = outline[(i + 1) % outline.length];
+    const c = x0 * z1 - x1 * z0;
+    a += c;
+    cx += (x0 + x1) * c;
+    cz += (z0 + z1) * c;
+  }
+  return Math.abs(a) < 1e-9 ? [outline[0][0], outline[0][1]] : [cx / (3 * a), cz / (3 * a)];
+}
+
+/** How far inside a polygon a point is (m); negative outside. */
+function insideBy(outline: readonly Point2[], x: number, z: number): number {
+  let near = Infinity;
+  let inside = false;
+  for (let i = 0; i < outline.length; i++) {
+    const [ax, az] = outline[i];
+    const [bx, bz] = outline[(i + 1) % outline.length];
+    const l2 = (bx - ax) ** 2 + (bz - az) ** 2;
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / (l2 || 1)));
+    near = Math.min(near, Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z));
+    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+  }
+  return inside ? near : -near;
+}

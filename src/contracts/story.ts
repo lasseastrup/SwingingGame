@@ -63,6 +63,8 @@ export interface VoicePlayer {
   /** Where the speaker of a `world` line is relative to the listener: −1 left … 1 right, and metres away. */
   place(handle: VoiceHandle, pan: number, distance: number): void;
   stopAll(): void;
+  /** Hold every voice where it is (the game is paused), or let it go on. */
+  pause?(on: boolean): void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -78,8 +80,11 @@ export type ActorGesture =
 export interface Actor {
   readonly who: CastId;
   readonly root: Object3D;
-  /** Feet position and unit heading (tangent to the planet), at once. */
-  place(position: Vec3, heading: Vec3): void;
+  /**
+   * Feet position and unit heading, at once; `up` when it is not standing upright (hanging in a chain).
+   * May be called every frame, for what rides on something: it does not disturb the gesture.
+   */
+  place(position: Vec3, heading: Vec3, up?: Vec3): void;
   /** Walk (or glide, or gallop) there over the ground at `speed` m/s; `arrived` turns true. */
   goTo(target: Vec3, speed: number): void;
   readonly arrived: boolean;
@@ -97,6 +102,8 @@ export interface Actor {
   head(out: Vec3): Vec3;
   /** Feet position now. */
   position(out: Vec3): Vec3;
+  /** The Moon only: one of its arms, from not there (0) to full size (1). It gets them one at a time. */
+  limb?(side: Hand, grown: number): void;
   visible: boolean;
 }
 

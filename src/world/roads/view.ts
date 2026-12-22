@@ -6,22 +6,71 @@
  * Everything is in planet-local metres; add `group` to the game group.
  */
 import * as THREE from 'three';
-import { createLitMaterial } from '../../render/litMaterial';
+import { createLitMaterial, planetLighting } from '../../render/litMaterial';
 import type { MeshArrays, RoadChunkData } from './chunks';
+import { GROUND_FRAGMENT, GROUND_NOISE_SIZE, GROUND_VERTEX, groundNoise } from './ground';
 
 export interface RoadMaterials {
   surface: THREE.Material;
   paint: THREE.Material;
 }
 
+/** The ground's noise tile, shared by every road material; plain grey until it is drawn. */
+const noiseUniform: { value: THREE.DataTexture | null } = { value: null };
+
 /**
- * Two materials for the whole road network: paving and paint, both lit by the factory and coloured
- * by their vertices. Paint is pulled toward the camera in depth so it never fights the road it lies
- * 12 mm above, even at a grazing angle.
+ * The noise tile (ground.ts), a few rows at a time: about 25 ms of work on a phone, taken in bites that
+ * leave the menu its frames.
+ */
+export function groundTexture(): { value: THREE.DataTexture | null } {
+  if (noiseUniform.value) return noiseUniform;
+  const plain = new Uint8Array(GROUND_NOISE_SIZE * GROUND_NOISE_SIZE * 4).fill(127);
+  const t = new THREE.DataTexture(plain, GROUND_NOISE_SIZE, GROUND_NOISE_SIZE, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  noiseUniform.value = t;
+  const data = new Uint8Array(plain.length);
+  const work = groundNoise(data);
+  const step = () => {
+    const until = performance.now() + 4;
+    while (performance.now() < until) {
+      if (!work.next().done) continue;
+      plain.set(data);
+      t.needsUpdate = true;
+      return;
+    }
+    setTimeout(step, 0);
+  };
+  setTimeout(step, 0);
+  return noiseUniform;
+}
+
+/** Splice the ground's patterns (ground.ts) into a lit material. One function: one program for all of them. */
+function groundCompile(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.uniforms.uGround = noiseUniform;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>\n${GROUND_VERTEX.declare}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\n${GROUND_VERTEX.main}`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${planetLighting() ? '#define GROUND_NIGHT\n' : ''}${GROUND_FRAGMENT.declare}`)
+    .replace('#include <emissivemap_fragment>', GROUND_FRAGMENT.main);
+}
+
+/**
+ * Two materials for the whole road network: paving and paint, both lit by the factory, coloured by
+ * their vertices and patterned by `ground.ts` (one program). Paint is pulled toward the camera in depth
+ * so it never fights the road it lies 12 mm above, even at a grazing angle.
  */
 export function createRoadMaterials(): RoadMaterials {
+  groundTexture();
   const surface = createLitMaterial({ name: 'road-surface', vertexColors: true });
   const paint = createLitMaterial({ name: 'road-paint', vertexColors: true });
+  surface.onBeforeCompile = groundCompile;
+  paint.onBeforeCompile = groundCompile;
   paint.polygonOffset = true;
   paint.polygonOffsetFactor = -1;
   paint.polygonOffsetUnits = -4;
@@ -33,6 +82,8 @@ export function chunkGeometry(arrays: MeshArrays): THREE.BufferGeometry {
   g.setAttribute('position', new THREE.BufferAttribute(arrays.positions, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(arrays.normals, 3, true));
   g.setAttribute('color', new THREE.BufferAttribute(arrays.colors, 3, true));
+  g.setAttribute('aAt', new THREE.BufferAttribute(arrays.at, 2));
+  g.setAttribute('aGround', new THREE.BufferAttribute(arrays.ground, 4));
   g.setIndex(new THREE.BufferAttribute(arrays.index, 1));
   const [x, y, z, r] = arrays.bounds;
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(x, y, z), r);

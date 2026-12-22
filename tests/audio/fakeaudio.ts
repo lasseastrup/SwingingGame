@@ -152,6 +152,12 @@ export class FakeBaseContext {
   createBuffer(channels: number, length: number, sampleRate: number): FakeBuffer {
     return new FakeBuffer(channels, length, sampleRate);
   }
+  /** "Decodes" to as many seconds as the data has bytes / 1000, with something to hear from 50 ms on. */
+  decodeAudioData(data: ArrayBuffer): Promise<FakeBuffer> {
+    const b = new FakeBuffer(1, Math.max(1, Math.round((data.byteLength / 1000) * this.sampleRate)), this.sampleRate);
+    b.getChannelData(0).fill(0.5, Math.round(0.05 * this.sampleRate));
+    return Promise.resolve(b);
+  }
 }
 
 /** A fake AudioContext: starts suspended, runs after resume(). */

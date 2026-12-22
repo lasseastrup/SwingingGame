@@ -8,6 +8,7 @@ import { generateCityPlan } from '../world/layout/index';
 import { cityOutlineFor } from '../world/planet/config';
 import { buildCityRoads, type RoadChunkData } from '../world/roads/index';
 import { buildFarRoads } from '../world/roads/far';
+import type { GroundLight } from '../world/roads/light';
 import type { CityRoadsData, CityWorkerReply } from './cityData';
 
 export interface CityGeneration {
@@ -68,15 +69,17 @@ function inline(seed: number): CityGeneration {
     return { plan, ms: performance.now() - t0 };
   });
   const layout = planned.then(({ plan, ms }) => ({ layout: plan.layout, ms }));
+  let light: GroundLight | undefined;
   const roads = planned.then(async ({ plan }) => {
     await later();
     const t0 = performance.now();
     const r = buildCityRoads(plan);
+    light = r.light;
     return { roads: { chunks: r.chunks, furniture: r.furniture, stats: r.stats }, ms: performance.now() - t0 };
   });
   const far = Promise.all([planned, roads]).then(async ([{ plan }]) => {
     await later();
-    const f = buildFarRoads(plan);
+    const f = buildFarRoads(plan, light);
     return { chunks: f.chunks, ms: f.stats.buildMs };
   });
   return { layout, roads, far, inWorker: false, dispose: () => undefined };

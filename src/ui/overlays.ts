@@ -2,91 +2,80 @@
  * Overlays above the screens: the loader shown while a world generates, the rotate-your-phone card,
  * the confirmation dialog and the toast (used for the "new version" prompt).
  */
+import { gloveSvg } from './art/glove';
+import { area, box, disc, draw, fine, marks, part, svg as drawing, tube } from './art/ink';
+import { TOY as T, eyes } from './art/props';
+import { TIPS } from './copy/tips';
 import { blocking, button, h, svg, text } from './dom';
 import { formatPercent } from './format';
 import { icon } from './icons';
 import { logoSvg } from './logo';
 
-/** One line each, from DESIGN §2–§9: what a player can learn while the world generates. */
-export const LOADER_TIPS: readonly string[] = [
-  'Push the stick hard to one side at speed to drift.',
-  'Drift longer for hotter sparks: blue, orange, purple.',
-  'Straighten out of a drift for a mini-turbo.',
-  'Hold the button and an arm grabs the nearest building.',
-  'Let go on the upswing for a speed boost.',
-  'Tap the button in the air to zip toward a building.',
-  'Tap the button on the ground to hop.',
-  'Dive off a rooftop, then grab a building at the bottom.',
-  'Perfect releases in a row fill the flow meter fast.',
-  'The planet is small: keep going and you come back round.',
-  'Day and night are places: drive round the planet to find the sunset.',
-];
+/** How long a tip stays (ms): time to read it twice. */
+const TIP_MS = 5200;
 
+/**
+ * Progress is an arm reaching across the studio for the button at the other end. Everything that moves
+ * is a transform with a transition, which the compositor goes on drawing while the page is busy
+ * building a city.
+ */
 export class Loader {
   readonly el: HTMLElement;
-  private readonly fill: HTMLElement;
+  private readonly arm = h('i', { class: 'ld__hose' });
+  private readonly hand = h('span', { class: 'ld__hand' });
   private readonly label = text('Getting ready');
   private readonly pct = text('0%');
-  private readonly tipEl: HTMLElement;
-  private readonly tipText = text('');
+  private readonly tipEl = h('p', { class: 'ld__tip' });
+  private readonly logoBox = h('div', { class: 'ld__logo' });
   private tipTimer: ReturnType<typeof setInterval> | null = null;
-  private tipIndex = 0;
+  private tipIndex = Math.floor(Math.random() * TIPS.length);
   private open = false;
 
   constructor() {
-    this.fill = h('div', { class: 'ps-loader__fill' });
-    this.tipEl = h('p', { class: 'ps-loader__tip' }, h('b', null, 'TIP'), h('span', null, this.tipText));
+    this.hand.innerHTML = gloveSvg('point', { ink: 4.6 });
+    this.logoBox.append(svg(logoSvg()));
     this.el = blocking(
       h(
         'div',
-        { class: 'ps-loader', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': 'Loading' },
-        h(
-          'div',
-          { class: 'ps-loader__box' },
-          h('div', { class: 'ps-loader__logo' }, svg(logoSvg())),
-          h(
-            'div',
-            { class: 'ps-loader__status' },
-            h('div', { class: 'ps-loader__orb', 'aria-hidden': 'true' }),
-            h(
-              'div',
-              { class: 'ps-loader__meter' },
-              h('div', { class: 'ps-loader__label' }, h('span', null, this.label), h('span', { class: 'ps-num' }, this.pct)),
-              h('div', { class: 'ps-loader__bar' }, this.fill),
-            ),
-          ),
-          this.tipEl,
-        ),
+        { class: 'ld', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': 'Loading' },
+        h('div', { class: 'ld__sweep' }),
+        this.logoBox,
+        h('div', { class: 'ld__reach', 'aria-hidden': 'true' }, h('span', { class: 'ld__button' }), this.arm, this.hand),
+        h('p', { class: 'ld__label' }, h('b', null, this.pct), ' ', h('span', null, this.label)),
+        this.tipEl,
       ),
     );
-    this.tipIndex = Math.floor(Math.random() * LOADER_TIPS.length);
   }
 
   get visible(): boolean {
     return this.open;
   }
 
+  setFinished(on: boolean): void {
+    this.logoBox.replaceChildren(svg(logoSvg({ finished: on })));
+  }
+
   show(label = 'Getting ready', tip?: string): void {
     this.open = true;
+    this.el.classList.remove('is-done');
     this.el.classList.add('is-open');
     this.progress(0, label);
-    this.setTip(tip ?? LOADER_TIPS[this.tipIndex % LOADER_TIPS.length]);
-    if (this.tipTimer === null && tip === undefined) {
-      this.tipTimer = setInterval(() => this.nextTip(), 5200);
-    }
+    this.setTip(tip ?? TIPS[this.tipIndex % TIPS.length]);
+    if (this.tipTimer === null && tip === undefined) this.tipTimer = setInterval(() => this.nextTip(), TIP_MS);
   }
 
   /** 0–1, and optionally what is happening ("Raising the city"). */
   progress(fraction: number, label?: string): void {
     const f = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
-    this.fill.style.transform = `scaleX(${f})`;
+    this.el.style.setProperty('--f', f.toFixed(3));
     this.pct.data = formatPercent(f);
     this.el.setAttribute('aria-valuenow', String(Math.round(f * 100)));
+    this.el.classList.toggle('is-done', f >= 1);
     if (label !== undefined) this.label.data = label;
   }
 
   setTip(tip: string): void {
-    this.tipText.data = tip;
+    this.tipEl.textContent = `*${tip}`;
   }
 
   hide(): void {
@@ -101,51 +90,43 @@ export class Loader {
   private nextTip(): void {
     this.tipEl.classList.add('is-fading');
     setTimeout(() => {
-      this.tipIndex++;
-      this.setTip(LOADER_TIPS[this.tipIndex % LOADER_TIPS.length]);
+      // Coprime with the list's length: every tip comes up once before one comes back.
+      this.tipIndex += 23;
+      this.setTip(TIPS[this.tipIndex % TIPS.length]);
       this.tipEl.classList.remove('is-fading');
     }, 320);
   }
 }
 
-/**
- * A phone turning from portrait to landscape. Its screen shows the game as it looks in landscape
- * (planet, cyan left circle, magenta right diamond), drawn turned a quarter so it comes upright as
- * the phone does; with the arrow, even a still frame says "turn me".
- */
-const ROTATE_ART =
-  `<svg class="ps-rotate__art" viewBox="0 -12 200 172" aria-hidden="true">` +
-  `<g class="ps-rotate__arrow" fill="none" stroke="#5ff2df" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">` +
-  `<path d="M164 43A74 74 0 0 0 75 10"/><path d="M88.5 13.6L75 10l8-11.5"/></g>` +
-  `<g class="ps-rotate__device">` +
-  `<rect x="70" y="22" width="60" height="116" rx="13" fill="#0d1430" stroke="#ffffff" stroke-width="5"/>` +
-  `<rect x="94" y="29" width="12" height="4" rx="2" fill="#ffffff"/>` +
-  `<g transform="translate(100 82) rotate(90)">` +
-  `<clipPath id="ps-rotate-screen"><rect x="-46" y="-21" width="92" height="42" rx="6"/></clipPath>` +
-  `<rect x="-46" y="-21" width="92" height="42" rx="6" fill="#1b2a66"/>` +
-  `<g clip-path="url(#ps-rotate-screen)">` +
-  `<circle cx="0" cy="22" r="17" fill="#3a8be6"/>` +
-  `<path d="M-8 8v-6h5v6M2 8V-4h5V8" fill="#f3dfbd"/>` +
-  `<path d="M-20 -12L-6 2" stroke="#fff" stroke-width="1.6"/><circle cx="-6" cy="3" r="3" fill="#ff6b57"/>` +
-  `<circle cx="-34" cy="10" r="6" fill="none" stroke="#3fe2ff" stroke-width="2.6"/>` +
-  `<rect x="28.5" y="4.5" width="9" height="9" rx="1.5" transform="rotate(45 33 9)" fill="none" stroke="#ff55da" stroke-width="2.6"/>` +
-  `</g></g></g></svg>`;
+/** A phone, upright, that would like to be lying down. */
+const ROTATE_PHONE = drawing(
+  draw([
+    part(area(box(26, 4, 48, 92, 10), T.navy)),
+    fine(area(box(31, 10, 38, 80, 5), T.sky)),
+    marks(area(box(31, 66, 38, 24, 5), T.green), area(box(35, 46, 9, 28, 1), T.cream), area(box(47, 54, 8, 20, 1), T.pink), area(box(58, 40, 8, 34, 1), T.paper), area(disc(60, 22, 6), T.mustard)),
+    ...eyes(50, 32, 17, 7.5, 0, 0.6),
+    marks(tube('M43 46Q50 42 57 46', 3, T.ink)),
+  ]),
+  '16 -6 68 112',
+);
 
 export class RotateCard {
   readonly el: HTMLElement;
   constructor() {
+    const phone = h('span', { class: 'rt__phone' });
+    phone.innerHTML = ROTATE_PHONE;
+    const hand = (cls: string, pose: 'pinch' | 'open') => {
+      const el = h('span', { class: `rt__hand ${cls}` });
+      el.innerHTML = gloveSvg(pose, { ink: 5 });
+      return el;
+    };
     this.el = blocking(
       h(
         'div',
-        { class: 'ps-rotate', role: 'alertdialog', 'aria-label': 'Turn your phone sideways' },
-        h(
-          'div',
-          { class: 'ps-rotate__box' },
-          h('div', { class: 'ps-rotate__logo' }, svg(logoSvg())),
-          svg(ROTATE_ART),
-          h('p', { class: 'ps-rotate__title' }, 'Turn your phone sideways'),
-          h('p', { class: 'ps-rotate__body' }, 'Car With Arms? is played in landscape, one thumb on each side.'),
-        ),
+        { class: 'rt', role: 'alertdialog', 'aria-label': 'Turn your phone sideways' },
+        h('div', { class: 'rt__stage', 'aria-hidden': 'true' }, h('span', { class: 'rt__turn' }, phone, hand('rt__hand--a', 'pinch'), hand('rt__hand--b', 'pinch'))),
+        h('p', { class: 'rt__title' }, 'Turn your phone sideways'),
+        h('p', { class: 'rt__body' }, 'It would do it by itself, but it has no arms.'),
       ),
     );
   }
@@ -167,23 +148,27 @@ export class Dialog {
   readonly el: HTMLElement;
   private readonly title = text('');
   private readonly body = text('');
-  private readonly ok: HTMLButtonElement;
-  private readonly cancel: HTMLButtonElement;
+  private readonly ok = button('dialog-ok', 'OK', { variant: 'teal' });
+  private readonly cancel = button('dialog-cancel', 'Cancel', { variant: 'white', extra: { 'data-default': true } });
   private resolve: ((ok: boolean) => void) | null = null;
 
   constructor() {
-    this.ok = button('dialog-ok', 'OK', { variant: 'primary' });
-    this.cancel = button('dialog-cancel', 'Cancel', { variant: 'quiet' });
+    const hand = (cls: string, flip: boolean) => {
+      const el = h('span', { class: `dg__hand ${cls}`, 'aria-hidden': 'true' });
+      el.innerHTML = gloveSvg('fist', { ink: 4.6 });
+      if (flip) el.style.scale = '-1 1';
+      return el;
+    };
     this.el = blocking(
       h(
         'div',
-        { class: 'ps-dialog', role: 'alertdialog', 'aria-modal': 'true' },
+        { class: 'dg', role: 'alertdialog', 'aria-modal': 'true' },
         h(
           'div',
-          { class: 'ps-dialog__box' },
-          h('h2', { class: 'ps-dialog__title' }, this.title),
-          h('p', { class: 'ps-dialog__body' }, this.body),
-          h('div', { class: 'ps-dialog__actions' }, this.cancel, this.ok),
+          { class: 'dg__box' },
+          h('div', { class: 'dg__paper paper' }, h('h2', null, this.title), h('p', null, this.body), h('div', { class: 'dg__actions' }, this.cancel, this.ok)),
+          hand('dg__hand--l', false),
+          hand('dg__hand--r', true),
         ),
       ),
     );
@@ -199,8 +184,8 @@ export class Dialog {
     this.body.data = o.body;
     this.ok.querySelector('.ps-btn__label')!.textContent = o.confirm;
     this.cancel.querySelector('.ps-btn__label')!.textContent = o.cancel ?? 'Cancel';
-    this.ok.classList.toggle('ps-btn--danger', !!o.danger);
-    this.ok.classList.toggle('ps-btn--primary', !o.danger);
+    this.ok.classList.toggle('ps-btn--coral', !!o.danger);
+    this.ok.classList.toggle('ps-btn--teal', !o.danger);
     this.el.classList.add('is-open');
     return new Promise((resolve) => (this.resolve = resolve));
   }
@@ -216,20 +201,18 @@ export class Dialog {
 export class Toast {
   readonly el: HTMLElement;
   private readonly msg = text('');
-  private readonly action: HTMLButtonElement;
+  private readonly action = button('toast-action', 'OK', { variant: 'teal small' });
   private onAction: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    this.action = button('toast-action', 'OK', { variant: 'teal' });
     this.el = blocking(
       h(
         'div',
-        { class: 'ps-toast', role: 'status', 'aria-live': 'polite' },
-        icon('sparkle'),
-        h('span', { class: 'ps-toast__text' }, this.msg),
+        { class: 'ts', role: 'status', 'aria-live': 'polite' },
+        h('span', { class: 'ts__text' }, this.msg),
         this.action,
-        blocking(h('button', { type: 'button', class: 'ps-iconbtn ps-press', 'data-action': 'toast-close', 'aria-label': 'Dismiss' }, icon('close'))),
+        blocking(h('button', { type: 'button', class: 'ts__close ps-press', 'data-action': 'toast-close', 'aria-label': 'Dismiss' }, icon('close'))),
       ),
     );
   }

@@ -354,7 +354,9 @@ export class CameraRig {
     if (this.falling) {
       const from = addScaled(this.fallFrom, this.pos, up, climb);
       const r = Math.sqrt(dot(from, from));
-      if (r < GROUND_RADIUS + 1) addScaled(from, from, from, (GROUND_RADIUS + 1) / r - 1);
+      // The ground is the city's, or a much smaller world's (world/roundWorld.ts).
+      const ground = Math.min(GROUND_RADIUS, Math.sqrt(dot(this.pos, this.pos)) - cur.altitude) + 1;
+      if (r < ground) addScaled(from, from, from, ground / r - 1);
     }
 
     // Rise: with no room behind the hero (a facade it is falling along, a roof edge it has dropped

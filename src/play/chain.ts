@@ -31,6 +31,8 @@ export class Chain {
   links = 0;
   /** The longest so far this session (links), for stickers. */
   longest = 0;
+  /** How many people watch: the better known the car, the more fans the same chain makes (src/meta/career.ts). */
+  audience = 1;
   private fuse = 0;
   private readonly seen = new Map<string, number>();
   private readonly shown: ChainView = { points: 0, multiplier: 1, links: 0, label: '', time: 0 };
@@ -74,7 +76,7 @@ export class Chain {
     const { points, links, multiplier } = this;
     this.clear();
     if (points < CHAIN.worthBanking) return 0;
-    const fans = Math.ceil(points * multiplier * CHAIN.fans);
+    const fans = Math.ceil(points * multiplier * CHAIN.fans * this.audience);
     this.emit({ type: 'chainBanked', fans, links, multiplier });
     return fans;
   }
@@ -86,7 +88,7 @@ export class Chain {
     this.clear();
     if (links < 2) return;
     this.emit({ type: 'chainLost' });
-    const fans = Math.ceil(points * CHAIN.fans);
+    const fans = Math.ceil(points * CHAIN.fans * this.audience);
     if (points >= CHAIN.worthBanking) this.emit({ type: 'chainBanked', fans, links, multiplier: 1 });
   }
 

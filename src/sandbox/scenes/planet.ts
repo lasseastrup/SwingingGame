@@ -5,12 +5,13 @@
  *                                  camera (default street: 1.8 m up, looking east along an avenue;
  *                                  edge: at the city's northern edge looking into the countryside)
  *   tod=morning|day|golden|night   time of day at the start district (default golden)
- *   quality=low|medium|high        graphics tier (default medium)
+ *   quality=low|medium|high|ultra  graphics tier (default medium)
+ *   look.<field>=<n>               a field of the look (contracts/look.ts), e.g. look.rain=1
  *   seed=<n>                       planet seed (default 5150)
  *   x=<chart metres>               the start district's chart x (default 300, downtown)
  *
  * Hooks for the harness: `pose(position, target, up, fov, mode)` in planet-local metres,
- * `tod(name)`, `ground([x, y, z])`, `stats()`, `gpu()`.
+ * `tod(name)`, `look({field: value, …})`, `ground([x, y, z])`, `stats()`, `gpu()`.
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
@@ -21,27 +22,29 @@ import { defaultCityOutline } from '../../world/planet/config';
 import { outlineRadiusToward } from '../../world/site';
 import { STANDIN_AVENUES_Z, STANDIN_LOW_AVENUE_Z, STANDIN_STREETS_X } from '../../world/placeholder';
 import { buildPlaceholderWorld } from '../../world/placeholder';
-import { DEFAULT_LOOK, PlanetWorld, type CameraMode, type CameraPose, type PlanetLook } from '../../world/planet/PlanetWorld';
+import { PlanetWorld, type CameraMode, type CameraPose } from '../../world/planet/PlanetWorld';
 import { gameQuality, type QualityTier } from '../../render/quality';
 import { pixelRatioFor } from '../../render/renderer';
+import { moonDirection } from '../../render/sunClock';
+import type { LookState } from '../../contracts/look';
 
 const TODS: TimeOfDay[] = ['morning', 'day', 'golden', 'night'];
 
 export default async function planet(ctx: SandboxContext): Promise<void> {
   const params = ctx.params;
-  const tier = (['low', 'medium', 'high'].includes(params.get('quality') ?? '') ? params.get('quality') : 'medium') as QualityTier;
+  const tier = (['low', 'medium', 'high', 'ultra'].includes(params.get('quality') ?? '') ? params.get('quality') : 'medium') as QualityTier;
   const quality = gameQuality(tier);
   if (params.has('cascade')) quality.cascadeSize = Number(params.get('cascade'));
   ctx.renderer.setPixelRatio(pixelRatioFor(quality));
   ctx.renderer.setSize(ctx.container.clientWidth, ctx.container.clientHeight);
 
-  // look.<key>=<number> overrides a look parameter (see PlanetLook), for tuning.
-  const look: Partial<PlanetLook> = {};
-  for (const key of Object.keys(DEFAULT_LOOK) as (keyof PlanetLook)[]) {
+  const world = new PlanetWorld(quality);
+  // look.<field>=<number> sets a field of the look (contracts/look.ts): look.rain=1&look.wet=1.
+  for (const [key, was] of Object.entries(world.look)) {
     const val = params.get(`look.${key}`);
-    if (val !== null && typeof DEFAULT_LOOK[key] === 'number') (look as Record<string, number>)[key] = Number(val);
+    if (val !== null && (typeof was === 'number' || key === 'hour')) Object.assign(world.look, { [key]: Number(val) });
   }
-  const world = new PlanetWorld(quality, look);
+  world.look.snap = true;
   const t0 = performance.now();
   await world.build(Number(params.get('seed') ?? 5150));
   const buildMs = performance.now() - t0;
@@ -71,8 +74,8 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
   if (view === 'moon') {
     // Aim at the moon itself, from over the rooftops (update() moves it to its place first).
     world.update(0);
-    const moon = world.view.moonMeshes[0]?.getWorldPosition(new THREE.Vector3()).multiplyScalar(world.metresPerUnit);
-    if (moon) pose.target = { x: moon.x, y: moon.y, z: moon.z };
+    const moon = moonDirection(world.hour, CITY_LONGITUDE, new THREE.Vector3());
+    pose.target = { x: pose.position.x + moon.x * 100, y: pose.position.y + moon.y * 100, z: pose.position.z + moon.z * 100 };
   }
   world.placeCamera(ctx.camera, pose, mode);
   let current = { pose, mode };
@@ -94,6 +97,7 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
   });
   ctx.hook('view', (name: string) => void (current = viewPose(name, startX)));
   ctx.hook('tod', (name: TimeOfDay) => world.setTimeOfDay(name, CITY_LONGITUDE));
+  ctx.hook('look', (fields: Partial<LookState>) => void Object.assign(world.look, { snap: true }, fields));
   ctx.hook('quality', (t: QualityTier) => {
     const q = gameQuality(t);
     ctx.renderer.setPixelRatio(pixelRatioFor(q));
@@ -110,15 +114,10 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
       sun: world.sunDirection.toArray(),
       nearOn: u.uShadowNearOn.value,
       bias: u.uShadowBias.value.toArray(),
-      texelNear: u.uShadowTexelNear.value.toArray(),
       texel: u.uShadowTexel.value.toArray(),
       nearMatrix: u.uShadowMatrixNear.value.toArray().map((x) => +x.toFixed(4)),
       camera: { near: ctx.camera.near, far: ctx.camera.far, pos: ctx.camera.position.toArray() },
-      moons: world.view.moonMeshes.map((m) => {
-        const w = m.getWorldPosition(new THREE.Vector3());
-        const ndc = w.clone().project(ctx.camera);
-        return { world: w.toArray().map((x) => +x.toFixed(3)), scale: +m.scale.x.toFixed(3), ndc: ndc.toArray().map((x) => +x.toFixed(2)) };
-      }),
+      moon: world.chain?.dome.uniforms.uMoonDir.value.toArray(),
     };
   });
   // CPU cost per frame, measured synchronously over `frames` frames (run at a tiny canvas size so
@@ -147,8 +146,8 @@ export default async function planet(ctx: SandboxContext): Promise<void> {
       calls = r.info.render.calls;
       triangles = r.info.render.triangles;
     }
-    // One planet-wide shadow map redraw, as after the sun moves or the city changes.
-    world.invalidateShadows();
+    // The whole planet-wide shadow map at once, as after a cut.
+    world.shadows.forget();
     r.info.reset();
     const t0 = performance.now();
     world.render(r, ctx.camera, 1 / 60);

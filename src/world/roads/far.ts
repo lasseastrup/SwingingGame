@@ -16,7 +16,10 @@ import type { MaterialKey } from '../../vendor/roads/model/Profile';
 import { setMaxStationRun } from '../../vendor/roads/mesh/sweep';
 import { DEFAULT_CHUNK_GRID, buildRoadChunks, type ChunkStats, type RoadChunkData } from './chunks';
 import { buildMedianPieces, buildParkPieces } from './extras';
-import { buildFlatRoads, type FlatPiece } from './flat';
+import type { GroundLight } from './light';
+import { buildFlatRoads, type FlatPiece, type FlatRoads } from './flat';
+import { groundOf } from './index';
+import { buildYardPieces, cityYards } from './yards';
 
 /** The draft's resolution relaxation (the road generator's DRAFT_SEGMENT_SCALE and _ANGLE_SCALE). */
 const DRAFT_SCALE = 3;
@@ -25,7 +28,7 @@ const FAR_STATION_RUN = 25;
 const FAR_MAX_EDGE = 14;
 const PAINT: readonly MaterialKey[] = ['paintWhite', 'paintYellow'];
 
-export function buildFarRoads(city: CityPlan): { chunks: RoadChunkData[]; stats: ChunkStats & { buildMs: number } } {
+export function buildFarRoads(city: CityPlan, light?: GroundLight): { chunks: RoadChunkData[]; stats: ChunkStats & { buildMs: number } } {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
   const network = city.network.network;
   const settings = network.settings;
@@ -34,21 +37,24 @@ export function buildFarRoads(city: CityPlan): { chunks: RoadChunkData[]; stats:
     resolution: { maxSegmentLength: settings.resolution.maxSegmentLength * DRAFT_SCALE, maxAngleDeg: settings.resolution.maxAngleDeg * DRAFT_SCALE },
   };
   const previousRun = setMaxStationRun(FAR_STATION_RUN);
-  let pieces: FlatPiece[];
+  let flat: FlatRoads;
   try {
-    pieces = buildFlatRoads(network).pieces;
+    flat = buildFlatRoads(network);
   } finally {
     setMaxStationRun(previousRun);
     network.settings = settings;
   }
+  const pieces: FlatPiece[] = flat.pieces;
   for (const p of pieces) keepUpwardPaving(p);
   const park = buildParkPieces(city);
   const median = buildMedianPieces(city);
-  const { chunks, stats } = buildRoadChunks(pieces, [...park.pieces, ...median.pieces], {
+  const yards = buildYardPieces(cityYards(city), FAR_MAX_EDGE * 0.7);
+  const { chunks, stats } = buildRoadChunks(pieces, [...yards, ...park.pieces, ...median.pieces], {
     grid: DEFAULT_CHUNK_GRID,
     maxEdge: FAR_MAX_EDGE,
     paintMaxEdge: FAR_MAX_EDGE,
-    seed: city.seed,
+    groundOf: groundOf(city, flat),
+    light,
   });
   for (const c of chunks) c.paint = null;
   const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();

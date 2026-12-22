@@ -35,6 +35,8 @@ function serviceWorker(): Plugin {
       }
       for (const full of listFiles(PUBLIC_DIR)) {
         const rel = relative(PUBLIC_DIR, full).split('\\').join('/');
+        // The cast's recordings stream in as the story needs them; the worker keeps those it has seen.
+        if (rel.startsWith('voice/')) continue;
         files.add(rel);
         hash.update(rel);
         hash.update(readFileSync(full));

@@ -1,15 +1,18 @@
 /**
  * The mix graph (DESIGN §13.3), built once per context:
  *
- *   stems ─┬─────────────────────────── music ─ volume ─ scene ─ duck ─ fall LP ─ pause LP ─┐
- *          └─ sends ─ hall reverb ────┘                                                    │
- *   effects ─┬──────────────────── world ─┐                                                ├─ master ─ glue ─ limiter ─ out
- *            └─ sends ─ street reverb ─┘   ├─ scene ─ pause LP ─ effects volume ──────────┤
- *   wind, ambience ─────────────────────── ┘                                               │
- *   UI ─────────────────────────────────────────────── effects volume ─────────────────────┘
+ *   stems ─┬────────────── music ─ volume ─ scene ─ duck ─ speech ─ words ─ fall LP ─ pause LP ─┐
+ *          └─ sends ─ hall ──┘                                                                  │
+ *   effects ─┬───────────────── world ─ speech ─┐                                               ├─ master ─ glue ─ limiter ─ out
+ *            └─ sends ─ street reverb ─┘         ├─ scene ─ pause LP ─ effects volume ─────────┤
+ *   wind, ambience ──────────── ambience speech ─┘                                              │
+ *   UI ───────────────────────────────────────────── effects volume ───────────────────────────┤
+ *   voices (voicebus.ts) ─────────────────────────── voice volume ─────────────────────────────┘
  *
- * Music volume and effects volume are the two settings. Pause ducks and muffles the music and the
- * world, never the UI. Works on any BaseAudioContext, so the sandbox renders the same mix offline.
+ * Music, effects and voice volume are the settings. Pause ducks and muffles the music and the
+ * world, never the UI. The `speech` gains step back while somebody talks, and `words` takes a dip
+ * out of the music where the consonants are. Works on any BaseAudioContext, so the sandbox renders
+ * the same mix offline.
  */
 import { MASTER, dbToGain } from './mix';
 import { kRate } from './synth/kit';
@@ -23,14 +26,19 @@ export interface MixGraph {
   readonly musicVolume: GainNode;
   readonly musicScene: GainNode;
   readonly musicDuck: GainNode;
+  /** Down while somebody speaks; and a dip where speech lives (`gain` in dB, 0 at rest). */
+  readonly musicSpeech: GainNode;
+  readonly musicWords: BiquadFilterNode;
   readonly musicFall: BiquadFilterNode;
   readonly musicPause: BiquadFilterNode;
   /** World effects in (dry). */
   readonly world: GainNode;
   /** World effects reverb send in. */
   readonly worldSend: GainNode;
+  readonly worldSpeech: GainNode;
   /** Wind and ambience in. */
   readonly ambience: GainNode;
+  readonly ambienceSpeech: GainNode;
   readonly worldScene: GainNode;
   readonly worldPause: BiquadFilterNode;
   readonly sfxVolume: GainNode;
@@ -98,25 +106,37 @@ export function buildMixGraph(ctx: BaseAudioContext, destination: AudioNode, o: 
   const musicVolume = gain(o.musicVolume);
   const musicScene = gain(1);
   const musicDuck = gain(1);
+  const musicSpeech = gain(1);
+  const musicWords = kRate(ctx.createBiquadFilter());
+  musicWords.type = 'peaking';
+  musicWords.frequency.value = 2100;
+  musicWords.Q.value = 0.55;
+  musicWords.gain.value = 0;
   const musicFall = lowpass(20000);
   const musicPause = lowpass(20000);
   reverb(o.musicIR, musicSend, music);
   music.connect(musicVolume);
   musicVolume.connect(musicScene);
   musicScene.connect(musicDuck);
-  musicDuck.connect(musicFall);
+  musicDuck.connect(musicSpeech);
+  musicSpeech.connect(musicWords);
+  musicWords.connect(musicFall);
   musicFall.connect(musicPause);
   musicPause.connect(master);
 
   const world = gain(1);
   const worldSend = gain(1);
+  const worldSpeech = gain(1);
   const ambience = gain(1);
+  const ambienceSpeech = gain(1);
   const worldScene = gain(1);
   const worldPause = lowpass(20000);
   const sfxVolume = gain(o.sfxVolume);
   reverb(o.streetIR, worldSend, world);
-  world.connect(worldScene);
-  ambience.connect(worldScene);
+  world.connect(worldSpeech);
+  worldSpeech.connect(worldScene);
+  ambience.connect(ambienceSpeech);
+  ambienceSpeech.connect(worldScene);
   worldScene.connect(worldPause);
   worldPause.connect(sfxVolume);
   sfxVolume.connect(master);
@@ -133,11 +153,15 @@ export function buildMixGraph(ctx: BaseAudioContext, destination: AudioNode, o: 
     musicVolume,
     musicScene,
     musicDuck,
+    musicSpeech,
+    musicWords,
     musicFall,
     musicPause,
     world,
     worldSend,
+    worldSpeech,
     ambience,
+    ambienceSpeech,
     worldScene,
     worldPause,
     sfxVolume,

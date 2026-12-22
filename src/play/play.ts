@@ -255,7 +255,7 @@ export class Play {
   onEvent(e: GameEvent): void {
     this.face(e);
     if (e.type === 'vehicleHit' && (e.how === 'land' || e.how === 'grab')) this.ridden = e.vehicle;
-    if (e.type === 'chainBanked' && e.fans >= PLAY.applause) this.world.crowd.react(this.sim.current.position, 45, 'cheer', 3);
+    if (e.type === 'chainBanked' && e.fans >= PLAY.applause * this.chain.audience) this.world.crowd.react(this.sim.current.position, 45, 'cheer', 3);
     if (this.scoring) this.score(e);
   }
 
@@ -349,7 +349,7 @@ export class Play {
         if (e.turns > 0) a.feel(e.turns > 1 ? 'joy' : 'smug', 1);
         return;
       case 'chainBanked':
-        if (e.fans >= PLAY.applause) a.feel('smug', 1.8);
+        if (e.fans >= PLAY.applause * this.chain.audience) a.feel('smug', 1.8);
         return;
       case 'waterEnter':
         a.feel('surprised', 0.9);

@@ -162,7 +162,7 @@ export class LivingWorld implements WorldQuery {
       const f = out[count < out.length ? count++ : out.length - 1];
       if (!f) break;
       // Flying things are held from underneath, the rest by the roof.
-      const under = b.kind === 'blimp' || b.kind === 'balloon';
+      const under = b.kind === 'blimp' || b.kind === 'balloon' || b.kind === 'cow';
       const h = under ? -b.half.y : b.half.y;
       f.position.x = n.x + b.up.x * h;
       f.position.y = n.y + b.up.y * h;
