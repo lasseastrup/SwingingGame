@@ -10,6 +10,7 @@ import { Rng, mixSeed } from '../../core/rng';
 import { PRINT } from '../cast/puppet/layout';
 import { baseLook, fitBuild, mixHex, type InkName, type Look } from '../cast/puppet/look';
 import { styleId } from '../cast/puppet/wardrobe';
+import { CARDS, SIGNS } from './signs';
 
 export type Age = 'kid' | 'teen' | 'adult' | 'elder';
 
@@ -26,6 +27,13 @@ export interface Person {
   bold: number;
   /** What they are carrying, by wardrobe name, or what they lean on. */
   carries: string | null;
+  /** What they get about with. */
+  aid: 'wheelchair' | 'rollator' | null;
+  /** The sign they would hold up, and the colour of the card; −1 for people who do not make signs. */
+  sign: number;
+  card: number;
+  /** How far the upper lids hang at rest. */
+  lids: number;
   /** Height of the top of the head (m). */
   height: number;
 }
@@ -135,12 +143,19 @@ const HATS_ANY = ['beanie', 'pompom', 'cap', 'capBack', 'sunhat', 'beret', 'flat
 const HATS_OVER = new Set(['bow', 'headphones', 'party', 'flowers', 'beret']);
 const CARRY = ['phone', 'coffee', 'bag', 'bag', 'groceries', 'backpack', 'backpack', 'satchel', 'satchel', 'bagel', 'icecream', 'balloon', 'newspaper', 'baguette', 'bouquet', 'camera', 'umbrella'];
 
+/**
+ * Dice make clusters: three people in the same coat side by side. Neighbouring seeds step through
+ * each list by an irrational stride instead, so any handful of them is a mixture.
+ */
+const spread = (seed: number, stride: number, start: number): number => (((seed % 1e6) * stride + start) % 1 + 1) % 1;
+const among = <T>(list: readonly T[], x: number): T => list[Math.min(list.length - 1, Math.floor(x * list.length))];
+
 export function makePerson(seed: number, want?: Age): Person {
   const r = new Rng(mixSeed(seed, 0x9e09));
-  const roll = r.next();
+  const roll = spread(seed, 0.8191725134, 0.31);
   const age: Age = want ?? (roll < 0.17 ? 'kid' : roll < 0.27 ? 'teen' : roll < 0.84 ? 'adult' : 'elder');
   const l = baseLook();
-  const s = r.pick(SHAPES);
+  const s = among(SHAPES, spread(seed, 0.5698402910, 0.77));
   const kid = age === 'kid';
   const elder = age === 'elder';
 
@@ -175,7 +190,7 @@ export function makePerson(seed: number, want?: Age): Person {
   }
 
   // Skin, hair, face.
-  const tone = r.int(0, SKINS.length - 1);
+  const tone = Math.min(SKINS.length - 1, Math.floor(spread(seed, 0.6180339887, 0.13) * SKINS.length));
   const skin = mixHex(SKINS[tone], SKINS[Math.min(SKINS.length - 1, tone + 1)], r.range(0, 0.6));
   l.ink.skin = skin;
   l.ink.palm = mixHex(skin, 0xffd2b8, 0.22 + 0.035 * tone);
@@ -196,7 +211,7 @@ export function makePerson(seed: number, want?: Age): Person {
 
   // Clothes.
   const fits = OUTFITS.filter((o) => (o.who === 'kid' ? kid || age === 'teen' : o.who === 'elder' ? elder : o.who === 'work' ? age === 'adult' : true));
-  const o = r.pick(fits);
+  const o = among(fits, spread(seed, 0.7548776662, 0.41));
   l.ink.top = o.top;
   l.ink.top2 = o.top2 ?? C.cream;
   l.ink.bottom = o.bottom;
@@ -250,6 +265,14 @@ export function makePerson(seed: number, want?: Age): Person {
   l.ink.prop = carries === 'newspaper' ? 0xf3efe4 : carries === 'icecream' ? r.pick([0xf6d6de, 0xfaf0d8, 0xb7e2cc]) : r.pick(things);
   l.ink.prop2 = carries === 'baguette' || carries === 'bagel' || carries === 'icecream' ? 0xd29a55 : carries === 'groceries' ? 0xb9966b : carries === 'cane' ? C.chocolate : C.charcoal;
   l.prop = carries ? styleId('prop', carries) : 0;
+  const aidRoll = r.next();
+  const aid = kid ? null : aidRoll < 0.04 ? 'wheelchair' : elder && aidRoll < 0.24 ? 'rollator' : null;
+  if (aid && carries && carries !== 'backpack' && carries !== 'phone') {
+    carries = null;
+    l.prop = 0;
+  }
+  if (aid) l.ink.prop2 = C.charcoal;
+  const sign = r.chance(0.34) ? r.int(0, SIGNS.length - 1) : -1;
 
   fitBuild(l);
   const height = b.scale * (1.5 + b.legs + b.trunk) * 1.02;
@@ -263,6 +286,11 @@ export function makePerson(seed: number, want?: Age): Person {
     stoop: elder ? r.range(0.12, 0.3) : r.range(-0.04, 0.05),
     bold: kid ? r.range(0.5, 1) : r.next(),
     carries,
+    aid,
+    sign,
+    card: r.pick(CARDS),
+    // Cartoon whites look startled with nothing over them.
+    lids: whites ? r.range(0.13, 0.24) : 0,
     height,
   };
 }

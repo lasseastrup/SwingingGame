@@ -21,10 +21,12 @@ export const SLOT_GRID = {
   hair: [[12, 28], [6, 14]],
   hat: [[12, 24], [6, 14]],
   prop: [[8, 32], [6, 16]],
+  /** Things as big as people, and dogs: drawn by a mesh of their own (`aPick` says which). */
+  extra: [[8, 70], [8, 70]],
 } as const;
 
 export type SlotName = keyof typeof SLOT_GRID;
-export const SLOT_INDEX: Record<SlotName, number> = { hair: 0, hat: 1, prop: 2 };
+export const SLOT_INDEX: Record<SlotName, number> = { hair: 0, hat: 1, prop: 2, extra: 3 };
 
 const hairInk = (s: Shape, gloss = 0.35) => s.on(NODE.head).ink(INK.hair, gloss);
 /** A cap of hair: the back and top of the head, tilted so that the face stays clear. */
@@ -345,6 +347,106 @@ export const PROPS: Record<string, Maker> = {
   },
 };
 
+/** A tube whose rings hang on nodes of their own: a leash from a hand to a collar. */
+function leash(s: Shape, nodesOf: number[]): void {
+  const from = s.mark;
+  s.ink(INK.prop2, 0.2).tube(nodesOf.map((_, i) => [0, 0, i * 1e-3] as const), 0.009, { cap: 0 });
+  // Rings: a flat end, one for each point (the ends twice, as creases), a flat end.
+  const n = s.rings.length - from;
+  for (let i = 0; i < n; i++) {
+    const at = Math.round(((i - 1.5) / (n - 4)) * (nodesOf.length - 1));
+    const r = s.rings[from + i];
+    r.style = { ...r.style, node: nodesOf[Math.min(nodesOf.length - 1, Math.max(0, at))] };
+  }
+}
+
+/** A dog: the body on the hips, the head on the head, legs on the hands and feet, the tail on `a`. */
+function dog(s: Shape, o: { long: number; high: number; fat: number; head: number; snout: number; ears: 'flop' | 'up'; tail: number; fluff?: number }): void {
+  const y = o.high;
+  s.on(NODE.hips).ink(INK.skin, 0.2).blob({ at: [0, y, 0], r: [o.fat, o.fat * 0.96, o.long], rot: [0, 0, 0], rings: 7, e: 2.4 });
+  s.ink(INK.prop, 0.3).lathe([[o.fat * 0.72, -0.016], [o.fat * 0.76, 0], [o.fat * 0.72, 0.016]], { at: [0, y + o.fat * 0.62, o.long * 0.86], rot: [0.75, 0, 0] });
+  const legs = [NODE.handL, NODE.handR, NODE.footL, NODE.footR];
+  for (let i = 0; i < 4; i++) s.on(legs[i]).ink(i < 2 ? INK.top : INK.skin, 0.15).capsule([0, 0, 0], [0, -y + o.fat * 0.55, 0.012], 0.032 + o.fat * 0.1, 0.038 + o.fat * 0.1, { cap: 1 });
+  const h = o.head;
+  s.on(NODE.head).ink(INK.skin, 0.2).blob({ at: [0, h * 0.7, h * 0.35], r: [h, h * 0.95, h * 0.95], rings: 6, e: 2.3 });
+  s.ink(INK.top, 0.2).blob({ at: [0, h * 0.42, h * 0.35 + o.snout], r: [h * 0.52, h * 0.42, h * 0.6], rings: 4 });
+  s.ink(INK.line, 0.9).blob({ at: [0, h * 0.66, h * 0.8 + o.snout * 1.1], r: [h * 0.2, h * 0.15, h * 0.14], rings: 3 });
+  for (const x of [-1, 1]) {
+    s.ink(INK.line, 0.9).blob({ at: [x * h * 0.42, h * 0.98, h * 1.17], r: [h * 0.13, h * 0.17, h * 0.08], rings: 3 });
+    if (o.ears === 'flop') s.ink(INK.top, 0.1).blob({ at: [x * h * 1.02, h * 0.72, h * 0.2], r: [h * 0.18, h * 0.62, h * 0.4], rot: [0, 0, x * 0.16], rings: 4 });
+    else s.ink(INK.top, 0.1).blob({ at: [x * h * 0.62, h * 1.62, h * 0.2], r: [h * 0.3, h * 0.46, h * 0.16], rot: [0, 0, x * -0.2], rings: 4 });
+  }
+  s.on(NODE.a).ink(INK.top, 0.15).capsule([0, 0, 0], [0, o.tail, -o.tail * 0.55], 0.026, 0.034 + (o.fluff ?? 0), { cap: 1 });
+}
+
+/** The dogs' measurements (m): half length and height of the body's middle, its girth, the head, the tail. */
+export const DOGS = {
+  dogRound: { long: 0.21, high: 0.2, fat: 0.135, head: 0.115, tail: 0.1 },
+  dogSausage: { long: 0.36, high: 0.155, fat: 0.095, head: 0.092, tail: 0.16 },
+  dogBig: { long: 0.36, high: 0.42, fat: 0.17, head: 0.14, tail: 0.24 },
+} as const;
+
+/** Big things. Each has its feet at y = 0 of its node (`c`), except what is said otherwise. */
+export const EXTRAS: Record<string, Maker> = {
+  pram: (s) => {
+    s.on(NODE.c).ink(INK.prop, 0.35).blob({ at: [0, 0.56, 0], r: [0.19, 0.2, 0.33], from: -1, to: 0.05, rings: 5, e: 2.8 });
+    s.ink(INK.prop2, 0.25).blob({ at: [0, 0.57, 0.1], r: [0.2, 0.26, 0.25], rot: [0.5, 0, 0], from: 0.02, rings: 5, e: 2.6 });
+    // Whoever is in there, mostly a bonnet.
+    s.ink(INK.light, 0.1).blob({ at: [0, 0.6, -0.1], r: [0.105, 0.1, 0.1], rings: 5 });
+    s.ink(INK.skin, 0.3).blob({ at: [0, 0.605, -0.135], r: [0.08, 0.078, 0.085], rings: 4 });
+    for (const x of [-1, 1]) s.ink(INK.line, 0.5).capsule([x * 0.15, 0.5, -0.22], [x * 0.15, 0.78, -0.47], 0.013, 0.013, { cap: 0 });
+    s.ink(INK.line, 0.4).capsule([-0.17, 0.78, -0.47], [0.17, 0.78, -0.47], 0.022, 0.022, { cap: 0 });
+    for (const z of [-1, 1]) s.ink(INK.sole, 0.4).capsule([-0.19, 0.115, z * 0.19], [0.19, 0.115, z * 0.19], 0.112, 0.112, { cap: 0 });
+  },
+  wheelchair: (s) => {
+    s.on(NODE.c).ink(INK.prop, 0.3).box([0, 0.36, -0.02], [0.42, 0.07, 0.4], { round: 0.6, e: 6 });
+    s.box([0, 0.6, -0.235], [0.4, 0.42, 0.05], { round: 0.5, e: 6 });
+    s.ink(INK.prop2, 0.5).box([0, 0.1, 0.36], [0.3, 0.025, 0.14], { round: 0.5, e: 5 });
+    // Each tyre twice, an eighth of a turn apart by half: eight sides are not a circle, sixteen are.
+    for (const x of [-1, 1]) for (const f of [0, PI / 8]) s.on(NODE.d).ink(INK.line, 0.35).capsule([x * 0.265, 0, 0], [x * 0.297, 0, 0], 0.29, 0.29, { cap: 0, ref: [0, Math.cos(f), Math.sin(f)] });
+    for (const x of [-1, 1]) s.on(NODE.d).ink(INK.prop, 0.5).capsule([x * 0.262, 0, 0], [x * 0.303, 0, 0], 0.235, 0.235, { cap: 0 });
+    s.on(NODE.c).ink(INK.line, 0.4).capsule([-0.15, 0.07, 0.27], [0.15, 0.07, 0.27], 0.07, 0.07, { cap: 0 });
+  },
+  rollator: (s) => {
+    s.on(NODE.c).ink(INK.prop, 0.4);
+    for (const x of [-1, 1]) s.tube([[x * 0.2, 0.08, 0.22], [x * 0.19, 0.5, 0.06], [x * 0.17, 0.77, -0.02], [x * 0.17, 0.79, -0.14]], 0.017, { cap: 1, ref: [1, 0, 0] });
+    s.ink(INK.prop2, 0.2).box([0, 0.46, 0.07], [0.34, 0.2, 0.16], { round: 0.35, e: 6 });
+    for (const x of [-1, 1]) for (const z of [-1, 1]) s.ink(INK.line, 0.4).capsule([x * 0.18, 0.08, 0.06 + z * 0.17], [x * 0.225, 0.08, 0.06 + z * 0.17], 0.08, 0.08, { cap: 0 });
+  },
+  crate: (s) => {
+    // Half a metre of somebody else's vegetables, turned over.
+    s.on(NODE.c).ink(INK.prop2, 0.05).box([0, 0.22, 0], [0.52, 0.44, 0.44], { round: 0.08, e: 12 });
+    for (const y of [0.1, 0.25, 0.4]) s.ink(INK.prop, 0.05).box([0, y, 0], [0.55, 0.085, 0.47], { round: 0.15, e: 12 });
+  },
+  guitar: (s) => {
+    s.on(NODE.chest).ink(INK.prop2, 0.6).blob({ at: [-0.09, 0.62, 0.235], r: [0.15, 0.13, 0.05], rot: [0, 0, 0.35], rings: 5, e: 2.2 });
+    s.blob({ at: [0.05, 0.68, 0.235], r: [0.11, 0.1, 0.048], rot: [0, 0, 0.35], rings: 5, e: 2.2 });
+    s.ink(INK.line, 0.3).blob({ at: [0.0, 0.655, 0.284], r: [0.036, 0.036, 0.004], rings: 4 });
+    s.ink(INK.hair, 0.4).capsule([0.1, 0.7, 0.262], [0.43, 0.83, 0.25], 0.021, 0.018, { cap: 1 });
+    s.ink(INK.prop, 0.4).box([0.46, 0.843, 0.25], [0.1, 0.055, 0.026], { rot: [0, 0, 0.37], round: 0.4, e: 6 });
+    s.ink(INK.prop, 0.2).tube([[-0.2, 0.62, 0.18], [-0.16, 0.84, 0.13], [0.02, 0.93, 0.0], [0.13, 0.86, -0.13]], 0.014, { flat: 1.8, cap: 0 });
+  },
+  blanket: (s) => {
+    s.on(NODE.c).ink(INK.prop, 0).box([0, 0.012, 0], [1.9, 0.02, 1.5], { round: 0.02, e: 14 });
+    s.ink(INK.light, 0).box([0, 0.018, 0], [1.9, 0.02, 0.28], { round: 0.02, e: 14 });
+    s.box([0.35, 0.016, 0], [0.28, 0.02, 1.5], { round: 0.02, e: 14 });
+    s.ink(INK.prop2, 0.1).box([-0.45, 0.14, 0.3], [0.36, 0.22, 0.26], { round: 0.25, e: 7 });
+    s.ink(INK.mouth, 0.5).blob({ at: [0.2, 0.09, -0.35], r: [0.13, 0.1, 0.13], rings: 5 });
+  },
+  dogRound: (s) => {
+    dog(s, { ...DOGS.dogRound, snout: 0.07, ears: 'up', fluff: 0.012 });
+    leash(s, [NODE.e, NODE.g, NODE.f]);
+  },
+  dogSausage: (s) => {
+    dog(s, { ...DOGS.dogSausage, snout: 0.1, ears: 'flop' });
+    leash(s, [NODE.e, NODE.g, NODE.f]);
+  },
+  dogBig: (s) => {
+    dog(s, { ...DOGS.dogBig, snout: 0.11, ears: 'flop', fluff: 0.03 });
+    leash(s, [NODE.e, NODE.g, NODE.f]);
+  },
+};
+
 function glowBox(s: Shape, at: [number, number, number], size: [number, number, number]): void {
   const from = s.mark;
   s.box(at, size, { round: 0.1, e: 10 });
@@ -361,6 +463,7 @@ const names = {
   hair: Object.keys(HAIR),
   hat: Object.keys(HATS),
   prop: Object.keys(PROPS),
+  extra: Object.keys(EXTRAS),
 };
 
 /** The wardrobe number of a style (0 is none). */
@@ -415,16 +518,22 @@ export function wardrobe(): Wardrobe {
   let width = 0;
   for (const slot of Object.keys(SLOT_GRID) as SlotName[]) {
     for (const lod of [0, 1] as const) {
+      // Big things have one level of detail.
+      if (slot === 'extra' && lod === 1) {
+        columns.set('extra1', columns.get('extra0')!);
+        continue;
+      }
       columns.set(`${slot}${lod}`, width);
       width += SLOT_GRID[slot][lod][0] * SLOT_GRID[slot][lod][1] * 2;
     }
   }
-  const rows = 1 + Math.max(names.hair.length, names.hat.length, names.prop.length);
+  const rows = 1 + Math.max(...Object.values(names).map((n) => n.length));
   const data = new Float32Array(width * rows * 4);
-  const makers: Record<SlotName, Record<string, Maker>> = { hair: HAIR, hat: HATS, prop: PROPS };
+  const makers: Record<SlotName, Record<string, Maker>> = { hair: HAIR, hat: HATS, prop: PROPS, extra: EXTRAS };
   for (const slot of Object.keys(SLOT_GRID) as SlotName[]) {
     names[slot].forEach((name, i) => {
       for (const lod of [0, 1] as const) {
+        if (slot === 'extra' && lod === 1) continue;
         const [segments, rings] = SLOT_GRID[slot][lod];
         bakeRow(data, width, i + 1, columns.get(`${slot}${lod}`)!, segments, rings, (s) => makers[slot][name](s, lod === 0), lod === 0 ? 1 : 0.62, `${slot} "${name}" (lod ${lod})`);
       }

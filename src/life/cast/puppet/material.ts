@@ -13,7 +13,6 @@ import { createLitMaterial } from '../../../render/litMaterial';
 import { FACE_GLSL, PRINT_GLSL } from './face.glsl';
 import { MODE } from './geometry';
 import { KIND, LOOK, LOOK_TEXELS, NODE, POSE_TEXELS, REST, T_FACE, T_HANDS, T_LIMBS, T_NODES, T_ROOT, T_SKIRT } from './layout';
-import { BODY_TOP } from './geometry';
 
 const f = (x: number) => x.toFixed(5);
 
@@ -297,7 +296,8 @@ float ppGlow = 0.0;
     c = mix(vInkA, vInkB, vTone.z > 0.0 ? smoothstep(-w, w, vRest.x - (1.0 - vTone.z)) : 0.0);
   } else if (mode == ${MODE.sign}) {
     vec4 cell = PP_LOOK(vTag.y, ${LOOK.sign});
-    vec2 uv = (cell.xy + clamp(vRest.xy * cell.zw + 0.5, 0.004, 0.996)) / 8.0;
+    // The painted card is 0.6 by 0.4 m, its middle cell.z up the stick.
+    vec2 uv = (cell.xy + clamp(vec2(vRest.x / 0.6, (vRest.y - cell.z) / 0.4) + 0.5, 0.004, 0.996)) / 8.0;
     vec4 ink = texture2D(uSigns, vec2(uv.x, 1.0 - uv.y));
     c = mix(vInkA, ink.rgb, ink.a);
   } else if (mode == ${MODE.glow}) ppGlow = 1.0;
@@ -408,5 +408,3 @@ export const lookTexture = (rows: number) => rowTexture(LOOK_TEXELS, rows);
 export function pixelSize(fovDegrees: number, heightPixels: number, scale: number): number {
   return ((2 * Math.tan((fovDegrees * Math.PI) / 360)) / Math.max(1, heightPixels)) * scale;
 }
-
-export { BODY_TOP };

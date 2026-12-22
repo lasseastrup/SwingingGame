@@ -4,7 +4,7 @@
  * painted (`aSkin`); the shader in material.ts places it from the puppet's row.
  */
 import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry } from 'three';
-import { INK, KIND, LIMB, NODE, REST } from './layout';
+import { INK, KIND, NODE, REST } from './layout';
 import { Shape, type BakedShape } from './shape';
 
 /** How a fragment is painted (aSkin.y). */
@@ -318,5 +318,3 @@ function smooth(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 }
-
-export { LIMB };

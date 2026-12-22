@@ -293,13 +293,26 @@ function wave(p: Float32Array, a: number, c: Cue): void {
   mood(p, a, 'eager');
 }
 
-/** Up on the toes with a hand out, waiting for it. */
-function highFive(p: Float32Array, a: number, c: Cue): void {
+/** The hand alone, for while the legs are still busy getting to the kerb. */
+function reachUp(p: Float32Array, a: number, c: Cue): void {
   const eager = sin(c.t * 5.2 + c.seed * 6);
   hand(p, a, c.right, 0.36, 1.41 + 0.022 * eager, 0.2, -0.04, 0, 0.06 + 0.05 * eager);
   open(p, a, c.right, 1.4);
   elbow(p, a, c.right, 0.0, 0.35);
-  hand(p, a, !c.right, 0.31, 0.56, -0.06, 2.75, 0.8, 0.5);
+  mood(p, a, 'eager');
+}
+
+/** Up on the toes with a hand out, waiting for it. `k` 0–1 leans out to meet it. */
+function highFive(p: Float32Array, a: number, c: Cue): void {
+  const eager = sin(c.t * 5.2 + c.seed * 6);
+  reachUp(p, a, c);
+  const h = a + (c.right ? P.rx : P.lx);
+  p[h + 1] -= 0.03 * c.k;
+  p[h + 2] += 0.13 * c.k;
+  p[h + 4] += 0.16 * c.k;
+  p[a + P.hipPitch] += 0.13 * c.k;
+  p[a + P.headPitch] -= 0.1 * c.k;
+  hand(p, a, !c.right, 0.31, 0.56, -0.06 - 0.12 * c.k, 2.75 + 0.3 * c.k, 0.8, 0.5);
   const lean = c.right ? 1 : -1;
   p[a + P.hipPitch] += 0.07;
   p[a + P.cheRoll] += -0.08 * lean;
@@ -755,6 +768,22 @@ function awe(p: Float32Array, a: number, c: Cue): void {
   mood(p, a, c.t > 1.4 ? 'love' : 'awe');
 }
 
+/** "This hand. THIS one." */
+function tell(p: Float32Array, a: number, c: Cue): void {
+  const j = sin(c.t * 11);
+  hand(p, a, c.right, 0.31, 1.1 + 0.02 * j, 0.24, 0.1, 0.5, 0.2);
+  open(p, a, c.right, 1.25);
+  elbow(p, a, c.right, 0.04, 0.8);
+  hand(p, a, !c.right, 0.02 - 0.03 * j, 0.98, 0.33, 0.95, 1.2, -1.1);
+  fingers(p, a, !c.right, 0.1, 0, 0.95, 0.7);
+  elbow(p, a, !c.right, 0.08, 0.5);
+  p[a + P.y] += 0.05 * max(0, sin(c.t * 9));
+  p[a + P.squash] += 0.03 * sin(c.t * 9);
+  p[a + P.hipPitch] += 0.08;
+  mood(p, a, 'eager');
+  p[a + P.open] = 0.35 + 0.5 * abs(sin(c.t * 8.3));
+}
+
 /** The hand nobody took: looked at, sadly, front and back. */
 function leftHanging(p: Float32Array, a: number, c: Cue): void {
   const turn = ease((c.t - 0.5) / 0.35) - ease((c.t - 1.2) / 0.35);
@@ -884,6 +913,119 @@ function strum(p: Float32Array, a: number, c: Cue): void {
   p[a + P.open] = 0.3 + 0.4 * abs(sin(c.clock * 3.1));
 }
 
+/** Met at speed: a spinning top with its arms out. `k` is how fast it still turns (1 at the start). */
+function whirl(p: Float32Array, a: number, c: Cue): void {
+  const k = min(1, max(0, c.k));
+  for (const right of [false, true]) {
+    const lead = right === c.right;
+    hand(p, a, right, 0.3 + 0.3 * k, 0.86 + (lead ? 0.2 : 0.02) * k, 0.1 - 0.1 * k, 1.5 - 0.3 * k, 0.2, 1.25 * k);
+    open(p, a, right, 1.15);
+    elbow(p, a, right, 0, 0.3);
+  }
+  // On one leg, the other thrown out behind.
+  const f = a + (c.right ? P.flx : P.frx);
+  p[f] += 0.12 * k;
+  p[f + 1] += 0.2 * k;
+  p[f + 2] -= 0.16 * k;
+  p[f + 3] += 0.8 * k;
+  const g = a + (c.right ? P.frx : P.flx);
+  p[g] *= 1 - 0.7 * k;
+  p[g + 1] += 0.03 * k;
+  p[g + 3] += 0.45 * k;
+  p[a + P.roll] += 0.1 * sin(c.t * 7) * k;
+  p[a + P.headRoll] += (c.right ? 1 : -1) * 0.2 * k;
+  p[a + P.squash] += 0.07 * k;
+  p[a + P.flare] += 0.16 * k;
+  p[a + P.skirtUp] += 0.13 * k;
+  mood(p, a, c.t < 0.22 ? 'startled' : 'joy');
+}
+
+/** Out of the way, sideways or straight up: arms and legs everywhere. `k` 0–1 through the jump. */
+function leap(p: Float32Array, a: number, c: Cue): void {
+  const h = sin(min(1, max(0, c.k)) * PI);
+  const v = Math.floor(c.seed * 29) % 3;
+  for (const right of [false, true]) {
+    const lead = right === c.right;
+    if (v === 0) hand(p, a, right, 0.46, 1.28 + (lead ? 0.1 : -0.12), 0.08, 0, 0.1, 0.75);
+    else if (v === 1) hand(p, a, right, 0.3, 1.2, 0.3, 0.2, 0, 0.1);
+    else hand(p, a, right, lead ? 0.55 : 0.4, lead ? 0.98 : 1.32, 0, 0.7, 0.1, 1.1);
+    fingers(p, a, right, 1, 0, 0, 0, 1.15);
+  }
+  for (const f of [P.flx, P.frx]) {
+    p[a + f] += 0.15 * h;
+    p[a + f + 1] += (v === 1 ? 0.26 : 0.13) * h;
+    p[a + f + 2] += (v === 1 ? 0.12 : 0) * h;
+    p[a + f + 3] += (v === 1 ? -0.3 : 0.6) * h;
+  }
+  p[a + P.squash] += 0.09 * h;
+  p[a + P.flare] += 0.09 * h;
+  p[a + P.skirtUp] += 0.08 * h;
+  mood(p, a, 'startled');
+}
+
+/** That was close: a hand across the brow, a long breath out. */
+function phew(p: Float32Array, a: number, c: Cue): void {
+  const w = ease((c.t - 0.2) / 0.7);
+  hand(p, a, c.right, 0.24 - 0.34 * w, 1.36, 0.27, 0.55, 2.5, -1.3 + 0.3 * w);
+  flat(p, a, c.right);
+  elbow(p, a, c.right, 0.08, 0.3);
+  p[a + P.hipPitch] += 0.09;
+  p[a + P.squash] -= 0.035 * hump(c.t / 1.1);
+  mood(p, a, 'worried', 0.8);
+  p[a + P.round] = 0.8;
+  p[a + P.open] = 0.2;
+}
+
+/** Nobody took it, but the neighbour's was free too. */
+function patFive(p: Float32Array, a: number, c: Cue): void {
+  const clapAt = ease((c.t - 0.25) / 0.16);
+  hand(p, a, c.right, 0.1, 1.12 + 0.05 * clapAt, 0.2 + 0.28 * clapAt, 0.05, 0.1, 0);
+  open(p, a, c.right, 1.15);
+  p[a + P.y] += 0.12 * hump((c.t - 0.2) / 0.4);
+  p[a + P.hipPitch] += 0.08 * clapAt;
+  mood(p, a, 'joy', 0.9);
+}
+
+/** On the grass with the legs out in front. */
+function picnic(p: Float32Array, a: number, c: Cue): void {
+  const k = sin(c.clock * 1.3 + c.seed * 6);
+  p[a + P.hipY] -= 0.31;
+  p[a + P.hipPitch] -= 0.14;
+  p[a + P.headPitch] += 0.08;
+  p[a + P.flz] = 0.46;
+  p[a + P.frz] = 0.44;
+  p[a + P.fly] = 0.05;
+  p[a + P.fry] = 0.05;
+  p[a + P.flPitch] = -1.05 + 0.12 * k;
+  p[a + P.frPitch] = -1.05 - 0.12 * k;
+  for (const right of [false, true]) {
+    hand(p, a, right, 0.27, 0.44, -0.2, 2.2, 0.2, 0.3);
+    flat(p, a, right);
+  }
+  if (c.seed > 0.5) hand(p, a, c.right, 0.12, 0.8 + 0.03 * k, 0.26, 1.1, 1.6, -0.2);
+  p[a + P.headYaw] += 0.3 * drift(c.clock * 0.5, c.seed);
+  mood(p, a, 'happy');
+}
+
+/** In a wheelchair: seated, hands on the rims, pushing along with the walk's own phase in `yaw`. */
+function roll(p: Float32Array, a: number, c: Cue): void {
+  p[a + P.hipY] += 0.03;
+  p[a + P.hipZ] -= 0.02;
+  p[a + P.hipPitch] += 0.05 + 0.1 * c.k * sin(c.yaw);
+  p[a + P.flz] = 0.38;
+  p[a + P.frz] = 0.38;
+  p[a + P.fly] = 0.1;
+  p[a + P.fry] = 0.1;
+  p[a + P.flYaw] = 0.05;
+  p[a + P.frYaw] = 0.05;
+  const push = c.k * sin(c.yaw);
+  for (const right of [false, true]) {
+    hand(p, a, right, 0.33, 0.56 - 0.04 * abs(push), 0.1 + 0.16 * push, 2.1 - 0.5 * push, 0.9, 0.1);
+    fingers(p, a, right, 0.1, 0.5, 0.55, 0.3);
+    elbow(p, a, right, 0.1, 0.2);
+  }
+}
+
 function asleep(p: Float32Array, a: number, c: Cue): void {
   const b = sin(c.clock * 1.4);
   p[a + P.headPitch] += 0.42 + 0.05 * b;
@@ -895,9 +1037,9 @@ function asleep(p: Float32Array, a: number, c: Cue): void {
 function none(): void {}
 
 export const GESTURES = {
-  none, idle, talk, wave, highFive, cheer, clap, point, shrug, facepalm, panic, jump, think, bow, dance, handsOnHips, write, phone,
+  none, idle, talk, wave, highFive, reachUp, cheer, clap, point, shrug, facepalm, panic, jump, think, bow, dance, handsOnHips, write, phone,
   holdSign, sit, float, lookUp, faint, hug, knit, hang,
-  film, awe, leftHanging, hairStroke, dizzy, lean, shy, browse, openArms, push, strum, asleep, gab,
+  film, awe, tell, leftHanging, hairStroke, dizzy, lean, shy, browse, openArms, push, strum, asleep, gab, whirl, leap, phew, patFive, picnic, roll,
 } satisfies Record<string, Gesture>;
 
 export type GestureName = keyof typeof GESTURES;

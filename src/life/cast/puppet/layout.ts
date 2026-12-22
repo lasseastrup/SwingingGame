@@ -97,7 +97,7 @@ export const LOOK = {
   sizes: 24,
   /** Cuffs: sleeve flare, trouser flare; belly forward (m); waist height (m). */
   cuts: 25,
-  /** Sign: atlas column, row; spare. */
+  /** Sign: atlas column, row; how far up its node the middle of the card is (m). */
   sign: 26,
 } as const;
 

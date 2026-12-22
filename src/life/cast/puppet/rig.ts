@@ -330,6 +330,47 @@ export function writeNode(out: Float32Array, row: number, node: number): void {
   for (let i = 0; i < 12; i++) out[o + i] = nodes[n + i];
 }
 
+/** Set a node of the puppet being written: turned (yaw, pitch, roll), sized `k`, and put at a point. */
+export function setNode(node: number, x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0, k = 1): void {
+  const o = node * 12;
+  euler(nodes, o, yaw, pitch, roll);
+  if (k !== 1) for (let r = 0; r < 12; r += 4) for (let i = 0; i < 3; i++) nodes[o + r + i] *= k;
+  nodes[o + 3] = x;
+  nodes[o + 7] = y;
+  nodes[o + 11] = z;
+}
+
+/** Hang a node on another (both already set). */
+export function hangNode(node: number, parent: number): void {
+  under(nodes, node * 12, nodes, parent * 12);
+}
+
+/** The root alone, for things that are not people (dogs, prams left standing): stand, lean and size. */
+export function writeRoot(out: Float32Array, row: number, s: Stand, scale: number, yaw = 0, pitch = 0, roll = 0, lift = 0): void {
+  euler(root, 0, yaw, pitch, roll);
+  for (let c = 0; c < 3; c++) {
+    const x = root[c] * scale, y = root[4 + c] * scale, z = root[8 + c] * scale;
+    root[c] = s.lx * x + s.ux * y + s.fx * z;
+    root[4 + c] = s.ly * x + s.uy * y + s.fy * z;
+    root[8 + c] = s.lz * x + s.uz * y + s.fz * z;
+  }
+  root[3] = s.x + s.ux * lift;
+  root[7] = s.y + s.uy * lift;
+  root[11] = s.z + s.uz * lift;
+  const o = row * ROW + T_ROOT * 4;
+  for (let i = 0; i < 12; i++) out[o + i] = root[i];
+}
+
+/** A point in the mesh's space, in the body space of the puppet last written. */
+export function toBody<T extends Point>(x: number, y: number, z: number, out: T): T {
+  const k = 1 / (root[0] * root[0] + root[4] * root[4] + root[8] * root[8]);
+  const dx = (x - root[3]) * k, dy = (y - root[7]) * k, dz = (z - root[11]) * k;
+  out.x = root[0] * dx + root[4] * dy + root[8] * dz;
+  out.y = root[1] * dx + root[5] * dy + root[9] * dz;
+  out.z = root[2] * dx + root[6] * dy + root[10] * dz;
+  return out;
+}
+
 export function writeMisc(out: Float32Array, row: number, a: number, b: number, c: number, d: number): void {
   const o = (row * POSE_TEXELS + T_MISC) * 4;
   out[o] = a;
