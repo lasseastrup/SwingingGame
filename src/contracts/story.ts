@@ -13,8 +13,11 @@ import type { Vec3 } from './world';
 // ---------------------------------------------------------------------------------------------
 // The cast and their lines
 
-/** People (and others) with a body in the world. */
-export type CastId = 'pip' | 'nana' | 'mayor' | 'norm' | 'perigee' | 'legs' | 'olive' | 'bo' | 'cat' | 'cow' | 'moon';
+/**
+ * People (and others) with a body in the world. `person` is anybody from the crowd, `seed` says who:
+ * for a customer on a balcony, or a chain of people holding on to each other.
+ */
+export type CastId = 'pip' | 'nana' | 'mayor' | 'norm' | 'perigee' | 'legs' | 'olive' | 'bo' | 'cat' | 'cow' | 'moon' | 'person';
 
 /** Everybody who speaks. `crowd1…` are people of Handover, each with a voice of their own. */
 export type SpeakerId =
@@ -60,6 +63,8 @@ export interface VoicePlayer {
   /** Where the speaker of a `world` line is relative to the listener: −1 left … 1 right, and metres away. */
   place(handle: VoiceHandle, pan: number, distance: number): void;
   stopAll(): void;
+  /** Hold every voice where it is (the game is paused), or let it go on. */
+  pause?(on: boolean): void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -67,14 +72,19 @@ export interface VoicePlayer {
 
 export type ActorGesture =
   | 'idle' | 'talk' | 'wave' | 'highFive' | 'cheer' | 'clap' | 'point' | 'shrug' | 'facepalm' | 'panic' | 'jump' | 'think'
-  | 'bow' | 'dance' | 'handsOnHips' | 'write' | 'phone' | 'holdSign' | 'sit' | 'float' | 'lookUp' | 'faint' | 'hug' | 'knit';
+  | 'bow' | 'dance' | 'handsOnHips' | 'write' | 'phone' | 'holdSign' | 'sit' | 'float' | 'lookUp' | 'faint' | 'hug' | 'knit'
+  /** Hanging from both hands above the head, legs trailing (`person`). */
+  | 'hang';
 
 /** One of the cast with a body: placed by the story, drawn and animated by the cast module. */
 export interface Actor {
   readonly who: CastId;
   readonly root: Object3D;
-  /** Feet position and unit heading (tangent to the planet), at once. */
-  place(position: Vec3, heading: Vec3): void;
+  /**
+   * Feet position and unit heading, at once; `up` when it is not standing upright (hanging in a chain).
+   * May be called every frame, for what rides on something: it does not disturb the gesture.
+   */
+  place(position: Vec3, heading: Vec3, up?: Vec3): void;
   /** Walk (or glide, or gallop) there over the ground at `speed` m/s; `arrived` turns true. */
   goTo(target: Vec3, speed: number): void;
   readonly arrived: boolean;
