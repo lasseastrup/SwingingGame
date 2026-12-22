@@ -33,7 +33,7 @@ export interface GradeKey {
 const KEYS: readonly GradeKey[] = [
   {
     s: -0.3,
-    exposure: 4.6,
+    exposure: 2.5,
     lift: [0.004, 0.008, 0.02],
     gamma: [0.98, 1, 1.06],
     gain: [0.98, 0.99, 1.04],
@@ -46,7 +46,7 @@ const KEYS: readonly GradeKey[] = [
   },
   {
     s: -0.1,
-    exposure: 3.9,
+    exposure: 2.5,
     lift: [0.008, 0.006, 0.02],
     gamma: [1, 0.98, 1.06],
     gain: [1.02, 0.98, 1.04],
@@ -59,7 +59,7 @@ const KEYS: readonly GradeKey[] = [
   },
   {
     s: 0.02,
-    exposure: 2.3,
+    exposure: 2.05,
     lift: [0.01, 0.004, 0.014],
     gamma: [1.02, 0.99, 1.02],
     gain: [1.05, 0.98, 0.97],
@@ -85,7 +85,7 @@ const KEYS: readonly GradeKey[] = [
   },
   {
     s: 0.4,
-    exposure: 1.06,
+    exposure: 1.0,
     lift: [0.003, 0.003, 0.006],
     gamma: [1.01, 1, 0.99],
     gain: [1.03, 1, 0.97],
@@ -98,7 +98,7 @@ const KEYS: readonly GradeKey[] = [
   },
   {
     s: 0.8,
-    exposure: 0.92,
+    exposure: 0.78,
     lift: [0.001, 0.002, 0.005],
     gamma: [1, 1, 1],
     gain: [1.015, 1, 0.985],

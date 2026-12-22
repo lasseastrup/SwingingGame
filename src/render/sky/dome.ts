@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import { LIGHT_GLSL, type LightUniforms } from '../shaders/light';
+import { SOFTLY_GLSL } from '../post/pass';
 import type { RayUniforms } from '../post/rays';
 import { MOON_GLSL } from './moon';
 
@@ -29,6 +30,7 @@ export interface DomeUniforms {
   uAurora: THREE.IUniform<number>;
   /** The clouds' picture (rgb their light, a what they let through), and whether it belongs in the sky. */
   uClouds: THREE.IUniform<THREE.Texture | null>;
+  uCloudTexel: THREE.IUniform<THREE.Vector2>;
   uCloudsOn: THREE.IUniform<number>;
 }
 
@@ -46,6 +48,7 @@ void main() {
 const FRAG = /* glsl */ `
 ${LIGHT_GLSL}
 ${MOON_GLSL}
+${SOFTLY_GLSL}
 
 uniform vec3 uEye;
 uniform float uAirOver;
@@ -54,6 +57,7 @@ uniform float uCirrus;
 uniform float uRainbow;
 uniform float uAurora;
 uniform sampler2D uClouds;
+uniform vec2 uCloudTexel;
 uniform float uCloudsOn;
 varying vec3 vRay;
 varying vec2 vScreen;
@@ -67,14 +71,14 @@ vec3 starField(vec3 dir, float grid, float chance, float size) {
   float off = length(dir - at);
   float r = max(size * (0.55 + 0.9 * h.y * h.y), uPixel * 0.75);
   // Smaller than a pixel, a star gives a pixel its light, not its brightness.
-  float light = pow(size / r, 1.4) * (0.35 + 1.4 * h.z * h.z);
+  float light = pow(size / r, 1.4) * (0.1 + 3.4 * pow(h.z, 7.0));
   light *= 0.82 + 0.18 * sin(uTime * (1.5 + 3.0 * h.y) + 40.0 * h.z);
   vec3 tint = mix(vec3(1.0, 0.82, 0.66), vec3(0.72, 0.84, 1.0), smoothstep(0.2, 0.8, h.y));
   return tint * light * (1.0 - smoothstep(0.3 * r, 1.25 * r, off));
 }
 vec3 starrySky(vec3 dir) {
-  vec3 col = starField(dir, 34.0, 0.5, 0.0021) * 1.3;
-  col += starField(dir.zxy, 71.0, 0.55, 0.0012) * 0.7;
+  vec3 col = starField(dir, 31.0, 0.45, 0.0021);
+  col += starField(dir.zxy, 67.0, 0.26, 0.0013) * 0.6;
   // The milky band: a river of light with dust in it.
   vec3 pole = normalize(vec3(0.42, 0.62, -0.66));
   float across = dot(dir, pole);
@@ -83,7 +87,7 @@ vec3 starrySky(vec3 dir) {
   float lane = smoothstep(0.35, 0.75, dust + 0.6 * exp(-pow(across / 0.07, 2.0)) - 0.15);
   vec3 milk = mix(vec3(0.2, 0.26, 0.42), vec3(0.46, 0.36, 0.4), smoothstep(0.3, 0.8, cloud));
   col += milk * band * (0.3 + 0.7 * cloud) * (1.0 - 0.75 * lane) * 0.1;
-  col += starField(dir.yzx, 150.0, 0.75 * band, 0.0008) * 0.5;
+  col += starField(dir.yzx, 140.0, 0.5 * band, 0.0008) * 0.35;
   return col;
 }
 
@@ -162,7 +166,7 @@ void main() {
   }
 
   if (uCloudsOn > 0.5) {
-    vec4 cloud = texture(uClouds, vScreen);
+    vec4 cloud = softly(uClouds, vScreen, uCloudTexel);
     col = col * cloud.a + cloud.rgb;
   }
   // Nothing here for ambient occlusion to darken (alpha: the share of the light that is fill).
@@ -188,6 +192,7 @@ export class SkyDome {
       uRainbow: { value: 0 },
       uAurora: { value: 0 },
       uClouds: { value: null },
+      uCloudTexel: { value: new THREE.Vector2(1, 1) },
       uCloudsOn: { value: 0 },
     };
     this.material = new THREE.ShaderMaterial({

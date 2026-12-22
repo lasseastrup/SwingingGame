@@ -143,7 +143,7 @@ const CASCADE_ACROSS = 128 * Math.SQRT2 + 20;
 const PARK_MARGIN = 25;
 
 /** A street lamp's light on the ground under it, and its head's own (linear): sodium, gone a little to amber. */
-const LAMP_GLOW = [1.05, 0.62, 0.29] as const;
+const LAMP_GLOW = [0.72, 0.4, 0.17] as const;
 const LAMP_HEAD = 5;
 
 interface Cullable {

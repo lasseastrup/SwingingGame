@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { LIGHT_GLSL, type LightUniforms } from '../shaders/light';
-import { passMaterial } from './pass';
+import { SOFTLY_GLSL, passMaterial } from './pass';
 import { RAYS_GLSL, type RayUniforms } from './rays';
 import { PACK_GLSL } from './screenLight';
 
@@ -21,6 +21,7 @@ const FRAG = /* glsl */ `
 ${LIGHT_GLSL}
 ${RAYS_GLSL}
 ${PACK_GLSL}
+${SOFTLY_GLSL}
 varying vec2 vUv;
 varying vec3 vRay;
 uniform sampler2D uScene;
@@ -143,8 +144,10 @@ void main() {
     }
     vec3 toward = sunHaze(dir, max(e, 0.02), s) * uHazeSun.x;
     if (!sky) {
+      // In the shade the haze has the whole sky's blue; in the sun, and far off, the horizon's colour.
       vec3 air = skyAt(dir, up, clamp(e, 0.015, 0.24), mu, s);
-      air = air * mix(uHazeSun.y, 1.0, beam) + toward * beam + lamps;
+      vec3 shade = skyShade(up, up, mu, s) * 0.5;
+      air = mix(shade, air, mix(uHazeSun.y * smoothstep(60.0, 420.0, far / uMetre), 1.0, beam)) + toward * beam + lamps;
       vec3 keep = exp(-thick.x * vec3(0.86, 1.0, 1.2));
       col = col * keep + air * (1.0 - keep);
     } else if (beam < 1.0) {
@@ -166,23 +169,22 @@ void main() {
   if (uAirOver < 0.999) rimOfAir(q, dir, sky ? 100.0 : far, col);
 
   if (uCloudsOver.x > 0.5) {
-    // From the four nearest cloud pixels, those that looked as far as this one does.
-    vec2 p = vUv / uCloudsOver.yz - 0.5;
-    vec2 base = floor(p), f = p - base;
-    vec4 sum = vec4(0.0);
-    float total = 0.0;
-    float own = min(far, 3.0);
-    for (int i = 0; i < 4; i++) {
-      vec2 o = vec2(float(i & 1), float(i >> 1));
-      vec2 at = (base + o + 0.5) * uCloudsOver.yz;
-      float other = min(viewDepth(textureLod(uDepth, at, 0.0).r) * len, 3.0);
-      vec2 w2 = mix(1.0 - f, f, o);
-      float w = (w2.x * w2.y + 0.01) / (0.02 + abs(other - own));
-      sum += textureLod(uClouds, at, 0.0) * w;
-      total += w;
+    vec4 cloud = softly(uClouds, vUv, uCloudsOver.yz);
+    if (uAirOver > 0.01 && !sky) {
+      // Among them, near a tower: only what looked about as far as this pixel does.
+      vec2 base = floor(vUv / uCloudsOver.yz - 0.5);
+      vec4 sum = cloud * 0.02;
+      float total = 0.02;
+      for (int i = 0; i < 4; i++) {
+        vec2 at = (base + vec2(float(i & 1), float(i >> 1)) + 0.5) * uCloudsOver.yz;
+        float other = min(viewDepth(textureLod(uDepth, at, 0.0).r) * len, 3.0);
+        float w = 0.001 / (0.001 + abs(other - min(far, 3.0)));
+        sum += textureLod(uClouds, at, 0.0) * w;
+        total += w;
+      }
+      cloud = sum / total;
     }
-    sum /= total;
-    col = col * sum.a + sum.rgb;
+    col = col * cloud.a + cloud.rgb;
   }
   gl_FragColor = vec4(min(col * uExposure, vec3(200.0)), 1.0);
 }

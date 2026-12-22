@@ -24,7 +24,7 @@ import type { Grade } from '../grade';
 import type { LookGlide } from '../look';
 import type { GameQuality } from '../quality';
 import type { LightUniforms } from '../shaders/light';
-import { CLOUD_BASE, CLOUD_DEPTH, cloudMaterial, type CloudUniforms } from '../sky/clouds';
+import { CLOUD_BASE, CLOUD_BASE_FAR, CLOUD_DEPTH, CLOUD_DEPTH_FAR, cloudMaterial, type CloudUniforms } from '../sky/clouds';
 import { SkyDome } from '../sky/dome';
 import { Bloom } from './bloom';
 import { bokehMaterial, type BokehUniforms } from './bokeh';
@@ -43,6 +43,8 @@ export interface ChainFrame {
   time: number;
   /** The camera's height over the city's ground (metres), and metres in world units. */
   altitude: number;
+  /** 0 down in the air … 1 out in space. */
+  space: number;
   metre: number;
   /** How far into the view the hero is (world units), or 0 when nobody is there: motion blur leaves it sharp. */
   subject: number;
@@ -176,6 +178,7 @@ export class PostChain {
     this.litBlurRT.setSize(lit ? hw : 1, lit ? hh : 1);
     const cw = Math.max(1, Math.round(w * q.clouds.scale)), ch = Math.max(1, Math.round(h * q.clouds.scale));
     this.cloudRT.setSize(cw, ch);
+    this.dome.uniforms.uCloudTexel.value.set(1 / cw, 1 / ch);
     if (this.wetRT.width > 1) this.wetRT.setSize(hw, hh);
     if (this.softRT.width > 1) this.softRT.setSize(hw, hh);
     if (q.bloom) this.bloom.setSize(w, h, 6);
@@ -187,7 +190,6 @@ export class PostChain {
     this.composite.uniforms.uCloudsOver.value.set(0, 1 / cw, 1 / ch, 0);
     this.wet.uniforms.uTexel.value.set(1 / w, 1 / h);
     this.wet.uniforms.uSteps.value = q.wetSteps;
-    this.clouds.uniforms.uShell.value.w = q.clouds.steps;
     this.bokeh.uniforms.uTaps.value = q.bokehTaps;
     this.film.uniforms.uSize.value.set(w, h, 1 / w, 1 / h);
   }
@@ -205,9 +207,11 @@ export class PostChain {
     const over = f.altitude > CLOUD_BASE - 25;
     const cu = this.clouds.uniforms;
     const ground = this.light.uAirGround.value;
-    cu.uShell.value.x = ground + CLOUD_BASE * f.metre;
-    cu.uShell.value.y = ground + (CLOUD_BASE + CLOUD_DEPTH) * f.metre;
-    cu.uFrame.value = 0;
+    const base = CLOUD_BASE + (CLOUD_BASE_FAR - CLOUD_BASE) * f.space;
+    cu.uShell.value.x = ground + base * f.metre;
+    cu.uShell.value.y = ground + (base + CLOUD_DEPTH + (CLOUD_DEPTH_FAR - CLOUD_DEPTH) * f.space) * f.metre;
+    // From space the rays run a long way along the layer, and there is little else to draw.
+    cu.uShell.value.w = q.clouds.steps * (f.altitude > 900 ? 2 : 1);
     this.dome.uniforms.uCloudsOn.value = over ? 0 : 1;
     if (!over) {
       cu.uUseDepth.value = 0;

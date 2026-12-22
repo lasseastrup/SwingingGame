@@ -85,6 +85,14 @@ export class CityGlow {
     while (this.work) this.step();
   }
 
+  /** How high the roofs stand about a point of the chart (m), as the shaders see it. */
+  heightAt(x: number, z: number): number {
+    const i = Math.round(((x + CITY_MAP_HALF) * SIZE) / (2 * CITY_MAP_HALF) - 0.5);
+    const j = Math.round(((z + CITY_MAP_HALF) * SIZE) / (2 * CITY_MAP_HALF) - 0.5);
+    if (i < 0 || j < 0 || i >= SIZE || j >= SIZE) return 0;
+    return (this.data[(i + j * SIZE) * 4 + 3] / 255) * CITY_MAP_HEIGHT;
+  }
+
   private *make(): Generator<void> {
     const n = SIZE;
     const metre = n / (2 * CITY_MAP_HALF);

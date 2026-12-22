@@ -4,7 +4,7 @@
  * are a second build of the same shader, so they weigh nothing until somebody picks one.
  *
  * **The curve.** Straight through the middle, a soft toe, a long shoulder: colours keep their hue as they
- * brighten (most of the way: a flame still goes yellow, a neon tube still has a white heart) instead of
+ * brighten (two thirds of the way: a flame still goes yellow, a neon tube still has a white heart) instead of
  * each channel clipping by itself, which turns golden light to lemon and blue neon to cyan.
  */
 import * as THREE from 'three';
@@ -65,7 +65,7 @@ vec3 film(vec3 x) {
   float t = curve(vec3(b)).x;
   vec3 whole = x / max(b, 1e-5) * t;
   whole = mix(whole, vec3(t), smoothstep(1.4, 14.0, b) * 0.75);
-  return mix(each, whole, 0.55);
+  return mix(each, whole, 0.68);
 }
 
 vec3 picture(vec2 uv) {
@@ -116,6 +116,9 @@ vec3 exposed(vec2 uv) {
 }
 
 vec3 grade(vec3 c) {
+  // No film has ever seen a lawn as green as a computer's: lean what is all green toward olive.
+  float green = max(c.g - max(c.r, c.b), 0.0);
+  c += vec3(0.3, -0.16, 0.03) * green;
   float l = dot(c, LUMA);
   // Two tones: the shadows lean one way, the lights the other, at the same brightness.
   vec3 dark = uShadowTone / dot(uShadowTone, LUMA), light = uLightTone / dot(uLightTone, LUMA);

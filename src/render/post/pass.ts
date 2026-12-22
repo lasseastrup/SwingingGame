@@ -12,6 +12,17 @@ void main() {
 }
 `;
 
+/**
+ * A small picture read wide enough (four bilinear taps, a texel apart each way) that the dither it was
+ * marched with evens out and its texels do not show as steps when it is scaled up.
+ */
+export const SOFTLY_GLSL = /* glsl */ `
+vec4 softly(sampler2D map, vec2 uv, vec2 texel) {
+  return 0.25 * (textureLod(map, uv + texel * vec2(-1.0, -0.5), 0.0) + textureLod(map, uv + texel * vec2(0.5, -1.0), 0.0)
+    + textureLod(map, uv + texel * vec2(1.0, 0.5), 0.0) + textureLod(map, uv + texel * vec2(-0.5, 1.0), 0.0));
+}
+`;
+
 /** A material for a full-screen pass. The fragment shader gets `vUv` and `vRay` (post/rays.ts). */
 export function passMaterial(name: string, fragmentShader: string, uniforms: object, defines: Record<string, string | number> = {}): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({

@@ -58,7 +58,7 @@ import * as THREE from 'three';
 import type { TimeOfDay } from '../../contracts/game';
 import { newLook, type LookState } from '../../contracts/look';
 import type { AnchorFeature, Vec3 } from '../../contracts/world';
-import { CITY_CENTRE, CITY_EAST, CITY_LONGITUDE, CITY_SOUTH, GROUND_RADIUS } from '../chart';
+import { CITY_CENTRE, CITY_EAST, CITY_LONGITUDE, CITY_SOUTH, GROUND_RADIUS, localToChart } from '../chart';
 import { sphereGround, type GroundFunction } from '../physics/staticWorld';
 import { airHorizon, airSunSine } from '../../render/air';
 import { CityGlow, GLOW_MOST } from '../../render/cityGlow';
@@ -70,7 +70,7 @@ import { Precipitation } from '../../render/precipitation';
 import { gameQuality, type GameQuality } from '../../render/quality';
 import { SunShadows, type ShadowFrame, type ShadowSettings } from '../../render/shadows';
 import { bakeSky, type SkyTables } from '../../render/sky/bake';
-import { CLOUD_BASE, CLOUD_DEPTH } from '../../render/sky/clouds';
+import { CLOUD_BASE, CLOUD_BASE_FAR, CLOUD_DEPTH, CLOUD_DEPTH_FAR } from '../../render/sky/clouds';
 import { MoonRig } from '../../render/sky/moonRig';
 import { skyTextures, type SkyTextures } from '../../render/sky/textures';
 import { SunClock, moonDirection, sunDirection, sunTurn } from '../../render/sunClock';
@@ -210,6 +210,9 @@ export class PlanetWorld {
   private readonly sun: THREE.Vector3;
   private readonly moon = new THREE.Vector3(0, 1, 0);
   private night = false;
+  /** What the eye has got used to: 1 on the roofs, more down in the shade between them. */
+  private eyeOpen = 1;
+  private readonly chart = { x: 0, y: 0, z: 0 };
   /** Moonlight fades in once the Moon has the shadow maps, and out before the sun takes them back. */
   private moonFade = 0;
   private cityMapOn = 0;
@@ -227,7 +230,7 @@ export class PlanetWorld {
   private wakeStrength = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly shadowFrame: ShadowFrame;
-  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, metre: 1 / 689, subject: 0, dt: 1 / 60, beams: true };
+  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, space: 0, metre: 1 / 689, subject: 0, dt: 1 / 60, beams: true };
   /** The uniforms lit materials take (one object for the planet's life: their programs are cached by it). */
   private readonly lightingUniforms: Record<string, THREE.IUniform>;
 
@@ -349,8 +352,6 @@ export class PlanetWorld {
     const u = view.uniforms;
     u.uMetre.value = k;
     u.uAirGround.value = GROUND_RADIUS * k;
-    // The middle of the clouds, where their shadows start.
-    u.uCloudShade.value.x = (GROUND_RADIUS + CLOUD_BASE + 0.35 * CLOUD_DEPTH) * k;
     view.oceanUniforms.uDepthMetres.value = heightScale * this.metresPerUnit;
     this.shadows.metre = k;
     this.shadows.radius = (GROUND_RADIUS + 250) * k;
@@ -558,8 +559,17 @@ export class PlanetWorld {
     );
     u.uWindVel.value.copy(w).multiplyScalar(speed * k);
     // The clouds go round with it, slowly: the noise they are cut from is read 1.15 times round.
-    u.uCloudDrift.value.addScaledVector(w, -dt * (1.6 + 5 * g.wind) * k * 1.15);
+    u.uCloudDrift.value.addScaledVector(w, -dt * (1.6 + 5 * g.wind) * k * 1.5);
     const cover = u.uCloudShade.value;
+    // The clouds part where the light comes to the city from: the sun (or the Moon) stands in clear sky
+    // over the streets, whatever drifts by. Overcast, they do not.
+    const key = u.uKeyDir.value;
+    const c = this.cityUp;
+    const b = c.dot(key) * u.uAirGround.value;
+    const shell = cover.x;
+    const t = -b + Math.sqrt(Math.max(0, b * b - u.uAirGround.value ** 2 + shell * shell));
+    this.tmp.copy(c).multiplyScalar(u.uAirGround.value).addScaledVector(key, t).normalize();
+    u.uCloudGap.value.set(this.tmp.x, this.tmp.y, this.tmp.z, (0.2 + (this.night ? 0.6 * this.moonRig.radius : 0)) * (1 - over));
     cover.z = THREE.MathUtils.lerp(0.44, 0.92, Math.max(over, smooth(0, 0.2, g.rain) * 0.45));
     cover.y = 0.6 * (1 - over);
   }
@@ -581,16 +591,19 @@ export class PlanetWorld {
     const r = eye.length();
     const altitude = r * M - GROUND_RADIUS;
     // Down in the air the sky is a dome; out of it the planet wears its air as a rim.
-    const space = smooth(330, 1050, altitude);
+    const space = smooth(420, 1500, altitude);
     const air = 1 - smooth(170, 700, altitude);
     const horizon = airHorizon(r, u.uAirGround.value);
     const sunHere = airSunSine(r > 0 ? eye.dot(this.sun) / r : 1, horizon);
 
+    // The clouds' shadows start in the middle of them.
+    u.uCloudShade.value.x = u.uAirGround.value + THREE.MathUtils.lerp(CLOUD_BASE + 0.35 * CLOUD_DEPTH, CLOUD_BASE_FAR + 0.35 * CLOUD_DEPTH_FAR, space) * u.uMetre.value;
     this.updateDome(chain, camera, space, air, sunHere);
     this.updateNight(camera);
     // From space the picture is the planet in the sun, whatever the time below; a night city still
     // wants the eye a little wider.
     gradeAt(THREE.MathUtils.lerp(sunHere, Math.min(0.62, Math.max(0.16, sunHere)), space), this.grade);
+    this.adaptEye(camera, altitude, sunHere);
     u.uDetailBoost.value = this.quality.tier === 'low' ? 0 : THREE.MathUtils.clamp((3.9 - r) / 0.9, 0, 2);
     // Metre-scale ground detail below a few hundred metres (the shader fades it by pixel size too).
     this.view.fineDetail = this.quality.tier === 'low' ? 0 : 1 - smooth(150, 400, altitude);
@@ -615,6 +628,7 @@ export class PlanetWorld {
     const c = this.chainFrame;
     c.time = this.time;
     c.altitude = altitude;
+    c.space = space;
     c.dt = passed;
     // How far into the view the hero is: what motion blur keeps still.
     c.subject = this.hasFocus ? Math.max(0, this.tmp.copy(this.focus).sub(eye).dot(f.ahead)) : 0;
@@ -625,6 +639,21 @@ export class PlanetWorld {
     this.mainCamera = camera;
     chain.render(renderer, this.scene, camera, c);
     this.mainCamera = null;
+  }
+
+  /** Down in a street, by day, the eye opens: up to half a stop at the foot of the towers. */
+  private adaptEye(camera: THREE.PerspectiveCamera, altitude: number, sunHere: number): void {
+    let want = 1;
+    if (altitude < 200) {
+      const p = this.tmp.copy(camera.position).multiplyScalar(this.metresPerUnit);
+      localToChart(p.x, p.y, p.z, this.chart);
+      const over = Math.max(0, this.cityGlow.heightAt(this.chart.x, this.chart.z) - altitude) * 0.042;
+      // Less at midday, when the sun gets down there too.
+      const most = 0.55 - 0.35 * smooth(0.25, 0.7, sunHere);
+      want = 1 + most * (1 - 1 / Math.sqrt(1 + over * over)) * smooth(-0.08, 0.06, sunHere);
+    }
+    this.eyeOpen += (want - this.eyeOpen) * (this.glide.cut ? 1 : 1 - Math.exp(-this.real / 0.9));
+    this.grade.exposure *= this.eyeOpen;
   }
 
   /** The sky's own uniforms: stars, Moon, cirrus, rainbow. */

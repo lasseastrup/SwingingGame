@@ -38,7 +38,7 @@ export const AIR_DIP = 0.3;
 /** How fast the air's sun sinks near the horizon against the real one (see `airSunSine`). */
 const AIR_LOW = 0.42;
 /** Optical depth of the air straight up for the direct sun (red, green, blue). */
-export const AIR_TAU = [0.075, 0.165, 0.36] as const;
+export const AIR_TAU = [0.07, 0.185, 0.43] as const;
 /** The sun's height (sine) at the darkest slice of the tables: 20° below the horizon. */
 const SUN_LOW = 0.35;
 /** The share of the tables' sun axis given to the time after sunset. */
@@ -102,7 +102,7 @@ export interface AirArt {
 export const DEFAULT_AIR: AirArt = {
   gain: 1.55,
   saturation: 1.22,
-  shadeSaturation: 0.85,
+  shadeSaturation: 1.02,
   shade: 1.5,
   ground: [0.4, 0.34, 0.27],
 };
@@ -122,8 +122,9 @@ const RG = 6360;
 const RT = 6460;
 const EYE = RG + 0.15;
 const RAYLEIGH = [5.802e-3, 13.558e-3, 33.1e-3];
-const MIE = 3.996e-3;
-const MIE_EXT = 5.4e-3;
+// A clear day's haze: half of the standard one, or the sky about the sun is white rather than gold.
+const MIE = 2.0e-3;
+const MIE_EXT = 2.8e-3;
 const OZONE = [0.65e-3, 1.881e-3, 0.085e-3];
 /** The haze's forward lobe in the table; the sharp glow round the sun is added in the shader. */
 const MIE_G = 0.62;
@@ -275,35 +276,47 @@ const luma = (r: number, g: number, b: number): number => 0.2126 * r + 0.7152 * 
 
 /**
  * What a painter does to the physics. Three colour channels make a dull, brownish dusk of what the eye
- * and film see as blue above rose above gold; and the glow after sunset is a good deal dimmer than the
- * day, which is true and no use to a game. `e`: height above the horizon (a sine), `ca`: cosine of the
- * angle round from the sun, `s`: the sun's height as the air sees it.
+ * and film see as blue above rose above gold; the horizon under a low sun is so much brighter than the
+ * rest that it can only be shown white; and the glow after sunset is a good deal dimmer than the day,
+ * which is true and no use to a game. `e`: height above the horizon (a sine), `ca`: cosine of the angle
+ * round from the sun, `s`: the sun's height as the air sees it.
  */
 function paint(c: [number, number, number], e: number, ca: number, s: number, art: AirArt): void {
   const low = 1 - smoothstep(s, 0.08, 0.42); // the sun is low
   const dusk = 1 - smoothstep(s, -0.03, 0.06); // the sun is setting, or has set
-  const night = 1 - smoothstep(s, -0.2, -0.05);
   // What is added by hand fades as the real glow does once the sun is down.
-  const ember = s < 0 ? Math.exp(s / 0.045) : 1;
+  const ember = s < 0 ? Math.exp(s / 0.05) : 1;
   const toward = 0.5 + 0.5 * ca;
-  // Dusk keeps its light for longer, and is blue up high.
-  const lift = 1 + 2.2 * dusk * (1 - night);
   const high = smoothstep(e, 0.02, 0.5);
-  c[0] *= lift * (1 - 0.45 * dusk * high);
-  c[1] *= lift * (1 + 0.06 * dusk * high);
-  c[2] *= lift * (1 + 0.8 * dusk * high);
-  // Gold round the low sun, along the horizon and some way up.
-  const band = Math.exp(-((e / 0.3) ** 2));
-  const gold = low * ember * band * (0.16 + 0.84 * toward ** 3);
-  c[0] += 0.24 * gold;
-  c[1] += 0.125 * gold * (1 - 0.4 * dusk);
-  c[2] += 0.02 * gold;
+  // Dusk keeps its light for longer, and is blue up high.
+  const lift = 1 + 1.8 * dusk * ember;
+  c[0] *= lift * (1 - 0.3 * low * high - 0.25 * dusk * high);
+  c[1] *= lift * (1 + 0.04 * low * high);
+  c[2] *= lift * (1 + 0.32 * low * high + 0.45 * dusk * high);
+  // Bright skies are rolled off by brightness, their colour kept.
+  const roll = 1 / (1 + 0.75 * luma(c[0], c[1], c[2]) * low);
+  // Gold round the low sun, along the horizon and some way up; the blue behind it gives way, or the two
+  // together would only be grey.
+  const band = Math.exp(-((e / 0.37) ** 2));
+  const gold = low * ember * band * (0.1 + 0.9 * toward ** 3);
+  c[0] = c[0] * roll + 0.34 * gold;
+  c[1] = c[1] * roll * (1 - 0.2 * gold) + 0.13 * gold * (1 - 0.25 * dusk);
+  c[2] = c[2] * roll * (1 - 0.55 * gold) + 0.02 * gold;
   // Rose above it, and the pale belt opposite the sunset.
-  const above = Math.exp(-(((e - 0.24) / 0.22) ** 2));
-  const rose = (1 - smoothstep(s, 0.02, 0.24)) * ember * above * (0.4 + 0.6 * toward);
+  const above = Math.exp(-(((e - 0.22) / 0.2) ** 2));
+  const rose = (1 - smoothstep(s, 0.02, 0.2)) * ember * above * (0.35 + 0.65 * toward);
   c[0] += 0.075 * rose;
   c[1] += 0.026 * rose;
-  c[2] += 0.052 * rose;
+  c[2] += 0.042 * rose;
+  // Nothing in the sky is pure red.
+  c[1] = Math.max(c[1], 0.2 * c[0]);
+  c[2] = Math.max(c[2], 0.11 * c[0]);
+  // The blue hour, between the last of the glow and the night.
+  const blue = smoothstep(s, -0.21, -0.07) * (1 - smoothstep(s, -0.05, 0.05));
+  const deep = blue * (1.25 - 0.55 * e);
+  c[0] += 0.007 * deep;
+  c[1] += 0.017 * deep;
+  c[2] += 0.05 * deep;
   const l = luma(c[0], c[1], c[2]);
   for (let i = 0; i < 3; i++) c[i] = Math.max(0, l + (c[i] - l) * art.saturation);
 }

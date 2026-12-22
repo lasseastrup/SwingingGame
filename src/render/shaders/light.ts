@@ -48,6 +48,7 @@ export type LightUniforms = ShadowUniforms & {
   uNoise: THREE.IUniform<THREE.Data3DTexture | null>;
   uCloudShade: THREE.IUniform<THREE.Vector3>;
   uCloudDrift: THREE.IUniform<THREE.Vector3>;
+  uCloudGap: THREE.IUniform<THREE.Vector4>;
   uCityMap: THREE.IUniform<THREE.Texture | null>;
   uCityOn: THREE.IUniform<THREE.Vector2>;
 };
@@ -72,6 +73,7 @@ export function lightUniforms(): LightUniforms {
     uNoise: { value: null },
     uCloudShade: { value: new THREE.Vector3(1.4, 0, 0.5) },
     uCloudDrift: { value: new THREE.Vector3() },
+    uCloudGap: { value: new THREE.Vector4(0, 1, 0, 0) },
     uCityMap: { value: null },
     uCityOn: { value: new THREE.Vector2() },
     ...shadowUniforms(),
@@ -107,6 +109,8 @@ uniform vec3 uWindVel;
 uniform highp sampler3D uNoise;
 uniform vec3 uCloudShade;
 uniform vec3 uCloudDrift;
+// The clouds keep out of the light's way to the city: the gap's direction, and its size (radians).
+uniform vec4 uCloudGap;
 
 // Chart-space map of the city: rgb the lamps' glow on the ground (square-rooted), a the height of
 // the roofs round about. On: x the lamps' brightness, y the map itself.
@@ -266,6 +270,12 @@ float sunReaches(vec3 p) {
 }
 #endif
 
+// Where the clouds are, by direction from the planet's centre: below 0 none, at 1 as tall as they get.
+float cloudField(vec3 d) {
+  float n = texture(uNoise, d * 1.5 + uCloudDrift).r;
+  n -= 0.5 * (1.0 - smoothstep(0.35, 1.0, length(d - uCloudGap.xyz) / max(uCloudGap.w, 1e-3)));
+  return (n - 1.02 + uCloudShade.z) / 0.28;
+}
 // Broad, soft shadows of the clouds drifting over: how much light they leave.
 float cloudShade(vec3 p, vec3 up) {
   if (uCloudShade.y <= 0.001) return 1.0;
@@ -273,9 +283,7 @@ float cloudShade(vec3 p, vec3 up) {
   vec3 q = p - uPlanetCenter;
   float b = dot(q, uKeyDir);
   float t = -b + sqrt(max(b * b - dot(q, q) + uCloudShade.x * uCloudShade.x, 0.0));
-  vec3 d = normalize(q + uKeyDir * t);
-  float n = texture(uNoise, d * 1.15 + uCloudDrift).r;
-  return 1.0 - uCloudShade.y * smoothstep(1.02 - uCloudShade.z, 1.3 - uCloudShade.z, n);
+  return 1.0 - uCloudShade.y * smoothstep(0.0, 1.0, cloudField(normalize(q + uKeyDir * t)));
 }
 
 // ---- The city about the point -----------------------------------------------------------------
@@ -329,7 +337,7 @@ Light lightAt(vec3 p, vec3 n, float shadow) {
   l.open = skyOpen(map, metres);
   // Deep in a street the sky is a strip, and what is missing comes back off the walls, warmer.
   vec3 shade = skyShade(n, up, mu, s);
-  l.fill = shade * (0.3 + 0.7 * l.open) + sun * max(mu, 0.0) * (1.0 - l.open) * vec3(0.085, 0.07, 0.052);
+  l.fill = shade * (0.34 + 0.66 * l.open) + sun * (1.0 - l.open) * (0.5 + 0.5 * max(mu, 0.0)) * vec3(0.12, 0.118, 0.11);
   if (uCityOn.x > 0.0) l.fill += cityGlow(map, n, up, metres);
   return l;
 }
@@ -351,14 +359,14 @@ float weatherOn(inout vec3 albedo, vec3 p, vec3 n, vec3 up, float open) {
   if (uWeather.z > 0.001 || uWeather.y > 0.001) {
     float level = dot(n, up);
     vec3 m = p / uMetre;
-    float grain = texture(uNoise, m * 0.021).g;
+    float grain = textureLod(uNoise, m * 0.021, 0.0).g;
     if (uWeather.z > 0.001) {
       float soak = uWeather.z * (0.45 + 0.55 * smoothstep(0.1, 0.8, level)) * smoothstep(-0.6, -0.1, level);
       // Runs down the walls while it rains.
       if (uWeather.x > 0.01 && level < 0.5) {
         vec3 side = normalize(cross(up, n) + 1e-4);
         float along = dot(m, side);
-        float run = texture(uNoise, vec3(along * 0.16, (length(p - uPlanetCenter) / uMetre) * 0.012 + uTime * 0.05, 0.37)).b;
+        float run = textureLod(uNoise, vec3(along * 0.16, (length(p - uPlanetCenter) / uMetre) * 0.012 + uTime * 0.05, 0.37), 0.0).b;
         soak += uWeather.x * 0.4 * smoothstep(0.55, 0.8, run);
       }
       soak = clamp(soak, 0.0, 1.0);

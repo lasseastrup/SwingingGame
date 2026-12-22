@@ -104,11 +104,15 @@ void main() {
 
   // The body of the water: turquoise over sand, blue over depth, lit from inside where a crest
   // stands between the eye and the sun.
-  float body = 1.0 - exp(-deep * 0.16);
-  vec3 water = mix(uShallow, uDeep, body);
+  // (The planet's own paint is a toy's, for a picture from space: from the beach the sea is darker.)
+  float toy = smoothstep(350.0, 1700.0, dist);
+  float body = 1.0 - exp(-deep * 0.19);
+  vec3 deepest = mix(mix(vec3(dot(uDeep, vec3(0.3, 0.55, 0.15))), uDeep, 0.7) * vec3(0.4, 0.62, 0.46), uDeep, toy);
+  vec3 water = mix(uShallow * mix(0.72, 1.0, toy), deepest, body);
+  float face = max(dot(normalize(mix(N, up, 0.35 * toy)), uKeyDir), 0.0);
   float through = pow(max(dot(-V, uKeyDir), 0.0), 3.0) * smoothstep(0.02, 0.4, crest) * 0.7;
-  vec3 col = water * (light.key * (0.12 + 0.88 * max(dot(up, uKeyDir), 0.0)) * 0.8 + light.sun * max(mu, 0.0) + light.fill * 0.9);
-  col += uShallow * light.key * through;
+  vec3 col = water * (light.key * (0.1 + 0.9 * face) * 0.8 + light.sun * max(mu, 0.0) + light.fill * (0.75 + 0.5 * dot(N - up, toEye) * uMetre));
+  col += uShallow * light.key * through * (1.0 - 0.6 * body);
 
   // What the surface mirrors: the sky as it is in that direction, and the light on the clouds.
   float nv = max(dot(N, V), 0.0);
@@ -118,18 +122,28 @@ void main() {
   vec3 R = reflect(-V, N);
   R = normalize(R + up * max(0.04 - dot(R, up), 0.0));
   vec3 mirror = skyAt(R, up, skyHeight(R, up, horizon), mu, s);
-  float veil = texture(uNoise, normalize(q + R * 0.45) * 1.15 + uCloudDrift).r;
-  mirror += (light.fill * 0.55 + light.key * 0.22) * smoothstep(1.05 - uCloudShade.z, 1.35 - uCloudShade.z, veil) * 0.5;
+  mirror += (light.fill * 0.5 + light.key * 0.2) * smoothstep(0.0, 1.2, cloudField(normalize(q + R * 0.45))) * 0.3;
   col = mix(col, mirror, fresnel);
 
   // Sun and Moon on the water (GGX): a point of fire on every near slope, a road of light far off.
   vec3 H = normalize(uKeyDir + V);
   float nh = max(dot(N, H), 0.0);
-  float rough = mix(0.075, 0.3, smoothstep(10.0, 420.0, dist)) + 0.1 * uWeather.x;
+  float rough = mix(0.2, 0.34, smoothstep(10.0, 420.0, dist)) + 0.1 * uWeather.x;
   float a2 = rough * rough * rough * rough;
   float dd = nh * nh * (a2 - 1.0) + 1.0;
   float spark = a2 / (PI * dd * dd) * (0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0)) / (4.0 * max(nv, 0.25));
-  col += light.key * min(spark * max(dot(N, uKeyDir), 0.0), 40.0);
+  col += light.key * min(spark * max(dot(N, uKeyDir), 0.0), 6.0);
+  // And the glitter: here and there a ripple too small to draw stands just right for a moment. Its
+  // points keep their size on the screen: they come from ever larger noise with distance.
+  float tilt = dot(H, up);
+  float likely = exp(-(1.0 / max(tilt * tilt, 0.05) - 1.0) / (0.05 + 0.07 * wind));
+  if (likely > 0.002) {
+    float size = exp2(floor(log2(max(dist, 9.0) / 9.0) + ditherNoise(gl_FragCoord.xy)));
+    vec3 at = m / size;
+    float a = textureLod(uFlow, at * 1.9 + t * vec3(0.33, -0.26, 0.29), 0.0).x;
+    float b = textureLod(uFlow, at.yzx * 2.3 - t * vec3(0.27, 0.31, -0.24), 0.0).y;
+    col += light.key * smoothstep(0.76, 0.92, a * b) * likely * 9.0 * smoothstep(0.0, 0.1, dot(up, uKeyDir));
+  }
 
   // Foam: lace that rides in on the shallows, whitecaps in a wind, the wake.
   float lace = texture(uFlow, m * 0.21 + vec3(t * 0.02, -t * 0.013, 0.0)).w * 0.6 + texture(uFlow, m.zxy * 0.47 - t * 0.017).w * 0.4;
@@ -138,7 +152,9 @@ void main() {
   float foam = edge * (0.42 * roll * roll + 0.62 * smoothstep(0.55, 1.0, edge)) * uFoam;
   foam += smoothstep(0.42, 0.75, crest) * smoothstep(0.7, 1.6, wind) * 0.6 * smoothstep(1.0, 4.0, deep);
   foam = max(foam, wakeFoam);
-  foam = smoothstep(1.0 - foam, 1.22 - foam * 0.75, lace + 0.34);
+  // The more foam, the lower the lace is cut; none at all leaves none.
+  float cut = 1.0 - 0.86 * min(foam, 1.0);
+  foam = smoothstep(cut, cut + 0.24, lace) * min(foam * 5.0, 1.0);
   vec3 white = vec3(0.92, 0.95, 0.96) * (directOn(light, normalize(up + N)) + light.fill);
   col = mix(col, white, foam);
 

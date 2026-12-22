@@ -55,7 +55,7 @@ export async function run(h) {
       await sb('teleportNear', s.hero[0], s.hero[1]);
       await sb('ff', s.heroTime ?? 1.2, 60, false);
     }
-    const at = { ...(VIEWS[s.view] ?? VIEWS.street), ...(s.at ?? {}) };
+    const at = { ...(s.view || !s.at ? (VIEWS[s.view] ?? VIEWS.street) : {}), ...(s.at ?? {}) };
     const ms = await h.page.evaluate(draw, { at, look: { ...defaults.look, ...(s.look ?? {}) }, settle: s.settle ?? 0, keep: !!s.keep });
     await h.shot(s.name);
     h.log(s.name, `${Math.round(ms)} ms`);
@@ -77,6 +77,8 @@ async function draw({ at, look, settle, keep }) {
   const pose = { position: v(), target: v(), up: v(), fov: at.fov ?? 60, shift: 0 };
   Object.assign(world.look, keep ? {} : newLook(), look, { snap: true });
   let focus = null;
+  // Markers and sparks keep their size on the screen: from space the game hides them, and so do we.
+  app.showPlayViews?.(!at.orbit && !at.bare);
   if (at.orbit) {
     const c = app.renderer.domElement;
     world.orbitPose(at.time ?? 0, { width: c.clientWidth, height: c.clientHeight, left: at.left ?? c.clientWidth * 0.3 }, pose);
