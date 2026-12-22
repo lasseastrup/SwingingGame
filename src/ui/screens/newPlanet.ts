@@ -2,7 +2,7 @@
  * New Planet (DESIGN §11, §12.1): the current seed, a field to type one, a dice to roll one, and
  * the way back to the planet everyone shares (so times compare).
  */
-import { planetBadgeSvg } from '../art';
+import { planetBadgeSvg } from '../art/emblem';
 import { blocking, button, h, svg, text } from '../dom';
 import { MAX_SEED, parseSeed, randomSeed } from '../format';
 import { icon } from '../icons';
