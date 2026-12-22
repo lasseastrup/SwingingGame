@@ -563,15 +563,22 @@ export class PlanetWorld {
     const cover = u.uCloudShade.value;
     // The clouds part where the light comes to the city from: the sun (or the Moon) stands in clear sky
     // over the streets, whatever drifts by. Overcast, they do not.
-    const key = u.uKeyDir.value;
-    const c = this.cityUp;
-    const b = c.dot(key) * u.uAirGround.value;
-    const shell = cover.x;
-    const t = -b + Math.sqrt(Math.max(0, b * b - u.uAirGround.value ** 2 + shell * shell));
-    this.tmp.copy(c).multiplyScalar(u.uAirGround.value).addScaledVector(key, t).normalize();
-    u.uCloudGap.value.set(this.tmp.x, this.tmp.y, this.tmp.z, (0.2 + (this.night ? 0.6 * this.moonRig.radius : 0)) * (1 - over));
+    // By day they leave the Moon a window too: it is worth seeing, and the bigger the more so.
+    const moonGap = Math.min(0.6, 0.1 + 0.75 * this.moonRig.radius) * (1 - over);
+    this.gapToward(u.uKeyDir.value, this.night ? 0.1 + moonGap : 0.2 * (1 - over), u.uCloudGap.value);
+    this.gapToward(this.moon, moonGap, u.uMoonGap.value);
     cover.z = THREE.MathUtils.lerp(0.44, 1.2, Math.max(over, smooth(0, 0.2, g.rain) * 0.45));
     cover.y = 0.6 * (1 - over);
+  }
+
+  /** Where the way from the city toward `dir` goes through the clouds, and how wide a hole to leave there. */
+  private gapToward(dir: THREE.Vector3, radius: number, out: THREE.Vector4): void {
+    const u = this.view.uniforms;
+    const ground = u.uAirGround.value, shell = u.uCloudShade.value.x;
+    const b = this.cityUp.dot(dir) * ground;
+    const t = -b + Math.sqrt(Math.max(0, b * b - ground * ground + shell * shell));
+    const at = this.tmp.copy(this.cityUp).multiplyScalar(ground).addScaledVector(dir, t).normalize();
+    out.set(at.x, at.y, at.z, radius);
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
@@ -673,7 +680,7 @@ export class PlanetWorld {
     d.uAurora.value = this.aurora;
     // The planet's angular radius from here, for the Moon to stand beside.
     const wide = Math.asin(Math.min(1, u.uAirGround.value / Math.max(camera.position.length(), u.uAirGround.value)));
-    this.moonRig.update(this.moon, this.look.moonToward, g.moonLed, g.moonSize, camera, space, wide, this.cityUp);
+    this.moonRig.update(this.moon, this.look.moonToward, g.moonLed, g.moonSize, camera, space, wide);
     d.uMoonDir.value.copy(this.moonRig.dir);
     d.uMoonRight.value.copy(this.moonRig.right);
     d.uMoonUp.value.copy(this.moonRig.up);

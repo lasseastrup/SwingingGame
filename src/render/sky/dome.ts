@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { LIGHT_GLSL, type LightUniforms } from '../shaders/light';
-import { SOFTLY_GLSL } from '../post/pass';
+import { EVENLY_GLSL } from '../post/pass';
 import type { RayUniforms } from '../post/rays';
 import { MOON_GLSL } from './moon';
 
@@ -48,7 +48,7 @@ void main() {
 const FRAG = /* glsl */ `
 ${LIGHT_GLSL}
 ${MOON_GLSL}
-${SOFTLY_GLSL}
+${EVENLY_GLSL}
 
 uniform vec3 uEye;
 uniform float uAirOver;
@@ -69,25 +69,28 @@ vec3 starField(vec3 dir, float grid, float chance, float size) {
   if (h.x > chance) return vec3(0.0);
   vec3 at = normalize(cell + 0.3 + 0.4 * moonHash(cell + 5.0));
   float off = length(dir - at);
-  float r = max(size * (0.55 + 0.9 * h.y * h.y), uPixel * 0.75);
+  // A point, however far one zooms in: between one pixel and four.
+  float r = clamp(size * (0.55 + 0.9 * h.y * h.y), uPixel * 0.75, uPixel * 2.0);
   // Smaller than a pixel, a star gives a pixel its light, not its brightness.
-  float light = pow(size / r, 1.4) * (0.1 + 3.4 * pow(h.z, 7.0));
+  float light = min(pow(size / r, 1.4), 1.0) * (0.09 + 3.8 * pow(h.z, 9.0));
   light *= 0.82 + 0.18 * sin(uTime * (1.5 + 3.0 * h.y) + 40.0 * h.z);
   vec3 tint = mix(vec3(1.0, 0.82, 0.66), vec3(0.72, 0.84, 1.0), smoothstep(0.2, 0.8, h.y));
   return tint * light * (1.0 - smoothstep(0.3 * r, 1.25 * r, off));
 }
 vec3 starrySky(vec3 dir) {
-  vec3 col = starField(dir, 31.0, 0.45, 0.0021);
-  col += starField(dir.zxy, 67.0, 0.26, 0.0013) * 0.6;
+  vec3 col = starField(dir, 31.0, 0.3, 0.0022);
   // The milky band: a river of light with dust in it.
   vec3 pole = normalize(vec3(0.42, 0.62, -0.66));
   float across = dot(dir, pole);
   float cloud = texture(uNoise, dir * 0.55 + 0.13).a, dust = texture(uNoise, dir * 1.3 + 0.4).a;
   float band = exp(-pow((across + (cloud - 0.5) * 0.16) / 0.2, 2.0));
   float lane = smoothstep(0.35, 0.75, dust + 0.6 * exp(-pow(across / 0.07, 2.0)) - 0.15);
-  vec3 milk = mix(vec3(0.2, 0.26, 0.42), vec3(0.46, 0.36, 0.4), smoothstep(0.3, 0.8, cloud));
-  col += milk * band * (0.3 + 0.7 * cloud) * (1.0 - 0.75 * lane) * 0.1;
-  col += starField(dir.yzx, 140.0, 0.5 * band, 0.0008) * 0.35;
+  float river = band * (0.25 + 0.75 * cloud) * (1.0 - 0.8 * lane);
+  vec3 milk = mix(vec3(0.2, 0.28, 0.46), vec3(0.52, 0.38, 0.42), smoothstep(0.35, 0.8, cloud));
+  col += milk * river * 0.17;
+  // Small stars everywhere, and most of them in the river.
+  col += starField(dir.zxy, 67.0, 0.07 + 0.3 * river, 0.0013) * 0.6;
+  col += starField(dir.yzx, 140.0, 0.75 * river, 0.0008) * 0.4;
   return col;
 }
 
@@ -123,12 +126,13 @@ void main() {
   if (night > 0.004 && moon.a < 0.999) col = starrySky(dir) * night * clear * mix(1.0, smoothstep(0.0, 0.35, e), uAirOver) * (1.0 - moon.a);
   // The Moon through the air: warm and dim low down, as the sun is.
   vec3 through = mix(vec3(1.0), pow(airTransmittance(0.1 + 0.9 * e), vec3(0.6)), uAirOver) * clear;
-  col += moon.rgb * through * 0.42;
-  col += moonGlow(dir, night) * clear;
+  col += moon.rgb * through * mix(0.62, 0.42, night * uAirOver);
+  col += moonGlow(dir, night) * clear * (1.0 - 0.8 * moon.a);
 
-  // The air itself.
+  // The air itself. All of it is in front of the Moon, but eyes should be dark: with a face, and by
+  // night, some of the veil over it is lifted.
   vec3 air = skyAt(dir, up, e, mu, s);
-  col += air * uAirOver;
+  col += air * (uAirOver * (1.0 - moon.a * clear * mix(0.62, 0.85, smoothstep(0.2, 0.9, uMoon.y)) * max(night, smoothstep(0.1, 0.8, uMoon.y))));
   if (uAurora > 0.001) col += aurora(dir, up, e) * uAurora * night * clear;
 
   // The sun: a small hot disc, and the haze that glows round it.
@@ -166,7 +170,7 @@ void main() {
   }
 
   if (uCloudsOn > 0.5) {
-    vec4 cloud = softly(uClouds, vScreen, uCloudTexel);
+    vec4 cloud = evenly(uClouds, vScreen, uCloudTexel);
     col = col * cloud.a + cloud.rgb;
   }
   // Nothing here for ambient occlusion to darken (alpha: the share of the light that is fill).

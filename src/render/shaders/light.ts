@@ -49,6 +49,7 @@ export type LightUniforms = ShadowUniforms & {
   uCloudShade: THREE.IUniform<THREE.Vector3>;
   uCloudDrift: THREE.IUniform<THREE.Vector3>;
   uCloudGap: THREE.IUniform<THREE.Vector4>;
+  uMoonGap: THREE.IUniform<THREE.Vector4>;
   uCityMap: THREE.IUniform<THREE.Texture | null>;
   uCityOn: THREE.IUniform<THREE.Vector2>;
 };
@@ -57,7 +58,7 @@ export function lightUniforms(): LightUniforms {
   return {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(1, 0, 0) },
-    uSunColor: { value: new THREE.Color(2.1, 2.0, 1.9) },
+    uSunColor: { value: new THREE.Color(1.92, 1.82, 1.72) },
     uPlanetCenter: { value: new THREE.Vector3() },
     uPlanetRadius: { value: 1 },
     uMetre: { value: 1 / 689 },
@@ -74,6 +75,7 @@ export function lightUniforms(): LightUniforms {
     uCloudShade: { value: new THREE.Vector3(1.4, 0, 0.5) },
     uCloudDrift: { value: new THREE.Vector3() },
     uCloudGap: { value: new THREE.Vector4(0, 1, 0, 0) },
+    uMoonGap: { value: new THREE.Vector4(0, 1, 0, 0) },
     uCityMap: { value: null },
     uCityOn: { value: new THREE.Vector2() },
     ...shadowUniforms(),
@@ -111,6 +113,7 @@ uniform vec3 uCloudShade;
 uniform vec3 uCloudDrift;
 // The clouds keep out of the light's way to the city: the gap's direction, and its size (radians).
 uniform vec4 uCloudGap;
+uniform vec4 uMoonGap;
 
 // Chart-space map of the city: rgb the lamps' glow on the ground (square-rooted), a the height of
 // the roofs round about. On: x the lamps' brightness, y the map itself.
@@ -273,7 +276,7 @@ float sunReaches(vec3 p) {
 // Where the clouds are, by direction from the planet's centre: below 0 none, at 1 as tall as they get.
 float cloudField(vec3 d) {
   float n = texture(uNoise, d * 1.5 + uCloudDrift).r;
-  n -= 0.5 * (1.0 - smoothstep(0.35, 1.0, length(d - uCloudGap.xyz) / max(uCloudGap.w, 1e-3)));
+  n -= 0.5 * (1.0 - smoothstep(0.35, 1.0, min(length(d - uCloudGap.xyz) / max(uCloudGap.w, 1e-3), length(d - uMoonGap.xyz) / max(uMoonGap.w, 1e-3))));
   return (n - 1.02 + uCloudShade.z) / 0.28;
 }
 // Broad, soft shadows of the clouds drifting over: how much light they leave.
