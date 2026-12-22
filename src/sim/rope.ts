@@ -31,6 +31,14 @@ export class Rope {
   surface: SurfaceKind = 'wall';
   kind: AnchorKind | 'surface' = 'surface';
   objectId = -1;
+  /**
+   * What it holds moves (a blimp, a bus): the anchor's place in that object's own frame, from which the
+   * anchor is put back in the world at the start of every step. −1 on the standing city.
+   */
+  bodyId = -1;
+  readonly local = v3();
+  /** Held low behind a vehicle to be pulled along the ground, not swung from (VISION §6: water-ski). */
+  tow = false;
   /** Where the end of the line is: travelling out to the anchor, then at it. */
   readonly tip = v3();
   flightTime = 0;
@@ -102,14 +110,22 @@ export class Rope {
     this.taut = false;
     this.catchTimer = -1;
     this.touchedGround = false;
+    this.bodyId = -1;
+    this.tow = false;
     this.tension = 0;
     this.theta = 0;
     this.histCount = 0;
     this.histNext = 0;
   }
 
+  /** On its anchor and holding the hero up. (A tow line only pulls: `towing`.) */
   get attached(): boolean {
-    return this.active && this.phase === 'attached';
+    return this.active && this.phase === 'attached' && !this.tow;
+  }
+
+  /** Holding on to a vehicle that pulls the hero along the ground. */
+  get towing(): boolean {
+    return this.active && this.phase === 'attached' && this.tow;
   }
 
   /** Remember this step's swing angle, for releases that arrive after the step they happened in. */

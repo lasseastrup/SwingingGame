@@ -1,5 +1,6 @@
 /**
- * The camera rig (DESIGN §8): there is no camera input, so the camera has to be right on its own.
+ * The camera rig (DESIGN §8): on a phone there is no camera input, so it has to be right on its own.
+ * (A gamepad's right stick or a mouse may look round for a moment, `setLook`; it comes back by itself.)
  * Engine-free: it reads interpolated `PlayerSnapshot`s and the world's raycast, and writes a
  * `CameraPose` in planet-local metres that the app copies onto its `PerspectiveCamera`.
  *
@@ -112,6 +113,9 @@ export const CAMERA = {
   pitchMax: 70,
   riseRate: 10,
   riseHold: 0.4,
+  /** Looking round (`setLook`) and the rig's size (`zoom`) are eased to at these rates (1/s). */
+  lookRate: 7,
+  zoomRate: 2.5,
   /** Shake: trauma per event, decay (1/s), and the largest offset (m) and roll (deg). */
   shakeDecay: 1.6,
   shakeOffset: 0.35,
@@ -165,6 +169,18 @@ export class CameraRig {
   private readonly up = v3(0, 1, 0);
   /** The chase direction: a unit tangent at the hero, where the camera looks along. */
   private readonly fwd = v3(1, 0, 0);
+  /** The chase direction with the player's look round it (`setLook`): what is drawn. */
+  private readonly view = v3(1, 0, 0);
+  private lookYaw = 0;
+  private lookYawWant = 0;
+  private lookPitch = 0;
+  private lookPitchWant = 0;
+  /**
+   * The rig's size as a share of its own: further back for a tower of pizza, closer for a chat. Eased
+   * to; 1 is the game's own.
+   */
+  zoom = 1;
+  private zoomNow = 1;
   private yawVel = 0;
   /** Look-down (rad, positive down) and its rate. */
   private pitch = 0;
@@ -232,6 +248,18 @@ export class CameraRig {
     this.update(0, s, s, 1, []);
   }
 
+  /** Look round the hero: this much to the left and down (rad) of the chase, eased to; (0, 0) goes back. */
+  setLook(yaw: number, pitch: number): void {
+    this.lookYawWant = yaw;
+    this.lookPitchWant = pitch;
+  }
+
+  /** A knock from outside the simulation (a perfect high five): widens the view (deg) and shakes it (0..1). */
+  punch(fov: number, trauma: number): void {
+    this.kick = Math.max(this.kick, fov);
+    this.addTrauma(trauma);
+  }
+
   /** Fly in from `from` (e.g. the menu's orbit) to the chase pose over `duration` seconds. */
   startDiveIn(from: CameraPose, duration = 2.5): void {
     this.diveFrom = { position: v3(), target: v3(), up: v3(), fov: from.fov };
@@ -289,7 +317,15 @@ export class CameraRig {
       rotateAround(this.fwd, want, up, sp.x);
       this.yawVel = sp.v;
     }
-    const fwd = this.fwd;
+    // Looking round turns the drawn view only: the chase goes on underneath and is there on the way back.
+    const easeLook = first ? 1 : 1 - Math.exp(-C.lookRate * dt);
+    this.lookYaw += (this.lookYawWant - this.lookYaw) * easeLook;
+    this.lookPitch += (this.lookPitchWant - this.lookPitch) * easeLook;
+    if (this.lookYawWant === 0 && Math.abs(this.lookYaw) < 1e-3) this.lookYaw = 0;
+    if (this.lookPitchWant === 0 && Math.abs(this.lookPitch) < 1e-3) this.lookPitch = 0;
+    const fwd = this.view;
+    if (this.lookYaw !== 0) rotateAround(fwd, this.fwd, up, this.lookYaw);
+    else copy(fwd, this.fwd);
 
     // Pitch: look down into a fall, up a little on a climb, on a spring slower than any swing.
     const wantPitch = clamp(-dot(this.vel, up) * C.pitchPerSpeed, -C.pitchUpMax, C.pitchDownMax) * DEG;
@@ -304,8 +340,9 @@ export class CameraRig {
 
     // The rig's size by the smoothed speed.
     const s = clamp(this.speed / C.topSpeed, 0, 1);
-    const back = lerp(C.distanceRest, C.distanceFast, s);
-    const height = lerp(C.heightRest, C.heightFast, s);
+    this.zoomNow = first ? this.zoom : this.zoomNow + (this.zoom - this.zoomNow) * (1 - Math.exp(-C.zoomRate * dt));
+    const back = lerp(C.distanceRest, C.distanceFast, s) * this.zoomNow;
+    const height = lerp(C.heightRest, C.heightFast, s) * this.zoomNow;
     const ahead = Math.min(C.lookAheadMax, this.speed * C.lookAheadTime);
     const altitude = Math.sqrt(dot(this.pos, this.pos)) - GROUND_RADIUS + height;
     this.margin = Math.max(C.collisionMargin, NEAR_CORNER * clamp(altitude * NEAR_PER_ALTITUDE, 0.1, 2));
@@ -317,20 +354,23 @@ export class CameraRig {
     if (this.falling) {
       const from = addScaled(this.fallFrom, this.pos, up, climb);
       const r = Math.sqrt(dot(from, from));
-      if (r < GROUND_RADIUS + 1) addScaled(from, from, from, (GROUND_RADIUS + 1) / r - 1);
+      // The ground is the city's, or a much smaller world's (world/roundWorld.ts).
+      const ground = Math.min(GROUND_RADIUS, Math.sqrt(dot(this.pos, this.pos)) - cur.altitude) + 1;
+      if (r < ground) addScaled(from, from, from, ground / r - 1);
     }
 
     // Rise: with no room behind the hero (a facade it is falling along, a roof edge it has dropped
     // past), the camera climbs over the hero and looks down rather than diving in at its back. It is
     // decided at the travel's own pitch, not the risen one, so it settles instead of hunting; once
     // risen, it comes down only when the travel's pitch is entirely clear again.
-    const room = this.room(this.pitch, back, height, true);
+    const base = this.pitch + this.lookPitch;
+    const room = this.room(base, back, height, true);
     let riseWant = 0;
     if (room < (this.riseWant > 0 ? 1 : C.riseRoom)) {
       for (let i = 1; i <= 2; i++) {
-        const extra = Math.min(i * C.riseStep, C.pitchMax - this.pitch / DEG) * DEG;
+        const extra = Math.min(i * C.riseStep, C.pitchMax - base / DEG) * DEG;
         if (extra <= 0) break;
-        if (this.room(this.pitch + extra, back, height, false) >= C.riseRoom) {
+        if (this.room(base + extra, back, height, false) >= C.riseRoom) {
           riseWant = extra;
           break;
         }
@@ -356,10 +396,10 @@ export class CameraRig {
     let direct = this.baseDirect;
     let wanted = Math.min(direct, this.baseFall);
     if (this.rise !== 0) {
-      this.frame(this.pitch + this.rise, back, height, off);
+      this.frame(base + this.rise, back, height, off);
       direct = this.allowed(this.pos, off, CLOSEST);
       wanted = Math.min(direct, this.falling ? this.allowed(this.fallFrom, off, C.minDistance) : direct);
-    } else this.frame(this.pitch, back, height, off);
+    } else this.frame(base, back, height, off);
     // Where the yaw is turning the camera: a corner coming round between is eased in for.
     const turn = clamp(this.yawVel * C.probeTurn, -C.probeTurnMax, C.probeTurnMax);
     if (!first && Math.abs(turn) > 0.05) wanted = Math.min(wanted, this.allowed(this.pos, rotateAround(this.turned, off, up, turn), C.minDistance));
@@ -433,7 +473,7 @@ export class CameraRig {
 
   /** The rig's frame pitched down by `pitch` (rad) about the hero (`fp`, `upP`), and the camera's offset. */
   private frame(pitch: number, back: number, height: number, out: Vec3): Vec3 {
-    const fwd = this.fwd;
+    const fwd = this.view;
     const up = this.up;
     const cp = Math.cos(pitch);
     const sn = Math.sin(pitch);
@@ -519,7 +559,11 @@ export class CameraRig {
         if (e.impact > 10) this.addTrauma(clamp((e.impact - 10) / 25, 0, 0.7));
         break;
       case 'stumble':
+      case 'trickBail':
         this.addTrauma(0.55);
+        break;
+      case 'boost':
+        this.kick = Math.max(this.kick, 2 * e.level);
         break;
       default:
         break;
