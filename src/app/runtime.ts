@@ -7,6 +7,7 @@
  */
 import type * as THREE from 'three';
 import type { CityLayout } from '../contracts/city';
+import type { LookState } from '../contracts/look';
 import type { ControlScheme, GameEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
 import type { AudioListenerState } from '../contracts/systems';
 import type { Vec3, WorldQuery } from '../contracts/world';
@@ -67,6 +68,13 @@ export interface WorldRuntime {
    */
   readonly dynamicGroup: THREE.Object3D;
   readonly playable: Promise<PlayableWorld>;
+  /** What the story and photo mode ask of the picture: write it, the renderer follows (contracts/look.ts). */
+  readonly look: LookState;
+  /**
+   * The next frame drawn, as a picture of its own (`width` × `height` pixels, cropped to that shape):
+   * for the billboards and the front page (VISION §6). Resolves after that frame.
+   */
+  photograph(width: number, height: number): Promise<HTMLCanvasElement>;
   /** Put the camera at a pose given in planet-local metres. */
   applyCamera(camera: THREE.PerspectiveCamera, pose: CameraPose, mode: 'orbit' | 'street'): void;
   /** The menu's camera: the planet from orbit, turning slowly, framed in `frame`. */

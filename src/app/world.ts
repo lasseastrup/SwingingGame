@@ -21,6 +21,7 @@
  */
 import * as THREE from 'three';
 import type { CityLayout } from '../contracts/city';
+import { newLook } from '../contracts/look';
 import type { Settings, TimeOfDay } from '../contracts/game';
 import type { AudioListenerState } from '../contracts/systems';
 import type { Vec3 } from '../contracts/world';
@@ -175,6 +176,7 @@ export class GameWorld implements WorldRuntime {
   readonly dynamicGroup = new THREE.Group();
   readonly planetReady: Promise<void>;
   readonly playable: Promise<PlayableWorld>;
+  readonly look = newLook();
   readonly timings: LoadTimings = {
     planetAt: 0,
     planetWorker: 0,
@@ -230,6 +232,7 @@ export class GameWorld implements WorldRuntime {
   private farCells: { mesh: THREE.Mesh; x: number; y: number; z: number; r: number; hidden: boolean }[] | null = null;
   /** The roads' far build by chunk index, once the city worker has sent it. */
   private farRoads: Map<number, THREE.Mesh> | null = null;
+  private readonly photos: { width: number; height: number; done: (c: HTMLCanvasElement) => void }[] = [];
 
   constructor(o: GameWorldOptions) {
     this.seed = o.seed;
@@ -610,9 +613,13 @@ export class GameWorld implements WorldRuntime {
       this.planet.render(renderer, camera, dt);
       for (const m of hidden) m.visible = false;
       this.staticShadowsPending = false;
-      return;
-    }
-    this.planet.render(renderer, camera, dt);
+    } else this.planet.render(renderer, camera, dt);
+    // The drawing buffer is only there until the browser shows it: photographs are taken now.
+    for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
+  }
+
+  photograph(width: number, height: number): Promise<HTMLCanvasElement> {
+    return new Promise((done) => this.photos.push({ width, height, done }));
   }
 
   resize(width: number, height: number, pixelRatio: number): void {
@@ -762,5 +769,17 @@ function boxOf(outline: readonly [number, number][]): [number, number, number, n
 function roundAll(o: object): Record<string, number | boolean> {
   const out: Record<string, number | boolean> = {};
   for (const [k, v] of Object.entries(o)) out[k] = typeof v === 'number' ? Math.round(v) : v;
+  return out;
+}
+
+/** The middle of a picture, cut to `width` × `height`'s shape and scaled to it. */
+function crop(from: HTMLCanvasElement, width: number, height: number): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const scale = Math.max(width / from.width, height / from.height);
+  const w = width / scale;
+  const h = height / scale;
+  out.getContext('2d')?.drawImage(from, (from.width - w) / 2, (from.height - h) / 2, w, h, 0, 0, width, height);
   return out;
 }
