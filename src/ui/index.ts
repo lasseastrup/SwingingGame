@@ -7,6 +7,7 @@ import type { ControlScheme, CueId, GameEvent, Hand, PlayerSnapshot, Progress, S
 import { css } from './styles';
 import { MetaView, type MetaScreen } from './meta';
 import { StoryView } from './story';
+import { DAILY } from './copy/daily';
 import { daysLine, sheetOf, todayOf } from './daily';
 import { h } from './dom';
 import { Hud, type HudStick, type InputDevice } from './hud';
@@ -787,8 +788,9 @@ class UIShell implements UI {
     else this.cb.onPhotoOpen?.();
   }
 
-  private openResults(d: ResultsData): void {
-    this.resultsScreen.set(d, d.challenge.daily ? daysLine(this.prefs.progress.stats) : undefined);
+  /** `again`: today's course had been driven before. */
+  private openResults(d: ResultsData, again = false): void {
+    this.resultsScreen.set(d, !d.challenge.daily ? undefined : again ? DAILY.again : daysLine(this.prefs.progress.stats));
     this.ui('open');
     this.setStack(['play', 'results']);
   }
@@ -800,10 +802,12 @@ class UIShell implements UI {
     const rec = recordChallengeResult(this.prefs.progress, challenge, time);
     this.prefs.saveProgress();
     this.refreshMenu();
+    // The game counts today after this.
+    const again = todayOf(this.prefs.progress.stats).done;
     const next = nextChallenge(list, challengeId);
     const nextOpen = next !== null && (this.unlockAll || isChallengeUnlocked(list, list.indexOf(next), this.prefs.progress));
     const data: ResultsData = { challenge, time, medal: rec.medal, best: rec.best, newBest: rec.newBest, next: nextOpen ? next : null };
-    this.openResults(data);
+    this.openResults(data, again);
     return data;
   }
 
