@@ -40,7 +40,7 @@ export interface PaintLook {
 
 export const PAINTS: Readonly<Record<PaintId, PaintLook>> = {
   classic: { base: 0xff9500, roof: 0xfff0d0, trim: 0xc01c30, flakes: 0.55 },
-  beige: { base: 0xc9b48e, roof: 0xd3c19d, trim: 0x9d8a6a, iris: 0x7d8a86, coat: 0.45, blackwall: true },
+  beige: { base: 0xc9b48e, roof: 0xd3c19d, trim: 0x9d8a6a, iris: 0xa4b0a8, coat: 0.45, blackwall: true },
   cherry: { base: 0xb80f22, roof: 0xf8efe0, trim: 0xf2e6d2, flakes: 0.9 },
   mint: { base: 0x79d9bd, roof: 0xfcfdf6, trim: 0x1f8f88, flakes: 0.3 },
   midnight: { base: 0x101a4a, roof: 0x0b1030, trim: 0xb9c2dc, trimMetal: 1, iris: 0xf0b429, flakes: 1 },

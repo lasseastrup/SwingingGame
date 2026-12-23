@@ -48,7 +48,7 @@ const BEASTS: Partial<Record<CastId, (o: ActorOptions) => Creature>> = { cat, co
 /** What to sew while nobody is waiting, the ones that are needed first first. */
 const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, MAYOR, OLIVE, PERIGEE, BO, PERSON, CAT, COW, LEGS, NANA, ...BYSTANDER_MODELS, NORM_OPEN, MAYOR_BARE, NANA_KNITTING, MOON_ZS, MOON_ARMS];
 
-/** Metres from the camera: full detail; a shadow; at all. */
+/** Metres from the camera, with a lens as one drives with: full detail; a shadow; at all. */
 const NEAR = 34;
 const SHADOW = 70;
 const FAR = 520;
@@ -104,6 +104,7 @@ export function createCast(ctx: LifeContext): Cast {
     studio.x = 0.55 + 0.7 * f.night;
     studio.y = 0.85 + 0.45 * f.night;
     troupe.begin();
+    const { zoom } = troupe.materials;
     const c = f.camera;
     const w = f.cameraForward;
     for (const p of players) {
@@ -121,7 +122,7 @@ export function createCast(ctx: LifeContext): Cast {
       if (d > FAR) continue;
       // Behind the camera only the shadow is of any interest.
       const lit = d < p.part.tall * 2.5 + 4 || x * w.x + y * w.y + z * w.z > d * 0.25;
-      p.part.show(p, troupe, d < NEAR, d < SHADOW, lit);
+      p.part.show(p, troupe, d / zoom < NEAR, d / zoom < SHADOW, lit);
     }
     for (const p of players) (p.badge as Badge).update(dt, p, f);
     // The Moon's ground comes last: whoever is on their way there takes a while.

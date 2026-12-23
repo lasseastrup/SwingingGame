@@ -100,6 +100,8 @@ export class CarPose {
   /** Spin angles (rad) of the front and rear wheels, the front wheels' steer (rad, + left). */
   spinFront = 0;
   spinRear = 0;
+  /** How fast the wheels go round (rad/s, whichever way). */
+  turning = 0;
   steerAngle = 0;
   /** How far the wheels hang below the body's rest in the air (m). */
   droop = 0;
@@ -468,9 +470,11 @@ export class CarPose {
       const rate = this.rolling(f, along, dt, snap) / R0;
       this.spinFront = wrap(this.spinFront + rate * dt);
       this.spinRear = wrap(this.spinRear + rate * (1 + 0.8 * Math.abs(f.drift) + (f.boost > 0 ? 0.5 : 0)) * dt);
+      this.turning = Math.abs(rate);
     } else {
       this.spinFront = wrap(this.spinFront + (along / R0) * 0.6 * dt);
       this.spinRear = wrap(this.spinRear + (along / R0) * 0.6 * dt);
+      this.turning = Math.abs(along / R0) * 0.6;
     }
     let steer = f.steer;
     if (Math.abs(steer) < 0.02 && grounded && f.horizontalSpeed > 1) steer = clampN((this.yawRate * 1.6) / Math.max(f.horizontalSpeed, 3), -1, 1);

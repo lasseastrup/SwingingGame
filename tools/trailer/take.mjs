@@ -10,7 +10,7 @@ export async function run(film) {
   await film.sandbox('settings', { tutorialDone: true, timeOfDay: 'golden' });
   await film.sandbox('gameClock');
   // Titles stay; everything else of the interface is for players.
-  await film.page.addStyleTag({ content: '.hud, .mo, .tt, .cn, .hud__shout, .dl, .ts, .nav, body:not([data-shows="fine"]) .cu-fine { display: none !important }' });
+  await film.page.addStyleTag({ content: '.ps-pages, .hud, .mo, .tt, .cn, .hud__shout, .dl, .ts, .nav, body:not([data-shows="fine"]) .cu-fine { display: none !important }' });
   const list = await film.eval(async () => {
     window.__trailer = await import('/tools/trailer/shots/index.ts');
     return Object.entries(window.__trailer.SHOTS).map(([name, s]) => ({ name, lead: s.lead ?? 0, frames: s.frames, shows: s.shows ?? 'title', covered: s.covered ?? null }));

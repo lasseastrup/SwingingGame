@@ -44,14 +44,21 @@ export function sharing(g: InstancedBufferGeometry, room: number): InstancedBuff
 }
 
 const size = new Vector2();
+/** The lens that levels of detail were chosen through (60° from top to bottom, much as one drives), as in a projection matrix. */
+const DRIVING = 1 / Math.tan(Math.PI / 6);
 
-/** Tell the puppet shader how big a pixel is (hoses never get thinner than a hair on the screen); for `onBeforeRender`. */
+/**
+ * What a picture is taken with, for `onBeforeRender`: how big a pixel is, for the puppet shader (hoses never
+ * get thinner than a hair on the screen), and how long the lens is, for whoever chooses levels of detail.
+ */
 export function measurePixel(materials: PuppetMaterials, mesh: Mesh, renderer: WebGLRenderer, camera: Camera): void {
   const target = renderer.getRenderTarget();
   const h = target ? target.height : renderer.getDrawingBufferSize(size).y;
   const e = mesh.matrixWorld.elements;
   const metre = Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]) || 1;
-  materials.uniforms.uPixel.value = 2 / ((camera as PerspectiveCamera).projectionMatrix.elements[5] * Math.max(1, h)) / metre;
+  const lens = (camera as PerspectiveCamera).projectionMatrix.elements[5];
+  materials.uniforms.uPixel.value = 2 / (lens * Math.max(1, h)) / metre;
+  materials.zoom = Math.max(1, lens / DRIVING);
 }
 
 const BLOB_VERTEX = /* glsl */ `

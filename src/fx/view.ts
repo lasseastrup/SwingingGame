@@ -132,6 +132,9 @@ export class FxView implements EffectsView {
   /** Seconds left of a slap's swish off each hand, of the marks a hard landing leaves. */
   private readonly swish: [number, number] = [0, 0];
   private scuff = 0;
+  /** How much of the shade it stands in is there (0 … 1), and the ground that lies on. */
+  private stood = 0;
+  private readonly under = { at: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0) };
   private tint = 0;
   private first = true;
   private lastSpeed = 0;
@@ -542,6 +545,7 @@ export class FxView implements EffectsView {
       const dark = rear ? rubber : rubber * (drifting || soft ? 0.55 : 0.8);
       marks.press(w, tA, f.normal, speed > 0.5 || onWall ? f.velDir : f.heading, half, dark);
     }
+    this.shade(dt);
 
     // Dirt, grass, powder, dust of the Moon.
     if (onGround && speed > 3 && (soft || sky.snow > 0.3 || this.away)) {
@@ -589,6 +593,33 @@ export class FxView implements EffectsView {
       nose.addScaledVector(f.up, -nose.dot(f.up));
       if (nose.lengthSq() > 1e-6) marks.beams(lit * 0.85, tA, f.normal, nose.normalize(), f.surface === 'terrain' || f.surface === 'roof' ? 0 : r - f.altitude);
     } else marks.beams(0, tA, f.up, f.forward, 0);
+  }
+
+  /**
+   * The shade the car stands in, under its belly and round its tyres. Off the ground it is gone at once: past
+   * the edge of a roof there is nothing for it to lie on.
+   */
+  private shade(dt: number): void {
+    const f = this.frame;
+    const { under } = this;
+    const on = f.inContact && f.mode !== 'waterRun';
+    this.stood += ((on ? 1 : 0) - this.stood) * Math.min(1, dt * 24);
+    if (this.stood < 0.03) return this.marks.shade(0, under.at, under.normal, f.forward, 0, 0.6, 1);
+    // The middle of its four wheels, the way they stand, and how far apart.
+    this.footPoint('left', tA, false);
+    this.footPoint('right', tB, false);
+    this.footPoint('left', tC, true);
+    this.footPoint('right', tD, true);
+    const out = tA.distanceTo(tB) / 2;
+    nose.copy(tA).add(tB).sub(tC).sub(tD);
+    tA.add(tB).add(tC).add(tD).multiplyScalar(0.25);
+    if (on) {
+      under.at.copy(tA);
+      under.normal.copy(f.normal);
+    }
+    const high = tB.copy(tA).sub(under.at).dot(under.normal);
+    tA.addScaledVector(under.normal, -high);
+    this.marks.shade(this.stood, tA, under.normal, nose, high, out, this.loadout.wheels === 'monster' ? 1.4 : 1);
   }
 
   /** The trail it has been fitted with: so many of its things for every metre. */

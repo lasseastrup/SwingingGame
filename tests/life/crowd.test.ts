@@ -1,4 +1,5 @@
 /** The people of Handover: where they walk, whose hands they put up, and whether they get out of the way. */
+import { PerspectiveCamera, type InstancedBufferGeometry, type Mesh, type WebGLRenderer } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { HandTarget, LifeFocus } from '../../src/contracts/life';
 import type { StreetLine } from '../../src/contracts/city';
@@ -114,6 +115,9 @@ describe('The crowd', () => {
     expect(walkers).toBeGreaterThan(14 * 60 * 20);
     // (Somebody who has just jumped aside is on their way back to it.)
     expect(astray / walkers).toBeLessThan(0.02);
+    // The sound hears how many there are, and that there is nobody out at sea.
+    expect(crowd.busy(d.focus.position, 45)).toBeGreaterThan(0.2);
+    expect(crowd.busy({ x: 0, y: -GROUND_RADIUS, z: 0 }, 45)).toBe(0);
   });
 
   it('puts hands up beside the car’s path, where its glove passes, and has more of them for a famous one', () => {
@@ -266,6 +270,31 @@ describe('The crowd', () => {
     }
     process.stdout.write(`crowd: ${(street / 1000).toFixed(0)}k triangles in a street, ${(Math.max(...square) / 1000).toFixed(0)}k in a full square\n`);
     expect(Math.max(...square)).toBeLessThan(290_000);
+  });
+
+  it('shows people in full through a long lens, however far away they are', () => {
+    const { crowd } = town();
+    const d = new Drive(ring, 0, 0.3, 5);
+    open(crowd, d);
+    const { camera, cameraForward: w } = d.focus;
+    const there = { x: camera.x + w.x * 32, y: camera.y + w.y * 32, z: camera.z + w.z * 32 };
+    crowd.gather({ center: there, count: 8, radius: 3, focus: camera, mood: 'watch' });
+    const mesh = (name: string) => crowd.root.getObjectByName(name) as Mesh<InstancedBufferGeometry>;
+    /** How many are drawn in full after a while of pictures taken with a lens of so many degrees. */
+    const inFull = (fov: number): number => {
+      const lens = new PerspectiveCamera(fov, 2);
+      const renderer = { getRenderTarget: () => ({ height: 720 }) } as unknown as WebGLRenderer;
+      for (let i = 0; i < 240; i++) {
+        crowd.update(DT, d.focus);
+        mesh('crowd-far').onBeforeRender(renderer, null!, lens, null!, null!, null!);
+      }
+      return mesh('crowd-near').geometry.instanceCount;
+    };
+    const driving = inFull(62);
+    expect(inFull(22)).toBeGreaterThanOrEqual(driving + 5);
+    // And there is still an end to it: ten at most at this quality.
+    expect(inFull(8)).toBeLessThanOrEqual(10);
+    expect(inFull(62)).toBeLessThanOrEqual(driving + 2);
   });
 
   it('makes no rubbish once it is running', () => {

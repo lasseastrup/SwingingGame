@@ -137,6 +137,25 @@ export function fitFov(fov: number, aspect: number): number {
   const t = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * (FIT_ASPECT / aspect);
   return Math.min(FIT_FOV_MAX, Math.max(fov, THREE.MathUtils.radToDeg(2 * Math.atan(t))));
 }
+
+/**
+ * A view that points nowhere (a direction of no length, made a unit long) has no picture; worse, it
+ * stays in what the renderer remembers from frame to frame, and every picture after it is white. So
+ * nothing but numbers gets through: a pose with anything else in it becomes the last good one, a frame
+ * that stands still where there would have been none. @returns whether it had to.
+ */
+export function mend(pose: CameraPose, last: CameraPose): boolean {
+  const { position: p, target: t, up: u } = pose;
+  const good = Number.isFinite(p.x + p.y + p.z + t.x + t.y + t.z + u.x + u.y + u.z + pose.fov + pose.shift) && p.distanceToSquared(t) > 1e-12 && u.lengthSq() > 1e-12;
+  const [from, to] = good ? [pose, last] : [last, pose];
+  to.position.copy(from.position);
+  to.target.copy(from.target);
+  to.up.copy(from.up);
+  to.fov = from.fov;
+  to.shift = from.shift;
+  return !good;
+}
+
 /** The near cascade's reach toward the sun and half-width across it (PlanetWorld's), plus a margin (m). */
 const CASCADE_REACH = 700;
 const CASCADE_ACROSS = 128 * Math.SQRT2 + 20;
@@ -240,6 +259,8 @@ export class GameWorld implements WorldRuntime {
   private readonly ground = newGroundSample();
   private readonly chart = { x: 0, y: 0, z: 0 };
   private readonly focus = new THREE.Vector3();
+  /** The last view there was a picture of. */
+  private readonly lastPose: CameraPose = { position: new THREE.Vector3(0, 0, 4), target: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), fov: ORBIT_FOV, shift: 0 };
   /** The middle of the world the story is visiting (planet-local metres): (0, 0, 0), and false, at home. */
   private readonly away = new THREE.Vector3();
   private isAway = false;
@@ -483,6 +504,7 @@ export class GameWorld implements WorldRuntime {
   // Camera
 
   applyCamera(camera: THREE.PerspectiveCamera, pose: CameraPose, mode: 'orbit' | 'street'): void {
+    mend(pose, this.lastPose);
     this.planet.placeCamera(camera, pose, mode);
     const fov = fitFov(pose.fov, camera.aspect);
     if (fov !== camera.fov) {

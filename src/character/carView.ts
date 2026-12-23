@@ -49,6 +49,8 @@ export interface CarOptions extends CarPoseOptions, ArmOptions {
 /** What a pixel covers on the car (m) when it is time for the fine meshes, and when the everyday ones will do again. */
 const CRISP = 0.006;
 const BLUNT = 0.0078;
+/** How long the camera that the wheels are drawn for keeps its shutter open (s). */
+const SHUTTER = 1 / 60;
 
 const m = new THREE.Matrix4();
 const q = new THREE.Quaternion();
@@ -407,6 +409,8 @@ export class CarView implements CharacterView, HeroPoints {
     const body = pose.bodyLocal;
     rig.set(BONE.chassis, m.identity());
     rig.set(BONE.body, body);
+    // A film camera's shutter: what goes round faster than it shuts is a blur.
+    this.uniforms.uRoll.value = Number.isFinite(pose.turning) ? Math.min(pose.turning * SHUTTER, 3) : 0;
     for (let i = 0; i < 4; i++) {
       const left = i % 2 === 0;
       const front = i < 2;

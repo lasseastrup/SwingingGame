@@ -67,6 +67,8 @@ const GRAVITY = 13;
 const NEAR = 17;
 const FIGURE = 42;
 const SHADOW = 46;
+/** So many people right here (those further off count for less) are as many as a murmur is made of. */
+const PAVEMENT_FULL = 20;
 
 /** The radius of a circle that holds as many as there is room for: a little smaller while there are more, a little wider while there are fewer. */
 const breathe = (r: number, n: number, room: number, least: number, most: number): number =>
@@ -713,6 +715,16 @@ export class Crowd implements CrowdSystem {
     return false;
   }
 
+  /** (Whoever is near counts for more: a murmur comes from round the corner, not from the end of the street.) */
+  busy(center: Vec3, radius: number): number {
+    if (this.setup) return 0;
+    localToChart(center.x, center.y, center.z, this.a);
+    const { x, z } = this.a;
+    let n = 0;
+    for (const c of this.people) if (c.on) n += max(0, 1 - hypot(c.x - x, c.z - z) / radius);
+    return min(1, n / PAVEMENT_FULL);
+  }
+
   react(center: Vec3, radius: number, mood: CrowdMood, seconds: number): void {
     if (this.setup) return;
     localToChart(center.x, center.y, center.z, this.a);
@@ -771,6 +783,8 @@ export class Crowd implements CrowdSystem {
   /** People see the car coming, and do what people do. A few are asked each frame. */
   private notice(): void {
     const { people, hero: h, rng } = this;
+    // Nobody can tell from down here what that dot is.
+    if (h.altitude > 90) return;
     const n = people.length;
     const asked = max(6, n >> 4);
     const range = 24 + min(30, h.speed) * 0.7 + (h.altitude > 6 ? 14 : 0);
@@ -1566,6 +1580,7 @@ export class Crowd implements CrowdSystem {
 
   private draw(dt: number): void {
     const { people, hero: h, render } = this;
+    const { zoom } = render.materials;
     render.begin();
     let near = 0, far = 0, casters = 0;
     for (const c of people) {
@@ -1573,7 +1588,9 @@ export class Crowd implements CrowdSystem {
       const dx = c.x - h.camX, dy = c.y + c.air + 0.8 - h.camY, dz = c.z - h.camZ;
       const d = hypot(dx, dy, dz);
       c.distance = d;
-      c.inView = d < 5 || (dx * h.lookX + dy * h.lookY + dz * h.lookZ > 0.4 * d && d < 135);
+      // As far away as they look: the story and the photographs are taken with longer lenses than one drives with.
+      const looks = d / zoom;
+      c.inView = d < 5 || (dx * h.lookX + dy * h.lookY + dz * h.lookZ > 0.4 * d && looks < 135);
       // Behind a wall one is not drawn; behind the camera one may still cast a shadow into the picture.
       const seen = c.inView && !c.hidden;
       c.seen = seen;
@@ -1591,28 +1608,28 @@ export class Crowd implements CrowdSystem {
       }
       // The nearer, the more often; whoever is being met, always.
       const busy = c.do === DO.offer || c.do === DO.five || c.do === DO.dodge;
-      const every = d < 24 || (busy && d < 60) ? 0 : d < 55 ? 0.03 : 0.048;
+      const every = looks < 24 || (busy && looks < 60) ? 0 : looks < 55 ? 0.03 : 0.048;
       if (wait < 0 || c.stale > every) {
         perform(c, wait < 0 ? 0 : min(0.12, c.stale), this.rows, wait < 0);
         c.stale = 0;
       }
       if (seen) {
-        const lod = d < this.nearR ? 0 : d < this.figureR ? 1 : 2;
+        const lod = looks < this.nearR ? 0 : looks < this.figureR ? 1 : 2;
         if (lod === 0) near++;
         else if (lod === 1) far++;
         render.person(c.row, lod);
         if (c.big && c.pop > 0.1) render.extra(c.row, BIG[c.big]);
       }
-      if (d < this.shadowR) {
+      if ((seen ? looks : d) < this.shadowR) {
         casters++;
         render.cast(c.row);
       }
-      if (d < 70 && seen) {
+      if (looks < 70 && seen) {
         // A soft patch under the feet, smaller and fainter the higher they are.
         standAt(c.x, c.y + 0.02, c.z, 0, 1);
         const up = min(1, c.air * 0.6);
         const base = c.big === 'crate' ? 0.02 : 0;
-        render.blob(stand.x - stand.ux * base, stand.y - stand.uy * base, stand.z - stand.uz * base, (0.33 + 0.12 * up) * c.build.scale * c.pop * (c.big === 'wheelchair' || c.big === 'pram' ? 1.4 : 1), 0.5 * (1 - 0.8 * up) * (1 - d / 74));
+        render.blob(stand.x - stand.ux * base, stand.y - stand.uy * base, stand.z - stand.uz * base, (0.33 + 0.12 * up) * c.build.scale * c.pop * (c.big === 'wheelchair' || c.big === 'pram' ? 1.4 : 1), 0.5 * (1 - 0.8 * up) * (1 - looks / 74));
       }
     }
     this.nearR = breathe(this.nearR, near, this.tier.near, 3, NEAR);

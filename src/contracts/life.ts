@@ -133,6 +133,8 @@ export interface TrafficSystem extends LifeSystem {
    * which hides them going.
    */
   vacate?(a: Vec3, b: Vec3, radius: number): () => void;
+  /** How much is driving about within `radius` of a point, 0 nothing … 1 as much as there ever is: for the street's rumble. */
+  busy?(center: Vec3, radius: number): number;
   /** Push a vehicle (by its body's id) with a velocity change `impulse` at `point`; it rocks, spins and recovers. */
   push(bodyId: number, impulse: Vec3, point: Vec3): void;
   /** Its horn; louder traffic round it may join in. */
@@ -188,6 +190,8 @@ export interface CrowdSystem extends LifeSystem {
   gather(o: { center: Vec3; count: number; radius: number; inner?: number; along?: Vec3; focus: Vec3; mood: CrowdMood }): CrowdGroup;
   /** Nobody of the crowd is seen standing there, as in `TrafficSystem.vacate`. */
   vacate?(a: Vec3, b: Vec3, radius: number): () => void;
+  /** How many people are about within `radius` of a point, 0 nobody … 1 a full pavement: for their murmur. */
+  busy?(center: Vec3, radius: number): number;
 }
 
 // ---------------------------------------------------------------------------------------------
