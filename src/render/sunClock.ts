@@ -76,9 +76,11 @@ export class SunClock {
     const target = asked !== null && Number.isFinite(asked) ? asked : this.setting === 'cycle' ? this.cycle : HOURS[this.setting];
     const before = this.hour;
     if (snap || !this.started) {
+      // (A little further on with every frame's cut: the story is winding the clock by hand.)
+      const step = this.started && realDt > 0 ? hoursBetween(before, target) : 1;
       this.hour = wrap(target);
       this.velocity = 0;
-      this.rate = moving ? 24 / DAY_SECONDS : 0;
+      this.rate = moving ? 24 / DAY_SECONDS : Math.abs(step) < 0.2 ? step / realDt : 0;
       this.started = true;
       return;
     }

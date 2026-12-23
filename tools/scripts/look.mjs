@@ -14,7 +14,8 @@
  * along it (`turn` degrees off); or `orbit: true` for the menu's view. `moon: true` turns the camera to
  * the Moon wherever it stands (`aside` degrees to the right of it, `above` degrees over it). `round:
  * { dist, yaw, up }` stands about the hero (yaw from the way it faces; `hero: [x, z]` on the shot puts
- * it on a roof near there first), and `fly` (m/s) moves the camera ahead, for motion blur.
+ * it on a roof near there first), and `fly` (m/s) moves the camera ahead, for motion blur. `sunrise: h`
+ * is the last shot of the credits: straight at the sun from over a meadow, at h o'clock there.
  * TOD, LOOK (JSON) and QUALITY give the defaults for every shot. `read: ["litBlurRT"]` also saves
  * those targets of the post chain, as <name>-<target>.png (their alpha as <name>-<target>-a.png).
  */
@@ -145,6 +146,19 @@ async function draw({ at, look, settle, keep }) {
     pose.target.copy(hero).addScaledVector(up, at.round.aim ?? 0.3);
     pose.up.copy(up);
     focus = hero;
+  } else if (at.sunrise) {
+    const { hourAt } = await import('/src/story/missions/kit.ts');
+    const s = app.story.host.places.meadow([1, 0.1], 60);
+    world.look.hour = hourAt(s, at.sunrise);
+    pose.up.set(s.point.x, s.point.y, s.point.z).normalize();
+    pose.position.set(s.point.x, s.point.y, s.point.z).addScaledVector(pose.up, 30);
+    // Where the sun will be: the first look at it places it.
+    world.update(0, app.camera, pose, null);
+    world.look.snap = true;
+    const sun = world.sunward(v());
+    const level = sun.addScaledVector(pose.up, -sun.dot(pose.up)).normalize();
+    pose.target.copy(pose.position).addScaledVector(level.addScaledVector(pose.up, at.lift ?? 0.035), 100);
+    pose.fov = at.fov ?? 20;
   } else {
     let { x = 0, z = 0, y = 2, yaw = 0 } = at;
     if (at.street) {

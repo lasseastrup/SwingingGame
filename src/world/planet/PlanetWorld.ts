@@ -238,6 +238,8 @@ export class PlanetWorld {
   private readonly away = new THREE.Vector3();
   private isAway = false;
   private readonly cityUp = new THREE.Vector3(CITY_CENTRE.x, CITY_CENTRE.y, CITY_CENTRE.z);
+  /** Over where the clouds part for the sun and the Moon: the city, or a place far from it that the story shows. */
+  private readonly clearing = new THREE.Vector3(CITY_CENTRE.x, CITY_CENTRE.y, CITY_CENTRE.z);
   private readonly wind = new THREE.Vector3();
   private propsInCascade = false;
   private terrainInCascade = true;
@@ -611,10 +613,19 @@ export class PlanetWorld {
   private gapToward(dir: THREE.Vector3, radius: number, out: THREE.Vector4): void {
     const u = this.view.uniforms;
     const ground = u.uAirGround.value, shell = u.uCloudShade.value.x;
-    const b = this.cityUp.dot(dir) * ground;
+    const b = this.clearing.dot(dir) * ground;
     const t = -b + Math.sqrt(Math.max(0, b * b - ground * ground + shell * shell));
-    const at = this.tmp.copy(this.cityUp).multiplyScalar(ground).addScaledVector(dir, t).normalize();
+    const at = this.tmp.copy(this.clearing).multiplyScalar(ground).addScaledVector(dir, t).normalize();
     out.set(at.x, at.y, at.z, radius);
+  }
+
+  /** The clearing stays over the city, wherever in it one is; far from there it follows, slowly, unless the picture cuts. */
+  private updateClearing(camera: THREE.PerspectiveCamera, altitude: number): void {
+    const here = this.tmp.copy(camera.position).normalize();
+    const far = altitude < 700 && here.dot(this.cityUp) < 0.78;
+    if (!far) here.copy(this.cityUp);
+    if (this.clearing.distanceToSquared(here) < 1e-6) return;
+    this.clearing.lerp(here, this.glide.cut ? 1 : 1 - Math.exp(-this.real / 6)).normalize();
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
@@ -640,6 +651,7 @@ export class PlanetWorld {
     const sunHere = airSunSine(r > 0 ? eye.dot(this.sun) / r : 1, horizon);
     const isAway = this.isAway;
 
+    this.updateClearing(camera, altitude);
     // The clouds' shadows start in the middle of them.
     u.uCloudShade.value.x = u.uAirGround.value + THREE.MathUtils.lerp(CLOUD_BASE + 0.35 * CLOUD_DEPTH, CLOUD_BASE_FAR + 0.35 * CLOUD_DEPTH_FAR, space) * u.uMetre.value;
     this.updateDome(chain, camera, space, air, sunHere);
@@ -704,6 +716,10 @@ export class PlanetWorld {
       // And under a closed sky, though a rainy day should still look like one.
       want *= 1 + 0.3 * this.view.uniforms.uOvercast.value * day;
     }
+    // Through a long lens, straight at the sun, it closes: the sunrise is red and gold, and not white.
+    const m = camera.matrixWorld.elements;
+    const at = -(m[8] * this.sun.x + m[9] * this.sun.y + m[10] * this.sun.z);
+    want *= 1 - 0.56 * smooth(44, 24, camera.fov) * smooth(0.95, 0.99, at) * smooth(-0.2, 0, sunHere) * (1 - this.view.uniforms.uOvercast.value);
     this.eyeOpen += (want - this.eyeOpen) * (this.glide.cut ? 1 : 1 - Math.exp(-this.real / 0.9));
     this.grade.exposure *= this.eyeOpen;
   }
