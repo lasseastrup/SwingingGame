@@ -449,8 +449,24 @@ const THINGS: Tile[] = [
   },
 ];
 
-/** Draws every tile and puts picture and mask together: RGBA8 rows from the top, sRGB colour. */
-export function drawRooms(make: (w: number, h: number) => Ctx): { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number } {
+/** The atlas: RGBA8 rows from the top, sRGB colour. */
+export interface RoomsImage {
+  data: Uint8ClampedArray<ArrayBuffer>;
+  width: number;
+  height: number;
+}
+
+/** Draws every tile and puts picture and mask together, at once: a worker has the time. */
+export function drawRooms(make: (w: number, h: number) => Ctx): RoomsImage {
+  const work = paintRooms(make);
+  for (;;) {
+    const r = work.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** The same a tile at a time, for a thread that has frames to draw. */
+export function* paintRooms(make: (w: number, h: number) => Ctx): Generator<void, RoomsImage> {
   const { cols, rows, office, home, workshop, lobby, shop, things } = ROOM_ATLAS;
   const S = ROOM_TILE;
   const W = cols * S, H = rows * S;
@@ -486,18 +502,22 @@ export function drawRooms(make: (w: number, h: number) => Ctx): { data: Uint8Cla
     draw(new Pen(rgb, mask, S, rng));
     for (const c of [rgb, mask]) c.restore();
   };
-  const set = (at: readonly [number, number], tiles: readonly Tile[], room: boolean): void => {
-    for (let i = 0; i < at[1]; i++) put(at[0] + i, tiles[i % tiles.length], room);
-  };
-  set(office, OFFICES, true);
-  set(home, HOMES, true);
-  set(workshop, WORKSHOPS, true);
-  set(lobby, LOBBIES, true);
-  set(shop, DISPLAYS.map((d) => SHOPS[d]), true);
-  set(things, THINGS, false);
-  const a = rgb.getImageData(0, 0, W, H);
-  const b = mask.getImageData(0, 0, W, H).data;
-  const d = a.data as Uint8ClampedArray<ArrayBuffer>;
-  for (let i = 0; i < d.length; i += 4) d[i + 3] = b[i];
+  const sets: [readonly [number, number], readonly Tile[], boolean][] = [
+    [office, OFFICES, true], [home, HOMES, true], [workshop, WORKSHOPS, true], [lobby, LOBBIES, true],
+    [shop, DISPLAYS.map((d) => SHOPS[d]), true], [things, THINGS, false],
+  ];
+  for (const [at, tiles, room] of sets) {
+    for (let i = 0; i < at[1]; i++) {
+      put(at[0] + i, tiles[i % tiles.length], room);
+      yield;
+    }
+  }
+  const d = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y += S) {
+    const a = rgb.getImageData(0, y, W, S).data, b = mask.getImageData(0, y, W, S).data;
+    for (let i = 0; i < a.length; i += 4) a[i + 3] = b[i];
+    d.set(a, y * W * 4);
+    yield;
+  }
   return { data: d, width: W, height: H };
 }
