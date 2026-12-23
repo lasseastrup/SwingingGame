@@ -115,6 +115,9 @@ describe('The crowd', () => {
     expect(walkers).toBeGreaterThan(14 * 60 * 20);
     // (Somebody who has just jumped aside is on their way back to it.)
     expect(astray / walkers).toBeLessThan(0.02);
+    // The sound hears how many there are, and that there is nobody out at sea.
+    expect(crowd.busy(d.focus.position, 45)).toBeGreaterThan(0.2);
+    expect(crowd.busy({ x: 0, y: -GROUND_RADIUS, z: 0 }, 45)).toBe(0);
   });
 
   it('puts hands up beside the car’s path, where its glove passes, and has more of them for a famous one', () => {
