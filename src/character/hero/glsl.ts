@@ -488,15 +488,17 @@ float mouthD(vec2 p, out float top) {
   float arch = sqrt(max(1.0 - uc * uc, 0.0));
   float o = uMouth.y;
   // Shut it is a band of grille; opening, the jaw drops and the top stays nearly where it was.
-  float hUp = (0.03 + 0.02 * o) * mix(sqrt(arch), arch, uMouth2.z);
-  float hLow = (0.034 + 0.12 * o) * mix(pow(arch, 0.7), arch, uMouth2.z);
+  float ends = max(arch, mix(0.2, 0.06, o));
+  float hUp = (0.03 + 0.02 * o) * mix(sqrt(ends), arch, uMouth2.z);
+  float hLow = (0.034 + 0.12 * o) * mix(pow(ends, 0.7), arch, uMouth2.z);
   top = bend + hUp;
   float mid = bend + (hUp - hLow) * 0.5;
   float half_ = (hUp + hLow) * 0.5;
   float slope = uMouth.x * 0.17 * uc / w;
   float d = (abs(p.y - mid) - half_) / sqrt(1.0 + slope * slope);
-  float outX = (abs(u) - 1.0) * w;
-  if (outX > 0.0) d = length(vec2(outX, abs(p.y - mid)));
+  // Its corners are round, with the lips meeting in them.
+  float outX = abs(p.x) - w + half_;
+  if (outX > 0.0) d = max(d, length(vec2(outX, p.y - mid)) - half_);
   // An O: a proper round one, whistling size to yawning size.
   vec2 e = vec2(w * 0.66, 0.022 + 0.092 * o);
   vec2 q = vec2(p.x - uMouth.w * 0.03, p.y + 0.012);
@@ -716,7 +718,7 @@ void shell(vec3 p, vec3 n) {
   door = smax(door, ${f(ARCH + 0.045)} - hub, 0.03);
   float flap = length(vec2(p.z + 0.7, p.y - 0.785)) - 0.058;
   float bonnet = smax(ax - (0.405 - 0.12 * smoothstep(0.6, 1.1, p.z)), p.z - 1.055 + 0.35 * p.x * p.x, 0.12);
-  float boot = box2(vec2(p.x, p.y - 0.8), vec2(mix(0.318, 0.475, smoothstep(0.76, 0.93, p.y)) - 0.05 * smoothstep(0.95, 1.25, p.y), 0.4), 0.12);
+  float boot = box2(vec2(p.x, p.y - 0.8), vec2(mix(0.318, 0.462, smoothstep(0.76, 0.93, p.y)) - 0.05 * smoothstep(0.95, 1.25, p.y), 0.4), 0.12);
   float wSide = max(fwidth(dSide), 1e-6);
   float wFront = max(fwidth(dFront), 1e-6);
   float wRear = max(fwidth(dRear), 1e-6);
@@ -727,6 +729,9 @@ void shell(vec3 p, vec3 n) {
   float wy = max(fwidth(p.y), 1e-6);
   vec3 cSide = climb(dSide), cFront = climb(dFront), cRear = climb(dRear);
   vec3 cDoor = climb(door), cFlap = climb(flap), cBonnet = climb(bonnet), cBoot = climb(boot);
+  // They are measured from the side, from above, from behind. Where the metal turns away from there they climb
+  // slower than it runs, and a gap would gape: what counts is the way along the metal.
+  vec4 lean = clamp(vec4(length(cDoor), length(cFlap), length(cBonnet), length(cBoot)), 0.22, 1.0);
   float near_ = smoothstep(0.006, 0.0016, gFoot);
 
   // Under the car.
@@ -808,14 +813,14 @@ void shell(vec3 p, vec3 n) {
   float onSide = step(0.5, abs(n.x)) * step(abs(p.z), 0.96) * below;
   float onNose = step(0.35, p.z) * step(-0.2, n.y) * step(ax, 0.47) * step(0.6, p.y) * step(p.y, 0.9) * (1.0 - onSide);
   float onTail = step(p.z, -0.75) * step(n.z, 0.35) * step(0.36, p.y) * step(p.y, 0.918) * (1.0 - onSide);
-  float gap = max(max(lin(door, 0.0075, wDoor), lin(flap, 0.0075, wFlap) * step(p.x, 0.0)) * onSide, max(lin(bonnet, 0.0075, wBonnet) * onNose, lin(boot, 0.0075, wBoot) * onTail));
+  float gap = max(max(lin(door, 0.0075 * lean.x, wDoor), lin(flap, 0.0075 * lean.y, wFlap) * step(p.x, 0.0)) * onSide, max(lin(bonnet, 0.0075 * lean.z, wBonnet) * onNose, lin(boot, 0.0075 * lean.w, wBoot) * onTail));
   S.color *= 1.0 - 0.88 * gap;
   S.coat *= 1.0 - 0.8 * gap;
   S.flake *= 1.0 - gap;
   S.glow *= 1.0 - gap;
   S.metal *= 1.0 - gap;
   // Every gap has rolled edges, and catches a line of light along one of them.
-  S.tilt += near_ * ((cDoor * groove_(door) + cFlap * groove_(flap) * step(p.x, 0.0)) * onSide + cBonnet * groove_(bonnet) * onNose + cBoot * groove_(boot) * onTail);
+  S.tilt += near_ * ((cDoor / lean.x * groove_(door / lean.x) + cFlap / lean.y * groove_(flap / lean.y) * step(p.x, 0.0)) * onSide + cBonnet / lean.z * groove_(bonnet / lean.z) * onNose + cBoot / lean.w * groove_(boot / lean.w) * onTail);
   // The swage along the flank, and a dimple behind the door's handle.
   float press = smoothstep(0.03, 0.01, gFoot);
   if (onSide > 0.0 && press > 0.0) {
