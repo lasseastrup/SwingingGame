@@ -48,8 +48,9 @@
  *   `setQuality(q)`, `onContextRestored()`, `dispose()`; `stats` and `gpuMemory()` for
  *   measurements.
  * - Quality: `gameQuality(tier)` (render/quality.ts). For Auto, feed frame times to a
- *   `DynamicResolution` and apply its pixel ratio with `renderer.setPixelRatio()`; render() follows
- *   the drawing buffer's size, and a 'tierDown' answer means `setQuality(gameQuality(lower))`.
+ *   `DynamicResolution` and tell the canvas of its pixel ratio (`ViewSize`, app/viewSize.ts: it takes it on
+ *   right before a frame is drawn; `renderer.setPixelRatio()` at any other time is a black frame). render()
+ *   follows the drawing buffer's size, and a 'tierDown' answer means `setQuality(gameQuality(lower))`.
  *
  * Meshes in `gameGroup` cast sun shadows (planet map and near squares) unless they are transparent
  * or have `userData.castShadow === false` (`'map'` or `'cascade'`: into that one alone); they are
