@@ -100,6 +100,33 @@ describe('the studio', () => {
     expect(hero.face.asleep).toBe(0);
     expect(hero.face.beams).toBe(0);
     expect(canvas.visible).toBe(false);
+    // A wave has room in the picture, from the beauty shot as well.
+    for (const framing of ['door', 'hero']) {
+      if (framing === 'hero') {
+        studio.leave();
+        acting.arms = 0;
+        studio.enter('advert');
+        studio.shot('hero');
+        run(0.5);
+        acting.arms = 1;
+        run(1);
+      }
+      acting.gesture = 'wave';
+      acting.gestureLength = 1.4;
+      let highest = -1;
+      for (let t = 0; t < 1.4; t += 1 / 60) {
+        acting.gestureTime = t;
+        run(1 / 60);
+        const palm = new THREE.Vector3().copy(hero.palm('left', new THREE.Vector3()) as THREE.Vector3);
+        // (The palm is in the frame the car stands in, which is the studio's; fingers go on for a hand's length.)
+        const tip = palm.add(new THREE.Vector3(0, 0.24, 0)).project(studio.camera.camera);
+        highest = Math.max(highest, tip.y);
+        expect(Math.abs(tip.x)).toBeLessThan(0.95);
+      }
+      expect(highest).toBeLessThan(0.97);
+      expect(highest).toBeGreaterThan(0.4);
+      acting.gesture = null;
+    }
     // And when the lights do go up, it is already awake.
     studio.cue('flicker');
     run(0.3);

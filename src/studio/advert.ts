@@ -8,7 +8,8 @@
  *
  * (Two angles exist in both worlds, `hero` and `door`: as the commercial has them until the lights have
  * flickered, and on the set from then on. If the car's arms come out while it is still in the void, that is
- * what wakes it: the trailer cuts from the last beauty shot straight to an arm out of the door.)
+ * what wakes it, and what the camera's operator was not told about: the trailer goes from its last beauty
+ * shot straight to an arm out of the door.)
  */
 import * as THREE from 'three';
 import type { Slices } from '../character/clay';
@@ -157,9 +158,9 @@ const VOID: Record<string, Shot> = {
   },
   door: {
     eye: [5.3, 1.12, 3.9],
-    look: [0.95, 0.88, 0.75],
+    look: [0.95, 1.0, 0.75],
     focus: [0.95, 0.95, 0.8],
-    fov: 24,
+    fov: 27.5,
     drift: [-0.07, 0.004, -0.06],
     range: 2.6,
     blur: 0.4,
@@ -176,6 +177,25 @@ const VOID: Record<string, Shot> = {
     fill: NIGHT,
     picture: { haze: 0.7 },
   },
+};
+
+/** A beauty shot from which an arm has just come out: the operator has flinched. Room for a wave, light on who waves. */
+const CAUGHT: Shot = {
+  ...VOID.hero,
+  eye: [4.35, 1.05, 6.05],
+  look: [0.42, 0.95, 0.2],
+  focus: [0.7, 0.9, 1.1],
+  fov: 25.5,
+  drift: [-0.05, 0.004, 0],
+  range: 4,
+  lamps: [
+    VOID.hero.lamps![0],
+    card(5.0, 1.0, 5.2, 2.6, 1.4, 3.2),
+    VOID.hero.lamps![2],
+    box({ at: [3.6, 3.1, 3.9], aim: [1.0, 1.1, 1.2], w: 1.3, h: 1.1, power: 10 }, 0.9),
+    VOID.hero.lamps![4],
+    null,
+  ],
 };
 
 /** The angles that are there in the void and on the set, each its own way. */
@@ -440,13 +460,20 @@ export class AdvertSet implements StageSet {
 
   /** An arm, in the middle of a perfectly good commercial. Two lamps look to see whose it is. */
   private stir(dt: number): void {
-    const { face } = this.lot.hero;
+    const { lot } = this;
+    const { face } = lot.hero;
     this.stirred = Math.max(0, this.stirred) + dt;
     const t = this.stirred;
     this.lit = -1;
     face.beams = Math.max(0, 1.2 - t * 7);
     face.asleep = t < 0.14 ? 1 : Math.max(0, 1 - (t - 0.14) / 0.12);
     if (t > 0.16) this.once('awake', () => face.startle());
+    if (t > 0.1 && !this.revealed) {
+      this.once('caught', () => {
+        lot.camera.shake += 0.7;
+        if (this.framing !== 'door') lot.camera.go(CAUGHT, 0.45, LOOK);
+      });
+    }
   }
 
   /** The lights go up, and somebody is at home in there after all. */
