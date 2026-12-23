@@ -88,6 +88,13 @@ export class PromptBubble {
     return true;
   }
 
+  /** It has been moved, out of somebody's way or back, and was this much higher (−) or lower (px): it walks. */
+  glide(from: number): void {
+    if (this.reduced || !this.view || Math.abs(from) < 1) return;
+    // `translate`, because the bubble may still be busy arriving, which is done with `transform`.
+    this.bubble.animate?.([{ translate: `0 ${from.toFixed(1)}px` }, { translate: '0 0' }], { duration: 320, easing: 'cubic-bezier(.3, 1.25, .5, 1)' });
+  }
+
   private draw(): void {
     const p = this.view!;
     this.at = this.device !== 'touch' || !p.button ? 'middle' : p.button;

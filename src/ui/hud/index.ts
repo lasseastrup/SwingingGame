@@ -59,6 +59,8 @@ export class Hud {
   private bottomEdge = { free: 0, lift: 0 };
   /** Somebody is speaking along the bottom: pins and hints keep above them. */
   private talk = false;
+  /** What the hint covers. */
+  private hint: Box | null = null;
   private place: ControlsLayout = controlsLayout(844, 390, { left: 0, top: 0, right: 0, bottom: 0 });
   private size = { w: 844, h: 390, insets: { left: 0, top: 0, right: 0, bottom: 0 } as Insets };
   private visible = false;
@@ -151,8 +153,14 @@ export class Hud {
     if (on === this.talk) return;
     this.talk = on;
     this.el.classList.toggle('is-talk', on);
-    // The hint has moved up as well.
+    this.settle();
+  }
+
+  /** Something along the bottom has come or gone: the hint over it has a new place, and goes there. */
+  settle(): void {
+    const was = this.hint;
     this.cover();
+    if (was && this.hint) this.prompt.glide(was.y0 - this.hint.y0);
   }
 
   private rezone(): void {
@@ -292,6 +300,7 @@ export class Hud {
       const m = 2.4 * unit(this.size.w, this.size.h);
       if (r.width > 0) box = { x0: r.left - o.left - m, y0: r.top - o.top - m, x1: r.right - o.left + m, y1: r.bottom - o.top + m };
     }
+    this.hint = box;
     this.waypoints.setCover(box);
     this.modePins.setCover(box);
   }

@@ -17,6 +17,8 @@ export interface DialogueHooks {
   /** What the cast says is to be written (a setting). */
   written(): boolean;
   reduced(): boolean;
+  /** The strip has come up along the bottom, or gone: which is a moment after the last word, not with it. */
+  talking(on: boolean): void;
 }
 
 const WORD = sample((t, p) => {
@@ -268,6 +270,7 @@ export class Dialogue {
     const was = this.on;
     this.on = true;
     this.el.classList.add('is-on');
+    this.hooks.talking(true);
     if (this.hooks.reduced()) return;
     if (mode === 'radio') {
       // The dashboard swings it up: heavy, with an aerial that has not heard.
@@ -295,6 +298,7 @@ export class Dialogue {
   private leave(): void {
     if (!this.on) return;
     this.on = false;
+    this.hooks.talking(false);
     this.ringing(false);
     const radio = this.mode === 'radio';
     this.mode = null;
