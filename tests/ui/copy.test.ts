@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CALLING } from '../../src/ui/copy/calls';
+import { CALLING, STILL_THERE } from '../../src/ui/copy/calls';
 import { CAPTIONS, EARS, FILLER, pickFiller } from '../../src/ui/copy/paper';
 import { balance, fitText } from '../../src/ui/fit';
 
@@ -19,7 +19,7 @@ describe('The Handover', () => {
     }
     for (const c of CAPTIONS) expect(c.length, c).toBeLessThanOrEqual(64);
     for (const [a, b] of EARS) expect(Math.max(a.length, b.length)).toBeLessThanOrEqual(42);
-    for (const c of Object.values(CALLING)) expect(c!.about.length, c!.about).toBeLessThanOrEqual(36);
+    for (const c of [...Object.values(CALLING).map((c) => c!.about), ...STILL_THERE]) expect(c.length, c).toBeLessThanOrEqual(36);
   });
 
   it('never prints the same item twice on a page, and the same page twice for the same edition', () => {
