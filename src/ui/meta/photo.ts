@@ -6,13 +6,13 @@
  * The app owns the camera and the state: every change goes there and comes back through `show`.
  */
 import type { CueId } from '../../contracts/game';
-import type { PhotoState } from '../../contracts/meta';
+import type { PhotoInfo, PhotoState } from '../../contracts/meta';
 import { art } from '../art/menuArt';
 import { CAMERA, FILTER_NAMES, FRAME_NAMES, HOURS, POSES, PRINTS } from '../copy/photo';
 import { FINE } from '../copy/fine';
 import { blocking, button, gamepads, h } from '../dom';
 import { bake, ease, play, ring, span } from '../motion';
-import { drawPhotoFrame, PHOTO_INFO, type PhotoInfo } from '../photo/frames';
+import { drawPhotoFrame, PHOTO_INFO } from '../photo/frames';
 import { DIAL_KEYS, DIALS, finder, type DialKey, type Patch } from '../photo/dials';
 import { goneSvg, poseSvg } from '../photo/poses';
 import { printButtons, printSheet, savePrint, sharePrint, type Print } from '../photo/print';
