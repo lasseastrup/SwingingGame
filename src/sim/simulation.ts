@@ -313,9 +313,21 @@ export class Simulation {
     const other = this.player.rope(hand === 'left' ? 'right' : 'left');
     const fresh = other.active && !other.elastic && (other.phase === 'flying' || this.player.time - other.attachedAt < PAIR_WINDOW);
     this.aimState.pairWith = fresh ? other.anchor : null;
-    if (this.controls === 'stick') this.reach.update(hand, this.aimState, this.player.wishNow(), target, anything || this.player.nextHand() === hand, anything);
-    else this.aim.update(hand, this.aimState, target);
+    if (this.controls === 'stick') {
+      const next = this.player.nextHand() === hand;
+      this.reach.update(hand, this.aimState, this.player.wishNow(), target, anything || next, anything);
+      if (next && !anything) this.weighGrip(hand, target.valid);
+    } else this.aim.update(hand, this.aimState, target);
     return target;
+  }
+
+  /** The thumb goes over while an arm holds on: how much better is what the next one would reach for? */
+  private weighGrip(hand: Hand, found: boolean): void {
+    const p = this.player;
+    const rope = p.swung();
+    const far = found && rope && rope.bodyId < 0 && this.reach.turn > 0.5;
+    p.better = far ? this.reach.score - this.reach.worthOf(rope.anchor, rope.maxLength, hand) : 0;
+    p.betterAt = p.time;
   }
 
   private writeSnapshot(s: PlayerSnapshot): void {

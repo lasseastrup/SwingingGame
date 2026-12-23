@@ -260,7 +260,7 @@ export default function movement(ctx: SandboxContext): void {
       body: ['gravity', 'terminalSpeed', 'bodyRadius', 'standHeight'],
       line: ['lineSpeed', 'softCatchTime', 'maxStretch', 'catchStiffness', 'catchDamping', 'reelSpeed', 'stretchTakeUp', 'minLength'],
       assists: ['clearance', 'pump', 'swingSoftCap', 'capBand', 'liftOffJump', 'liftOffReel', 'attachCarry', 'pivotShift', 'pivotLift', 'airSteer'],
-      swing: ['pullMax', 'pullHard', 'reelCap', 'tug', 'tugSlow', 'tugTime', 'tugRest', 'pumpSlow', 'pumpFast', 'swingCap', 'flySpeed', 'swingOver', 'lean', 'leanGain', 'leanEase', 'stickSnap', 'stickSide', 'swingLow', 'aimSweep'],
+      swing: ['pullMax', 'pullHard', 'reelCap', 'tug', 'tugSlow', 'tugTime', 'tugRest', 'pumpSlow', 'pumpFast', 'swingCap', 'flySpeed', 'swingOver', 'lean', 'leanGain', 'leanEase', 'stickSnap', 'stickSide', 'stickTurn', 'stickGrip', 'swingLow', 'aimSweep'],
       hold: ['holdEnd', 'holdSweet', 'sweetTime', 'holdSlow', 'holdFall', 'holdDrop', 'holdRest', 'hop'],
       wall: ['wallGravity', 'wallAccel', 'wallSpeed', 'wallTake', 'wallTurn', 'climbTire', 'climbSpeed', 'wallHeave', 'wallHeaveTire'],
       steering: ['streetSteer', 'streetSnap', 'streetCentre', 'turnDelay', 'turnRamp', 'turnGuide', 'turnRadius', 'turnAccel', 'turnSettle'],

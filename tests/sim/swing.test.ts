@@ -26,6 +26,7 @@ function toward(x: number, z: number, angle: number): THREE.Vector3 {
 }
 
 const speedOf = (v: Vec3): number => Math.hypot(v.x, v.y, v.z);
+const climbOf = ({ snapshot: { velocity: v, up } }: Simulation): number => v.x * up.x + v.y * up.y + v.z * up.z;
 const heightOf = (p: Vec3): number => Math.hypot(p.x, p.y, p.z) - 700;
 
 /** A car in the open at chart (0, h, 0), going east at `along` and up at `climb` (m/s), the stick held east; an anchor to hold on to. */
@@ -492,6 +493,68 @@ describe('a tap is a pull (DESIGN §3.5)', () => {
     }
     expect(highest).toBeLessThan(40);
     expect(fastest).toBeLessThan(32);
+  });
+});
+
+describe('round a corner (DESIGN §5.2)', () => {
+  /** Down the avenue at z = 0 with HAND held, the thumb straight on until `before` m from the crossing at x = −50, then up the street to the north. */
+  const turn = (from: number, speed: number, h: number, before: number): { sim: Simulation; told: Told[]; round: boolean } => {
+    const sim = inTheCity(from, h, 0, 0, speed);
+    press(sim);
+    const told: Told[] = [];
+    let round = false;
+    run(sim, 9, told, (s) => {
+      const { x, z } = localToChart(s.snapshot.position.x, s.snapshot.position.y, s.snapshot.position.z, new THREE.Vector3());
+      if (x > -50 - before) s.setStick(toward(x, z, 90 * DEG), 1);
+      round = z < -40 && Math.abs(x + 50) < 12;
+      return round || x > 40;
+    });
+    return { sim, told, round };
+  };
+
+  it('a thumb pushed over a moment before it is enough, whatever the car was doing just then', () => {
+    let taken = 0;
+    let tried = 0;
+    for (const speed of [20, 26, 31]) {
+      for (let i = 0; i < 8; i++) {
+        tried++;
+        if (turn(-190 + 7 * i, speed, 10 + 2 * (i % 4), 22).round) taken++;
+      }
+    }
+    expect(taken, `of ${tried}`).toBeGreaterThanOrEqual(0.85 * tried);
+  });
+
+  it('in mid-flight as well: with the thumb over, the next arm reaches out at once and does not wait for the fall', () => {
+    /** From the arm letting go by itself, the car going up, to the next line: the thumb straight on, or over to the side then. */
+    const wait = (over: boolean): number[] => {
+      const out: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const sim = inTheCity(-600 + 40 * i, 16, 0, 0, 25);
+        press(sim);
+        let free = -1;
+        run(sim, 8, [], (s, now) => {
+          if (free < 0 && now.some((e) => e.type === 'lineReleased') && climbOf(s) > 5) {
+            free = s.time;
+            if (over) {
+              const { x, z } = localToChart(s.snapshot.position.x, s.snapshot.position.y, s.snapshot.position.z, new THREE.Vector3());
+              s.setStick(toward(x, z, 60 * DEG), 1);
+            }
+          }
+          if (free >= 0 && now.some((e) => e.type === 'lineFired')) {
+            out.push(s.time - free);
+            return true;
+          }
+          return free >= 0 && s.time - free > 3;
+        });
+      }
+      return out.sort((a, b) => a - b);
+    };
+    const straight = wait(false);
+    const over = wait(true);
+    expect(straight.length).toBeGreaterThan(3);
+    expect(over.length).toBeGreaterThan(3);
+    expect(over[over.length >> 1]).toBeLessThan(0.15);
+    expect(straight[straight.length >> 1]).toBeGreaterThan(0.35);
   });
 });
 

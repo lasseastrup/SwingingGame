@@ -327,6 +327,10 @@ export interface Tuning {
    * the hands take turns, as a swing down a street does.
    */
   stickSide: number;
+  /** The stick this far off the travel (deg) asks for a turn: the arm on the wrong side lets go, and the other reaches out at once. */
+  stickTurn: number;
+  /** So much better a hold for that turn (the aim's measure) and it changes its grip. */
+  stickGrip: number;
 
   // --- Driving: the car on the ground with the stick (§3.10) -----------------------------------
   /** Top speed with the stick pushed all the way (m/s), how fast it is reached and lost (m/s²). */
@@ -578,6 +582,8 @@ const STANDARD: Tuning = {
   stickJump: 8,
   stickLeap: 9,
   stickSide: 15,
+  stickTurn: 36,
+  stickGrip: 0.9,
 
   driveSpeed: 21,
   driveAccel: 18,

@@ -11,12 +11,13 @@
  * Engine-free and allocation-free after construction: all scratch lives on the instance.
  */
 import type { Hand, TargetSnapshot } from '../contracts/game';
-import type { AnchorFeature, AnchorKind, GroundSample, RayHit, StreetSample, Vec3, WorldQuery } from '../contracts/world';
-import { OBJECT_IDS, newAnchorFeature, newGroundSample, newRayHit, newStreetSample } from '../contracts/world';
+import type { AnchorFeature, AnchorKind, GroundSample, RayHit, Vec3, WorldQuery } from '../contracts/world';
+import { OBJECT_IDS, newAnchorFeature, newGroundSample, newRayHit } from '../contracts/world';
+import { SideStreet } from './corners';
 import { Rope } from './rope';
 import { StickSwing, type SwingBody, type Wish } from './swing';
 import { dragCoefficient, type Tuning } from './tuning';
-import { DEG, addScaled, clamp, copy, cross, dot, len, normalize, projectOnPlane, set, smoothstep, sub, v3 } from './vec';
+import { DEG, addScaled, clamp, copy, cross, dot, len, lerp, normalize, projectOnPlane, set, smoothstep, sub, v3 } from './vec';
 
 const DEGS = (...a: number[]): readonly number[] => a.map((x) => x * DEG);
 /** The fan going straight on, to the side of the travel and up; and the one for a turn. */
@@ -27,15 +28,13 @@ const TURN_UPS = DEGS(10, 24, 40);
 /** Round a corner: this far short of its edge, and this far above the car (m). */
 const CORNER_SHORT = [1.2, 4] as const;
 const CORNER_UPS = [1, 5, 10, 16] as const;
-/** A corner is looked for this far along the travel (m), every so far; from a kerb to the wall behind it (m). */
-const CORNER_REACH = 48;
-const CORNER_STEP = 4;
-const PAVEMENT = 5;
 /** Rays leave from the shoulders. */
 const SHOULDER = 0.5;
 /** Closer than this a line is pointless; further behind than this it is never offered (m). */
 const MIN_DISTANCE = 6;
 const BEHIND = -3;
+/** For a turn a line may be as short as the way the car goes in this time (s; along a street: `aimMinTime`). */
+const TURN_MIN_TIME = 0.15;
 /** The features near the car (see aim.ts), and how long one query of them is good for. */
 const MAX_FEATURES = 256;
 const FEATURE_REUSE = 3;
@@ -87,8 +86,11 @@ export interface ReachState {
 export class StickAim {
   /** World queries made by the last update. */
   lastRayCount = 0;
+  /** What the last update made of the anchor it chose (more is better; nothing chosen, or no care taken: −∞). */
+  score = -Infinity;
 
   private readonly candidates: Candidate[] = Array.from({ length: MAX_CANDIDATES }, newCandidate);
+  private readonly held: Candidate = newCandidate();
   private count = 0;
   private readonly features: AnchorFeature[] = Array.from({ length: MAX_FEATURES }, newAnchorFeature);
   private featureCount = -1;
@@ -98,7 +100,6 @@ export class StickAim {
   private readonly featureCentre = v3();
   private readonly hit: RayHit = newRayHit();
   private readonly ground: GroundSample = newGroundSample();
-  private readonly street: StreetSample = newStreetSample();
 
   // This update's frame.
   private readonly p = v3();
@@ -118,10 +119,9 @@ export class StickAim {
   private asks = 0;
   private worth = WORTH;
   private hasCorner = false;
-  private readonly corner = v3();
+  private readonly next: SideStreet;
 
   private readonly dir = v3();
-  private readonly probe = v3();
   private readonly tmp = v3();
   private readonly from = v3();
   private readonly a = v3();
@@ -135,6 +135,7 @@ export class StickAim {
     private readonly world: WorldQuery,
     public tuning: Tuning,
   ) {
+    this.next = new SideStreet(world);
     this.swing = new StickSwing(world, this.ghost);
     this.swing.lookEvery = LOOK * STEP;
     this.swing.streetEvery = LOOK * STEP;
@@ -170,15 +171,16 @@ export class StickAim {
     this.wish.amount = wish.amount;
     copy(this.want, wish.amount > 0 ? wish.dir : f);
     this.speed = len(s.velocity);
-    this.minDistance = Math.max(MIN_DISTANCE, this.speed * T.aimMinTime);
     addScaled(o, s.position, up, SHOULDER);
     const toward = Math.atan2(dot(this.want, side), dot(this.want, f));
     this.asks = smoothstep(18 * DEG, 62 * DEG, toward);
-    this.hasCorner = this.asks > 0.3 && this.findCorner();
+    // Round a corner it holds on to what is right there, as one does to a lamp post; the arm gives.
+    this.minDistance = Math.max(MIN_DISTANCE, this.speed * lerp(T.aimMinTime, TURN_MIN_TIME, this.asks));
+    this.hasCorner = this.asks > 0.3 && this.next.find(this.p, f, side, up);
 
     if (target.valid && target.kind !== 'body') this.weigh(target.point, target.normal, target.kind, target.objectId, true, true);
     if (this.hasCorner) {
-      const c = this.corner;
+      const c = this.next.corner;
       const d = this.dir;
       for (const short of CORNER_SHORT) {
         for (const h of CORNER_UPS) {
@@ -196,6 +198,7 @@ export class StickAim {
       this.weigh(a.position, a.normal, a.kind, a.objectId, true, a.kind === 'body' && target.valid && target.kind === 'body' && a.objectId === target.objectId);
     }
 
+    this.score = -Infinity;
     const best = this.choose(hand, careful);
     if (!best) {
       target.valid = false;
@@ -241,7 +244,23 @@ export class StickAim {
         best = c;
       }
     }
+    if (best) this.score = bestScore;
     return best;
+  }
+
+  /**
+   * What the car would get out of hanging on to `anchor`, by the same measure as `score`, for the car and the thumb
+   * of the last update: is there something better to hold on to by now?
+   */
+  worthOf(anchor: Vec3, maxLength: number, hand: Hand): number {
+    copy(this.held.point, anchor);
+    this.held.maxLength = maxLength;
+    return this.imagine(this.held, hand);
+  }
+
+  /** How much of a turn to that hand's side the thumb asked for at the last update (0..1). */
+  get turn(): number {
+    return this.asks;
   }
 
   // --- Finding anchors ---------------------------------------------------------------------------
@@ -264,41 +283,6 @@ export class StickAim {
         this.look();
       }
     }
-  }
-
-  /** The near corner of the next street to this hand's side, at the car's height (`corner`). */
-  private findCorner(): boolean {
-    const world = this.world;
-    if (!world.streetAt) return false;
-    const f = this.forward;
-    const side = this.side;
-    const up = this.up;
-    const s = this.street;
-    const q = this.probe;
-    const out = this.tmp;
-    // The street the car is in: how far its walls are.
-    let half = 9;
-    if (world.streetAt(this.p, f, s) && Math.abs(dot(s.direction, f)) > 0.8) half = s.halfWidth + PAVEMENT - s.offset * dot(cross(out, up, s.direction), side);
-    for (let d = -CORNER_STEP; d <= CORNER_REACH; d += CORNER_STEP) {
-      addScaled(q, this.p, f, d);
-      if (!world.streetAt(q, side, s) || dot(s.direction, side) < 0.64) continue;
-      // Where its middle crosses the car's line: `offset` is to the left of its direction.
-      const across = dot(cross(out, up, s.direction), f);
-      if (Math.abs(across) < 0.3) continue;
-      const at = d - s.offset / across;
-      const wide = s.halfWidth;
-      const near = at - (wide + PAVEMENT) / Math.abs(across);
-      if (near < -6 || at > CORNER_REACH + CORNER_STEP) continue;
-      // It goes on that way, and is not a tee whose street leaves the other way only.
-      copy(out, s.direction);
-      addScaled(q, this.p, f, at);
-      addScaled(q, q, out, half + 12);
-      if (!world.streetAt(q, out, s) || dot(s.direction, out) < 0.8 || s.distance > s.halfWidth + 3) continue;
-      addScaled(this.corner, this.p, f, near);
-      addScaled(this.corner, this.corner, side, half + 0.6);
-      return true;
-    }
-    return false;
   }
 
   /** A first guess at a candidate, or nothing if no swing could hang from it. */
@@ -338,7 +322,7 @@ export class StickAim {
       let turn: number;
       if (this.hasCorner) {
         // Round this corner: near its edge, and not far above the car, which will have come down by then.
-        const c = this.corner;
+        const c = this.next.corner;
         const cx = point.x - c.x, cy = point.y - c.y, cz = point.z - c.z;
         const cu = cx * up.x + cy * up.y + cz * up.z;
         const flat = Math.sqrt(Math.max(0, cx * cx + cy * cy + cz * cz - cu * cu));

@@ -145,6 +145,7 @@ const FLOOR_UP = 0.6;
 const CEILING_UP = -0.5;
 /** Wall-run: pull into the wall so the contact holds (m/s²), and steps without contact before it ends. */
 const WALL_ADHESION = 4;
+const WALL_LOST_STEPS = 4;
 /** And with a hand on it: enough to stay on a mast no thicker than the car's own wheels. */
 const HAND_ADHESION = 45;
 /** A small error of course on a wall is steered out over this long (s). */
@@ -157,7 +158,6 @@ const CORNER_SIDE = 0.9;
 const CORNER_DEEP = 1.2;
 const CORNER_LEAN = 0.3;
 const CORNER_RATE = 10;
-const WALL_LOST_STEPS = 4;
 /** Letting go this long after the arm did so by itself still counts as in time (s). */
 const LATE = 0.15;
 /** The best part of an arc never begins sooner than this after its bottom (°): from lower down, nothing is thrown. */
@@ -441,6 +441,9 @@ export class Player {
   private again = false;
   private againSince = 0;
   private turning = false;
+  /** With the thumb over to the side of the line it hangs on: how much better the next hold would be (the aim's measure), and when that was found. */
+  better = 0;
+  betterAt = -1;
   private eager = false;
   /** When the thumb came down on the button, and since when the car it holds is on the road (−1: it is not). */
   private actionSince = 0;
@@ -968,7 +971,9 @@ export class Player {
     if (Math.abs(off) > 115 * DEG) return;
     const theta = this.swing.angleOf(rope);
     const side = hand === 'left' ? 1 : -1;
-    const over = -off * side > 48 * DEG && this.nextHand() !== hand;
+    // Over to the other side, or to this one with a better hold for it than the one it has: round this corner
+    // and not the next.
+    const over = Math.abs(off) > T.stickTurn * DEG && (this.nextHand() !== hand ? -off * side > 0 : this.better > T.stickGrip && this.time - this.betterAt < 0.05);
     const end = (theta > this.armEnd() * DEG && climb > 0) || (theta > 20 * DEG && climb < 1.5 && len(this.v) < T.holdSlow);
     if (!end && !over) return;
     h.down = false;
@@ -1013,7 +1018,9 @@ export class Player {
     } else {
       // High up it falls a while first: that is where the speed is, and the street.
       const fall = lerp(T.holdFall, T.holdDrop, smoothstep(20, 42, this.altitude));
-      if (!this.eager && climb > -fall && this.altitude > 7 && !this.turning && this.time - this.againSince < 2) return;
+      // (Into a turn it reaches at once, whether the thumb went over while an arm still held or only now.)
+      const turning = this.turning || this.turns();
+      if (!this.eager && climb > -fall && this.altitude > 7 && !turning && this.time - this.againSince < 2) return;
       if (!this.targets.target(this.nextHand()).valid) return;
     }
     h.down = false;
@@ -1021,6 +1028,16 @@ export class Player {
     this.setOff(this.time);
     // The thumb has been down for longer than this arm: letting go of it is no tap.
     if (this.actionHand) this.hand(this.actionHand).pressTime = this.actionSince;
+  }
+
+  /** The thumb is over to one side of the way the car goes: a turn is what is asked for. */
+  private turns(): boolean {
+    if (this.stickAmount < 0.3 || !this.stickAlong()) return false;
+    const f = this.t2;
+    projectOnPlane(f, this.v, this.up);
+    if (normalize(f, f) < 4) return false;
+    const off = Math.abs(this.angleTo(f, this.stickHere));
+    return off > this.tuning.stickTurn * DEG && off < 115 * DEG;
   }
 
   /** On a wall with HAND held and the thumb at it: the arms have it, and up it goes. (Under a ledge too deep to get round, no more.) */
@@ -2398,7 +2415,7 @@ export class Player {
   }
 
   /** The line the stick's swing hangs from (swing.ts), or null: with two hands, or no line. */
-  private swung(): Rope | null {
+  swung(): Rope | null {
     if (!this.stickMode) return null;
     const l = this.left.attached && !this.left.elastic;
     const r = this.right.attached && !this.right.elastic;
