@@ -1,32 +1,28 @@
 /**
- * The front page (contracts/story.ts, `result`): *The Handover* spins in out of the dark, lands, and has
- * what you earned stamped on it. Laid out in em on a page of its own, whose size the screen decides.
+ * The end of a mission (contracts/story.ts, `result`): the front page of *The Handover* spins in out of
+ * the dark, lands, and has what you earned stamped on it. The page itself is `frontPage.ts`.
  */
 import type { MissionResultView } from '../../contracts/story';
 import { boltSvg } from '../hud/cluster';
 import { star } from '../art/ink';
-import { CAPTIONS, EARS, pickFiller } from '../copy/paper';
 import { blocking, button, h } from '../dom';
-import { fitText, measureType } from '../fit';
 import { formatCount } from '../format';
 import { bake, ease, release, ring, span } from '../motion';
 import type { TitleHooks } from '../title/card';
-
-/** The page, in em. */
-const PAGE = { w: 58, h: 37 };
-const WORDS_W = PAGE.w - 4;
+import { frontPage, pageEm } from './frontPage';
 
 export interface PaperHooks {
   cue(id: 'paperShuffle' | 'stamp', strength: number): void;
   reduced(): boolean;
   view: TitleHooks['view'];
+  /** How many missions have been in the paper, this one included. */
+  edition(): number;
 }
 
 export class Newspaper {
   readonly el: HTMLElement;
   private sheet: HTMLElement | null = null;
   private timers: number[] = [];
-  private edition = 0;
   private next: (() => void) | null = null;
 
   constructor(
@@ -62,46 +58,16 @@ export class Newspaper {
 
   /** On resize: the em the page is set in. */
   layout(): void {
-    const v = this.hooks.view();
-    const w = v.w - v.left - v.right;
-    const em = Math.min((v.h - 14) / (PAGE.h + 0.6), (w - 24) / (PAGE.w + 15));
-    this.el.style.fontSize = `${Math.min(24, em).toFixed(2)}px`;
+    this.el.style.fontSize = `${pageEm(this.hooks.view()).toFixed(2)}px`;
   }
 
   // -------------------------------------------------------------------------------------------
 
   private page(r: MissionResultView): { root: HTMLElement; paper: HTMLElement; stamps: HTMLElement[]; news: HTMLElement[]; go: HTMLElement } {
-    const n = this.edition++;
-    const ears = EARS[(n + r.title.length) % EARS.length];
-    const measure = measureType(900);
-    const head = fitText(r.headline.toUpperCase(), { w: WORDS_W, h: 7.9 }, { max: 5.8, min: 2, leading: 0.98, lines: 2 }, measure);
-    const title = h('h1', { class: 'np__head' }, ...head.lines.map((l) => h('span', null, l)));
-    title.style.fontSize = `${head.size.toFixed(2)}em`;
-
-    const picture = h('div', { class: 'np__photo' });
-    const tall = PAGE.h - 13.2 - head.lines.length * head.size * 0.98 - 3.6;
-    // A short headline leaves room for more news.
-    const items = pickFiller(r.title, n, tall > 14.5 ? 3 : 2);
-    picture.append(print(r.photo, 36, tall));
-
     const stamps = [this.stamp('fans', r.fans), this.stamp('bolts', r.bolts)].filter((e): e is HTMLElement => e !== null);
     const news = r.unlocked.slice(0, 3).map((u, i) => h('div', { class: `np__new np__new--${i}` }, h('b', null, 'New'), h('span', null, u.name), h('small', null, 'in the garage')));
-    const paper = h(
-      'div',
-      { class: 'np__paper' },
-      h('div', { class: 'np__mast' }, h('p', { class: 'np__ear' }, ears[0]), h('div', { class: 'np__name' }, 'The Handover'), h('p', { class: 'np__ear' }, ears[1])),
-      h('div', { class: 'np__date' }, h('span', null, `No. ${formatCount(4011 + n)}`), h('span', null, 'Special edition'), h('span', null, r.title)),
-      title,
-      h('p', { class: 'np__sub' }, r.subhead),
-      h(
-        'div',
-        { class: 'np__cols' },
-        h('figure', null, picture, h('figcaption', null, CAPTIONS[(r.title.length + n * 3) % CAPTIONS.length])),
-        h('div', { class: 'np__col' }, ...items.map((i) => h('div', { class: 'np__item' }, h('h2', null, i.head), h('p', null, i.body)))),
-      ),
-      ...stamps,
-      ...news,
-    );
+    const paper = frontPage({ number: this.hooks.edition(), headline: r.headline, subhead: r.subhead, note: r.title, photo: r.photo });
+    paper.append(...stamps, ...news);
     const go = h('div', { class: 'np__go' });
     if (r.next) go.append(button('paper-next', 'Next', { variant: 'coral big' }));
     const root = h('div', { class: 'np__sheet' }, h('div', { class: 'np__under' }), paper, go);
@@ -206,46 +172,4 @@ export class Newspaper {
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
   }
-}
-
-/** The photograph, cropped to its box (em) and printed: warm, and made of dots when looked at closely. */
-function print(photo: HTMLCanvasElement | null, wEm: number, hEm: number): HTMLCanvasElement {
-  const px = 18;
-  const c = h('canvas', { width: Math.round(wEm * px), height: Math.round(hEm * px) });
-  const g = c.getContext('2d');
-  if (!g) return c;
-  const { width: W, height: H } = c;
-  if (photo && photo.width > 0) {
-    const k = Math.max(W / photo.width, H / photo.height);
-    g.drawImage(photo, (W - photo.width * k) / 2, (H - photo.height * k) / 2, photo.width * k, photo.height * k);
-  } else {
-    // The photographer missed it. This is the thumb.
-    g.fillStyle = '#d8b08c';
-    g.fillRect(0, 0, W, H);
-    g.fillStyle = '#c4946c';
-    g.beginPath();
-    g.ellipse(W * 0.62, H * 0.66, W * 0.42, H * 0.6, -0.5, 0, Math.PI * 2);
-    g.fill();
-  }
-  g.globalCompositeOperation = 'soft-light';
-  g.fillStyle = 'rgba(255, 214, 150, .5)';
-  g.fillRect(0, 0, W, H);
-  const dot = document.createElement('canvas');
-  dot.width = dot.height = 6;
-  const d = dot.getContext('2d');
-  if (d) {
-    d.fillStyle = 'rgba(20, 24, 60, .34)';
-    for (const [x, y] of [[1.5, 1.5], [4.5, 4.5]]) {
-      d.beginPath();
-      d.arc(x, y, 1.05, 0, Math.PI * 2);
-      d.fill();
-    }
-    const pattern = g.createPattern(dot, 'repeat');
-    if (pattern) {
-      g.globalCompositeOperation = 'multiply';
-      g.fillStyle = pattern;
-      g.fillRect(0, 0, W, H);
-    }
-  }
-  return c;
 }

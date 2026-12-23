@@ -53,6 +53,9 @@ export const CAPTIONS: readonly string[] = Object.freeze([
   'Taken by hand. Whose hand is being looked into.',
 ]);
 
+/** Under the photograph, when there is none. */
+export const ASLEEP = 'Our photographer was asleep.';
+
 /** The boxes either side of the name. */
 export const EARS: readonly (readonly [string, string])[] = Object.freeze([
   ['Weather: some', 'Price: one bolt. The crossword is extra'],
@@ -62,10 +65,16 @@ export const EARS: readonly (readonly [string, string])[] = Object.freeze([
   ['Weather: see window', 'Horoscope: see weather'],
 ]);
 
+/** A number that belongs to a text. */
+export function sumOf(key: string): number {
+  let n = 0;
+  for (let i = 0; i < key.length; i++) n += key.charCodeAt(i) * (i + 7);
+  return n;
+}
+
 /** `count` items for a story, the same ones each time that edition is read, never two alike. */
 export function pickFiller(key: string, edition: number, count = 2): FillerItem[] {
-  let n = edition * count;
-  for (let i = 0; i < key.length; i++) n += key.charCodeAt(i) * (i + 7);
+  const n = edition * count + sumOf(key);
   // 13 has nothing in common with the list's length, so neighbours in the list are never neighbours on the page.
   return Array.from({ length: Math.min(count, FILLER.length) }, (_, i) => FILLER[(n + i * 13) % FILLER.length]);
 }

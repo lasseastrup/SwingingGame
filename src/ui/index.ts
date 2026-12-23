@@ -220,15 +220,17 @@ class UIShell implements UI {
       style: 'position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;padding:var(--sa-t) var(--sa-r) var(--sa-b) var(--sa-l)',
     });
     this.root = h('div', { class: 'ps-ui' });
+    const view = () => {
+      const i = measureInsets(this.probe);
+      const { width, height } = this.viewSize();
+      return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
+    };
     this.story = new StoryView({
       cue: (cue, strength) => this.cb.onEvent?.({ type: 'cue', cue, strength }),
       reduced: () => this.root.classList.contains('is-reduced'),
-      view: () => {
-        const i = measureInsets(this.probe);
-        const { width, height } = this.viewSize();
-        return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
-      },
+      view,
       written: () => this.prefs.settings.subtitles,
+      edition: () => this.prefs.progress.story.done.length,
       mark: (what, on) => this.root.classList.toggle(what, on),
     }, this.hudView);
     const cue = (id: CueId, strength: number) => this.cb.onEvent?.({ type: 'cue', cue: id, strength });
@@ -531,7 +533,8 @@ class UIShell implements UI {
   private layer(): HTMLElement | null {
     if (this.blocked || this.loaderView.visible) return null;
     if (this.dialog.open) return this.dialog.el;
-    if (this.story.paper.open) return this.story.paper.el;
+    // A pause may be put over the front page.
+    if (this.story.paper.open && this.screen === 'play') return this.story.paper.el;
     const own = isMeta(this.screen) ? this.meta.layer(this.screen) : null;
     return own ?? this.views[this.screen]?.el ?? null;
   }
@@ -543,7 +546,7 @@ class UIShell implements UI {
       this.nav.sync();
       return true;
     }
-    if (this.story.paper.open) return true;
+    if (this.story.paper.open && this.screen === 'play') return true;
     if ((SUBSCREENS.has(this.screen) || isMeta(this.screen)) && this.stack.length > 1) {
       this.back();
       return true;
