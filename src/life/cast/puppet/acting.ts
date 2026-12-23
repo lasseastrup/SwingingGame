@@ -296,7 +296,7 @@ function wave(p: Float32Array, a: number, c: Cue): void {
 /** The hand alone, for while the legs are still busy getting to the kerb. */
 function reachUp(p: Float32Array, a: number, c: Cue): void {
   const eager = sin(c.t * 5.2 + c.seed * 6);
-  hand(p, a, c.right, 0.36, 1.41 + 0.022 * eager, 0.2, -0.04, 0, 0.06 + 0.05 * eager);
+  hand(p, a, c.right, 0.35, 1.47 + 0.022 * eager, 0.2, -0.04, 0, 0.06 + 0.05 * eager);
   open(p, a, c.right, 1.4);
   elbow(p, a, c.right, 0.0, 0.35);
   mood(p, a, 'eager');
@@ -307,8 +307,8 @@ function highFive(p: Float32Array, a: number, c: Cue): void {
   const eager = sin(c.t * 5.2 + c.seed * 6);
   reachUp(p, a, c);
   const h = a + (c.right ? P.rx : P.lx);
-  p[h + 1] -= 0.03 * c.k;
-  p[h + 2] += 0.13 * c.k;
+  p[h + 1] += 0.05 * c.k;
+  p[h + 2] += 0.16 * c.k;
   p[h + 4] += 0.16 * c.k;
   p[a + P.hipPitch] += 0.13 * c.k;
   p[a + P.headPitch] -= 0.1 * c.k;
