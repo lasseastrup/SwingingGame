@@ -296,6 +296,8 @@ const dance: Moment = {
       function* (k) {
         k.hero.place(at);
         k.music('credits');
+        // The street has a tune of its own to go back to.
+        k.own(() => k.music('play'));
         k.camera.cut(around(k.hero.at, at.ahead, { distance: 8.6, distanceTo: 7.2, yaw: -40, yawTo: 50, pitch: 11, lift: 0.5, fov: 42, seconds: 11 }));
         yield* k.wait(0.8);
         for (const s of STEPS) {
