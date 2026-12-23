@@ -235,13 +235,15 @@ class UIShell implements UI {
     this.meta = new MetaView(this.hudView, {
       cb: this.cb,
       prefs: this.prefs,
-      open: (name, el) => {
+      open: (name, el, fill) => {
         if (!this.views[name]) {
           this.views[name] = { el };
           this.pages.append(el);
         }
-        if (!this.stack.includes(name)) this.push(name);
-        else this.nav.point();
+        if (!this.stack.includes(name)) return this.push(name, fill);
+        fill();
+        // What had the focus may have been replaced.
+        if (this.screen === name) this.nav.renew();
       },
       shut: (name) => {
         if (!this.stack.includes(name)) return;
@@ -501,7 +503,8 @@ class UIShell implements UI {
 
   // -------------------------------------------------------------------------------------------
 
-  private sync(): void {
+  /** The screens follow the stack; `fill` puts something on the one that has just come up. */
+  private sync(fill?: () => void): void {
     const top = this.screen;
     if (top === 'credits' && !this.creditsScreen) {
       // Seventeen portraits: drawn when somebody wants to see them.
@@ -520,6 +523,7 @@ class UIShell implements UI {
     this.hudView.setVisible(top === 'play');
     if (top !== 'newplanet' && document.activeElement === this.newPlanetScreen.input) this.newPlanetScreen.input.blur();
     this.before = top;
+    fill?.();
     this.nav.sync();
   }
 
@@ -559,11 +563,11 @@ class UIShell implements UI {
     return this.root.classList.contains('is-reduced');
   }
 
-  private push(screen: ScreenName): void {
+  private push(screen: ScreenName, fill?: () => void): void {
     if (this.screen === screen) return;
     this.stack.push(screen);
     this.ui('open');
-    this.sync();
+    this.sync(fill);
   }
 
   private onClick(e: MouseEvent): void {

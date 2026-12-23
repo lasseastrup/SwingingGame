@@ -92,3 +92,12 @@ export function randomSeed(random: () => number = Math.random): number {
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
+
+/** What is longer than `most` characters in two lines of about the same length, broken at a space. */
+export function twoLines(text: string, most: number): string {
+  if (text.length <= most) return text;
+  const off = (i: number) => Math.abs(i - text.length / 2);
+  let best = -1;
+  for (let i = text.indexOf(' '); i >= 0; i = text.indexOf(' ', i + 1)) if (best < 0 || off(i) < off(best)) best = i;
+  return best < 0 ? text : `${text.slice(0, best)}\n${text.slice(best + 1)}`;
+}
