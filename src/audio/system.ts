@@ -27,7 +27,7 @@ import { MusicPlayer } from './music';
 import { SmoothParam, duck, glide } from './params';
 import { pieceOf } from './score/pieces';
 import { Rack } from './score/rack';
-import { STOCK, Soundtrack, type NowPlaying, type SceneName } from './score/soundtrack';
+import { STOCK, Soundtrack, prepareScene, type NowPlaying, type SceneName } from './score/soundtrack';
 import { SfxPlayer } from './sfxplayer';
 import { SPRITES, SpriteBank } from './sprites';
 import { SoundBank, type BankStats } from './synth/bank';
@@ -68,6 +68,8 @@ export interface AudioSystemOptions {
   sprites?: SpriteBank;
   rack?: Rack;
   voice?: SpeechPlayer;
+  /** Fetch the game's sounds and the band while the menu is up (default: unless `sprites` are given). */
+  stockUp?: boolean;
 }
 
 export interface AudioInfo {
@@ -259,7 +261,7 @@ class AudioSystemImpl implements GameAudio {
     // Without packs to fetch there is no band either (tests, mostly).
     this.rack = o.rack ?? new Rack({ offlineClass: o.offlineClass, fetch: o.sprites ? null : undefined });
     // The menu first: the workshop's sounds are fetched when the bank has stopped working.
-    if (!o.sprites) void this.ready.then(() => this.stockUp());
+    if (o.stockUp ?? !o.sprites) void this.ready.then(() => this.stockUp());
     this.offline = !!o.offlineContext;
     this.timeSource = o.timeSource ?? null;
     this.stems = o.stems ?? false;
@@ -583,14 +585,14 @@ class AudioSystemImpl implements GameAudio {
   /**
    * Fetch everything the game plays, in the order it is likely to be missed: the titles' slams, which
    * come unannounced; what the player does; the rest of the band; and then the first scenes there are.
+   * All of it before anybody has touched the screen: the story begins with the touch.
    */
   private async stockUp(): Promise<void> {
     if (this.disposed) return;
     for (const name of STOCK) await this.rack.prepare(pieceOf(name), true);
     await this.sprites.loadAll([...FOLEY_PACKS, `horn-${this.hornId}`]);
     await this.rack.fetchAll(BAND_PACKS);
-    if (this.disposed) return;
-    for (const scene of ['advert', 'dialogue'] as const) await this.soundtrack?.expect(scene);
+    for (const scene of ['advert', 'dialogue'] as const) if (!this.disposed) await prepareScene(this.rack, scene);
   }
 
   /** A pack of the workshop's has arrived (or the graph has, after it). */

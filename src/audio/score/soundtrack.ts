@@ -123,6 +123,13 @@ export function piecesOf(scene: SceneName): readonly string[] {
   return pop ? [name, pop.spill, pop.then] : [name];
 }
 
+/** Get everything a scene may play out of its packs. Resolves to whether it is all there. */
+export async function prepareScene(rack: Rack, scene: SceneName): Promise<boolean> {
+  let whole = true;
+  for (const name of piecesOf(scene)) whole = (await rack.prepare(pieceOf(name))) && whole;
+  return whole;
+}
+
 /** The stings that have no time to wait for their instruments: these are always out. */
 export const STOCK: readonly string[] = ['titleLead', 'titleWord', 'last.any'];
 
@@ -241,10 +248,8 @@ export class Soundtrack {
   }
 
   /** Have a scene's instruments ready before it is asked for. */
-  async expect(scene: SceneName): Promise<boolean> {
-    let whole = true;
-    for (const name of piecesOf(scene)) whole = (await this.rack.prepare(pieceOf(name))) && whole;
-    return whole;
+  expect(scene: SceneName): Promise<boolean> {
+    return prepareScene(this.rack, scene);
   }
 
   /** How busy the driving is, 0–1. */
