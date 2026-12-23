@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Color, Euler, Matrix3, Matrix4, PerspectiveCamera, Quaternion, Vector2, Vector3, Vector4 } from 'three';
+import { Color, Euler, Matrix3, Matrix4, PerspectiveCamera, Quaternion, type SkinnedMesh, Vector2, Vector3, Vector4 } from 'three';
 import type { Hand, PlayerMode, PlayerSnapshot, TrickId } from '../../src/contracts/game';
 import type { CarryId, FaceMood } from '../../src/contracts/story';
 import { copyPlayerSnapshot, newPlayerSnapshot } from '../../src/contracts/game';
@@ -396,11 +396,21 @@ describe('near the lens', () => {
       film(4, 2);
       expect(body.geometry === bodyGeometry(true)).toBe(true);
       expect(hands.geometry === handsGeometry('white', true)).toBe(true);
+      // Its shadow is thrown by the everyday one all the same.
+      const shade = (of: SkinnedMesh) => car.root.getObjectByName(`${of.name}-shade`) as SkinnedMesh;
+      for (const m of [body, hands, car.meshes.wheels]) {
+        expect(m.castShadow).toBe(false);
+        expect(shade(m).castShadow).toBe(true);
+        expect(shade(m).layers.test(lens.layers)).toBe(false);
+      }
+      expect(shade(body).geometry === bodyGeometry()).toBe(true);
+      expect(shade(hands).geometry === handsGeometry('white')).toBe(true);
       // Other gloves: what there is at once, and soon the fine ones.
       car.applyLoadout({ ...car.loadout, gloves: 'boxing' });
       expect(hands.geometry === handsGeometry('boxing')).toBe(true);
       for (let i = 0; i < 400 && hands.geometry === handsGeometry('boxing'); i++) film(4, 1);
       expect(hands.geometry === handsGeometry('boxing', true)).toBe(true);
+      expect(shade(hands).geometry === handsGeometry('boxing')).toBe(true);
       // A little further away it does not dither, a lot further away it changes back.
       film(9, 3);
       expect(body.geometry === bodyGeometry(true)).toBe(true);

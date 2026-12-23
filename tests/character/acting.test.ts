@@ -49,7 +49,8 @@ const triangles = (o: Object3D): { calls: number; tris: number } => {
   let tris = 0;
   o.traverseVisible((x) => {
     const mesh = x as Mesh;
-    if (!mesh.isMesh) return;
+    // (What is on no layer of a camera's is there for its shadow only.)
+    if (!mesh.isMesh || !(mesh.layers.mask & 1)) return;
     const n = (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position')?.count ?? 0) / 3;
     if (n === 0) return;
     calls++;
