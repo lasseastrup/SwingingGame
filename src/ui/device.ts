@@ -2,6 +2,7 @@
  * What the player plays with, so that a hint shows a button they have: thumbs on glass, a keyboard (and
  * the mouse beside it), or a gamepad. It only looks on; every press still reaches the game.
  */
+import { gamepads } from './dom';
 import type { InputDevice } from './hud/controls';
 
 /** How often a gamepad is looked at (ms): it has no events of its own. */
@@ -30,10 +31,10 @@ export function watchDevice(say: (d: InputDevice) => void): () => void {
   // The menus turn a pad's cross into arrow keys: those are not the player's.
   const key = (e: KeyboardEvent) => void (e.isTrusted && is('keys'));
   const look = () => {
-    for (const p of navigator.getGamepads()) if (p?.connected && padInUse(p)) return is('pad');
+    if (gamepads().some(padInUse)) is('pad');
   };
   const pads = () => {
-    const any = typeof navigator.getGamepads === 'function' && navigator.getGamepads().some((p) => p?.connected);
+    const any = gamepads().length > 0;
     if (any && !timer) timer = window.setInterval(look, LOOK);
     else if (!any) timer = (window.clearInterval(timer), 0);
   };

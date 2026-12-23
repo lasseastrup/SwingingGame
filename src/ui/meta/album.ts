@@ -108,7 +108,6 @@ export class AlbumScreen {
   private chapters: Chapter[] = [];
   private spread = 0;
   private perPage = 6;
-  /** Lines of numbers on a page. */
   private flip: { end(): void } | null = null;
   private opened: Opened | null = null;
   private timers: number[] = [];

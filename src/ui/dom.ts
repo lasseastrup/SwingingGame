@@ -71,6 +71,18 @@ export function setClass(el: Element, name: string, on: boolean, state: { [k: st
   el.classList.toggle(name, on);
 }
 
+/**
+ * The gamepads there are. None where the browser has no such thing, and none where a page around the
+ * game has forbidden them: asking throws there, and a menu would not open for it.
+ */
+export function gamepads(): Gamepad[] {
+  try {
+    return navigator.getGamepads().filter((p): p is Gamepad => p?.connected === true);
+  } catch {
+    return [];
+  }
+}
+
 /** Edges on the screen (CSS px). */
 export interface Edges {
   x0: number;

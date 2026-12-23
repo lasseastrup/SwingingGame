@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { likelyDevice, padInUse } from '../../src/ui/device';
+import { gamepads } from '../../src/ui/dom';
+
+afterEach(() => void vi.unstubAllGlobals());
 
 const pad = (pressed: number[], axes: number[], mapping: GamepadMappingType = 'standard') => ({
   mapping,
@@ -24,5 +27,19 @@ describe('what the player is holding', () => {
     expect(padInUse(pad([], [0, 0, 0, 0, -1, -1]))).toBe(false);
     expect(padInUse(pad([], [0, -1, 0, 0], ''))).toBe(false);
     expect(padInUse(pad([3], [0, -1, 0, 0], ''))).toBe(true);
+  });
+
+  it('does without gamepads where the page around the game has forbidden them', () => {
+    const there = { ...pad([], []), connected: true };
+    vi.stubGlobal('navigator', { getGamepads: () => [null, there, { ...there, connected: false }] });
+    expect(gamepads()).toEqual([there]);
+    vi.stubGlobal('navigator', {
+      getGamepads: () => {
+        throw new Error('SecurityError');
+      },
+    });
+    expect(gamepads()).toEqual([]);
+    vi.stubGlobal('navigator', {});
+    expect(gamepads()).toEqual([]);
   });
 });

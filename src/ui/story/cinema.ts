@@ -2,7 +2,7 @@
  * The camera is on: a bar above and one below, and a way out for whoever has seen it. While a scene can
  * be skipped the whole screen listens for a press that stays: a thumb anywhere, a key, a pad's button.
  */
-import { h } from '../dom';
+import { gamepads, h } from '../dom';
 import { icon } from '../icons';
 import { UI_ATTR } from '../target';
 
@@ -69,9 +69,9 @@ export class Cinema {
 
   /** Every frame: a pad has no events of its own. */
   update(): void {
-    if (!this.skip || this.shared || typeof navigator === 'undefined' || !navigator.getGamepads) return;
+    if (!this.skip || this.shared) return;
     let any = false;
-    for (const p of navigator.getGamepads()) if (p?.connected) for (const b of p.buttons) any ||= b.pressed;
+    for (const p of gamepads()) for (const b of p.buttons) any ||= b.pressed;
     if (any && !this.held) {
       this.pad = true;
       this.press();

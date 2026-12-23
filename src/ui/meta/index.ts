@@ -55,7 +55,7 @@ export class MetaView implements MetaUI {
     private readonly hudView: Hud,
     private readonly shell: MetaShell,
   ) {
-    this.moments = new Moments(shell);
+    this.moments = new Moments({ cue: shell.cue, reduced: shell.reduced, banner: shell.banner, room: (box) => hudView.setCard(box) });
   }
 
   /** Every frame of play. */

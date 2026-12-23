@@ -5,7 +5,7 @@ import { chainHeat, chainScale } from '../../src/ui/hud/chain';
 import { needleAngle } from '../../src/ui/hud/cluster';
 import { countdown } from '../../src/ui/hud/objective';
 import { twoLines } from '../../src/ui/format';
-import { promptParts } from '../../src/ui/hud/prompt';
+import { keysBefore, promptParts } from '../../src/ui/hud/prompt';
 import { ONE_LINE } from '../../src/ui/hud/shout';
 import { glyphFor } from '../../src/ui/lettering/glyphs';
 
@@ -58,6 +58,16 @@ describe('the card and the hints', () => {
     expect(promptParts('Hold HAND to grab')).toEqual([{ text: 'Hold ' }, { text: 'HAND', control: 'hand' }, { text: ' to grab' }]);
     expect(promptParts('SLAP it')).toEqual([{ text: 'SLAP', control: 'slap' }, { text: ' it' }]);
     expect(promptParts('Handle with care')).toEqual([{ text: 'Handle with care' }]);
+  });
+
+  it('says which key a hint is about when its words do not', () => {
+    expect(keysBefore({ text: 'Give a hand', button: 'hand', action: 'tap' })).toEqual(['hand']);
+    expect(keysBefore({ text: 'Drive', button: 'stick' })).toEqual(['stick']);
+    expect(keysBefore({ text: 'SLAP it off', button: 'slap', action: 'tap' })).toEqual([]);
+    expect(keysBefore({ text: 'Look up' })).toEqual([]);
+    // To tap, either will do; to hold, it takes both.
+    expect(keysBefore({ text: 'Say something. Anything.', button: 'both', action: 'tap' })).toEqual(['hand', 'or', 'slap']);
+    expect(keysBefore({ text: 'Hug', button: 'both', action: 'hold' })).toEqual(['hand', '+', 'slap']);
   });
 
   it('breaks a long hint near its middle, and leaves a short one alone', () => {
