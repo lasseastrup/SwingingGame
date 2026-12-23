@@ -1,12 +1,12 @@
 /**
  * Touch zones, mouse, keyboard and gamepad → one `InputFrame` (DESIGN §2, VISION §5).
  *
- * **Two hands** (the default scheme). A touch that *starts* in the left half of the element belongs
+ * **Two hands.** A touch that *starts* in the left half of the element belongs
  * to the left hand until it ends, wherever the finger slides; the same for the right. One touch per
  * hand: a second finger on a hand that is already held is ignored. The mouse is one more finger.
  * ← / A is the left hand, → / D the right.
  *
- * **The stick** (`setScheme('stick')`, DESIGN §2.4). A touch that starts in the left half is the
+ * **The stick** (`setScheme('stick')`, DESIGN §2.4; what the game starts with, and what the story is played with). A touch that starts in the left half is the
  * stick: its base appears where the thumb lands, the deflection is the thumb's offset from it over
  * `STICK_RADIUS` (beyond that the base follows the thumb), with a small dead zone. A touch in the
  * right half is one of the two round buttons, HAND or SLAP: whichever centre is nearer, so a thumb
@@ -17,6 +17,9 @@
  * **A gamepad** works both schemes at once with whatever else is plugged in: left stick or d-pad;
  * A or a trigger for HAND, X, B or a shoulder for SLAP; Start pauses. With two hands, the triggers
  * are the hands and A slaps.
+ *
+ * **Looking round** (`look`) is for those with a finger to spare: the pad's right stick, the mouse with its
+ * right button held, or C for what is behind. Let go of any of them and the view comes back by itself.
  *
  * P or Esc asks for a pause. Every press and release carries the time the finger touched or left
  * the glass (the event's `timeStamp`, on the `performance.now()` clock), so the simulation can apply
@@ -77,6 +80,21 @@ const SLAP_KEYS_HANDS = new Set(['Space', 'ShiftLeft', 'ShiftRight', 'KeyK', 'Ke
 /** The standard gamepad's buttons. */
 const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, start: 9, up: 12, down: 13, left: 14, right: 15 } as const;
 const PAD_DEAD = 0.18;
+/** The right stick, pressed: what is behind. */
+const PAD_BEHIND = 11;
+const LOOK_DEAD = 0.14;
+/** How far the mouse goes to look as far round as one can (CSS px). */
+const LOOK_DRAG = 240;
+const BEHIND_KEY = 'KeyC';
+
+/** Where the player would like to look instead of ahead. */
+export interface LookView {
+  /** −1 to 1: to the right, and up. */
+  x: number;
+  y: number;
+  /** Straight behind, whatever the other two say. */
+  behind: boolean;
+}
 
 export class InputController {
   private readonly frame: InputFrame = newInputFrame();
@@ -104,6 +122,18 @@ export class InputController {
   private padX = 0;
   private padY = 0;
   private device: InputDeviceKind = 'touch';
+  /** Where the player looks round to, as of the last `poll` (read it, do not change it). */
+  readonly look: LookView = { x: 0, y: 0, behind: false };
+  /** The mouse that is dragging the view (−1: none), and where it took hold; the pad's right stick; C. */
+  private lookPointer = -1;
+  private lookFromX = 0;
+  private lookFromY = 0;
+  private dragX = 0;
+  private dragY = 0;
+  private padLookX = 0;
+  private padLookY = 0;
+  private padBehind = false;
+  private behindKey = false;
   /** The stick as the HUD draws it (read it, do not change it). */
   readonly stickView: StickView = { active: false, baseX: 0, baseY: 0, dx: 0, dy: 0 };
   private readonly listeners: Array<[EventTarget, string, EventListener, AddEventListenerOptions?]> = [];
@@ -158,6 +188,7 @@ export class InputController {
     f.pause = this.pauseRequested;
     this.pauseRequested = false;
     this.readStick(f);
+    this.readLook();
     return f;
   }
 
@@ -249,6 +280,15 @@ export class InputController {
   }
 
   private pointerDown(e: PointerEvent): void {
+    if (e.pointerType === 'mouse' && e.button === 2 && !this.opts.ignore?.(e.target)) {
+      e.preventDefault();
+      this.lookPointer = e.pointerId;
+      this.lookFromX = e.clientX;
+      this.lookFromY = e.clientY;
+      this.dragX = this.dragY = 0;
+      this.capture(e.pointerId);
+      return;
+    }
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (this.opts.ignore?.(e.target)) return;
     e.preventDefault();
@@ -305,6 +345,11 @@ export class InputController {
 
   /** The stick's thumb moves: the deflection follows it, and past the edge the base is dragged along. */
   private pointerMove(e: PointerEvent): void {
+    if (e.pointerId === this.lookPointer) {
+      this.dragX = (e.clientX - this.lookFromX) / LOOK_DRAG;
+      this.dragY = (this.lookFromY - e.clientY) / LOOK_DRAG;
+      return;
+    }
     if (e.pointerId !== this.stickPointer) return;
     const rect = this.el.getBoundingClientRect();
     const v = this.stickView;
@@ -323,6 +368,11 @@ export class InputController {
   }
 
   private pointerUp(e: PointerEvent): void {
+    if (e.pointerId === this.lookPointer) {
+      this.lookPointer = -1;
+      this.dragX = this.dragY = 0;
+      return;
+    }
     if (e.pointerId === this.stickPointer) {
       this.stickPointer = -1;
       this.stickView.active = false;
@@ -377,9 +427,24 @@ export class InputController {
     f.stick.y = y * k;
   }
 
+  /** Looking round: the mouse if it is dragging, else the pad's right stick. */
+  private readLook(): void {
+    const l = this.look;
+    const x = this.lookPointer !== -1 ? this.dragX : this.padLookX;
+    const y = this.lookPointer !== -1 ? this.dragY : this.padLookY;
+    l.x = Math.max(-1, Math.min(1, x));
+    l.y = Math.max(-1, Math.min(1, y));
+    l.behind = this.behindKey || this.padBehind;
+  }
+
   private keyDown(e: KeyboardEvent): void {
     if (PAUSE_KEYS.has(e.code)) {
       this.pauseRequested = true;
+      return;
+    }
+    if (e.code === BEHIND_KEY) {
+      this.behindKey = true;
+      this.device = 'keys';
       return;
     }
     if ((this.scheme === 'stick' ? SLAP_KEYS : SLAP_KEYS_HANDS).has(e.code)) {
@@ -414,6 +479,7 @@ export class InputController {
   }
 
   private keyUp(e: KeyboardEvent): void {
+    if (e.code === BEHIND_KEY) this.behindKey = false;
     if (this.stickKeys.delete(e.code)) return;
     if (this.actionKeys.delete(e.code)) {
       if (this.actionKeys.size === 0 && this.actionPointer === -1 && !this.padHeld.action && this.frame.action.down) this.setAction(false, e.timeStamp);
@@ -446,6 +512,14 @@ export class InputController {
     }
     this.padX = x;
     this.padY = y;
+    const lookX = pad.axes[2] ?? 0;
+    const lookY = -(pad.axes[3] ?? 0);
+    const far = Math.hypot(lookX, lookY);
+    // Nothing until past the dead zone, and from there on from nothing: the view must not jump.
+    const past = far > LOOK_DEAD ? Math.min(1, (far - LOOK_DEAD) / (0.95 - LOOK_DEAD)) / far : 0;
+    this.padLookX = lookX * past;
+    this.padLookY = lookY * past;
+    this.padBehind = on(PAD_BEHIND);
     const t = Math.min(performance.now(), pad.timestamp > 0 ? Math.max(pad.timestamp, performance.now() - 50) : performance.now());
     const held = this.padHeld;
     const start = on(PAD.start);
@@ -489,6 +563,9 @@ export class InputController {
     this.actionKeys.clear();
     this.slapKeys.clear();
     this.padX = this.padY = 0;
+    this.lookPointer = -1;
+    this.dragX = this.dragY = this.padLookX = this.padLookY = 0;
+    this.behindKey = this.padBehind = false;
     this.stickView.active = false;
     this.stickView.dx = this.stickView.dy = 0;
     if (this.frame.action.down) this.setAction(false, time);

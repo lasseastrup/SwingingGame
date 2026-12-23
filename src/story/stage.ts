@@ -260,11 +260,14 @@ export class Stage {
     throw new Failed(reason);
   }
 
-  /** Play a part again and again until it goes well; `again` comes between, in the dark. */
-  *attempt(script: (k: Stage) => Flow, again: (k: Stage, reason: string, tries: number) => Flow): Flow {
+  /**
+   * Play a part again and again until it goes well; `again` comes between, in the dark. Both are told the
+   * how manieth time it is: a story is for everybody, and what has gone wrong before should go easier now.
+   */
+  *attempt(script: (k: Stage, tries: number) => Flow, again: (k: Stage, reason: string, tries: number) => Flow): Flow {
     for (let tries = 1; ; tries++) {
       try {
-        yield* this.part(script);
+        yield* this.part((k) => script(k, tries));
         return;
       } catch (e) {
         if (!(e instanceof Failed)) throw e;

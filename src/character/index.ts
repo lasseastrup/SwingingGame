@@ -56,7 +56,8 @@
  *   What it has let go of can be drawn anywhere with `createCarried(item, count)`: an object in metres,
  *   its origin at its middle or its grip, +Y up, in the car's own material.
  * - `arms` 0…1 pulls both arms in behind shut windows; `leftGone`/`rightGone` leave an empty sleeve. An arm
- *   that comes back bursts out in about a third of a second, too far, and settles; and it rocks the car.
+ *   that comes back bursts out in about a third of a second, too far, and settles; and it rocks the car,
+ *   which has eyes for nothing else until it has tried the fingers (or is told what to do with them).
  * - `disguise` puts the cardboard box over it. `mood` is the face; `looking` + `lookAt` aim the eyes.
  *
  * ## The wardrobe (`Loadout`, contracts/cosmetics.ts)
@@ -66,7 +67,9 @@
  * never makes a material, a program or a draw call. Hats have bones of their own and swing (worn.ts).
  *
  * `closeup(true)` swaps in meshes fine enough for a lens a metre away: the studio does it, and takes it
- * back. `face.asleep` and `face.beams` are the studio's too: lids shut, and headlamps in haze.
+ * back. In play the same meshes come out by themselves where a pixel covers less than 6 mm of the car
+ * (a cutscene, a photograph, a very large screen), on the two upper quality tiers only; they are made
+ * ahead of that, three milliseconds a frame. `face.asleep` and `face.beams` are the studio's too: lids shut, and headlamps in haze.
  *
  * ## What the app must know
  *
@@ -80,8 +83,8 @@
  *   the weather there too: `car.setRain` and the spray behind the wheels need no call from the app.
  *   `car.setNightGlow(0 … 1)` lights the headlamps (DESIGN §9.7).
  * - **Cost.** In the picture the car is three draw calls (body, wheels, hands) and one more for each of
- *   hat, glasses, load and box; again in every shadow map it is in. 35k triangles as it comes, 40k with the
- *   cow on. The effects are at most six (particles twice, marks on the ground, ribbons, markers, speed
+ *   hat, glasses, load and box; again in every shadow map it is in. 36k triangles as it comes, 41k with the
+ *   cow on; 136k near the lens on the upper tiers, where the shadow maps still get the 36k. The effects are at most six (particles twice, marks on the ground, ribbons, markers, speed
  *   lines) and none for what is not there. Four programs: the hero's, its shadow's, the particles', the
  *   marks'; plus three small old ones. Together a few tenths of a millisecond, and nothing is allocated.
  *

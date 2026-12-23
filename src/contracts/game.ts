@@ -34,8 +34,8 @@ export interface HandState {
 }
 
 /**
- * Which controls play uses (DESIGN §2.4): two hands, or a stick and one action button. The stick is
- * Free Swing's only; challenges always use two hands.
+ * Which controls play uses (DESIGN §2.4): two hands, or a stick and two buttons. Free driving and the
+ * challenges use whichever the player has chosen; the story is always played with the stick.
  */
 export type ControlScheme = 'hands' | 'stick';
 
@@ -444,7 +444,7 @@ export interface Settings {
   timeOfDay: TimeOfDay;
   /** The first-run tutorial has been completed or skipped. */
   tutorialDone: boolean;
-  /** Free Swing's controls (challenges always use two hands). */
+  /** Which of the two the player drives with, the story apart. */
   controls: ControlScheme;
 }
 

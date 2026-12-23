@@ -50,7 +50,7 @@ export const disguise: Mission = {
     const pip = k.actor('pip', k.places.floor(beside(at.point, at.ahead, 0.2, 0, -2, v3()), at.ahead));
     yield* k.part((k) => theBox(k, norm, pip));
     yield* k.attempt(
-      (k) => theTest(k, s, norm),
+      (k, tries) => theTest(k, s, norm, tries),
       (k) => again(k, s, norm),
     );
     yield* k.part((k) => melons(k, s, norm, pip));
@@ -97,7 +97,9 @@ function* theBox(k: Stage, norm: Actor, pip: Actor): Flow {
   );
 }
 
-function* theTest(k: Stage, s: Stretch, norm: Actor): Flow {
+function* theTest(k: Stage, s: Stretch, norm: Actor, tries = 1): Flow {
+  // One gets used to people: they itch less every time.
+  const ease = Math.max(0.55, 1 - 0.15 * (tries - 1));
   putOn(k);
   k.hero.speedLimit(NORMAL);
   k.own(() => k.hero.speedLimit(Infinity));
@@ -155,7 +157,7 @@ function* theTest(k: Stage, s: Stretch, norm: Actor): Flow {
     }
     out = Math.max(0, out - gdt);
     if (holding) itch = Math.max(0, itch - 1.9 * gdt);
-    else itch = clamp(itch + (pull > 0 ? pull * 0.95 : -0.8) * gdt, 0, 1);
+    else itch = clamp(itch + (pull > 0 ? pull * 0.95 * ease : -0.8) * gdt, 0, 1);
     if (itch >= 1 && out <= 0) slip();
     // What sticks out of the box says how it is going.
     k.play.acts.out.arms = out > 0 ? 1 : itch * 0.42 + (itch > 0.5 ? 0.05 * Math.sin(k.time * 38) : 0);

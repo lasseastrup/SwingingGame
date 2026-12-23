@@ -9,6 +9,7 @@ import { newLook } from '../../src/contracts/look';
 import type { MissionResultView, ObjectiveView, PromptView, StoryUI, SubtitleView, TitleCard } from '../../src/contracts/story';
 import type { Vec3 } from '../../src/contracts/world';
 import { SimAdapter, newPose } from '../../src/app/sim';
+import { newLifeFocus } from '../../src/life';
 import { createCast } from '../../src/life/cast';
 import { buildHeadlessCity, type HeadlessCity } from '../../src/modes/bot/world';
 import { Play } from '../../src/play';
@@ -42,7 +43,8 @@ export interface Notes {
   small: string[];
 }
 
-export function theatre(o: { seed?: number; script: StoryScript; done?: string[]; opened?: boolean; studio?: StudioSet | null }) {
+/** `walking`: the cast go where they are sent, as they do in the game. It costs time, and only a race needs it. */
+export function theatre(o: { seed?: number; script: StoryScript; done?: string[]; opened?: boolean; studio?: StudioSet | null; walking?: boolean }) {
   const city = cityOf(o.seed);
   const bodies = new Bodies();
   const underfoot = new Underfoot(city.query);
@@ -107,7 +109,8 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
   };
   const blimp = bodies.add('blimp');
   const sky: SkyLifeSystem = { ...nothing, blimpText() {}, blimp };
-  const cast = createCast({} as never);
+  const cast = createCast((o.walking ? { query, bodies, seed: 1, quality: 'low', emit() {} } : {}) as never);
+  const focus = newLifeFocus();
   const actors = new Set<unknown>();
   const { create, remove } = cast;
   cast.create = (who, opts) => {
@@ -208,6 +211,12 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     button(input.slap, input.slaps, drive && robot.fingers.slap);
     const f = story.steer(input, now);
     const gdt = play.clock.frame(dt);
+    if (o.walking) {
+      const { position, velocity, up, heading, speed, supported, altitude } = sim.current;
+      Object.assign(focus, { position, velocity, up, heading, speed, supported, altitude, camera: pose.position });
+      focus.time += gdt;
+      cast.update(gdt, focus);
+    }
     sim.advance(f, gdt, now);
     for (const e of sim.events) queue.push(e);
     play.update(gdt);

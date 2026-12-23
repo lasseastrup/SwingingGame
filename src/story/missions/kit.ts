@@ -234,20 +234,26 @@ export class Track {
 
   /** How far along it a chart point is: looked for within `span` metres of where it was last time, or everywhere. */
   find(x: number, z: number, near?: number, span = 70): number {
-    const from = near === undefined ? 0 : near - span;
-    const to = near === undefined ? this.length : near + span;
+    // A road with two ends has nothing before the one and nothing after the other: what is asked for out
+    // there is the end itself, and whoever stood at it would be found farther and farther away from it.
+    const first = this.closed ? -Infinity : 0;
+    const last = this.closed ? Infinity : this.length;
+    let a = Math.max(first, near === undefined ? 0 : near - span);
+    let b = Math.min(last, near === undefined ? this.length : near + span);
     let best = near ?? 0;
     let bestD = Infinity;
-    for (let step = 8, a = from, b = to; step > 0.4; step /= 4) {
-      for (let s = a; s <= b; s += step) {
-        const p = this.at(s);
-        const d = Math.hypot(p.x - x, p.z - z);
-        if (d >= bestD) continue;
-        bestD = d;
-        best = s;
-      }
-      a = best - step;
-      b = best + step;
+    const look = (s: number): void => {
+      const p = this.at(s);
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d >= bestD) return;
+      bestD = d;
+      best = s;
+    };
+    for (let step = 8; step > 0.4; step /= 4) {
+      for (let s = a; s < b; s += step) look(s);
+      look(b);
+      a = Math.max(first, best - step);
+      b = Math.min(last, best + step);
     }
     return best;
   }

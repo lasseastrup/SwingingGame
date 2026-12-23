@@ -78,6 +78,12 @@ export class CarView implements CharacterView, HeroPoints {
   readonly material: THREE.Material;
   /** Every mesh there will ever be: what is not worn is only not visible. */
   readonly meshes: Record<'body' | 'wheels' | 'hands' | 'hat' | 'eyes' | 'load' | 'box', THREE.SkinnedMesh>;
+  /**
+   * What throws the shadow of the big three: always the game's own meshes, whatever is drawn. A pixel
+   * of a shadow map is a centimetre and more, and the finest clay would go through it twice a frame.
+   * On no layer a camera sees; what has `castShadow` is put on the shadow maps' (app/world.ts).
+   */
+  private readonly shades: Record<'wheels' | 'hands', THREE.SkinnedMesh>;
   /** Hat, glasses, load and box, on springs of their own. */
   readonly worn: Worn;
   /** What it wears now. */
@@ -130,6 +136,14 @@ export class CarView implements CharacterView, HeroPoints {
     };
     const { hat, eyes, load, box } = this.meshes;
     hat.visible = eyes.visible = load.visible = box.visible = false;
+    const shade = (of: THREE.SkinnedMesh, g: THREE.BufferGeometry): THREE.SkinnedMesh => {
+      const o = mesh(`${of.name}-shade`, g);
+      o.layers.disableAll();
+      of.castShadow = of.userData.castShadow = false;
+      return o;
+    };
+    shade(this.meshes.body, bodyGeometry(false));
+    this.shades = { wheels: shade(this.meshes.wheels, emptyGeometry()), hands: shade(this.meshes.hands, emptyGeometry()) };
     carriedLike(this);
     // A long arm's ring is thinner than a pixel: the shader has to know how wide one is.
     this.meshes.body.onBeforeRender = (renderer, _scene, camera) => {
@@ -199,6 +213,10 @@ export class CarView implements CharacterView, HeroPoints {
       this.face.posh = form.posh ? 1 : 0;
     }
     Object.assign(now, l);
+    // (There are no such shadows in the studio, and what is only being tried on there needs none.)
+    if (this.fine) return;
+    this.shades.wheels.geometry = wheelsGeometry(l.wheels, false);
+    this.shades.hands.geometry = handsGeometry(l.gloves, false);
   }
 
   /**
@@ -266,6 +284,7 @@ export class CarView implements CharacterView, HeroPoints {
     this.lastPos.copy(f.position);
     this.weather();
     const { pose, actor } = this;
+    if (actor.news) this.palm(actor.news, actor.newsAt);
     actor.update(f, pose, this.acting, dt);
     pose.facing = this.acting?.facing ?? null;
     pose.update(f, actor.wishes, dt);
@@ -381,6 +400,7 @@ export class CarView implements CharacterView, HeroPoints {
     this.worn.jolt(0.2, -side * 1.6, 1.4);
     this.aerial.kick(0, side * 5);
     this.face.startle();
+    this.actor.discover(popped.left ? 'left' : 'right');
   }
 
   /** Hat, glasses, load and box: which of them are there, and where they have swung to. */

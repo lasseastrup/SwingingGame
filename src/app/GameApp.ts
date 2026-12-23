@@ -96,6 +96,9 @@ const SHELF_SHOTS: Partial<Record<CosmeticSlot, readonly [shot: string, lift: nu
 const AT_HOME = ['home', 0.24] as const;
 
 const DIVE_SECONDS = 2.8;
+/** How far round and how far up or down a player can look while driving (rad). */
+const LOOK_YAW = 2.5;
+const LOOK_PITCH = 0.55;
 /** A frame longer than this (s) is played as this long: the game slows down rather than skips. */
 const MAX_DT = 0.1;
 
@@ -187,6 +190,10 @@ export class GameApp {
   private loadToken = 0;
   /** Play was pressed before the city was ready. */
   private wantPlay = false;
+  /** Somebody asked in the settings to be shown the ropes again. */
+  private ropes = false;
+  /** Nothing is left to be made for the garage: going there is a cut. */
+  private garageReady = false;
   private contextLost = false;
 
   private time = 0;
@@ -261,6 +268,7 @@ export class GameApp {
         if (blocked) this.pause();
       },
       onResetProgress: () => this.resetProgress(),
+      onReplayTutorial: () => void (this.ropes = true),
       onEvent: (e) => this.views.audio?.onEvent(e),
       onBeep: () => this.beep(),
       onGarageOpen: () => this.desk.openGarage(),
@@ -424,7 +432,8 @@ export class GameApp {
     if (this.wantPlay && this.state === 'menu') {
       this.wantPlay = false;
       this.ui.loader.hide();
-      this.startDive();
+      // As if it had been pressed now: a new game begins with its commercial, however early that was.
+      this.play();
     }
   }
 
@@ -679,6 +688,12 @@ export class GameApp {
         // Coming back from a pause the story's music goes on; it knows what it was.
         if (from !== 'pause' || !this.story?.busy) audio?.setScene(this.mode instanceof ChallengeMode ? 'challenge' : 'play');
         if (this.mode === this.freeSwing) this.story?.begin();
+        // With the stick the ropes are the first mission, and whoever asks for them again gets it again.
+        if (this.ropes && this.mode === this.freeSwing && this.controls !== 'hands') {
+          this.ropes = false;
+          const first = this.story?.host.progress.opened ? this.story.first : null;
+          if (first && this.story?.isDone(first.id)) this.story.start(first.id);
+        }
         // The tutorial teaches the two hands: with the stick there is nothing of it to do.
         if (from === 'dive' && !this.settings.tutorialDone && this.sim && this.mode instanceof FreeSwingMode && this.controls === 'hands') {
           const sim = this.sim;
@@ -908,6 +923,15 @@ export class GameApp {
     }
   }
 
+  /**
+   * The garage is got ready while somebody looks at the menu or has paused, a little every frame: its
+   * door is on both screens, and behind it are a second's work of clay and a set to be lit.
+   */
+  private openGarage(): void {
+    if (this.garageReady || !this.studio || !this.hooks.playable) return;
+    this.garageReady = this.studio.warm(this.renderer, 'garage', 3);
+  }
+
   /** The last frame's timestamp (ms); the harness resets it when it restarts the loop. */
   get last(): number {
     return this.pacer.last;
@@ -944,6 +968,7 @@ export class GameApp {
       world.applyCamera(this.camera, this.pose, 'orbit');
       t1 = t2 = performance.now();
       world.update(dt, this.camera, this.pose, null);
+      this.openGarage();
     } else if (this.state === 'dive') {
       this.input.poll();
       sim.idle(dt);
@@ -973,6 +998,8 @@ export class GameApp {
         const { hand, slap } = this.ui.hud.buttons;
         this.input.setButtons(hand.x, hand.y, slap.x, slap.y);
         this.seam.setSlap(input.slap.down);
+        const { look } = this.input;
+        sim.look(look.behind ? Math.PI : -look.x * LOOK_YAW, -look.y * LOOK_PITCH);
         vdt = this.runPlay(sim, world, input, dt, now);
       }
       t1 = performance.now();
@@ -1006,6 +1033,7 @@ export class GameApp {
       this.poseEffects(sim, 0, sim.alpha);
       t2 = performance.now();
       world.update(0, this.camera, this.pose, sim.current.position);
+      this.openGarage();
     }
     this.modesView?.update(this.state === 'play' || this.state === 'dive' ? dt : 0);
     const t3 = performance.now();
@@ -1412,9 +1440,12 @@ export class GameApp {
   private updateListener(world: WorldRuntime, sim: SimRuntime | null, dt: number): void {
     const l = this.listener;
     if (!sim || this.state === 'menu' || this.state === 'loading') {
-      l.speed = 0;
+      // Whatever was going on when somebody left for the menu is over: nothing drives, floats or passes by.
+      l.speed = l.wallProximity = l.throttle = l.drift = l.boost = l.lift = 0;
+      l.crowd = l.traffic = 0;
       l.swinging = l.falling = l.diving = false;
-      l.wallProximity = 0;
+      l.grounded = true;
+      this.askStreetIn = 0;
       return;
     }
     const s = sim.current;
