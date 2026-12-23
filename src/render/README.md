@@ -31,7 +31,7 @@ once with `snap` (every cut in a cutscene should set it: motion blur, dissolves 
 | `fog` | 0.3 haze, 0.6 the skyline goes, 1 the far side of the street is a guess. | up to 0.8 in play |
 | `wind` | Drives the clouds, leans the rain, raises the sea (whitecaps from 0.7). | 0.2, 0.8 a storm |
 | `moonSize` | 1 as astronomy has it … 12 a quarter of the sky. `moonToward` places it, `moonStays` keeps it there from space. | per chapter |
-| `moonFace` | From 0.05 two seas might be eyes; 0.3 a suspicion; 1 a face. `moonEyes` opens them (it blinks fast), `moonArms` waves. | 0…1 |
+| `moonFace` | From 0.05 two seas might be eyes; 0.3 a suspicion; 1 a face. `moonEyes` opens them (it blinks fast), `moonArms` waves. From 0.2 on the clouds, the cirrus and the haze make way for it, all of them at 0.9 (or as soon as it has arms). | 0…1 |
 | `exposure`, `contrast`, `saturation` | On top of the hour's grade. | 0.8…1.3 |
 | `warmth` | −1 cold … 1 warm. | ±0.3 |
 | `vignette`, `grain` | The lens darkens to its corners; grain sits in the middle tones. | 0.2…0.5, 0…0.4 |
@@ -41,8 +41,9 @@ once with `snap` (every cut in a cutscene should set it: motion blur, dissolves 
 | `blur`, `focus`, `focusRange` | Depth of field; nothing is drawn for it at 0. | 0.4…1; metres |
 | `filter` | The photo filters, in the last pass's second build. | |
 
-Not in the look: `PlanetWorld.aurora` (0…1, by night), `heroSize` (metres round the focus that motion blur leaves alone),
-`setWake(position, velocity)` (the app calls it when the focus skims the sea).
+Not in the look: `PlanetWorld.aurora` (0…1, by night), `heroSize` (metres: how big a ball the focus is to the soft shadow
+round it; 0 when it is not the hero), and what the app tells it by itself: `setWake(position, velocity)` when the focus skims
+the sea, and `shaded` when it stands in the shade by day, for which the eye opens.
 
 ## Light, and how bright things are
 

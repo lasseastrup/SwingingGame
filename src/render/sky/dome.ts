@@ -103,17 +103,22 @@ vec3 starrySky(vec3 dir) {
 }
 
 vec3 aurora(vec3 dir, vec3 up, float e) {
-  // Curtains: folds of a noise seen edge on, bright at the hem, fading upward.
-  vec3 at = dir / (dot(dir, up) + 0.18);
+  // Curtains: the same folds at every height, so that the heights one looks up through run together into
+  // rays; bright and green at the hem, thinning out into violet. Far off they hang too close to tell apart.
+  float over = dot(dir, up);
+  vec3 at = dir / (over + 0.2);
+  vec3 drift = vec3(uTime * 0.0022, 0.0, uTime * -0.0013);
+  float stripes = 0.35 + 0.65 * smoothstep(0.3, 0.75, texture(uNoise, at * 0.9 + drift * 4.0).b);
+  float patchy = smoothstep(0.35, 0.7, texture(uNoise, at * 0.07 - drift).r);
+  float near = smoothstep(0.02, 0.45, over);
   vec3 col = vec3(0.0);
-  for (int i = 0; i < 5; i++) {
-    float h = float(i) / 5.0;
-    vec3 p = at * (0.16 + 0.05 * h) + vec3(uTime * 0.0022, 0.0, uTime * -0.0013);
-    float fold = 1.0 - abs(texture(uNoise, p).a * 2.0 - 1.0);
-    float rays = texture(uNoise, p * vec3(7.0, 7.0, 7.0) + 0.3).b;
-    col += mix(vec3(0.08, 0.95, 0.5), vec3(0.5, 0.18, 0.85), h) * pow(fold, 9.0) * (0.5 + 0.5 * rays) * (1.0 - h);
+  for (int i = 0; i < 10; i++) {
+    float h = (float(i) + 0.5) / 10.0;
+    float fold = 1.0 - abs(texture(uNoise, at * (0.15 + 0.05 * h) + drift).a * 2.0 - 1.0);
+    float hem = smoothstep(0.0, 0.12, h) * exp(-h * 2.6);
+    col += mix(vec3(0.06, 0.95, 0.46), vec3(0.46, 0.16, 0.9), smoothstep(0.15, 0.95, h)) * (pow(fold, mix(5.0, 13.0, near)) * hem);
   }
-  return col * 0.1 * smoothstep(0.03, 0.25, e) * (1.0 - smoothstep(0.6, 0.95, e));
+  return col * (0.16 * stripes * patchy * mix(0.35, 1.0, near) * smoothstep(0.02, 0.2, e) * (1.0 - smoothstep(0.7, 0.98, e)));
 }
 
 void main() {
@@ -135,18 +140,20 @@ void main() {
   // Near the horizon the air drinks the stars.
   float clear = 1.0 - uOvercast * over;
   if (night > 0.004 && moon.a < 0.999) col = starrySky(dir) * night * clear * mix(1.0, smoothstep(0.0, 0.35, e), over) * (1.0 - moon.a);
+  vec3 air = skyAt(dir, up, e, mu, s) * thin;
   // The Moon through the air: warm and dim low down, as the sun is. (Less so once there is a face to read,
-  // and then it is seen in the rain as well.)
-  float shown = mix(clear, 1.0, 0.9 * uMoonWay.x);
-  vec3 through = mix(vec3(1.0), pow(airTransmittance(0.1 + 0.9 * e), vec3(0.6 - 0.25 * uMoonWay.x)), over) * shown;
-  col += moon.rgb * through * mix(0.62 + 0.16 * uMoonWay.x, 0.42, night * over);
+  // and then it is seen in the rain as well, and a little brighter than the evening it hangs in.)
+  float way = uMoonWay.x;
+  float shown = mix(clear, 1.0, 0.9 * way);
+  vec3 through = mix(vec3(1.0), pow(airTransmittance(0.1 + 0.9 * e), vec3(0.6 - 0.25 * way)), over) * shown;
+  float bright = mix(0.62, max(0.74, 1.3 * dot(air, vec3(0.2126, 0.7152, 0.0722))), way);
+  col += moon.rgb * through * mix(bright, 0.42, night * over);
   col += moonGlow(dir, night) * clear * (1.0 - 0.8 * moon.a);
 
   // The air itself. All of it is in front of the Moon, but eyes should be dark: with a face, and by
   // night, some of the veil over it is lifted.
-  vec3 air = skyAt(dir, up, e, mu, s);
-  float lifted = mix(mix(0.62, 0.85, smoothstep(0.2, 0.9, uMoon.y)), 0.94, uMoonWay.x) * max(night, smoothstep(0.1, 0.8, uMoon.y));
-  col += air * thin * (1.0 - moon.a * shown * lifted);
+  float lifted = mix(mix(0.62, 0.85, smoothstep(0.2, 0.9, uMoon.y)), 0.94, way) * max(night, smoothstep(0.1, 0.8, uMoon.y));
+  col += air * (1.0 - moon.a * shown * lifted);
   if (uAurora > 0.001) col += aurora(dir, up, e) * uAurora * night * clear;
 
   // The sun: a small hot disc, and the haze that glows round it.
@@ -157,7 +164,7 @@ void main() {
   // (Low down one can look at it: an orange with an edge.)
   float hot = mix(1.0, mix(0.07, 1.0, smoothstep(0.0, 0.3, s)), over);
   col += uSunColor * seen * disc * (6.0 + 9.0 * limb) * (hot * (1.0 - moon.a) * (1.0 - uOvercast));
-  col += sunGlow(dir, e, s) * (over * (1.0 - 0.9 * moon.a * uMoonWay.x));
+  col += sunGlow(dir, e, s) * (over * (1.0 - 0.9 * moon.a * way));
   col += uSunColor * (0.35 * exp(-off * 30.0) + 0.05 * exp(-off * 7.0)) * (1.0 - over);
 
   // High cirrus, combed by the wind: it keeps the sun's last colour longest.
