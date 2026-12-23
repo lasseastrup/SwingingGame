@@ -199,6 +199,7 @@ export class Workbench {
           finePrint: str(o.fine, FINE[word] ?? 'Professional driver on closed planet.'),
           seconds: num(o.seconds, 4.2),
           colour: (o.colour as TitleCard['colour']) ?? COLOURS[word],
+          beat: num(o.beat, 0) || undefined,
         });
         return true;
       }
