@@ -428,8 +428,8 @@ Dressing and signs are made after one can already play, and appear a second or t
 The planet does not turn. The sun goes round it, so the hour depends on **where** you are: drive far enough and it is
 evening.
 
-- **The setting** (Morning 7.45, Day 13.2, Golden 17.02, Night 23.3) is the solar time at the city's centre. *Around the
-  clock* (`cycle`) starts at 15.6 and lets a day pass in 12 minutes.
+- **The setting** (Morning 7.45, Day 13.2, Golden 17.02, Night 23.3) is the solar time at the city's centre. *All of it*
+  (`cycle`) starts at 15.6 and lets a day pass in 12 minutes.
 - **A mission has its own hour** and returns to the player's afterwards.
 - By night windows, shops, neon and lamps light up, the headlamps throw light on the road, and the Moon casts the
   shadows. About 3,700 lamps are one small map of the city that every surface looks up (§27.2).
@@ -505,7 +505,7 @@ the countryside; each is found once per planet.
 
 ### 11.2 Nine courses
 
-Each opens when the one before it has a medal of any colour. The clock starts with the first move.
+Each opens when the one before it has been finished once, however slowly. The clock starts with the first move.
 
 | Course | Kind | Gold / silver / bronze |
 | --- | --- | --- |
@@ -615,7 +615,7 @@ level; this section says how it fits together.
 | Synthesiser: the car, arms, wind, city, the funk | in the player's browser at start-up | nothing to download, about 21 MB of buffers |
 | Workshop: hands, props, vehicles, crowds, horns, big moments | by `tools/audio/foley/` | packs of takes, `public/sfx/*.mp3` (about 4 MB) |
 | Band: strings, brass, a kazoo's relatives, a choir | by the same workshop | packs `band-…`, and pieces written as text in `src/audio/score/pieces/` |
-| Cast | by `tools/voice/` (§13.4) | `public/voice/<line>.mp3` (about 7 MB, each loaded when needed) |
+| Cast | by `tools/voice/` (§13.4) | `public/voice/<line>.mp3` (6.4 MB, each loaded when needed) |
 
 ### 13.1 Effects
 
@@ -1210,8 +1210,8 @@ weather is over when its stage ends.
 ### 27.2 Light
 
 One key light with shadows, the sun or late at night the Moon, and a fill from the sky. Added to it: the city's light
-map (every lamp, shop and screen, one lookup), lit windows, neon, headlamps, wet ground that mirrors. A street under
-bright signs is still a dark street: the map's light has an upper limit.
+map (every lamp, shop and screen, one lookup), lit windows, neon, headlamps, wet ground that mirrors. A night is dark
+with pools of light in it: the map's light has an upper limit, and the streets show 40 % of it.
 
 ### 27.3 Passes
 
