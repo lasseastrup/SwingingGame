@@ -23,6 +23,8 @@ export interface DomeUniforms {
   uMoonRight: THREE.IUniform<THREE.Vector3>;
   uMoonUp: THREE.IUniform<THREE.Vector3>;
   uMoon: THREE.IUniform<THREE.Vector4>;
+  /** What the clouds leave open for it, once it has a face (`moon.ts`). */
+  uMoonWay: THREE.IUniform<THREE.Vector4>;
   uPixel: THREE.IUniform<number>;
   /** High cloud, 0…1. */
   uCirrus: THREE.IUniform<number>;
@@ -133,15 +135,18 @@ void main() {
   // Near the horizon the air drinks the stars.
   float clear = 1.0 - uOvercast * over;
   if (night > 0.004 && moon.a < 0.999) col = starrySky(dir) * night * clear * mix(1.0, smoothstep(0.0, 0.35, e), over) * (1.0 - moon.a);
-  // The Moon through the air: warm and dim low down, as the sun is.
-  vec3 through = mix(vec3(1.0), pow(airTransmittance(0.1 + 0.9 * e), vec3(0.6)), over) * clear;
-  col += moon.rgb * through * mix(0.62, 0.42, night * over);
+  // The Moon through the air: warm and dim low down, as the sun is. (Less so once there is a face to read,
+  // and then it is seen in the rain as well.)
+  float shown = mix(clear, 1.0, 0.9 * uMoonWay.x);
+  vec3 through = mix(vec3(1.0), pow(airTransmittance(0.1 + 0.9 * e), vec3(0.6 - 0.25 * uMoonWay.x)), over) * shown;
+  col += moon.rgb * through * mix(0.62 + 0.16 * uMoonWay.x, 0.42, night * over);
   col += moonGlow(dir, night) * clear * (1.0 - 0.8 * moon.a);
 
   // The air itself. All of it is in front of the Moon, but eyes should be dark: with a face, and by
   // night, some of the veil over it is lifted.
   vec3 air = skyAt(dir, up, e, mu, s);
-  col += air * thin * ((1.0 - moon.a * clear * mix(0.62, 0.85, smoothstep(0.2, 0.9, uMoon.y)) * max(night, smoothstep(0.1, 0.8, uMoon.y))));
+  float lifted = mix(mix(0.62, 0.85, smoothstep(0.2, 0.9, uMoon.y)), 0.94, uMoonWay.x) * max(night, smoothstep(0.1, 0.8, uMoon.y));
+  col += air * thin * (1.0 - moon.a * shown * lifted);
   if (uAurora > 0.001) col += aurora(dir, up, e) * uAurora * night * clear;
 
   // The sun: a small hot disc, and the haze that glows round it.
@@ -152,7 +157,7 @@ void main() {
   // (Low down one can look at it: an orange with an edge.)
   float hot = mix(1.0, mix(0.07, 1.0, smoothstep(0.0, 0.3, s)), over);
   col += uSunColor * seen * disc * (6.0 + 9.0 * limb) * (hot * (1.0 - moon.a) * (1.0 - uOvercast));
-  col += sunGlow(dir, e, s) * over;
+  col += sunGlow(dir, e, s) * (over * (1.0 - 0.9 * moon.a * uMoonWay.x));
   col += uSunColor * (0.35 * exp(-off * 30.0) + 0.05 * exp(-off * 7.0)) * (1.0 - over);
 
   // High cirrus, combed by the wind: it keeps the sun's last colour longest.
@@ -162,14 +167,22 @@ void main() {
     vec3 at = (q + dir * far) * 0.42 + uCloudDrift * 0.35;
     vec3 comb = vec3(at.x * 0.55 + at.z * 0.4, at.y * 1.5, at.z * 1.7 - at.x * 0.8);
     float veil = texture(uNoise, comb).a * 0.6 + texture(uNoise, comb * 3.1 + 0.2).a * 0.3 + texture(uNoise, comb * 9.3 + 0.7).a * 0.1;
-    float thick = smoothstep(0.56, 0.95, veil + 0.1 * (texture(uNoise, at * 0.45).r - 0.5)) * uCirrus * smoothstep(0.0, 0.16, e);
+    float thick = smoothstep(0.56, 0.95, veil + 0.1 * (texture(uNoise, at * 0.45).r - 0.5) - 0.45 * moonWay(dir)) * uCirrus * smoothstep(0.0, 0.16, e);
     float toSun = dot(dir, uSunDir);
     float phase = 0.24 + 0.9 * pow(max(0.5 + 0.5 * toSun, 0.0), 6.0) + 1.6 * pow(max(toSun, 0.0), 60.0);
     vec3 lightUp = uSunColor * airTransmittance(s + 0.07) * phase + air * 0.55;
     col = mix(col, lightUp * (1.0 - 0.6 * uOvercast) + uNightLow, thick * 0.42);
   }
 
+  float open = 1.0;
+  if (uCloudsOn > 0.5) {
+    vec4 cloud = evenly(uClouds, vScreen, uCloudTexel);
+    col = col * cloud.a + cloud.rgb;
+    open = cloud.a;
+  }
+
   if (uRainbow > 0.002) {
+    // The rain it stands in falls before the clouds as well as between them.
     // 40.5° (violet) to 42.4° (red) round the point opposite the sun, and paler inside.
     float a = degrees(acos(clamp(-dot(dir, uSunDir), -1.0, 1.0)));
     float x = (a - 40.3) / 2.4;
@@ -177,12 +190,7 @@ void main() {
     float y = (54.0 - a) / 3.2;
     vec3 second = vec3(exp(-pow((y - 0.9) * 4.0, 2.0)), exp(-pow((y - 0.5) * 4.0, 2.0)), exp(-pow((y - 0.12) * 4.0, 2.0)));
     float inside = (1.0 - smoothstep(38.0, 41.0, a)) * 0.05;
-    col += uSunColor * airTransmittance(max(s, 0.0)) * (bow * 0.2 + second * 0.045 + inside) * uRainbow;
-  }
-
-  if (uCloudsOn > 0.5) {
-    vec4 cloud = evenly(uClouds, vScreen, uCloudTexel);
-    col = col * cloud.a + cloud.rgb;
+    col += uSunColor * airTransmittance(max(s, 0.0)) * (bow * 0.24 + second * 0.05 + inside * open) * (uRainbow * mix(0.6, 1.0, open));
   }
   // Nothing here for ambient occlusion to darken (alpha: the share of the light that is fill).
   gl_FragColor = vec4(min(col, vec3(60.0)), 0.0);
@@ -202,6 +210,7 @@ export class SkyDome {
       uMoonRight: { value: new THREE.Vector3(1, 0, 0) },
       uMoonUp: { value: new THREE.Vector3(0, 0, 1) },
       uMoon: { value: new THREE.Vector4(0.05, 0, 0, 0) },
+      uMoonWay: { value: new THREE.Vector4(0, 0.08, 0.14, 1) },
       uPixel: { value: 0.002 },
       uCirrus: { value: 0.6 },
       uRainbow: { value: 0 },

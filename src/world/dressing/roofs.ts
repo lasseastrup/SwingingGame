@@ -381,6 +381,7 @@ export function buildRoof(plan: LotPlan, roof: RoofPlan, near: Dresser, far: Dre
   const b = plan.building!;
   const st = styleAt(b, b.floors.length);
   const wall = tone(st.wall, 1), trim = tone(st.trim, 1), accent = tone(plan.look.accent, 1);
+  near.onRoof = far.onRoof = true;
   for (const s of roof.spots) {
     const a = (s.turn * Math.PI) / 2, c = Math.round(Math.cos(a)), q = Math.round(Math.sin(a));
     const right: [number, number] = [roof.right[0] * c + roof.out[0] * q, roof.right[1] * c + roof.out[1] * q];
@@ -420,6 +421,7 @@ export function buildRoof(plan: LotPlan, roof: RoofPlan, near: Dresser, far: Dre
     };
     KINDS[s.kind].build(kit);
   }
+  near.onRoof = far.onRoof = false;
   if (roof.chimneys.length) {
     far.frame([0, 0, 0], [1, 0], [0, 1]).fold('none');
     const brick = blend(st.wall, '#8a4f42', 0.6);

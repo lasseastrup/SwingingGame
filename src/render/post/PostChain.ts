@@ -106,7 +106,7 @@ export class PostChain {
     const defines = { SUN_SHADOWS: 1 };
     this.dome = new SkyDome(light, this.rays, this.screen.triangle, defines);
     this.airOver = this.dome.uniforms.uAirOver;
-    this.clouds = cloudMaterial(light, this.rays, this.airOver, defines);
+    this.clouds = cloudMaterial(light, this.rays, this.dome.uniforms, defines);
     this.contact = contactMaterial(light, this.rays, defines);
     this.blur = blurMaterial(this.rays);
     this.wet = wetMaterial(light, this.rays, defines);

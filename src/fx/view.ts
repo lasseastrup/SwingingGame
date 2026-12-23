@@ -5,7 +5,7 @@
  *
  * | what | where | draws |
  * | --- | --- | --- |
- * | dust, sparks, confetti, pizza: all that flies | `particles.ts`, `looks.ts`, `bursts.ts`, `fives.ts`, `trails.ts` | 1 |
+ * | dust, sparks, confetti, pizza: all that flies | `particles.ts`, `looks.ts`, `bursts.ts`, `fives.ts`, `trails.ts` | 2 |
  * | rubber on the road, the headlamps' light on it | `marks.ts` | 1 |
  * | ribbons: flow, the threads off the hands, the rainbow | `glow.ts` | 1 |
  * | anchor markers | `markers.ts` | 1 |
@@ -193,6 +193,8 @@ export class FxView implements EffectsView {
 
     // Who throws, and what lies under them.
     this.thrower.velocity.copy(f.velocity);
+    // (The camera comes along behind the hero, a little lazily.)
+    this.particles.ride.copy(f.velocity).multiplyScalar(0.85);
     const r = f.position.length();
     this.thrower.ground = f.inContact && f.normal.dot(f.up) > 0.7 ? r - this.standHeight : r - f.altitude;
 

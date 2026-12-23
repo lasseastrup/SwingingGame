@@ -13,6 +13,11 @@ export async function run(h) {
   const sb = (fn, ...a) => h.sandbox(fn, ...a);
   await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 90000 });
   await sb('settings', { tutorialDone: true, timeOfDay: process.env.TOD || 'golden' });
+  // (A new game opens with the commercial; this one has seen it.)
+  await h.page.evaluate(() => {
+    const { story } = window.__sandbox.app;
+    if (story) story.host.progress.opened = true;
+  });
   await sb('play');
   await sb('ff', 3.2, 30, false);
   for (const s of (process.env.SPOTS || 'downtown:48:96').split(',')) {

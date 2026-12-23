@@ -46,6 +46,8 @@ export function billboard(k: Kit): void {
   d.box(-w, w, y0 - 0.55, y0 - 0.45, z, z + 0.75, 0);
   near.paint(IRON);
   near.box(-w, w, y0 + 0.35, y0 + 0.4, z + 0.7, z + 0.75, 0);
+  // What the lamps spill, and the paper sends back, onto the roof before it.
+  for (const x of [-w * 0.5, w * 0.5]) d.light(x, 2.6, z + 1.6, 0xffe6bd, 0.5);
   for (const x of [-w * 0.67, 0, w * 0.67]) {
     d.rod([x, y0 - 0.5, z + 0.7], [x, y0 - 0.62, z + 1.5], 0.04, 3);
     d.box(x - 0.3, x + 0.3, y0 - 0.72, y0 - 0.55, z + 1.35, z + 1.6, FACE.top);
@@ -59,7 +61,9 @@ export function roofLetters(k: Kit): void {
   const { far: d } = k, text = ROOF_LETTERS[k.which % ROOF_LETTERS.length], y = 1.15;
   // As large as the room it was given (../dressing/roofs.ts leaves 0.8 m over).
   const w = (k.wide - 0.8) / 2, size = (2 * w) / lettersWidth(text, 1);
-  standLetters(d, text, y, 0.2, size, 0.34, LETTERS[k.which % LETTERS.length], 1);
+  const colour = LETTERS[k.which % LETTERS.length];
+  standLetters(d, text, y, 0.2, size, 0.34, colour, 1);
+  for (let i = 0, n = Math.max(2, Math.round(w / 2.2)); i < n; i++) d.light(-w + (2 * w * (i + 0.5)) / n, 2.0, 0.5, colour, 0.55);
   d.paint(IRON);
   d.box(-w - 0.2, w + 0.2, y - 0.2, y - 0.06, -0.2, 0.2, 0);
   d.box(-w - 0.2, w + 0.2, y + size * 0.55, y + size * 0.55 + 0.1, -0.3, -0.2, 0);

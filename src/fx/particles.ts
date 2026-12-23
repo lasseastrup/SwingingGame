@@ -1,5 +1,7 @@
 /**
- * The effects' particles: dust, sparks, confetti, pizza. All of them are one instanced draw.
+ * The effects' particles: dust, sparks, confetti, pizza. All of them are one buffer, drawn twice: first what
+ * is printed (it hides what is behind it, and the lens has to know where it is: `PRINTED` in `looks.ts`),
+ * then what is soft or shines.
  *
  * **They fly by themselves.** A particle's whole life follows from how it was thrown, so it is written
  * into the buffer once, at its birth, and the vertex shader works out where it is now: drag, gravity
@@ -24,7 +26,7 @@ import * as THREE from 'three';
 import { type PlanetLighting, planetLighting } from '../render/litMaterial';
 import { LIGHT_GLSL } from '../render/shaders/light';
 import { NOISE_GLSL } from '../vendor/tinyplanet/render/shaders/noise';
-import { LOOK, LOOKS_FRAGMENT, POSE } from './looks';
+import { LOOK, LOOKS_FRAGMENT, POSE, PRINTED } from './looks';
 
 /** How many there can be at once. */
 export const MAX_PARTICLES = 1024;
@@ -95,9 +97,11 @@ attribute vec4 pInk;
 attribute vec4 pLook;  // look + 64 * pose, spin, stretch, own light
 attribute vec4 pEnd;   // the floor below, bounce, sway, seed
 uniform float uNow;
+uniform float uPrinted;
 uniform vec2 uNearFade;
 uniform float uMaxSize;
 uniform vec3 uWind;
+uniform vec3 uRide;    // how fast whoever watches is going
 uniform vec3 uHero;    // whose head stars go round
 uniform vec3 uHeroUp;
 uniform vec4 uUpright; // a set of the studio's: its straight up, and 1; in the world, 0
@@ -128,12 +132,12 @@ float reaches(vec3 p) {
 void main() {
   float age = uNow - pAt.w;
   float t = age / pGo.w;
-  if (age < 0.0 || t >= 1.0) {
+  float pose = floor(pLook.x / 64.0);
+  float look = pLook.x - pose * 64.0;
+  if (age < 0.0 || t >= 1.0 || float((${PRINTED} >> int(look + 0.5)) & 1) != uPrinted) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  float pose = floor(pLook.x / 64.0);
-  float look = pLook.x - pose * 64.0;
   bool soft_ = look < ${LOOK.star}.0 || look > ${LOOK.chunk}.5 && look < ${LOOK.splat}.5;
   bool orbits = pose > ${POSE.hoop}.5;
   vec3 home = orbits ? uHero : pAt.xyz;
@@ -153,7 +157,7 @@ void main() {
   if (k < 0.0) {
     // It hangs in the air.
     go = h = 0.0;
-    v = pGo.xyz;
+    v = pGo.xyz + uRide;
   }
   float busy = age;   // for how long it has been turning and swaying
   float lie = 0.0;
@@ -236,7 +240,8 @@ void main() {
   float back = 0.0;
   vec2 ax = vec2(1.0, 0.0);
   if (pose < 0.5 || orbits) {
-    vec2 sv = (modelViewMatrix * vec4(v, 0.0)).xy / max(unit, 1e-9) * pLook.z;
+    // (A streak is what a thing leaves on the picture: by its way past the camera, not past the street.)
+    vec2 sv = (modelViewMatrix * vec4(v - uRide, 0.0)).xy / max(unit, 1e-9) * pLook.z;
     float sl = length(sv);
     if (pLook.z > 0.0) ax = sl > 1e-4 ? sv / sl : ax;
     else if (look > ${LOOK.puff}.5 && look != ${LOOK.bubble}.0) {
@@ -248,6 +253,8 @@ void main() {
     mv.xy += (ax * c.x * (size + sl) + ay * c.y * size) * unit;
     // The comic's star stands behind the hands, its strokes and glints before them.
     mv.z += unit * (look == ${LOOK.burst}.0 ? -0.35 : look > ${LOOK.puff}.5 && look < ${LOOK.star}.0 ? min(size, 0.25) : 0.0);
+    // Dust is a ball and not a card: it is as near as its near side, or the road would cut it off flat.
+    if (look < ${LOOK.puff}.5) mv.xyz *= 1.0 - min(size, 0.3 * dist) / max(dist, 1e-6);
   } else {
     vec3 A, B;
     if (pose < 1.5) {
@@ -332,8 +339,10 @@ void main() {
 const FIELDS = ['pAt', 'pGo', 'pHow', 'pInk', 'pLook', 'pEnd'] as const;
 
 export class Particles {
+  /** What is printed; what is soft hangs under it, so that this one is all there is to add or hide. */
   readonly mesh: THREE.Mesh;
   readonly material: THREE.ShaderMaterial;
+  private readonly soft: THREE.ShaderMaterial;
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly data = new Float32Array(MAX_PARTICLES * STRIDE);
   private readonly buffer: THREE.InstancedInterleavedBuffer;
@@ -356,6 +365,8 @@ export class Particles {
   readonly nearFade: THREE.Vector2;
   /** The wind (m/s, planet-local): what sways goes with it. */
   readonly wind: THREE.Vector3;
+  /** How fast the camera goes (m/s, planet-local), more or less: streaks are drawn along the way past it. */
+  readonly ride: THREE.Vector3;
   /** Whose head the stars go round, and which way is up there. */
   readonly hero: THREE.Vector3;
   readonly heroUp: THREE.Vector3;
@@ -381,10 +392,12 @@ export class Particles {
       fragmentShader: LOOKS_FRAGMENT,
       uniforms: {
         uNow: { value: 0 },
+        uPrinted: { value: 1 },
         uNearFade: { value: new THREE.Vector2(1.2, 2.5) },
         // At most about 7° across: at the feet of a hero 7 m away, under a metre.
         uMaxSize: { value: 0.06 },
         uWind: { value: new THREE.Vector3() },
+        uRide: { value: new THREE.Vector3() },
         uHero: { value: new THREE.Vector3() },
         uHeroUp: { value: new THREE.Vector3(0, 1, 0) },
         uUpright: { value: new THREE.Vector4(0, 1, 0, 0) },
@@ -394,9 +407,9 @@ export class Particles {
         uSetToKey: { value: new THREE.Vector3(0.557, 0.658, 0.506) },
       },
       transparent: true,
-      depthWrite: false,
       toneMapped: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       blending: THREE.CustomBlending,
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -407,15 +420,27 @@ export class Particles {
     const u = this.material.uniforms;
     this.nearFade = u.uNearFade.value as THREE.Vector2;
     this.wind = u.uWind.value as THREE.Vector3;
+    this.ride = u.uRide.value as THREE.Vector3;
     this.hero = u.uHero.value as THREE.Vector3;
     this.heroUp = u.uHeroUp.value as THREE.Vector3;
+    this.soft = this.material.clone();
+    this.soft.depthWrite = false;
+    this.soft.uniforms = { ...u, uPrinted: { value: 0 } };
     this.mesh = new THREE.Mesh(g, this.material);
     this.mesh.name = 'particles';
-    this.mesh.frustumCulled = false;
+    const soft = new THREE.Mesh(g, this.soft);
+    soft.name = 'particles-soft';
+    this.mesh.add(soft);
     this.mesh.renderOrder = 4;
-    this.mesh.onAfterRender = () => {
+    soft.renderOrder = 4.5;
+    this.mesh.frustumCulled = soft.frustumCulled = false;
+    // (Its program is the light's: known by now, or by the time it is first drawn, whichever is sooner.
+    // Drawn in the wrong light once, it would be compiled twice.)
+    this.mesh.onBeforeRender = () => this.follow();
+    soft.onAfterRender = () => {
       this.cold = false;
     };
+    this.follow();
   }
 
   /**
@@ -521,8 +546,7 @@ export class Particles {
     if (this.now > LONG) this.rewind();
     const u = this.material.uniforms;
     u.uNow.value = this.now;
-    const light = planetLighting();
-    if (light !== this.lighting) this.relight(light);
+    this.follow();
     this.geometry.instanceCount = this.used > 0 ? this.used : 1;
     this.mesh.visible = this.used > 0 || this.cold;
     if (this.fresh_ > 0) this.upload();
@@ -531,6 +555,7 @@ export class Particles {
   dispose(): void {
     this.geometry.dispose();
     this.material.dispose();
+    this.soft.dispose();
   }
 
   /** With nobody left, the ring and the clock start over, so that neither ever runs long. */
@@ -569,18 +594,21 @@ export class Particles {
     b.needsUpdate = true;
   }
 
-  /** The world has another light (or none): the program is made against that light's own uniforms. */
-  private relight(light: PlanetLighting | null): void {
+  /** When the world has another light (or none): the program is made against that light's own uniforms. */
+  private follow(): void {
+    const light = planetLighting();
+    if (light === this.lighting) return;
     this.lighting = light;
-    const m = this.material;
-    if (light) {
-      for (const [name, u] of Object.entries(light.uniforms)) if (!(name in OWN)) m.uniforms[name] = u;
-      m.defines = { PLANET: 1 };
-    } else m.defines = {};
-    m.needsUpdate = true;
+    for (const m of [this.material, this.soft]) {
+      if (light) {
+        for (const [name, u] of Object.entries(light.uniforms)) if (!(name in OWN)) m.uniforms[name] = u;
+        m.defines = { PLANET: 1 };
+      } else m.defines = {};
+      m.needsUpdate = true;
+    }
     this.cold = true;
   }
 }
 
 /** Uniforms of the particles' own, which the light's may not replace. */
-const OWN: Record<string, true> = { uNow: true, uNearFade: true, uMaxSize: true, uWind: true, uHero: true, uHeroUp: true, uUpright: true, uSetKey: true, uSetFill: true, uSetToKey: true };
+const OWN: Record<string, true> = { uNow: true, uPrinted: true, uNearFade: true, uMaxSize: true, uWind: true, uRide: true, uHero: true, uHeroUp: true, uUpright: true, uSetKey: true, uSetFill: true, uSetToKey: true };

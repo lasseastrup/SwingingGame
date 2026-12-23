@@ -5,9 +5,10 @@
  * uniforms, never a material, so nothing is compiled when the player tries things on.
  */
 import * as THREE from 'three';
-import type { EyesId, GlovesId, HatId, PaintId, WheelsId } from '../../contracts/cosmetics';
+import type { EyesId, GlovesId, HatId, Loadout, PaintId, WheelsId } from '../../contracts/cosmetics';
 import type { CarryId } from '../../contracts/story';
-import { buildCar } from './body';
+import { type Slices, atOnce } from '../clay';
+import { carSlices } from './body';
 import { EYES } from './eyewear';
 import { GLOVE_FINISH, buildHands } from './gloves';
 import { HATS } from './hats';
@@ -99,11 +100,30 @@ function once(key: string, build: () => THREE.BufferGeometry): THREE.BufferGeome
 }
 
 /** The car without its wheels. `fine` is for the studio's closeups. */
-export function bodyGeometry(fine = false): THREE.BufferGeometry {
-  return once(`body${fine}`, () => {
-    const m = buildCar(fine);
-    return m.build('hero-body');
-  });
+export const bodyGeometry = (fine = false): THREE.BufferGeometry => atOnce(bodySlices(fine));
+
+function* bodySlices(fine: boolean): Slices<THREE.BufferGeometry> {
+  const key = `body${fine}`;
+  if (!cache.has(key)) {
+    const m = yield* carSlices(fine);
+    yield;
+    once(key, () => m.build('hero-body'));
+    yield;
+  }
+  return cache.get(key)!;
+}
+
+/** All that a car dressed like this needs for its closeup, a few milliseconds at a time. */
+export function* closeupSlices(l: Readonly<Loadout>): Slices<void> {
+  yield* bodySlices(true);
+  wheelsGeometry(l.wheels, true);
+  yield;
+  handsGeometry(l.gloves, true);
+  yield;
+  hatGeometry(l.hat, true);
+  yield;
+  eyesGeometry(l.eyes, true);
+  yield;
 }
 
 export function wheelsGeometry(id: WheelsId, fine = false): THREE.BufferGeometry {

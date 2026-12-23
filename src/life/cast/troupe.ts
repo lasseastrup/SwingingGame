@@ -131,7 +131,8 @@ export class Troupe {
     if (shadow) m.casters!.add(row);
   }
 
-  end(): void {
+  /** Send what was drawn. Was there anything left to sew meanwhile? */
+  end(): boolean {
     for (const m of this.models.values()) {
       if (!m.ready) continue;
       for (const l of [m.near!, m.far!, m.casters!]) {
@@ -143,13 +144,15 @@ export class Troupe {
     this.blobs.end();
     this.blobs.mesh.visible = this.blobs.length > 0;
     this.pose.texture.needsUpdate = true;
+    if (this.queue.length === 0) return false;
     // Nothing to do: sew something.
-    if (this.queue.length > 0 && --this.wait <= 0) {
+    if (--this.wait <= 0) {
       const m = this.queue[0];
       this.make(m);
       if (m.ready) this.queue.shift();
       this.wait = 4;
     }
+    return true;
   }
 
   get triangles(): number {

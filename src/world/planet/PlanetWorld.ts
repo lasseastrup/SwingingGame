@@ -267,6 +267,7 @@ export class PlanetWorld {
     this.lightingUniforms = { ...(this.view.uniforms as unknown as Record<string, THREE.IUniform>) };
     this.shadows = new SunShadows(this.view.uniforms, shadowSettings(quality));
     this.view.uniforms.uCityMap.value = this.cityGlow.texture;
+    this.view.uniforms.uRoofMap.value = this.cityGlow.roofTexture;
     this.precipitation = new Precipitation(this.view.uniforms);
     this.scene.add(this.view.root, this.precipitation.mesh);
     this.gameGroup.name = 'game';
@@ -572,6 +573,9 @@ export class PlanetWorld {
     this.lastUpdate = now;
     this.time += dt;
     this.glide.update(this.look, this.real);
+    // An evening's play is long, and the shaders count the seconds in 32 bits: rain falling for hours would
+    // begin to stutter. The clock starts over where the picture cuts anyway, or in the end just so.
+    if (this.time > (this.glide.cut ? 1200 : 7200)) this.time = 0;
     this.clock.update(dt, this.real, this.look.hour, this.glide.cut);
     this.placeSun();
     if (!this.built) return;
@@ -783,6 +787,14 @@ export class PlanetWorld {
     d.uMoonRight.value.copy(this.moonRig.right);
     d.uMoonUp.value.copy(this.moonRig.up);
     d.uMoon.value.set(Math.sin(this.moonRig.radius), g.moonFace, g.moonEyes, g.moonArms);
+    // Nothing stands before a face, nor before somebody who waves; from space the clouds are the planet's.
+    const R = this.moonRig.radius;
+    d.uMoonWay.value.set(
+      Math.max(smooth(0.2, 0.9, g.moonFace), g.moonArms) * air,
+      R + Math.min(0.5 * R, 0.14),
+      R + Math.min(1.6 * R, 0.36),
+      1 - 0.28 * g.moonArms,
+    );
   }
 
   /** Who casts the shadows, and how bright the Moon is. */

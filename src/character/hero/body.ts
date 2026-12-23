@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { CAR } from '../carModel';
-import { type Clay, type ClayMesh, box, capsule, clamp01, drum, egg, lerp, meshClay, smax, smin, smoothstep, strike } from '../clay';
+import { type Clay, type ClayMesh, type Slices, atOnce, box, capsule, clamp01, claySlices, drum, egg, lerp, smax, smin, smoothstep, strike } from '../clay';
 import { HeroMesh, KIND, onSurface, placed, rounded } from './mesh';
 import { BONE } from './rig';
 
@@ -189,39 +189,69 @@ function bumperBar(m: HeroMesh, s: number, y: number, S: number): void {
   );
 }
 
-/** The mesh only comes near the arches' edges: put the vertices along them on them. */
+/**
+ * The mesh only comes near the arches' edges: put the vertices along them on them. First whatever is
+ * close, then whatever it takes for no triangle to go straight from the paint into the well, which
+ * looks like a bite out of the wing.
+ */
 function trueArches(m: ClayMesh, cell: number): void {
   const p = m.position;
-  for (let i = 0; i < p.length; i += 3) {
-    const s = Math.sign(p[i + 2]) || 1;
-    const dy = p[i + 1] - WHEEL_Y;
-    const dz = p[i + 2] - s * CAR.wheelZ;
+  const n = p.length / 3;
+  /** On the paint or in the well, and how far from the edge (cells); 0: on it, or none of its business. */
+  const where = new Int8Array(n);
+  const off = new Float32Array(n);
+  const edge = (v: number): ReturnType<typeof strike> => {
+    const s = Math.sign(p[v * 3 + 2]) || 1;
+    const dy = p[v * 3 + 1] - WHEEL_Y;
+    const dz = p[v * 3 + 2] - s * CAR.wheelZ;
     const h = Math.hypot(dy, dz);
-    if (Math.abs(h - ARCH) > 0.5 * cell || Math.abs(p[i]) < 0.42 || p[i + 1] < 0.23) continue;
-    const y = WHEEL_Y + (dy * ARCH) / h;
-    const z = s * CAR.wheelZ + (dz * ARCH) / h;
-    const side = Math.sign(p[i]);
-    const at = strike(carSkin, side * 2, y, z, -side, 0, 0);
-    if (!at || Math.abs(at.x - p[i]) > 0.75 * cell) continue;
-    p[i] = at.x;
-    p[i + 1] = y;
-    p[i + 2] = z;
+    const side = Math.sign(p[v * 3]);
+    return strike(carSkin, side * 2, WHEEL_Y + (dy * ARCH) / h, s * CAR.wheelZ + (dz * ARCH) / h, -side, 0, 0);
+  };
+  const snap = (v: number): void => {
+    where[v] = 0;
+    const at = edge(v);
+    if (!at) return;
+    p[v * 3] = at.x;
+    p[v * 3 + 1] = at.y;
+    p[v * 3 + 2] = at.z;
     // They belong to the paint now, not to the crease: a normal between the two would be a smudge.
-    m.normal[i] = at.nx;
-    m.normal[i + 1] = at.ny;
-    m.normal[i + 2] = at.nz;
-    m.ao[i / 3] = Math.max(m.ao[i / 3], 0.8);
+    m.normal[v * 3] = at.nx;
+    m.normal[v * 3 + 1] = at.ny;
+    m.normal[v * 3 + 2] = at.nz;
+    m.ao[v] = Math.max(m.ao[v], 0.8);
+  };
+  for (let v = 0; v < n; v++) {
+    const s = Math.sign(p[v * 3 + 2]) || 1;
+    const over = (Math.hypot(p[v * 3 + 1] - WHEEL_Y, p[v * 3 + 2] - s * CAR.wheelZ) - ARCH) / cell;
+    if (Math.abs(over) > 1.6 || Math.abs(p[v * 3]) < 0.42 || p[v * 3 + 1] < 0.23) continue;
+    const at = edge(v);
+    if (!at) continue;
+    const deep = Math.abs(at.x - p[v * 3]) / cell;
+    if (Math.abs(over) <= 0.5 && deep <= 0.75) snap(v);
+    else if (deep < 2) {
+      where[v] = over > 0.02 ? 1 : 2;
+      off[v] = over > 0.02 ? over : deep;
+    }
+  }
+  const idx = m.index;
+  for (let t = 0; t < idx.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = idx[t + k];
+      const b = idx[t + ((k + 1) % 3)];
+      if (where[a] && where[b] && where[a] !== where[b]) snap(off[a] < off[b] ? a : b);
+    }
   }
 }
 
 let shellMesh: Map<number, ClayMesh> | null = null;
 
 /** The clay as triangles (made once for each fineness). */
-export function shellClay(cell: number): ClayMesh {
+function* shellSlices(cell: number): Slices<ClayMesh> {
   shellMesh ??= new Map();
   let m = shellMesh.get(cell);
   if (!m) {
-    m = meshClay(carClay, {
+    m = yield* claySlices(carClay, {
       min: [-0.8, 0.16, -1.34],
       max: [0.8, 1.46, 1.34],
       cell,
@@ -247,10 +277,13 @@ const dark = { color: 0x23252b, gloss: 0.45, metal: 0 };
  * Everything but the wheels, arms and wardrobe. `fine` is the studio's closeup build: more
  * triangles in the clay and the round parts.
  */
-export function buildCar(fine = false): HeroMesh {
+export const buildCar = (fine = false): HeroMesh => atOnce(carSlices(fine));
+
+/** `buildCar`, a few milliseconds at a time. */
+export function* carSlices(fine = false): Slices<HeroMesh> {
   const m = new HeroMesh();
   const S = fine ? 2 : 1;
-  m.clay(shellClay(fine ? 0.033 : 0.053), null, BONE.body, { kind: KIND.shell, color: 0xffffff, gloss: 0.9 });
+  m.clay(yield* shellSlices(fine ? 0.033 : 0.053), null, BONE.body, { kind: KIND.shell, color: 0xffffff, gloss: 0.9 });
 
   m.occluder = carBulk;
   m.aoReach = 0.16;
@@ -273,6 +306,7 @@ export function buildCar(fine = false): HeroMesh {
   m.occluder = null;
   m.lathe(lens, 32 * S, BONE.eyeL, { kind: KIND.eye, color: 0xffffff, gloss: 0.97, param: 0 }, placed(0, 0, 0, Math.PI / 2, 0, 0));
   peak(m, S);
+  yield;
 
   // Door handle: a chrome pull on two feet.
   m.occluder = carBulk;
@@ -296,12 +330,14 @@ export function buildCar(fine = false): HeroMesh {
     m.lathe(dome, 24 * S, BONE.body, { kind: KIND.tail, color: 0xd8262e, gloss: 0.95, param: 0 }, f.clone().multiply(placed(0, 0, 0, Math.PI / 2, 0, 0)));
     m.occluder = carBulk;
   }
+  yield;
   // Overriders on both bumpers.
   for (const front of [true, false]) {
     const y = front ? 0.268 : 0.3;
     const at = strike(bumper, 0.27, y, front ? 2 : -2, 0, 0, front ? -1 : 1);
     if (at) m.tube([V(0, -0.058, 0.004), V(0, -0.03, 0.022), V(0, 0.035, 0.024), V(0, 0.085, 0.006)], [0.019, 0.023, 0.023, 0.017], 10 * S, BONE.body, chrome, { matrix: placed(at.x, at.y, at.z, 0, front ? 0 : Math.PI, 0) });
   }
+  yield;
   // Rubber lip round each arch, on the skin's own edge.
   for (const s of [1, -1]) {
     const path: THREE.Vector3[] = [];
@@ -316,6 +352,7 @@ export function buildCar(fine = false): HeroMesh {
     }
     m.tube(path, 0.0145, 5 * S, BONE.body, rubber, { caps: false });
   }
+  yield;
   // The running board between the wheels.
   m.tube(
     [-0.4, -0.2, 0, 0.2, 0.4].map((z) => {
@@ -327,12 +364,15 @@ export function buildCar(fine = false): HeroMesh {
   // Mirror: a stalk and a painted cap, on its own bone (they fold like a cat's ears).
   mirror(m, S);
   m.mirrorFrom(v0, i0, (b) => MIRROR_BONE[b] ?? b, (kind, param) => (kind === KIND.eye || kind === KIND.tail ? 1 : param));
+  yield;
 
   // --- The middle --------------------------------------------------------------------------------
   // Bumpers, front and back.
   m.occluder = carClay;
   bumperBar(m, 1, 0.268, S);
+  yield;
   bumperBar(m, -1, 0.3, S);
+  yield;
   m.occluder = carBulk;
   // The gutter: a chrome rail round the roof.
   {
@@ -362,8 +402,11 @@ export function buildCar(fine = false): HeroMesh {
     }
     m.tube(rail, 0.0085, 3 + 2 * S, BONE.body, chrome, { closed: true });
   }
+  yield;
   wipers(m, S);
+  yield;
   rear(m, S);
+  yield;
   belly(m, S);
   aerial(m, S);
   return m;

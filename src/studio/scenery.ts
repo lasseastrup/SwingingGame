@@ -4,6 +4,7 @@
  * its foot, which is what it is.
  */
 import * as THREE from 'three';
+import type { Slices } from '../character/clay';
 import { KIND, placed } from '../character/hero/mesh';
 import { CarRig, riggedMesh } from '../character/hero/rig';
 import { STAGE } from './floor';
@@ -127,8 +128,13 @@ export class Scenery {
   private wobbleRate = 0;
   private time = 0;
 
-  constructor(material: THREE.Material) {
-    this.mesh = riggedMesh('studio-scenery', build(), material, this.rig);
+  /** All of it, built a few milliseconds at a time. */
+  static *built(material: THREE.Material): Slices<Scenery> {
+    return new Scenery(material, yield* build());
+  }
+
+  private constructor(material: THREE.Material, geometry: THREE.BufferGeometry) {
+    this.mesh = riggedMesh('studio-scenery', geometry, material, this.rig);
     this.mesh.frustumCulled = false;
     const e = Math.PI / 2;
     this.topples = {
@@ -250,9 +256,10 @@ export class Scenery {
   }
 }
 
-function build(): THREE.BufferGeometry {
+function* build(): Slices<THREE.BufferGeometry> {
   const k = new Kit();
   const { black, steel, rubber, timber, ply } = STUFF;
+  yield;
 
   // The platform's own edge: from close up a world, from the side a table.
   k.at(B.still);
@@ -262,6 +269,7 @@ function build(): THREE.BufferGeometry {
     k.box(0.04, 0.3, 2 * Z, s * X, -0.155, 0, ply);
   }
   k.box(2 * X - 0.04, 0.02, 2 * Z - 0.04, 0, -0.3, 0, timber);
+  yield;
 
   // Pines. Whoever ordered them ordered them by the metre.
   k.at(B.pine, PINE.x, 0, PINE.z, 0.24);
@@ -270,6 +278,7 @@ function build(): THREE.BufferGeometry {
   pine(k, 3.1, 0x357c56);
   k.at(B.pineC, 3.7, 0, -3.5, -0.2);
   pine(k, 2.7, 0x4a9a5c);
+  yield;
 
   // A cloud, on strings, slightly too low.
   k.at(B.cloud, -3.2, 3.72, -4.1, 0.08);
@@ -281,6 +290,7 @@ function build(): THREE.BufferGeometry {
   }
   k.cut(puff, 0.03, 0, 0, 0, { color: 0xf6f3ea, gloss: 0.1 }, ply);
   for (const x of [-0.6, 0.55]) k.rod([x, 0.2, 0], [x, 3.4, 0], 0.005, STUFF.white, 4);
+  yield;
 
   // Lamps: a big one overhead on chains, a soft one on a stand, a hard one on a stand.
   k.at(B.box);
@@ -292,6 +302,7 @@ function build(): THREE.BufferGeometry {
   k.at(B.lampL, -3.35, 0, 1.65);
   stand(k, 2.3);
   spot(k, 3, 0, 2.42, 0, 0.42, 2.05, 1.25);
+  yield;
 
   // The rig: a girder on two towers, spotlights along it, somebody's jacket, and a cat.
   k.at(B.still, 0, 4.3, -0.55);
@@ -305,6 +316,7 @@ function build(): THREE.BufferGeometry {
   spot(k, 1, 4.35, -0.4, -0.1, 0.25, Math.PI + 0.15, 1.0);
   k.cable([[-8.7, 0.1, 0.05], [-5.4, 0.18, 0.12], [-2.1, 0.12, 0.05], [0.4, 0.2, 0.1], [4.3, 0.12, 0.05], [8.7, 0.16, 0]], 0.014, rubber);
   cat(k, B.catBody, B.catHead, B.catTail);
+  yield;
 
   // Black flats at the sides, one the wrong way round.
   k.at(B.flatL, -8.5, 0, -1.2, 1.18);
@@ -319,11 +331,13 @@ function build(): THREE.BufferGeometry {
   k.at(B.flatLB, -7.6, 0, -5.2, 0.5);
   k.box(0.86, 0.34, 0.08, 0.55, 3.72, 0.08, black);
   k.text('EXIT', 0.2, 0.042, 0.55, 3.72, 0.135, glow(0x43ff9a, 0.9));
+  yield;
 
   // The canvas' batten and its ropes.
   k.at(B.batten, 0, 6.12, -6.3);
   k.rod([-6.9, 0, 0], [6.9, 0, 0], 0.045, timber, 8);
   for (let i = 0; i < 9; i++) k.rod([-6.4 + i * 1.6, 0, 0], [-6.4 + i * 1.6, 3.2, 0.1], 0.012, { kind: KIND.cloth, color: 0xd8c79c }, 4);
+  yield;
 
   // A boom, held up by a stand because its person is at lunch too.
   k.at(B.boom);
@@ -353,6 +367,7 @@ function build(): THREE.BufferGeometry {
   flightCase(k, 1.4, 0.9, 0.75, 0, 'ROAD, 40 M');
   k.at(B.cases, 6.4, 0, 5.6, -0.8);
   flightCase(k, 1.1, 0.6, 0.7, 0, 'APPLAUSE');
+  yield;
 
   // Cables: from every lamp to somewhere they should not go.
   k.at(B.still);
@@ -360,6 +375,7 @@ function build(): THREE.BufferGeometry {
   k.cable([[4.35, 0.03, 1.75], [4.9, 0.03, 2.9], [6.6, 0.03, 2.7], [7.8, 0.03, 3.4], [9.5, 0.03, 2.2]], 0.016, rubber);
   k.cable([[FAN.x, 0.03, FAN.z], [6.6, 0.03, 0.4], [7.0, 0.03, -0.9], [8.2, 0.03, -0.2], [9.5, 0.03, 0.4]], 0.02, { color: 0xff7a1f, gloss: 0.4 });
   k.cable([[-2.2, 0.03, 7.6], [0.4, 0.03, 6.6], [2.2, 0.03, 7.1], [4.6, 0.03, 6.2], [9.5, 0.03, 6.9]], 0.016, rubber);
+  yield;
 
   // The board somebody claps, waiting by the chair.
   k.at(B.chair, 1.62, 0, 4.7, 0.3, -0.32);
@@ -367,6 +383,7 @@ function build(): THREE.BufferGeometry {
   for (let i = 0; i < 6; i++) k.box(0.07, 0.045, 0.014, -0.175 + i * 0.07, 0.345, 0, { color: i % 2 ? 0xf4efe2 : 0x1b1d22, gloss: 0.3 }), k.box(0.07, 0.045, 0.014, -0.165 + i * 0.068, 0.415 + i * 0.012, 0, { color: i % 2 ? 0x1b1d22 : 0xf4efe2, gloss: 0.3 }, 0, 0, 0.18);
   k.text('A CAR', 0.075, 0.014, 0, 0.225, 0.008, { color: 0xf4efe2, gloss: 0.1 });
   k.text('TAKE 212', 0.05, 0.01, 0, 0.12, 0.008, { color: 0xf4efe2, gloss: 0.1 });
+  yield;
   return k.build('studio-scenery');
 }
 

@@ -1080,6 +1080,48 @@ void cloth(vec3 p, int weave) {
   }
 }
 
+// Rain on what is polished: beads that sit where it lies flat and run down where it stands, and are
+// somewhere else every time. (A toy's: a real one would be a pixel. Once they are pixels too, from
+// further off, they are gone: a wet car shines, and only a dirty one has dots.) Water is clear, so a
+// bead bends only what the clear coat mirrors, and the paint under it lies as flat as before; what
+// makes it a bead is the little picture upside down in it, dark at the top and bright at the bottom.
+void wet(vec3 p, vec3 n) {
+  float near = 1.0 - smoothstep(0.0028, 0.006, gFoot);
+  bool flat_ = abs(n.y) > 0.55;
+  bool side = abs(n.x) > abs(n.z);
+  vec2 q = flat_ ? p.xz : side ? p.zy : p.xy;
+  vec2 up = flat_ ? -normalize(vToCam.xz + vec2(1e-4, 0.0)) : vec2(0.0, 1.0);
+  for (int k = 0; k < 2; k++) {
+    float size = k == 0 ? 0.062 : 0.034;
+    vec2 g = q / size + 11.0 * float(k);
+    float way = hash1(vec2(floor(g.x), 3.0 + float(k)));
+    // Runs start and stop: they wait for company, then go.
+    float run = uMisc.x * (0.8 + way) + way * 9.0;
+    if (!flat_) g.y += 3.0 * (floor(run) + smoothstep(0.55, 1.0, fract(run)));
+    vec3 h = hash3(vec3(floor(g), 7.0 + float(k)));
+    float life = flat_ ? uMisc.x * (0.22 + 0.3 * h.z) + h.x * 7.0 : h.x;
+    vec3 at = hash3(vec3(floor(g), floor(life) + 0.5));
+    if (at.z > 0.35 + 0.5 * uMisc.z) continue;
+    float age = flat_ ? fract(life) : 0.5;
+    float r = (0.15 + 0.16 * h.y) * smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.85, 1.0, age));
+    vec2 d = fract(g) - 0.36 - 0.28 * at.xy;
+    // A run has a tail, and nothing here is quite round.
+    float tall = flat_ ? 0.8 + 0.4 * at.x : d.y > 0.0 ? 0.5 : 1.15;
+    d.y *= tall;
+    d /= max(r, 1e-4);
+    float in_ = dot(d, d);
+    float w = gFoot / (size * max(r, 1e-4));
+    float k1 = near * cov(sqrt(in_) - 1.0, w);
+    if (k1 <= 0.0) continue;
+    vec2 slope = -1.15 * d * vec2(1.0, tall) * (0.45 + 0.55 * in_);
+    gBead = k1 * (flat_ ? vec3(slope.x, 0.0, slope.y) : side ? vec3(0.0, slope.y, slope.x) : vec3(slope, 0.0));
+    float t = dot(d, up);
+    S.color *= mix(1.0, mix(1.42, 0.62, smoothstep(-0.75, 0.7, t)) * (1.0 - 0.3 * smoothstep(0.7, 1.0, in_) * step(0.0, t)), k1);
+    S.coat = max(S.coat, k1);
+    S.flake *= 1.0 - k1;
+  }
+}
+
 void surface() {
   int kind = int(vMat.x + 0.5);
   float param = vMat.w;
@@ -1147,6 +1189,7 @@ void surface() {
     S.soft = 0.7;
     S.coat = 0.5 * S.gloss;
   }
+  if (uMisc.z > 0.01 && S.coat > 0.3 && gFoot < 0.006) wet(vRest, n);
 }
 `;
 
@@ -1157,6 +1200,9 @@ ${HERO_VARYINGS}
 float gThrough = 0.0;
 float gPane = 1.0;
 float gGlass = 0.0;
+// The slope of the water on the clear coat (rest frame), and the way the coat faces with it (view).
+vec3 gBead = vec3(0.0);
+vec3 gCoat = vec3(0.0);
 ${LIB}
 ${PAINTS}
 ${FACE}

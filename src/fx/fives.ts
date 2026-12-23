@@ -35,13 +35,14 @@ export function highFive(particles: Particles, thrower: Thrower, at: Vec3, quali
   const one = (look: number, from: number, to: number, life: number, color: Ink, alpha: number, own: number, delay = 0) => {
     const p = particles.fresh();
     const v = thrower.velocity;
-    p.x = at.x;
-    p.y = at.y;
-    p.z = at.z;
-    // Most of the way along with the car, or it would be behind the camera before anybody saw it.
+    // Most of the way along with the car, or it would be behind the camera before anybody saw it. (What
+    // comes a little later comes where the others have got to by then: one middle for all of them.)
     p.vx = v.x * 0.88;
     p.vy = v.y * 0.88;
     p.vz = v.z * 0.88;
+    p.x = at.x + p.vx * delay;
+    p.y = at.y + p.vy * delay;
+    p.z = at.z + p.vz * delay;
     p.drag = 1.1;
     p.look = look;
     p.size0 = from * k;
@@ -57,13 +58,13 @@ export function highFive(particles: Particles, thrower: Thrower, at: Vec3, quali
     particles.spawn(p);
   };
 
-  one(LOOK.glow, 1.5, 0.7, 0.15, WHITE, 0.85, 1);
-  one(LOOK.burst, 0.34, 0.92, 0.36, ink, 1, 1);
-  one(LOOK.rays, 0.7, 1.75, 0.34, perfect ? GOLD : WHITE, 0.95, 1);
-  one(LOOK.ring, 0.3, 1.6, 0.34, WHITE, 0.6, 1);
+  one(LOOK.glow, 1.5, 0.7, 0.13, WHITE, 0.85, 1);
+  one(LOOK.burst, 0.55, 1.16, 0.42, ink, 1, 1);
+  one(LOOK.rays, 0.85, 2.0, 0.36, perfect ? GOLD : WHITE, 0.95, 1);
+  one(LOOK.ring, 0.5, 1.9, 0.3, WHITE, 0.6, 1);
   if (perfect) {
     // Square on: a second ring in the colour of the row, and a glint one could cut oneself on.
-    one(LOOK.ring, 0.25, 2.5, 0.5, ink, 0.9, 1, 0.05);
+    one(LOOK.ring, 0.4, 2.7, 0.5, ink, 0.9, 1, 0.06);
     one(LOOK.twinkle, 1.25, 1.25, 0.34, WHITE, 1, 1, 0.03);
   }
   thrower.upAt(at, up);
