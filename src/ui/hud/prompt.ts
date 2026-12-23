@@ -99,5 +99,8 @@ export class PromptBubble {
       const list = p.button === 'both' ? [names.hand, names.slap] : [names[p.button]];
       this.words.prepend(...list.map((n) => h('span', { class: 'key key--in' }, n)));
     }
+    // Room on both sides of a key, but none before the first word (which `:first-child` knows nothing about: words are text).
+    const first = this.words.firstChild;
+    if (first instanceof HTMLElement) first.classList.add('is-first');
   }
 }
