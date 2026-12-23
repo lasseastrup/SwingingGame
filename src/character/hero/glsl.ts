@@ -53,6 +53,7 @@ uniform vec4 uArm;
 uniform vec3 uSleeve[6];
 uniform vec2 uKnit;
 uniform vec4 uMisc;
+uniform float uRoll;
 uniform sampler2D uDecals;
 `;
 
@@ -226,7 +227,8 @@ void paintAt(vec3 p, vec3 n, float roof) {
   S.metal = uFinish.x;
   S.gloss = 0.62;
   S.coat = uFinish.y;
-  S.flake = uFinish.z;
+  // (The roof is enamel. Flakes in cream look like sand.)
+  S.flake = uFinish.z * (1.0 - roof);
   if (uPattern == 1) {
     // Zebra: bands that lean with the body and fork.
     float a = p.z * 8.5 + p.y * 2.6 * sign(p.z + 0.1) + sin(p.y * 7.0 + p.x * 3.0) * 0.55 + (vnoise(p * vec3(3.0, 5.0, 5.0)) - 0.5) * 2.6;
@@ -478,7 +480,11 @@ void eye(vec3 p, float side) {
     S.metal *= shut;
     S.flake *= shut;
     S.coat = mix(1.0, S.coat, shut);
-    S.height += shut * 0.012 * (1.0 - smoothstep(0.0, 0.22, -open)) + shut * 0.004;
+    // A lid is thickest along its edge and thins out behind it. (By its slope: worked out from pixel to
+    // pixel, a lid that only just shows is a row of dots.)
+    float k = clamp(-open / 0.22, 0.0, 1.0);
+    vec2 rise = du < dl ? vec2(side * lid.z * 0.62 - q.x * (0.4 * (1.0 - lid.x) + 2.0 * lid.w * lid.x), -1.0) : vec2(q.x * (0.68 + 2.0 * lid.w) * lid.y, 1.0);
+    S.tilt.xy += rise * (shut * 0.327 * k * (1.0 - k) / ${f(CAR.eyeRadius)});
   }
 }
 
@@ -627,8 +633,17 @@ float rearGlass(float x, float y) {
   return smax(abs(x) - w, smax(y - 1.232, 0.94 - y, 0.05), 0.1);
 }
 
+// A seat's outline from ahead: back, neck and headrest.
+float seatD(vec2 q) {
+  vec2 b = vec2(abs(q.x) - 0.235, q.y);
+  float d = min(box2(b - vec2(0.0, 0.83), vec2(0.175, 0.25), 0.09), box2(b - vec2(0.0, 1.142), vec2(0.088, 0.05), 0.04));
+  return min(d, box2(b - vec2(0.0, 1.09), vec2(0.045, 0.03), 0.004));
+}
+
 // The cabin seen through a window: seats, wheel, a nodding dog, and daylight out of the far side.
 // p on the glass, v into the car. Returns an albedo; through is how much sky comes in at the far end.
+// (Each thing is drawn flat, but has something to show from the side window too, where a card would be a
+// hair of dots.)
 vec3 insideCabin(vec3 p, vec3 v, out float through) {
   through = 0.0;
   vec3 lo = vec3(-0.53, 0.55, rearZ(1.05) + 0.02);
@@ -645,32 +660,62 @@ vec3 insideCabin(vec3 p, vec3 v, out float through) {
     col = h.y < 0.9 ? vec3(0.17, 0.05, 0.045) : vec3(0.3, 0.26, 0.2);
   }
   // Far things first: the wheel, the seats, the dog on the parcel shelf (or the other way about).
+  float px = max(0.004, 1.5 * gFoot);
+  float vz = abs(v.z) < 1e-3 ? 1e-3 : v.z;
   for (int k = 0; k < 3; k++) {
     int which = v.z > 0.0 ? 2 - k : k;
-    float zAt = which == 0 ? -0.74 : (which == 1 ? -0.24 : 0.2);
-    float s = (zAt - p.z) / (abs(v.z) < 1e-3 ? 1e-3 : v.z);
-    if (s <= 0.0 || s > far + 0.03) continue;
-    vec3 q = p + v * s;
     if (which == 1) {
-      vec2 b = vec2(abs(q.x) - 0.235, q.y);
-      float d = min(box2(b - vec2(0.0, 0.83), vec2(0.175, 0.25), 0.09), box2(b - vec2(0.0, 1.142), vec2(0.088, 0.05), 0.04));
-      d = min(d, box2(b - vec2(0.0, 1.09), vec2(0.045, 0.03), 0.004));
-      float c = clamp(0.5 - d / 0.004, 0.0, 1.0);
-      vec3 seat = (uTrim * 0.75 + 0.02) * (0.82 + 0.18 * smoothstep(0.35, 0.05, abs(fract(b.x * 22.0) - 0.5)));
-      seat *= 0.35 + 1.1 * smoothstep(0.75, 1.2, b.y);
+      float s = (-0.24 - p.z) / vz;
+      // Their flanks, the far one first: as thick as a cushion, leaning back.
+      for (int i = 0; i < 2; i++) {
+        float mid = (i == 0) == (v.x > 0.0) ? 0.235 : -0.235;
+        float at = (mid - p.x) / (abs(v.x) < 1e-3 ? 1e-3 : v.x);
+        if (at <= 0.0 || at > far) continue;
+        vec3 q = p + v * at;
+        float d = max(seatD(vec2(mid, q.y)), abs(q.z + 0.24 + 0.16 * (q.y - 0.85)) - 0.062 + 0.03 * smoothstep(1.03, 1.1, q.y));
+        float c = clamp(0.5 - d / px, 0.0, 1.0);
+        vec3 seat = (uTrim * 0.75 + 0.02) * (0.22 + 0.7 * smoothstep(0.75, 1.2, q.y));
+        seat = mix(seat, uPaint[3] * 0.5, clamp(1.0 - abs(d + 0.014) / 0.005, 0.0, 1.0) * 0.6 * smoothstep(0.008, 0.004, px));
+        col = mix(col, seat, c);
+        through *= 1.0 - c;
+      }
+      if (s <= 0.0 || s > far + 0.03) continue;
+      vec3 q = p + v * s;
+      // (All but edge on, a flat thing is a hair.)
+      float d = seatD(q.xy);
+      float c = clamp(0.5 - d / px, 0.0, 1.0) * smoothstep(0.03, 0.12, abs(v.z));
+      vec3 seat = (uTrim * 0.75 + 0.02) * (0.82 + 0.18 * smoothstep(0.35, 0.05, abs(fract((abs(q.x) - 0.235) * 22.0) - 0.5)));
+      seat *= 0.35 + 1.1 * smoothstep(0.75, 1.2, q.y);
       seat = mix(seat, uPaint[3] * 0.55, clamp(1.0 - abs(d + 0.016) / 0.005, 0.0, 1.0) * 0.8);
       col = mix(col, seat, c);
       through *= 1.0 - c;
     } else if (which == 2) {
-      vec2 b = q.xy - vec2(0.235, 0.93);
+      // The wheel leans toward whoever is not sitting there.
+      const vec3 axle = vec3(0.0, 0.34, -0.94);
+      const vec3 upward = vec3(0.0, 0.94, 0.34);
+      vec3 c0 = vec3(0.235, 0.93, 0.2);
+      float on = dot(axle, v);
+      float s = dot(axle, c0 - p) / (abs(on) < 1e-3 ? 1e-3 : on);
+      vec3 q = p + v * s - c0;
+      vec2 b = vec2(q.x, dot(q, upward));
       float d = min(abs(length(b) - 0.13) - 0.013, max(abs(b.y) - 0.011, abs(b.x) - 0.13));
       d = min(d, length(b) - 0.035);
-      float c = clamp(0.5 - d / 0.004, 0.0, 1.0);
+      float c = s > 0.0 && s < far + 0.03 ? clamp(0.5 - d / px, 0.0, 1.0) * smoothstep(0.06, 0.16, abs(on)) : 0.0;
+      // Edge on it is a bar.
+      float at = (c0.x - p.x) / (abs(v.x) < 1e-3 ? 1e-3 : v.x);
+      if (at > 0.0 && at < far) {
+        q = p + v * at - c0;
+        c = max(c, clamp(0.5 - max(abs(dot(q, axle)) - 0.013, abs(dot(q, upward)) - 0.143) / px, 0.0, 1.0));
+      }
       col = mix(col, vec3(0.02), c);
       through *= 1.0 - c;
     } else {
-      // The dog nods.
-      vec2 b = q.xy - vec2(-0.17, 0.955);
+      // The dog nods, and faces whoever looks.
+      vec2 to = v.xz / max(length(v.xz), 1e-3);
+      float s = dot(vec2(-0.17, -0.74) - p.xz, to) / max(length(v.xz), 1e-3);
+      if (s <= 0.0 || s > far + 0.03) continue;
+      vec3 q = p + v * s;
+      vec2 b = vec2(dot(q.xz - vec2(-0.17, -0.74), vec2(to.y, -to.x)), q.y - 0.955);
       vec2 hd = turn(uCabin.z * 0.22) * (b - vec2(0.0, 0.05)) - vec2(0.0, 0.03 + 0.012 * uCabin.z);
       float body = length(b * vec2(0.9, 0.8) + vec2(0.0, 0.015)) - 0.052;
       float head = length(hd * vec2(0.9, 1.05)) - 0.046;
@@ -696,7 +741,7 @@ float pressedSide(vec2 q) {
 }
 float pressedRoof(vec2 q) {
   float r = min(abs(abs(q.x) - 0.13), abs(abs(q.x) - 0.27)) - 0.016;
-  return 0.006 * smoothstep(0.018, -0.014, smax(r, abs(q.y + 0.27) - 0.36, 0.03));
+  return 0.004 * smoothstep(0.018, -0.014, smax(r, abs(q.y + 0.27) - 0.36, 0.03));
 }
 // The slope into a panel gap, a finger's breadth either side of it.
 float groove_(float d) {
@@ -716,11 +761,13 @@ void shell(vec3 p, vec3 n) {
   float ax = abs(p.x);
   // Every distance first, for every pixel: slopes across the screen are only right outside branches.
   // (Round where the two panes' distances meet on the pillar: a ridge would have no slope to go by.)
-  float dSide = max(sideGlass(p.z, p.y), 0.02 - sqrt((p.z + 0.36) * (p.z + 0.36) + 0.00003));
+  float opening = sideGlass(p.z, p.y);
+  float post = 0.02 - sqrt((p.z + 0.36) * (p.z + 0.36) + 0.00003);
+  float dSide = max(opening, post);
   float dFront = frontGlass(p.x, p.y);
   float dRear = rearGlass(p.x, p.y);
   float hub = length(vec2(p.y - ${f(WHEEL_Y)}, abs(p.z) - ${f(CAR.wheelZ)}));
-  float door = min(box2(vec2(p.z - 0.03, p.y - 0.6), vec2(0.4, 0.32), 0.12), max(sideGlass(p.z, p.y) - 0.034, -0.372 - p.z));
+  float door = min(box2(vec2(p.z - 0.03, p.y - 0.6), vec2(0.4, 0.32), 0.12), max(opening - 0.034, -0.372 - p.z));
   door = smax(door, ${f(ARCH + 0.045)} - hub, 0.03);
   float flap = length(vec2(p.z + 0.7, p.y - 0.785)) - 0.058;
   float bonnet = smax(ax - (0.405 - 0.12 * smoothstep(0.6, 1.1, p.z)), p.z - 1.055 + 0.35 * p.x * p.x, 0.12);
@@ -774,8 +821,10 @@ void shell(vec3 p, vec3 n) {
     bool sides = !front && !back;
     float w = front ? wFront : (back ? wRear : wSide);
     float open = sides && p.z > -0.36 ? (p.x > 0.0 ? uCabin.x : uCabin.y) : 0.0;
-    float seal = cov(g - 0.017, w);
-    chromeOver(lin(g - 0.0215, 0.009, w), 0.9);
+    // (The post between the two panes is all rubber: a hair of paint or chrome in it would be a dotted line.)
+    float rubber = sides && post > opening ? 1.0 : 0.0;
+    float seal = max(cov(g - 0.017, w), rubber);
+    chromeOver(lin(g - 0.0215, 0.009, w) * (1.0 - rubber), 0.9);
     S.color = mix(S.color, vec3(0.013), seal);
     S.metal *= 1.0 - seal;
     S.coat *= 1.0 - 0.75 * seal;
@@ -890,6 +939,15 @@ void shell(vec3 p, vec3 n) {
 `;
 
 const REST = /* glsl */ `
+// How much is seen of a pattern that goes round with a wheel, each piece half_ to either side of a whole
+// number of x: by a pixel w wide or, which comes to the same, for as long as it takes w to go by.
+float passing(float x, float half_, float w) {
+  vec2 e = vec2(x + 0.5 * w, x - 0.5 * w);
+  vec2 whole = floor(e + 0.5);
+  vec2 sum = 2.0 * half_ * whole + clamp(e - whole, -half_, half_);
+  return clamp((sum.x - sum.y) / w, 0.0, 1.0);
+}
+
 void tyre(vec3 p) {
   float r = length(p.yz);
   float a = atan(p.y, p.z);
@@ -898,10 +956,9 @@ void tyre(vec3 p) {
   S.soft = 0.15;
   // Tread: chevrons cut into the running face.
   float face = smoothstep(${f(CAR.wheelRadius - 0.03)}, ${f(CAR.wheelRadius - 0.012)}, r);
-  float w = fract(a / 6.28318 * 26.0 + abs(p.x) * 5.0);
-  float cut = abs(w - 0.5) * 0.08 - 0.011;
+  float cut = passing(a / 6.28318 * 26.0 + abs(p.x) * 5.0 - 0.5, 0.1375, max(12.5 * gFoot, 4.138 * uRoll)) * step(0.035, abs(p.x));
   float centre = abs(abs(p.x) - 0.035) - 0.006;
-  float groove = max(coverSoft(cut, 0.003) * step(0.035, abs(p.x)), coverSoft(centre, 0.003)) * face;
+  float groove = max(cut, coverSoft(centre, 0.003)) * face;
   S.color *= 1.0 - 0.75 * groove;
   S.height -= 0.012 * groove;
   // A white wall.
@@ -913,16 +970,20 @@ void tyre(vec3 p) {
 void disc(vec3 p, int which) {
   float r = length(p.yz);
   float a = atan(p.y, p.z);
+  // At speed all that goes round runs together: what has no order in it into what it is on average.
+  float smear = smoothstep(0.12, 0.9, uRoll);
   if (which == 0) {
-    // Painted steel with round holes.
+    // Painted steel with round holes: each as long, on the way round, as its chord there.
     float k = a / 6.28318 * 9.0;
     vec2 q = vec2((fract(k) - 0.5) * 6.28318 / 9.0 * r, r - 0.142);
     float hole = length(q * vec2(1.0, 1.05)) - 0.0205;
-    float c = coverSoft(hole, 0.002);
+    float pitch = 0.69813 * max(r, 0.02);
+    float chord = sqrt(max(0.0205 * 0.0205 - 1.1025 * q.y * q.y, 0.0));
+    float c = passing(k - 0.5, chord / pitch, max(gFoot / pitch, 1.4324 * uRoll)) * cov(1.05 * abs(q.y) - 0.0205, gFoot);
     S.color = mix(S.color, vec3(0.012), c);
     S.gloss = mix(S.gloss, 0.1, c);
     S.coat = 0.8 * (1.0 - c);
-    S.height -= 0.008 * coverSoft(hole, 0.008);
+    S.height -= 0.008 * coverSoft(hole, 0.008) * (1.0 - smear);
   } else if (which == 1) {
     // Cheese: eyes in it.
     vec2 g = turn(0.4) * p.yz * 11.5 + 0.37;
@@ -932,8 +993,8 @@ void disc(vec3 p, int which) {
     vec2 off = (vec2(hash1(id + 17.0), hash1(id + 29.0)) - 0.5) * 2.0 * (0.47 - big);
     float hole = (length(fract(g) - 0.5 - off) - big) / 11.5;
     float in_ = step(0.18, h) * step(r, 0.262);
-    S.color *= 1.0 - 0.42 * coverSoft(hole, 0.002) * in_;
-    S.height -= 0.012 * coverSoft(hole, 0.008) * in_;
+    S.color *= 1.0 - 0.42 * mix(coverSoft(hole, 0.002) * in_, 0.24 * step(r, 0.262), smear);
+    S.height -= 0.012 * coverSoft(hole, 0.008) * in_ * (1.0 - smear);
     S.soft = 0.5;
   } else if (which == 2) {
     // Doughnut icing: hundreds and thousands.
@@ -944,19 +1005,19 @@ void disc(vec3 p, int which) {
     float d = length(vec2(max(abs(q.x) - 0.22, 0.0), q.y)) - 0.12;
     float c = coverSoft(d / 34.0, 0.001) * step(0.35, hash1(id + 2.0));
     vec3 bright = 0.5 + 0.5 * cos(6.28318 * (hash1(id + 11.0) + vec3(0.0, 0.33, 0.67)));
-    S.color = mix(S.color, bright, c);
-    S.height += 0.004 * c;
+    S.color = mix(S.color, mix(bright, vec3(0.55), smear), mix(c, 0.22, smear));
+    S.height += 0.004 * c * (1.0 - smear);
     S.soft = 0.35;
     S.coat = 0.6;
   } else if (which == 3) {
     // Cookie, dough: crumb.
-    float n = vnoise(p * 60.0);
+    float n = mix(vnoise(p * 60.0), 0.5, smear);
     S.color *= 0.8 + 0.35 * n;
     S.height += 0.003 * n;
     S.soft = 0.3;
   } else if (which == 4) {
     // Wood grain.
-    float n = vnoise(vec3(p.x * 30.0, p.yz * 90.0));
+    float n = mix(vnoise(vec3(p.x * 30.0, p.yz * 90.0)), 0.5, smear);
     S.color *= 0.75 + 0.4 * n;
     S.height += 0.0015 * n;
   } else if (which == 5) {
@@ -966,8 +1027,10 @@ void disc(vec3 p, int which) {
     for (int k = 0; k < 2; k++) {
       float n = k == 0 ? 11.0 : 7.0;
       float u = a / 6.28318 * n + float(k) * 0.4;
-      vec2 q = vec2((fract(u) - 0.5) * 6.28318 / n * r, r - (k == 0 ? 0.175 : 0.105));
-      S.color = mix(S.color, vec3(0.012), coverSoft(length(q * vec2(1.7, 1.0)) - 0.0145, 0.001));
+      float pitch = 6.28318 / n * max(r, 0.02);
+      float dr = r - (k == 0 ? 0.175 : 0.105);
+      float chord = sqrt(max(0.0145 * 0.0145 - dr * dr, 0.0)) / 1.7;
+      S.color = mix(S.color, vec3(0.012), passing(u - 0.5, chord / pitch, max(gFoot / pitch, n / 6.28318 * uRoll)));
     }
     S.coat = 0.5;
     S.soft = 0.4;
@@ -981,7 +1044,7 @@ void disc(vec3 p, int which) {
     float label = coverSoft(r - 0.105, 0.001);
     S.color = mix(S.color, uTrim, label);
     S.color = mix(S.color, vec3(0.9, 0.82, 0.6), label * lineOf(r - 0.088, 0.004));
-    S.color = mix(S.color, vec3(0.95, 0.9, 0.78), label * decal(D_HAND, p.zy / 0.12 + 0.5, 0.12));
+    S.color = mix(S.color, vec3(0.95, 0.9, 0.78), label * mix(decal(D_HAND, p.zy / 0.12 + 0.5, 0.12), 0.4 * smoothstep(0.055, 0.02, r), smear));
     S.coat *= 1.0 - 0.7 * label;
   }
 }
@@ -1109,7 +1172,8 @@ void cloth(vec3 p, int weave) {
 // somewhere else every time. (A toy's: a real one would be a pixel. Once they are pixels too, from
 // further off, they are gone: a wet car shines, and only a dirty one has dots.) Water is clear, so a
 // bead bends only what the clear coat mirrors, and the paint under it lies as flat as before; what
-// makes it a bead is the little picture upside down in it, dark at the top and bright at the bottom.
+// makes it a bead is what a lens does: the light that comes in at its top gathers at its foot, and up
+// there sits a glint. (Its shady side is only a little so: dark crescents on orange are not wet but dirty.)
 void wet(vec3 p, vec3 n) {
   float near = 1.0 - smoothstep(0.0028, 0.006, gFoot);
   bool flat_ = abs(n.y) > 0.55;
@@ -1141,7 +1205,9 @@ void wet(vec3 p, vec3 n) {
     vec2 slope = -1.15 * d * vec2(1.0, tall) * (0.45 + 0.55 * in_);
     gBead = k1 * (flat_ ? vec3(slope.x, 0.0, slope.y) : side ? vec3(0.0, slope.y, slope.x) : vec3(slope, 0.0));
     float t = dot(d, up);
-    S.color *= mix(1.0, mix(1.42, 0.62, smoothstep(-0.75, 0.7, t)) * (1.0 - 0.3 * smoothstep(0.7, 1.0, in_) * step(0.0, t)), k1);
+    S.color *= mix(1.0, mix(1.6, 0.86, smoothstep(-0.8, 0.45, t)), k1);
+    // (Not all of them as brightly: that would be snow.)
+    gGlint = max(gGlint, k1 * (0.25 + 0.75 * h.z * h.z) * cov(length((d - 0.46 * up - vec2(0.12, 0.0)) * vec2(1.0, 1.3)) - 0.2, w));
     S.coat = max(S.coat, k1);
     S.flake *= 1.0 - k1;
   }
@@ -1228,6 +1294,8 @@ float gGlass = 0.0;
 // The slope of the water on the clear coat (rest frame), and the way the coat faces with it (view).
 vec3 gBead = vec3(0.0);
 vec3 gCoat = vec3(0.0);
+// The glint on a bead of it (0 … 1).
+float gGlint = 0.0;
 ${LIB}
 ${PAINTS}
 ${FACE}

@@ -135,6 +135,55 @@ describe('the studio', () => {
     studio.dispose();
   });
 
+  it('has a shot for a car that is awake already, and nobody there flinches at an arm', () => {
+    const { hero, studio } = setup();
+    const acting = newHeroActing();
+    studio.enter('advert');
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        hero.act(acting);
+        studio.update(1 / 60);
+      }
+    };
+    let top: THREE.Object3D = hero.root;
+    while (top.parent) top = top.parent;
+    const canvas = top.getObjectByName('studio-canvas')!;
+    studio.resize(1920, 1080, 1);
+    acting.arms = 0;
+    studio.shot('caught');
+    run(1 / 60);
+    expect(hero.face.asleep).toBe(0);
+    expect(hero.face.beams).toBe(0);
+    run(0.5);
+    const { camera } = studio.camera;
+    const { fov } = camera;
+    const stood = camera.position.clone();
+    acting.arms = 1;
+    run(1);
+    expect(hero.face.asleep).toBe(0);
+    expect(hero.face.beams).toBe(0);
+    expect(canvas.visible).toBe(false);
+    expect(camera.fov).toBeCloseTo(fov, 5);
+    expect(camera.position.distanceTo(stood)).toBeLessThan(0.1);
+    // Either thumb is in the picture, and there is floor under the wheels for a line of print.
+    for (const gone of [false, true]) {
+      acting.rightGone = gone;
+      acting.gesture = 'thumbsUp';
+      acting.gestureLength = 1.4;
+      for (let t = 0; t < 0.9; t += 1 / 60) {
+        acting.gestureTime = t;
+        run(1 / 60);
+      }
+      const palm = new THREE.Vector3().copy(hero.palm(gone ? 'left' : 'right', new THREE.Vector3()) as THREE.Vector3);
+      const tip = palm.add(new THREE.Vector3(0, 0.24, 0)).project(camera);
+      expect(tip.y).toBeGreaterThan(0.2);
+      expect(tip.y).toBeLessThan(0.85);
+      expect(Math.abs(tip.x)).toBeLessThan(0.7);
+    }
+    const foot = new THREE.Vector3(0.78, 0, 0.9).project(camera);
+    expect(foot.y).toBeGreaterThan(-0.75);
+  });
+
   it('gives the car back as it found it', () => {
     const { hero, world, studio } = setup();
     const material = hero.meshes.body.material;
