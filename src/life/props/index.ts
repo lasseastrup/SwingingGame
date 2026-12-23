@@ -480,6 +480,8 @@ export class CityProps implements PropSystem {
     }
     this.jostle();
     // More than may move at once: the ones that have nearly finished finish now, farthest first.
+    awake = 0;
+    for (const l of this.loose) if (l.on && l.awake) awake++;
     while (awake > q.awake) {
       let who: Loose | null = null;
       let worst = -Infinity;
