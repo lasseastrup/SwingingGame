@@ -190,6 +190,31 @@ function bumperBar(m: HeroMesh, s: number, y: number, S: number): void {
 }
 
 /**
+ * The pan between the paint and a bumper (`s`, `y`: as for the bar): without it whoever looks down on the
+ * car's nose, which is what it shows when it comes down on you, sees the road between the two.
+ */
+function apron(m: HeroMesh, s: number, y: number, S: number): void {
+  const n = 12 * S;
+  const top: THREE.Vector3[] = [];
+  for (let i = 0; i <= n; i++) {
+    const x = ((i / n) * 2 - 1) * 0.53;
+    const at = strike(carSkin, x, y + 0.115, s * 2, 0, 0, -s);
+    top.push(at ? V(x, at.y, at.z - s * 0.02) : V(x, y + 0.1, s * 1.1));
+  }
+  m.sheet(
+    (u, v, o) => {
+      const k = Math.min(n - 1, Math.floor(u * n));
+      o.lerpVectors(top[k], top[k + 1], u * n - k);
+      const x = Math.abs(o.x);
+      const out = 0.952 + Math.sqrt(0.34 ** 2 - Math.max(0, x - 0.372) ** 2) - 0.05 * (x / 0.6) ** 2;
+      // (It dips on its way, as sheet metal does that has to let the water off.)
+      o.set(o.x, lerp(o.y, y - 0.02, v ** 0.8), lerp(o.z, s * (out - 0.02), v));
+    },
+    n, 3 * S, BONE.body, { kind: KIND.paint, gloss: 0.9 }, { both: true, flip: s < 0 },
+  );
+}
+
+/**
  * The mesh only comes near the arches' edges: put the vertices along them on them. First whatever is
  * close, then whatever it takes for no triangle to go straight from the paint into the well, which
  * looks like a bite out of the wing.
@@ -377,8 +402,10 @@ export function* carSlices(fine = false): Slices<HeroMesh> {
   // Bumpers, front and back.
   m.occluder = carClay;
   bumperBar(m, 1, 0.268, S);
+  apron(m, 1, 0.268, S);
   yield;
   bumperBar(m, -1, 0.3, S);
+  apron(m, -1, 0.3, S);
   yield;
   m.occluder = carBulk;
   // The gutter: a chrome rail round the roof.
