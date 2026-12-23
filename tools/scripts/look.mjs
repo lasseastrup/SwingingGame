@@ -97,11 +97,13 @@ export async function run(h) {
         app.world.planet.heroSize = 0.95;
         app.world.planet.cityGlow?.finish();
         for (let i = 0; i < 2; i++) app.step(1 / 60, performance.now());
-        return app.camera.position.length() / app.world.planet.view.uniforms.uMetre.value - 700;
+        // (A mission may have begun where the car was put down, and brought its own time of day.)
+        const { planet } = app.world, m = app.story?.mission;
+        return `${Math.round(app.camera.position.length() / planet.view.uniforms.uMetre.value - 700)} m up, ${planet.hour.toFixed(1)} h${m ? `, in "${m.id}"` : ''}`;
       }, { ...defaults.look, ...(s.look ?? {}) });
       await h.shot(s.name);
       if (s.stick) await sb('stick', 0, 0);
-      h.log(s.name, `the camera ${Math.round(up)} m up`);
+      h.log(s.name, `the camera ${up}`);
       continue;
     }
     const at = { ...(s.view || !s.at ? (VIEWS[s.view] ?? VIEWS.street) : {}), ...(s.at ?? {}) };
