@@ -153,6 +153,7 @@ export class Workbench {
       stick: { button: 'stick', text: 'Drive' },
       both: { button: 'both', action: 'hold', text: 'Hold both to hug' },
       release: { button: 'hand', action: 'release', text: 'Let go at the bottom' },
+      give: { button: 'hand', action: 'tap', text: 'Give a hand' },
       text: { text: 'Look up' },
     };
     this.ui.story.prompt(P[which] ?? null);
