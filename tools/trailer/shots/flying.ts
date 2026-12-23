@@ -130,6 +130,7 @@ export const FLYING: Record<string, FilmShot> = {
     frames: 62,
     *play(k) {
       const { blimp } = k.host.sky;
+      heard(k, 60, [[2, 'gust', 0.4], [30, 'gust', 0.5]]);
       const [x] = k.places.chart(blimp.position);
       // The camera hangs from the same thing as the car: what goes by behind them should not be a smear.
       light(k, { x }, 17.9, { motionBlur: 0.2 });

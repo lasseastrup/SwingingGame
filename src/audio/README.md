@@ -152,6 +152,7 @@ more than 10 dB down, and what happens to the player rather than in a place not 
 | `titleSlam` (strength), `questionFall`, `questionBounce`, `titleOut` | the title's sting lands with the card's words; the answer comes when the question mark hits the ground |
 | `giantFive` | strength ≥ .95 or none is the Moon's: the biggest sound in the game, 1.15 s of nothing at all, then what it did to the air. Less is a very big hand. In the finale the band stops until the crowd cheers |
 | `moonWake` `setCrash` `success` `fail` | the music makes room |
+| `firework` | one for every burst of them, sent by the story's stage with the burst (`Stage.burst`): a crackle, a gold rain or a plain bang, heard as near as it is drawn |
 | `crowdCheer` `crowdGasp` `crowdLaugh` `crowdAww` `crowdClap` | the whole street, unless `strength` is given and under .6, or a hand has been slapped that moment: then it is the two or three people standing there |
 
 With no arms the car makes no sound of hands: the story does not say `slap` then, and neither does this.

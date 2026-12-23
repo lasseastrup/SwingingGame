@@ -150,6 +150,7 @@ export const SKY: Record<string, FilmShot> = {
     *play(k) {
       const { at, way } = roof(k);
       moonOver(k, at, way);
+      heard(k, 20, [[1, 'float', 0.8], [10, 'crowdGasp', 0.5], [30, 'moo', 0.6], [58, 'float', 0.5]]);
       k.own(k.hero.hold());
       k.hero.place(at);
       k.hero.feel('surprised', 9);

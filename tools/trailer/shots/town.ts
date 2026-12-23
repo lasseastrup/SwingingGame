@@ -2,7 +2,7 @@
 import type { Loadout } from '../../../src/contracts/cosmetics';
 import { hat } from '../../../src/story/missions/hat';
 import { BEAT } from '../grid.mjs';
-import { above, addScaled, along, beside, clock, copy, dot, empty, frames, hand, hang, lerpV, light, put, rotateAround, scale, smooth, sub, upAt, v3, type Flow, type Spot, type Stage } from '../kit';
+import { above, addScaled, along, beside, clock, copy, dot, empty, frames, hand, hang, heard, lerpV, light, put, rotateAround, scale, smooth, sub, upAt, v3, type Flow, type Spot, type Stage } from '../kit';
 import { forever, type FilmShot } from './shot';
 
 const HALF = 2 * BEAT;
@@ -46,6 +46,7 @@ export const TOWN: Record<string, FilmShot> = {
     lead: 50,
     frames: HALF + SPARE,
     *play(k) {
+      heard(k, 50, [[3, 'boing', 0.35], [15, 'boing', 0.5], [22, 'crowdGasp', 0.4]]);
       light(k, { x: -110 }, 16.6);
       k.traffic(0);
       const c = cruise(k, [-110, -275], { from: 4, speed: 12.5, weave: 1.7, length: 100, wide: [5, 8] });
@@ -64,6 +65,7 @@ export const TOWN: Record<string, FilmShot> = {
     frames: HALF + SPARE,
     *play(k) {
       const at = hat.where(k.places);
+      heard(k, 50, [[0, 'crowdCheer', 0.9], [5, 'camera'], [13, 'camera'], [18, 'camera']]);
       light(k, at, 10.4);
       k.traffic(0);
       empty(k, at.point, 24, { people: true });
@@ -99,6 +101,7 @@ export const TOWN: Record<string, FilmShot> = {
     frames: HALF + SPARE,
     *play(k) {
       const now = clock(k, -60);
+      heard(k, 60, [[2, 'gust', 0.5], [13, 'honk', 0.7]]);
       light(k, { x: 250 }, 15.6);
       k.traffic(0);
       const SPEED = 15;
@@ -343,6 +346,8 @@ export const TOWN: Record<string, FilmShot> = {
     frames: HALF + SPARE,
     *play(k) {
       const now = clock(k, -50);
+      // They clap to it, and then something in the sky has moved.
+      heard(k, 50, [[0, 'crowdClap', 0.9], [BEAT, 'crowdGasp', 1]]);
       const at = k.places.spot(-8, 26, 0.3, -0.95);
       light(k, at, 18.7);
       k.traffic(0);
