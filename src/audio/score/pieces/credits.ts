@@ -27,7 +27,7 @@ const none = (n: number): string => again(n, '................');
 export const credits: Piece = {
   bpm: 110,
   swing: 0.53,
-  gain: 1.5,
+  gain: 3,
   players: {
     gary: { i: 'gary', lufs: -18, hall: 0.12 },
     car: { i: 'car', lufs: -21, pan: -0.12, hall: 0.24 },

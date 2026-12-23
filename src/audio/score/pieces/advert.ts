@@ -29,7 +29,7 @@ const DOMINANT = `${comp(Vs, 'x--..o--x-..')} ${comp(V, 'o-..')}`;
 
 export const advert: Piece = {
   bpm: 86,
-  gain: 5,
+  gain: 5.7,
   players: {
     strings: { i: 'strings', lufs: -24.5, pan: -0.25, hall: 0.45, tone: 7000 },
     seconds: { i: 'strings', lufs: -29, pan: 0.35, hall: 0.45, tone: 5200 },
@@ -153,7 +153,7 @@ export const advert: Piece = {
  */
 export const spill: Piece = {
   bpm: 120,
-  gain: 5,
+  gain: 5.7,
   askew: true,
   players: {
     strings: { i: 'strings', lufs: -24, pan: -0.25, hall: 0.4, tone: 7000 },
@@ -190,7 +190,7 @@ export const spill: Piece = {
  */
 export const limp: Piece = {
   bpm: 74,
-  gain: 6,
+  gain: 6.7,
   askew: true,
   players: {
     bass: { i: 'upright', lufs: -25, hall: 0.05, loose: 34, cents: -18 },
