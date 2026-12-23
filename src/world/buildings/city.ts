@@ -8,6 +8,7 @@ import type { QualityTier } from '../../render/quality';
 import { dressCity } from '../dressing/assemble';
 import { CityDressing, type DressingData } from '../dressing/index';
 import type { RoofPlan } from '../dressing/roofs';
+import type { YardSpot } from '../dressing/yards';
 import { ATLAS_SIZE, type CitySigns } from '../signs/index';
 import { paintAtlas } from '../signs/paint';
 import { BuildingLod, type BuildingLodOptions } from './lod';
@@ -32,6 +33,8 @@ export interface CityBuildingsOptions {
   tier?: QualityTier;
   /** Dress the city: signs, awnings, balconies, rooftops (../dressing). Default true, except in the synchronous build. */
   dress?: boolean;
+  /** What stands in the squares (../roads/index.ts `furniture.squares`), once it is known: the dressing waits for it. */
+  squares?: Promise<readonly YardSpot[]>;
   /** Puts the dressing into the scene (hidden until its program is compiled, say). Default: into `group`. */
   place?: (dressing: THREE.Object3D) => void;
 }
@@ -74,7 +77,7 @@ export async function generateCityBuildings(layout: BuiltLayout, opts: CityBuild
     const city = assemble(r.data, opts, performance.now() - t0, false, [r.data.stats.ms]);
     city.dressed = (async () => {
       if (opts.dress !== false) {
-        dressWith(city, await dressHere(r.plans, r.roofs, layout.streets), opts);
+        dressWith(city, await dressHere(r.plans, r.roofs, layout.streets, await opts.squares), opts);
         await signsHere(city.dressing!, opts.tier ?? 'high');
       }
       await roomsHere(city.textures);
@@ -104,7 +107,7 @@ export async function generateCityBuildings(layout: BuiltLayout, opts: CityBuild
   city.dressed = (async () => {
     try {
       if (opts.dress !== false) {
-        const dressing = await ask(workers[0], { type: 'dress', streets: layout.streets ?? [] });
+        const dressing = await ask(workers[0], { type: 'dress', streets: layout.streets ?? [], squares: (await opts.squares) ?? [] });
         if (dressing.type === 'dress') dressWith(city, dressing.data, opts);
       }
       const rooms = await ask(workers[0], { type: 'rooms' });
@@ -147,7 +150,8 @@ async function inSlices<T>(work: Generator<void, T>, ms = 5): Promise<T> {
 }
 
 /** The same without a worker. */
-const dressHere = (plans: readonly LotPlan[], roofs: readonly (RoofPlan | null)[], streets?: CityLayout['streets']): Promise<DressingData> => inSlices(dressCity({ plans, roofs, streets }));
+const dressHere = (plans: readonly LotPlan[], roofs: readonly (RoofPlan | null)[], streets?: CityLayout['streets'], squares?: readonly YardSpot[]): Promise<DressingData> =>
+  inSlices(dressCity({ plans, roofs, streets, squares }));
 
 async function signsHere(dressing: CityDressing, tier: QualityTier): Promise<void> {
   if (typeof document === 'undefined') return;

@@ -20,6 +20,8 @@ export class CityDressing {
   readonly signs: CitySigns;
   readonly uniforms: DressingUniforms;
   readonly stats: DressingData['stats'];
+  /** What is on the statue's plinth: something for the time being, or the statue (shown as the car's fame has it, `signs.fame`). */
+  readonly statue: { before: THREE.Mesh; after: THREE.Mesh } | null;
   private readonly material: THREE.Material;
 
   constructor(data: DressingData, tier: QualityTier) {
@@ -31,7 +33,9 @@ export class CityDressing {
     this.near = data.near.map((n) => dressingMesh(n.arrays, this.material, `dressing-cell-${n.key}`));
     this.far = data.far.map((a, i) => dressingMesh(a, this.material, `dressing-far-${i}`));
     this.group.add(...this.near, ...this.far);
-    this.signs = new CitySigns(data.signs, this.far, this.uniforms, tier);
+    this.statue = data.statue && { before: dressingMesh(data.statue.before, this.material, 'statue-before'), after: dressingMesh(data.statue.after, this.material, 'statue') };
+    if (this.statue) this.group.add(this.statue.before, this.statue.after);
+    this.signs = new CitySigns(data.signs, this.far, this.uniforms, tier, this.statue);
   }
 
   /** The signs' atlas, once it is painted. */
@@ -54,7 +58,7 @@ export class CityDressing {
   }
 
   dispose(): void {
-    for (const m of [...this.near, ...this.far]) m.geometry.dispose();
+    for (const m of [...this.near, ...this.far, ...(this.statue ? [this.statue.before, this.statue.after] : [])]) m.geometry.dispose();
     this.material.dispose();
     this.uniforms.uSigns.value.dispose();
     this.signs.dispose();

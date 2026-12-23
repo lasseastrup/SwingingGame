@@ -20,7 +20,7 @@ export interface Panel {
   /** Size of the face, m. */
   width: number;
   height: number;
-  /** Which advert it carries (jokes.ts ADVERTS), and how famous the car must be for that to change. */
+  /** Which advert it carries (jokes.ts ADVERTS; of a mural, MURALS), and how famous the car must be for that to change. */
   advert: number;
   fame: number;
 }
@@ -36,10 +36,13 @@ export interface SignsData {
   billboards: Panel[];
   spans: PanelSpan[];
   screens: Panel[];
+  murals: Panel[];
 }
 
 /** Side of the signs' atlas per tier. */
 export const ATLAS_SIZE: Record<QualityTier, number> = { low: 1024, medium: 2048, high: 2048, ultra: 4096 };
+/** From here on there is a statue on the plinth: the seventh of the eight fame levels, `Legend` (contracts/meta.ts). */
+const LEGEND = 0.87;
 const BOARD_WIDTH: Record<QualityTier, number> = { low: 512, medium: 512, high: 1024, ultra: 1024 };
 
 export class CitySigns {
@@ -47,6 +50,8 @@ export class CitySigns {
   readonly billboards: readonly Panel[];
   /** Video screens on walls: solid. */
   readonly screens: readonly Panel[];
+  /** Whole walls painted; four of the six become the car's, one by one. */
+  readonly murals: readonly Panel[];
 
   private readonly spans: readonly PanelSpan[];
   private readonly kept = new Map<number, Float32Array>();
@@ -60,10 +65,13 @@ export class CitySigns {
     private readonly meshes: readonly THREE.Mesh[],
     private readonly uniforms: DressingUniforms,
     private tier: QualityTier,
+    private readonly statue: { before: THREE.Object3D; after: THREE.Object3D } | null = null,
   ) {
     this.billboards = data.billboards;
     this.screens = data.screens;
+    this.murals = data.murals;
     this.spans = data.spans;
+    this.unveil();
     this.redraw();
   }
 
@@ -80,14 +88,21 @@ export class CitySigns {
     this.image = null;
   }
 
-  /** How famous the car is, 0…1: adverts, posters and murals change over to it one by one. */
+  /** How famous the car is, 0…1: adverts, posters and murals change over to it one by one, and a legend gets a statue. */
   fame(level01: number): void {
     const v = Math.max(0, Math.min(1, level01));
     const before = this.level;
     this.level = v;
     this.uniforms.uFame.value = v;
+    this.unveil();
     // The news has other things to say too, once people talk.
     if ((before > 0.1) !== (v > 0.1) || (before > 0.35) !== (v > 0.35)) if (!this.uniforms.uPhoto.value) this.redraw();
+  }
+
+  private unveil(): void {
+    if (!this.statue) return;
+    this.statue.after.visible = this.level >= LEGEND;
+    this.statue.before.visible = !this.statue.after.visible;
   }
 
   /** Take a billboard's face down (its frame stays). */

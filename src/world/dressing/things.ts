@@ -446,7 +446,7 @@ export function chess(k: Kit): void {
   k.solid(-0.55, 0.55, 0, 0.8, -0.55, 0.55);
 }
 
-function pigeon(d: Dresser, x: number, y: number, z: number, turn: number): void {
+export function pigeon(d: Dresser, x: number, y: number, z: number, turn: number): void {
   const c = Math.cos(turn), s = Math.sin(turn);
   d.paint(0x8b93a0);
   d.ball(x, y + 0.1, z, 0.13, 0.09, 0.09, 5, 2);

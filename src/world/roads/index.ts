@@ -14,6 +14,7 @@
  */
 import type { DistrictId } from '../../contracts/city';
 import { mixSeed } from '../../core/rng';
+import { planYards } from '../dressing/yards';
 import { districtAt, type CityPlan } from '../layout/index';
 import { ROAD_CLASSES, halfCarriageway } from '../layout/params';
 import { buildRoadChunks, type ChunkBuildOptions, type ChunkStats, type PieceGround, type RoadChunkData } from './chunks';
@@ -22,7 +23,7 @@ import { segmentOf, type FlatPiece, type FlatRoads } from './flat';
 import { LAMP_REACH, placeFurniture, type FurnitureData } from './furniture';
 import { CARRIAGEWAY, FOOTWAY, GROUND } from './ground';
 import { GroundLight } from './light';
-import { buildYardPieces, cityYards, wallSpans } from './yards';
+import { buildYardPieces, cityYards, paveSquare, wallSpans } from './yards';
 
 export interface CityRoads {
   chunks: RoadChunkData[];
@@ -42,8 +43,11 @@ export function buildCityRoads(city: CityPlan, options: ChunkBuildOptions = {}):
   const park = buildParkPieces(city);
   const median = buildMedianPieces(city);
   const yards = cityYards(city);
-  const light = new GroundLight(wallSpans(city.layout));
-  const furniture = placeFurniture(city, park.parks, median.medians, yards, light);
+  const walls = wallSpans(city.layout);
+  const light = new GroundLight(walls);
+  const squares = planYards(yards, city.layout, walls, city.seed);
+  paveSquare(yards, squares);
+  const furniture = placeFurniture(city, park.parks, median.medians, yards, light, squares);
   light.addLamps(furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH })));
   const { chunks, stats } = buildRoadChunks(city.flat.pieces, [...buildYardPieces(yards, YARD_CELL), ...park.pieces, ...median.pieces], {
     groundOf: groundOf(city, city.flat),
@@ -134,6 +138,6 @@ function along(pts: [number, number][]): (x: number, z: number, out: [number, nu
 }
 
 export { RoadsView, createRoadMaterials, chunkGeometry, type RoadMaterials } from './view';
-export { FurnitureView, treeAnchors, treeColliders, TREE_ID_BASE, type FurnitureData, type LampPlacement, type TreePlacement } from './furniture';
+export { FurnitureView, furnitureColliders, treeAnchors, treeColliders, TREE_ID_BASE, type FurnitureData, type LampPlacement, type TreePlacement } from './furniture';
 export { cityYards, type Yard } from './yards';
 export { DEFAULT_CHUNK_GRID, type ChunkGrid, type RoadChunkData, type MeshArrays, type ChunkBuildOptions } from './chunks';
