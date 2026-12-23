@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, Hand } from '../../src/contracts/game';
-import type { Vec3 } from '../../src/contracts/world';
+import { newSphereContact, type Vec3 } from '../../src/contracts/world';
 import { Simulation } from '../../src/sim/simulation';
 import type { Tuning } from '../../src/sim/tuning';
 import { localToChart } from '../../src/world/chart';
@@ -720,6 +720,45 @@ describe('wheels follow a wall wherever it goes (DESIGN §3.7)', () => {
       const seen = ride(sim, 0.8, () => false);
       expect(seen.walls && seen.slowest > 18, `seam at ${seam}`).toBe(true);
       expect(seen.jump).toBeLessThan(0.2);
+    }
+  });
+
+  it('down between two houses that lean apart it goes as far as there is room, and on along the crack', () => {
+    // Narrower than the car at the street and wider than it thirty metres up: about ten metres up it fits.
+    const leaning = (z0: number, z1: number, by: number): THREE.BufferGeometry => {
+      const g = new THREE.BoxGeometry(1, 1, 1);
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const top = p.getY(i) > 0;
+        const c = at(p.getX(i) > 0 ? 60 : -60, top ? 30 : 0, (p.getZ(i) > 0 ? z1 : z0) + (top ? by : 0));
+        p.setXYZ(i, c.x, c.y, c.z);
+      }
+      const out = g.toNonIndexed();
+      out.computeVertexNormals();
+      return out;
+    };
+    const world = openWorld([leaning(-20, 0, -0.6), leaning(0.35, 20, 0.6)]);
+    const contacts = [newSphereContact(), newSphereContact(), newSphereContact(), newSphereContact()];
+    for (const fall of [4, 12, 20]) {
+      const { east, up } = axes(0, 0);
+      const sim = new Simulation(world, { spawn: { position: at(-20, 26, 0.17), heading: east } });
+      sim.setControls('stick');
+      sim.player.standing = false;
+      setVelocity(sim.player, east.clone().multiplyScalar(9).addScaledVector(up, -fall));
+      sim.setStick(toward(0, 0, 0), 1);
+      let deepest = 0;
+      let lowest = Infinity;
+      run(sim, 2.5, [], (s) => {
+        const n = world.collideSphere(s.player.p, s.tuning.bodyRadius, contacts);
+        for (let i = 0; i < n; i++) deepest = Math.max(deepest, contacts[i].depth);
+        lowest = Math.min(lowest, s.snapshot.altitude);
+        return false;
+      });
+      const { x } = localToChart(sim.player.p.x, sim.player.p.y, sim.player.p.z, { x: 0, y: 0, z: 0 });
+      expect(deepest, `falling at ${fall}`).toBeLessThan(0.05);
+      expect(lowest, `falling at ${fall}`).toBeGreaterThan(8.5);
+      expect(lowest, `falling at ${fall}`).toBeLessThan(11);
+      expect(x, `falling at ${fall}`).toBeGreaterThan(-8);
     }
   });
 

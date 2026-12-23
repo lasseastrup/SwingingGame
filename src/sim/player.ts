@@ -160,6 +160,8 @@ const CORNER_LEAN = 0.3;
 const CORNER_RATE = 10;
 /** How steeply a car that comes straight at a wall goes up it at first, though the thumb says along (1: 45°). */
 const BANK_RISE = 0.45;
+/** Out of a crack too narrow for it the car comes no faster than this (m, twice a step at most). */
+const CRACK_STEP = 0.04;
 /** Letting go this long after the arm did so by itself still counts as in time (s). */
 const LATE = 0.15;
 /** The best part of an arc never begins sooner than this after its bottom (°): from lower down, nothing is thrown. */
@@ -415,6 +417,8 @@ export class Player {
   private guideLook = 0;
   private readonly guideSample: StreetSample = newStreetSample();
   private readonly probe = v3();
+  /** The wall that pushed the car out last, this step (`pushOut`). */
+  private readonly pushedBy = v3();
 
   // --- The stick and the action button (DESIGN §2.4) ------------------------------------------
   /** The stick scheme is on: the stick steers and runs, the action button fires (Simulation.setControls). */
@@ -3100,6 +3104,8 @@ export class Player {
   /** Resolve sphere overlaps; each contact also removes the velocity into it. */
   private pushOut(): void {
     const R = this.tuning.bodyRadius;
+    const last = this.pushedBy;
+    set(last, 0, 0, 0);
     for (let pass = 0; pass < 3; pass++) {
       const n = this.world.collideSphere(this.p, R, this.contacts);
       if (n === 0) break;
@@ -3110,10 +3116,35 @@ export class Player {
         const remaining = R - dot(this.t1, c.normal);
         if (remaining <= 0) continue;
         if (!(this.stickMode && this.mode === 'wallrun') && this.vault(c)) continue;
-        addScaled(this.p, this.p, c.normal, Math.min(remaining, c.depth) + 1e-4);
+        const depth = Math.min(remaining, c.depth);
+        // Pushed out of one wall and into the one across from it: no room.
+        if (dot(last, c.normal) < -0.7) this.keepOutOfCrack(last, c.normal, depth);
+        else addScaled(this.p, this.p, c.normal, depth + 1e-4);
+        copy(last, c.normal);
         this.contact(c.normal, c.surface, c.objectId);
       }
     }
+  }
+
+  /**
+   * Walls stand straight up, and on a planet this small that is a little apart: between two houses there may be a
+   * crack, wide at the roofs and narrow at the street. Pushed out of either wall and into the other, a car that
+   * drops into it would be drawn in as deep as it goes. Where the crack is no wider than the car it ends for it:
+   * there it is held, free to go along it, and lifted out again if it is in too deep already. `depth`: how far it is
+   * in wall `b`, just out of wall `a`.
+   */
+  private keepOutOfCrack(a: Vec3, b: Vec3, depth: number): void {
+    // Half way back: it is in the middle.
+    addScaled(this.p, this.p, b, depth / 2);
+    // Out of it is the way it opens.
+    const out = this.t2;
+    addScaled(out, a, b, 1);
+    const opens = normalize(out, out) / 2;
+    if (opens < 0.01) return;
+    // (Its speed before it touched anything as well, or the wheels would take that round into the other wall.)
+    addScaled(this.v, this.v, out, Math.max(0, -dot(this.v, out)));
+    addScaled(this.preV, this.preV, out, Math.max(0, -dot(this.preV, out)));
+    addScaled(this.p, this.p, out, Math.min(CRACK_STEP, depth / 2 / opens));
   }
 
   /**
