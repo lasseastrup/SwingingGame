@@ -4,7 +4,9 @@
  * - **Wind**: stereo noise, louder and brighter with speed, brighter still in a dive, with a
  *   whistle and gusts near walls (`wallProximity`), a slow turbulence, and a burst on near misses.
  * - **High wind** above the rooftops: two resonant bands that wander, by altitude.
- * - **City**: hum and distant traffic in the streets, fading with altitude, quieter at night.
+ * - **City**: hum and distant traffic in the streets, fading with altitude, quieter at night; people
+ *   talking, as many as are about (`crowd`; the loop is the cast's own pavement lines, all at once).
+ * - **The Moon's pull** (`lift`): the wind starts to sing, on the notes of the music's tonic.
  * - **Nature**: birds by day near the ground, crickets at night.
  *
  * Loops start as soon as their buffers exist; update() only moves gains and filters (through
@@ -32,6 +34,8 @@ export class AmbienceLayers {
   private hum: SmoothParam | null = null;
   private traffic: SmoothParam | null = null;
   private crickets: SmoothParam | null = null;
+  private murmur: SmoothParam | null = null;
+  private hollow: SmoothParam | null = null;
   private readonly birds: SfxPlayer;
   private birdTimer = 2;
   private readonly rng: Rng;
@@ -54,6 +58,28 @@ export class AmbienceLayers {
     if (!this.hum && b.cityHum) this.hum = this.loop(b.cityHum, 1, 0.6);
     if (!this.traffic && b.traffic) this.traffic = this.loop(b.traffic, 1, 0.6);
     if (!this.crickets && b.crickets) this.crickets = this.loop(b.crickets, 1, 0.8);
+  }
+
+  /** The street's voices: one loop heard twice, at two speeds, so that it never lines up with itself. */
+  setMurmur(buf: AudioBuffer): void {
+    if (this.murmur) return;
+    const ctx = this.ctx;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    g.connect(this.dest);
+    for (const [rate, offset, side] of [
+      [1, 0, -0.6],
+      [0.957, buf.duration / 2, 0.6],
+    ] as const) {
+      const src = this.source(buf, rate, offset);
+      if (typeof ctx.createStereoPanner === 'function') {
+        const p = ctx.createStereoPanner();
+        p.pan.value = side;
+        src.connect(p);
+        p.connect(g);
+      } else src.connect(g);
+    }
+    this.murmur = new SmoothParam(g.gain, 0.5, 0.1, 0.03, 0.0002);
   }
 
   /**
@@ -79,7 +105,14 @@ export class AmbienceLayers {
     }
     this.high?.set(smoothstep(35, 140, alt) * (0.55 + 0.45 * Math.min(1, speed / 30)) * dbToGain(AMBIENCE_MIX.highWind) * level, now, clock);
     this.hum?.set((0.35 + 0.65 * street) * (0.6 + 0.4 * day) * dbToGain(AMBIENCE_MIX.cityHum) * level, now, clock);
-    this.traffic?.set(street * (0.3 + 0.7 * day) * dbToGain(AMBIENCE_MIX.traffic) * level, now, clock);
+    // Without a report of who is about, the street is as busy as it always was.
+    const cars = s.traffic === undefined ? 1 : 0.35 + 1.1 * Math.min(1, Math.max(0, s.traffic));
+    const people = Math.min(1, Math.max(0, s.crowd ?? 0));
+    const lift = Math.min(1, Math.max(0, s.lift ?? 0));
+    const here = 1 - 0.75 * lift;
+    this.traffic?.set(street * (0.3 + 0.7 * day) * cars * here * dbToGain(AMBIENCE_MIX.traffic) * level, now, clock);
+    this.murmur?.set(Math.pow(people, 0.7) * (1 - smoothstep(6, 60, alt)) * here * dbToGain(AMBIENCE_MIX.murmur) * level, now, clock);
+    this.hollow?.set(lift * dbToGain(AMBIENCE_MIX.hollow) * level, now, clock);
     this.crickets?.set((1 - day) * (1 - smoothstep(8, 40, alt)) * dbToGain(AMBIENCE_MIX.crickets) * level, now, clock);
 
     // Birds by day near the ground: a random call every few seconds.
@@ -153,6 +186,16 @@ export class AmbienceLayers {
       gust,
     };
     this.high = new SmoothParam(highGain.gain, 0.5, 0.1, 0.03, 0.0005);
+
+    // The same wind again through very narrow bands on D, A and D: it has a pitch, just.
+    const hollow = ctx.createGain();
+    hollow.gain.value = 0;
+    hollow.connect(this.dest);
+    this.band(l, 1, 146.83, 45, 0.05, 0.6, -0.5, hollow);
+    this.band(r, 0.93, 220, 50, 0.083, 0.8, 0.5, hollow);
+    this.band(l, 0.87, 293.66, 60, 0.061, 1, 0.25, hollow);
+    this.band(r, 1.05, 440, 70, 0.097, 1.5, -0.25, hollow);
+    this.hollow = new SmoothParam(hollow.gain, 0.8, 0.1, 0.03, 0.0005);
   }
 
   private band(buf: AudioBuffer, rate: number, freq: number, q: number, lfoRate: number, depth: number, pan: number, dest: AudioNode): void {

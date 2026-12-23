@@ -21,9 +21,9 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { ffmpeg } from '../../voice/lib/dsp.mjs';
 import { decode } from '../../voice/lib/measure.mjs';
-import { PACKS } from './packs.mjs';
+import { PACKS, PUSH } from './packs.mjs';
 import { picture } from './picture.mjs';
-import { RATE, chance, ends, filter, peak, punch, secondsOf, trimEnd } from './synth.mjs';
+import { RATE, chance, db, ends, filter, limit, peak, punch, secondsOf, trimEnd } from './synth.mjs';
 import { kit } from './takes.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -49,8 +49,9 @@ export async function render(id, v) {
     const n = Math.max(...ch.map((x) => trimEnd(x, recipe.floor ?? -54).length));
     ch = ch.map((x) => ends(x.slice(0, n), 0.0004, Math.min(0.03, n / RATE / 4)));
   }
-  const top = Math.max(...ch.map(peak));
-  return ch.map((x) => x.map((s) => (s * 0.891) / Math.max(1e-9, top)));
+  const scale = 0.891 / Math.max(1e-9, ...ch.map(peak));
+  const push = PUSH[id] ?? 0;
+  return ch.map((x) => (push ? limit(x.map((s) => s * scale * db(push))) : x.map((s) => s * scale)));
 }
 
 function find(id) {
@@ -121,7 +122,7 @@ async function renderAll(jobs, fresh) {
   const done = new Map();
   const todo = [];
   for (const j of jobs) {
-    j.key = join(CACHE, 'raw', `${j.id}.${j.v}.${sourceOf(find(j.id)[0])}`);
+    j.key = join(CACHE, 'raw', `${j.id}.${j.v}.${PUSH[j.id] ?? 0}.${sourceOf(find(j.id)[0])}`);
     if (!fresh && existsSync(j.key)) {
       const b = readFileSync(j.key);
       const head = JSON.parse(b.subarray(4, 4 + b.readUInt32LE(0)).toString());

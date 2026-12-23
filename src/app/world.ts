@@ -321,6 +321,7 @@ export class GameWorld implements WorldRuntime {
     const buildings = generateCityBuildings(layout, {
       worker: workers ?? typeof Worker !== 'undefined',
       tier: this.quality.tier,
+      place: (dressing) => this.reveal(dressing),
     });
     // Whichever finishes first is put in place first.
     const roadsDone = this.city.roads.then((r) => this.placeRoads(r.roads, r.ms));

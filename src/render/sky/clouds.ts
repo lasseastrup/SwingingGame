@@ -97,7 +97,7 @@ void main() {
   float span = min(t1 - t0, 1.3);
   int steps = int(uShell.w);
   float dt = span / float(steps);
-  // The starts of neighbouring rays are spread over a step; reading the picture back (softly) evens them out.
+  // The starts of neighbouring rays are spread over a step; reading the picture back through a box evens them out.
   float jitter = tileNoise(gl_FragCoord.xy);
 
   // The key light and the sky as the clouds there have them (once: they change slowly along a ray).

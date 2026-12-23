@@ -13,7 +13,8 @@
  *     gesture=<ids|all>  mood=<ids|all>  trick=<ids|all>  carry=<ids|all>  fidget=<n,n|all>
  *     hold=<ids|all>   HandActing: a five held out, a slap, a grip
  *     scenario=<ids|all> strips of the synthetic simulation
- *     wear=<slot>[:id,id]  every item of a slot of the catalogue
+ *     wear=<slot>[:id+id]  every item of a slot of the catalogue; the parameters of view=model say
+ *                      what the car does meanwhile, follow=left|right looks at a hand
  *     frames=<n>       moments per strip (default 6); from=, to= the seconds they span
  *     views=front,behind,side,above   a row for each (default front)
  *     cols=<n>         strips side by side
@@ -231,8 +232,10 @@ function sheet(ctx: SandboxContext, p: URLSearchParams): void {
   const snap = standing(car.standHeight);
   const acting = newHeroActing();
   const frames = Number(p.get('frames') ?? 6);
+  const slotArg = p.get('wear');
   const pick = <T extends string>(key: string, all: readonly T[]): T[] => {
-    const v = p.get(key);
+    // (With `wear` the other parameters say what it does while it wears it.)
+    const v = slotArg ? null : p.get(key);
     return v === null ? [] : v === 'all' ? [...all] : (v.split(',') as T[]);
   };
   const span = (a: number, b: number): number[] => {
@@ -250,6 +253,7 @@ function sheet(ctx: SandboxContext, p: URLSearchParams): void {
     Object.assign(snap, standing(car.standHeight));
   };
   const strips: Strip[] = [];
+  const follow = p.get('follow') as 'left' | 'right' | null;
 
   for (const id of pick('gesture', HERO_GESTURES)) {
     const len = Number(p.get('length') ?? GESTURE_SECONDS[id]);
@@ -350,7 +354,6 @@ function sheet(ctx: SandboxContext, p: URLSearchParams): void {
       },
     });
   }
-  const slotArg = p.get('wear');
   if (slotArg) {
     const [slot, ids] = slotArg.split(':') as [CosmeticSlot, string | undefined];
     for (const id of ids ? ids.split('+') : CATALOGUE.filter((i) => i.slot === slot).map((i) => i.id)) {
@@ -363,7 +366,9 @@ function sheet(ctx: SandboxContext, p: URLSearchParams): void {
         },
         step: (_dt, t) => {
           acting.gestureTime = Math.max(0, t);
+          acting.gestureLength = acting.gesture ? GESTURE_SECONDS[acting.gesture] : 0;
         },
+        about: follow ? () => car.palm(follow, new THREE.Vector3()) as THREE.Vector3 : undefined,
         loadout: { ...wear, [slot]: id } as Loadout,
       });
     }

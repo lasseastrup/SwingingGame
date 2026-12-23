@@ -310,14 +310,17 @@ const FRAGMENT_STUDIO = /* glsl */ `
   vec3 N = normalize(normal);
   vec3 albedo = max(diffuseColor.rgb, vec3(0.02));
   vec3 around = reflectedLight.indirectDiffuse / albedo;
+  // The fill is a studio's, half way to white: under a blue sky skin would go grey.
+  vec3 fill = mix(around, vec3(dot(around, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.92), 0.6);
   vec3 sunny = reflectedLight.directDiffuse / albedo;
   float edge = 1.0 - max(dot(N, V), 0.0);
   float gloss = clamp(vTone.x, 0.0, 1.0);
   float rim = edge * edge * edge;
-  outgoingLight += diffuseColor.rgb * around * uStudio.x * (0.55 + 0.45 * (1.0 - edge));
-  outgoingLight += (around * uStudio.y + sunny * 0.10) * rim * (0.35 + gloss);
-  #ifdef SUN_STEPS
-    vec3 H = normalize(V + (viewMatrix * vec4(uSunDir, 0.0)).xyz);
+  outgoingLight += diffuseColor.rgb * fill * uStudio.x * (0.55 + 0.45 * (1.0 - edge));
+  outgoingLight += (fill * uStudio.y + sunny * 0.10) * rim * (0.35 + gloss);
+  #ifdef SUN_SHADOWS
+    // The light that casts the shadows: the sun, or the Moon in its place.
+    vec3 H = normalize(V + (viewMatrix * vec4(uKeyDir, 0.0)).xyz);
     outgoingLight += sunny * pow(max(dot(N, H), 0.0), 48.0) * gloss * uStudio.z;
   #endif
   outgoingLight += vInkA * ppGlow * uStudio.w;

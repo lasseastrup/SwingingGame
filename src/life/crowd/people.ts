@@ -139,8 +139,14 @@ const HAIR_SOFT = ['bob', 'long', 'bun', 'puffs', 'ponytail', 'curls', 'afro', '
 const HAIR_KID = ['pigtails', 'puffs', 'spikes', 'short', 'bob', 'curls', 'ponytail'];
 const HAIR_ELDER = ['monk', 'bun', 'curls', 'short', 'monk', 'bob', 'buzz'];
 const HATS_ANY = ['beanie', 'pompom', 'cap', 'capBack', 'sunhat', 'beret', 'flatcap', 'bucket', 'headphones', 'boater'];
-/** Hats that sit on top of whole hair. */
-const HATS_OVER = new Set(['bow', 'headphones', 'party', 'flowers', 'beret']);
+/** Hats that sit on top of whole hair, and the hair they go with. */
+const HATS_OVER: Record<string, string[]> = {
+  bow: ['bob', 'long', 'curls', 'afro', 'short', 'ponytail', 'pigtails'],
+  party: ['bob', 'long', 'short', 'ponytail', 'pigtails', 'buzz'],
+  flowers: ['bob', 'long', 'bun', 'ponytail', 'short'],
+  headphones: ['short', 'buzz', 'long', 'ponytail', 'pigtails'],
+  beret: ['bob', 'long', 'short', 'ponytail', 'pigtails', 'buzz'],
+};
 const CARRY = ['phone', 'coffee', 'bag', 'bag', 'groceries', 'backpack', 'backpack', 'satchel', 'satchel', 'bagel', 'icecream', 'balloon', 'newspaper', 'baguette', 'bouquet', 'camera', 'umbrella'];
 
 /**
@@ -249,13 +255,16 @@ export function makePerson(seed: number, want?: Age): Person {
   } else if (headgear < 0.36) {
     const name = kid ? r.pick(['bow', 'pompom', 'cap', 'capBack', 'helmet', 'party']) : elder ? r.pick(['flatcap', 'sunhat', 'bowler', 'beret', 'beanie']) : r.pick(HATS_ANY);
     hat = styleId('hat', name);
-    if (!HATS_OVER.has(name)) style = soft ? 'longSides' : 'sides';
+    const over = HATS_OVER[name];
+    if (!over) style = soft ? 'longSides' : 'sides';
+    else if (!over.includes(style)) style = r.pick(over);
   }
   if (hat && style !== 'sides' && style !== 'longSides' && o.who === 'work') style = 'sides';
   l.hat = hat;
   // Some people are simply bald, and look good.
   l.hair = style === '' || (!kid && !soft && !hat && r.chance(0.08)) ? 0 : styleId('hair', style);
   if (l.hair === 0 || style === 'monk') l.ears *= 1.1;
+  if (style === 'hijab' || style === 'hood') l.ears = 0;
 
   let carries: string | null = r.chance(0.42) ? r.pick(CARRY) : null;
   if (kid && carries && !['icecream', 'balloon', 'backpack'].includes(carries)) carries = r.pick(['icecream', 'balloon', 'backpack', null]);
@@ -266,7 +275,7 @@ export function makePerson(seed: number, want?: Age): Person {
   l.ink.prop2 = carries === 'baguette' || carries === 'bagel' || carries === 'icecream' ? 0xd29a55 : carries === 'groceries' ? 0xb9966b : carries === 'cane' ? C.chocolate : C.charcoal;
   l.prop = carries ? styleId('prop', carries) : 0;
   const aidRoll = r.next();
-  const aid = kid ? null : aidRoll < 0.04 ? 'wheelchair' : elder && aidRoll < 0.24 ? 'rollator' : null;
+  const aid = kid ? null : aidRoll < 0.03 ? 'wheelchair' : elder && aidRoll < 0.2 ? 'rollator' : null;
   if (aid && carries && carries !== 'backpack' && carries !== 'phone') {
     carries = null;
     l.prop = 0;

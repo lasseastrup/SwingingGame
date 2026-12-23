@@ -1,13 +1,13 @@
 /**
  * An ordinary citizen's geometry, at two levels of detail: the parts everybody has, and three empty
- * grids for hair, hat and whatever they are carrying (wardrobe.ts). About 3 000 triangles near, 600
+ * grids for hair, hat and whatever they are carrying (wardrobe.ts). About 5 000 triangles near, 1 300
  * far away; people without a hat pay for its vertices but draw none of its triangles.
  */
 import type { InstancedBufferGeometry } from 'three';
 import { MODE, PuppetGeometryBuilder } from './geometry';
 import { INK, KIND, LIMB, NODE } from './layout';
 import { Shape } from './shape';
-import { SLOT_GRID, SLOT_INDEX, wardrobe, type SlotName } from './wardrobe';
+import { SLOT_GRID, SLOT_INDEX, wardrobe } from './wardrobe';
 
 /** A pair of shoes: a rounded toe box on a pale sole. */
 export function shoes(b: PuppetGeometryBuilder, segments: number, near: boolean, ink: number = INK.shoe, sole: number = INK.sole, gloss = 0.35): void {
@@ -32,7 +32,7 @@ export function personGeometry(near: boolean, instances: number): InstancedBuffe
   for (const right of [false, true]) b.hand(right, near ? 10 : 6, near ? 1 : 0.6, INK.skin, near ? INK.palm : INK.skin);
   shoes(b, near ? 12 : 6, near);
   const w = wardrobe();
-  for (const slot of Object.keys(SLOT_GRID) as SlotName[]) {
+  for (const slot of ['hair', 'hat', 'prop'] as const) {
     const [segments, rings] = SLOT_GRID[slot][near ? 0 : 1];
     b.slot(SLOT_INDEX[slot], w.column(slot, near ? 0 : 1), segments, rings);
   }
