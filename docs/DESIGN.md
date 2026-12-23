@@ -550,7 +550,8 @@ name of the next mission; round it are Garage, Map, Album, Courses (with a calen
 undriven) and Settings, and in the corner the planet's number and the Credits.
 
 **Play dives the camera from orbit to the hero on a rooftop** (2.8 s). In a new game it goes straight into the
-commercial instead. Pressed before the city is ready, it waits under the loader. The first press also unlocks the sound.
+commercial instead. Pressed before the city is ready, it waits under the loader and then dives, even in a new game (PLAN
+§11.3). The first press also unlocks the sound.
 
 ### 12.2 HUD
 

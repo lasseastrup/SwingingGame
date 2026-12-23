@@ -243,6 +243,7 @@ honest rest. [`DEVICE-TEST.md`](DEVICE-TEST.md) is the shortest way to shorten i
 | What | Where |
 | --- | --- |
 | **The site publishes the sources,** and as it is set up it has done so since October. A build of 23 December has 38 source maps with the text of some 800 files in them. Leave the maps out of what is uploaded, or out of the build (`load.mjs` reads them) | `vite.config.ts`, `.github/workflows/pages.yml` |
+| ***Play* pressed before the city is ready** dives onto the roof first, in a new game too, and only then comes the commercial that should come first. `play()` knows a new game from an old one, `load()` does not. Read in the code, not seen: the tools wait for the city | `src/app/GameApp.ts` (`wantPlay`) |
 | **The story is tested on one planet.** The tests play every mission on 5150 only, although their heading says more; on other planets only the street moments' places are looked for (two more seeds). Everybody can start another planet and play the story there | `tests/story/missions.test.ts` (`theatre({ seed })` is ready for it) |
 | **The city's place is the same on every planet.** It was chosen for 5150. Elsewhere the coast decides how much city there is | `src/world/chart.ts`, `site.ts` |
 | **Medals are kept by course, not by planet.** The best time of any planet stands for all of them, although the *New planet* screen sounds as if each had its own; and all medal times were measured on 5150 | `src/ui/screens/newPlanet.ts`, `src/ui/progress.ts` |
