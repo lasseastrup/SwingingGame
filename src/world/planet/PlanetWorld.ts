@@ -786,6 +786,14 @@ export class PlanetWorld {
     d.uMoonRight.value.copy(this.moonRig.right);
     d.uMoonUp.value.copy(this.moonRig.up);
     d.uMoon.value.set(Math.sin(this.moonRig.radius), g.moonFace, g.moonEyes, g.moonArms);
+    // Nothing stands before a face, nor before somebody who waves; from space the clouds are the planet's.
+    const R = this.moonRig.radius;
+    d.uMoonWay.value.set(
+      Math.max(smooth(0.2, 0.9, g.moonFace), g.moonArms) * air,
+      R + Math.min(0.5 * R, 0.14),
+      R + Math.min(1.6 * R, 0.36),
+      1 - 0.28 * g.moonArms,
+    );
   }
 
   /** Who casts the shadows, and how bright the Moon is. */
