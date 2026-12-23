@@ -7,8 +7,8 @@
  *     --script tests/ui/harness/states.mjs --out shots/states
  *
  * OUT must say the same as --out when that is not shots/states. A state is [name, options, ms to wait
- * (default 700), {call: args} hooks to run first]; ["size", {w, h}] and ["key", {press}] are not states
- * but what happens before the next one.
+ * (default 700), {call: args} hooks to run first]; ["size", {w, h}], ["key", {press}] and ["clock", {at}] are
+ * not states but what happens before the next one.
  */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -23,6 +23,11 @@ export async function run(h) {
     if (state === 'size') {
       await h.page.setViewportSize({ width: options.w, height: options.h });
       await h.wait(ms);
+      continue;
+    }
+    if (state === 'clock') {
+      // Only what day it is stands still; the timers go on.
+      await h.page.clock.setFixedTime(new Date(options.at));
       continue;
     }
     if (state === 'key') {

@@ -7,7 +7,8 @@ import { CATALOGUE } from '../../meta/catalogue';
 import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
 import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } from '../../contracts/story';
 import type { UI } from '../index';
-import { fakeGarage } from './fake';
+import { dayOf } from '../../modes/daily';
+import { fakeDaily, fakeGarage } from './fake';
 import { fakeMap } from './fakeMap';
 import type { FakeCamera } from './fakePhoto';
 import { fakeAlbum } from './fakeStickers';
@@ -355,6 +356,26 @@ export class Workbench {
         if (o.tool) press(`.ph__tool[data-id="${String(o.tool)}"]`);
         if (o.dial) press(`.ph__dial[data-id="${String(o.dial)}"]`);
         if (o.take) press('.ph__shutter');
+        return true;
+      }
+      case 'challenges':
+      case 'menu': {
+        // `run` days in a row, `done` today or not (`stamped`: and seen so), last looked `away` days ago.
+        const today = dayOf(new Date());
+        const { stats, bestTimes, medals } = this.ui.progress.get();
+        const { id } = fakeDaily();
+        const done = Boolean(o.done);
+        if (o.run !== undefined || o.done !== undefined) Object.assign(stats, { dayRun: num(o.run, 3), dayLast: done ? today : today - 1 });
+        delete bestTimes[id];
+        delete medals[id];
+        if (done) {
+          bestTimes[id] = 49.37;
+          medals[id] = 'silver';
+        }
+        if (o.away !== undefined) this.ui.prefs.seeDay(today - num(o.away, 0), Boolean(o.stamped));
+        this.ui.progress.save();
+        this.ui.show(name === 'menu' ? 'none' : 'menu');
+        this.ui.show(name);
         return true;
       }
       case 'calm':

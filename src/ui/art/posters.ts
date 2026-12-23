@@ -1,7 +1,8 @@
 /** The pictures on the course posters: the hero in the middle of the thing the course is about. */
 import type { ChallengeKind } from '../../contracts/modes';
-import { gloveParts } from './glove';
-import { area, box, disc, draw, marks, oval, part, placed, svg, tube, type Part } from './ink';
+import { gloveParts, hose } from './glove';
+import { noise } from '../lettering/hand';
+import { area, box, disc, draw, marks, oval, part, placed, star, svg, tube, type Part } from './ink';
 import { carFront, carSide, flag, house, needle, stopwatch, towers, TOY as T } from './props';
 
 type Colours = [field: string, ray: string];
@@ -84,6 +85,49 @@ export function posterArt(kind: ChallengeKind, i: number, locked = false): strin
     '0 0 100 88',
     'aria-hidden="true" preserveAspectRatio="xMidYMid slice"',
   );
+}
+
+/** What today's date stands in front of: a loud morning, or a day that has been dealt with. */
+export function dayRays(done: boolean): string {
+  const [sky, ray] = done ? ['#f1dfb0', '#fbeecb'] : ['#ffc83a', '#ffdc70'];
+  return svg(`<rect x="-20" y="-60" width="140" height="180" fill="${sky}"/>${rays(ray, 40, 40)}`, '0 0 100 54', 'aria-hidden="true" preserveAspectRatio="xMidYMid slice"');
+}
+
+/** The hero, hanging by one hand from whatever this is put against. The grip is at 38, 14 of 116 by 146, which is where it turns. */
+export function hangingCar(): string {
+  return svg(
+    hose('M38 27C42 50 24 60 30 88', 7.4, { ink: 3 }) + at(gloveParts('grab'), 38, 14, 0.4) + hose('M80 102C99 101 103 86 97 70', 7.4, { ink: 3 }) + at(gloveParts('open'), 95, 50, 0.42, 16) + at(carFront(-0.5), 51, 105, 0.76, -4),
+    '0 -8 116 146',
+  );
+}
+
+/** Rubber, and somebody with a firm hand: it says that today is done with. */
+export function dayStamp(over: string, under: string): string {
+  const type = (id: string, words: string) => `<text font-family="Handover, sans-serif" font-weight="900" font-size="11.4" letter-spacing=".9" fill="currentColor" text-anchor="middle"><textPath href="#${id}" startOffset="50%">${words}</textPath></text>`;
+  return svg(
+    '<defs><path id="daystamp-o" d="M13.6 50A36.4 36.4 0 0 1 86.4 50"/><path id="daystamp-u" d="M5.4 50A44.6 44.6 0 0 0 94.6 50"/></defs>' +
+      '<circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="50" cy="50" r="31.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
+      `${type('daystamp-o', over)}${type('daystamp-u', under)}<path d="${star(9.6, 50, 4.4, 2)}${star(90.4, 50, 4.4, 2)}" fill="currentColor"/>` +
+      '<g transform="translate(0 -19)" stroke="currentColor" fill="none" stroke-linecap="round"><path d="M42 66L37 51M50 63V46M58 66L63 51M61 75L73 67" stroke-width="8.6"/><ellipse cx="50" cy="76" rx="14" ry="12.4" fill="currentColor" stroke="none"/></g>',
+  );
+}
+
+/** So many days, scratched on the wall: every fifth across the four before it. In the colour of the text round it. */
+export function tally(n: number): { svg: string; aspect: number } {
+  let d = '';
+  let x = 14;
+  for (let i = 1; i <= n; i++) {
+    const lean = (noise(i, 3) - 0.5) * 10;
+    if (i % 5) {
+      d += `M${(x + 5 + lean).toFixed(1)} ${(12 + noise(i, 7) * 8).toFixed(1)}L${(x - 5 - lean * 0.4).toFixed(1)} ${(96 + noise(i, 1) * 8).toFixed(1)}`;
+      x += 24;
+    } else {
+      d += `M${(x - 112).toFixed(1)} ${(74 + lean).toFixed(1)}L${(x - 8).toFixed(1)} ${(30 + lean).toFixed(1)}`;
+      x += 16;
+    }
+  }
+  const w = x - 4;
+  return { svg: `<svg viewBox="0 0 ${w.toFixed(1)} 114" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="14" stroke-linecap="round"/></svg>`, aspect: w / 114 };
 }
 
 const padlock = (): string => draw([part({ d: 'M37 46V34A13 13 0 0 1 63 34V46', fill: '#c3ccec', pen: 7 }), part(area(box(28, 44, 44, 34, 7), T.mustard)), marks(area(disc(50, 58, 5), T.ink), tube('M50 60V68', 5, T.ink))]);

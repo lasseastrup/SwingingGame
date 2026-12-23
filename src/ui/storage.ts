@@ -25,6 +25,8 @@ export const STORAGE_KEYS = {
   progress: 'pocketswing.progress',
   /** Stickers that have been stuck in while the player watched. */
   album: 'pocketswing.album',
+  /** The last day whose course the player has looked at (`dayOf`), and the last they saw stamped. */
+  day: 'pocketswing.day',
 } as const;
 
 /** Version of the saved settings envelope. Bump it and add a migration when the meaning of a field changes. */
@@ -215,12 +217,16 @@ export class Preferences {
   progress: Progress;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly stuck: Set<string>;
+  private readonly days: { seen: number | null; stamped: number | null };
 
   constructor(readonly store: KeyValueStore | null = browserStore()) {
     this.settings = loadSettings(store);
     this.progress = loadProgress(store);
     const album = readJson(store, STORAGE_KEYS.album);
     this.stuck = new Set(Array.isArray(album) ? album.filter((id): id is string => typeof id === 'string') : []);
+    const days = readJson(store, STORAGE_KEYS.day);
+    const day = (v: unknown): number | null => (Number.isInteger(v) ? (v as number) : null);
+    this.days = isRecord(days) ? { seen: day(days.seen), stamped: day(days.stamped) } : { seen: null, stamped: null };
   }
 
   /** Whether this sticker is in the album already, as far as the player has seen. */
@@ -230,6 +236,19 @@ export class Preferences {
   seeStickers(ids: readonly string[]): void {
     for (const id of ids) this.stuck.add(id);
     writeJson(this.store, STORAGE_KEYS.album, [...this.stuck]);
+  }
+
+  /** The last day whose sheet of the calendar the player has seen, or seen stamped; null for none yet. */
+  get daySeen(): number | null {
+    return this.days.seen;
+  }
+  get dayStamped(): number | null {
+    return this.days.stamped;
+  }
+  seeDay(day: number, stamped = false): void {
+    this.days.seen = day;
+    if (stamped) this.days.stamped = day;
+    writeJson(this.store, STORAGE_KEYS.day, this.days);
   }
 
   /** True when settings and progress are saved on the device. */
@@ -276,6 +295,8 @@ export class Preferences {
     this.progress = newProgress();
     this.stuck.clear();
     writeJson(this.store, STORAGE_KEYS.album, []);
+    this.days.seen = this.days.stamped = null;
+    writeJson(this.store, STORAGE_KEYS.day, this.days);
     return this.saveProgress();
   }
 

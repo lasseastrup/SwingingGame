@@ -7,6 +7,7 @@ import type { ControlScheme, CueId, GameEvent, Hand, PlayerSnapshot, Progress, S
 import { css } from './styles';
 import { MetaView, type MetaScreen } from './meta';
 import { StoryView } from './story';
+import { daysLine, sheetOf, todayOf } from './daily';
 import { h } from './dom';
 import { Hud, type HudStick, type InputDevice } from './hud';
 import { unit, type ControlsLayout } from './hud/layout';
@@ -164,7 +165,13 @@ class UIShell implements UI {
   /** What the menu came from, so that it only makes an entrance when it has one to make. */
   private before: ScreenName = 'none';
   private readonly menuScreen = new MenuScreen();
-  private readonly challengesScreen = new ChallengesScreen();
+  private readonly challengesScreen = new ChallengesScreen({
+    cue: (cue, strength) => this.cb.onEvent?.({ type: 'cue', cue, strength }),
+    calm: () => this.reduced,
+    daySeen: () => this.prefs.daySeen,
+    dayStamped: () => this.prefs.dayStamped,
+    seeDay: (day, stamped) => this.prefs.seeDay(day, stamped),
+  });
   private readonly settingsScreen: SettingsScreen;
   private readonly newPlanetScreen: NewPlanetScreen;
   private creditsScreen: CreditsScreen | null = null;
@@ -781,7 +788,7 @@ class UIShell implements UI {
   }
 
   private openResults(d: ResultsData): void {
-    this.resultsScreen.set(d);
+    this.resultsScreen.set(d, d.challenge.daily ? daysLine(this.prefs.progress.stats) : undefined);
     this.ui('open');
     this.setStack(['play', 'results']);
   }
@@ -817,8 +824,12 @@ class UIShell implements UI {
   }
 
   private refreshMenu(): void {
-    const c = medalCounts(this.prefs.progress, this.challengesScreen.items);
-    this.menuScreen.setMedals(c.gold + c.silver + c.bronze);
+    const { items } = this.challengesScreen;
+    const c = medalCounts(this.prefs.progress, items);
+    const now = new Date();
+    const today = todayOf(this.prefs.progress.stats, now);
+    const waiting = !today.done && items.some((i) => i.daily);
+    this.menuScreen.setMedals(c.gold + c.silver + c.bronze, waiting ? { number: sheetOf(now).number, fresh: this.prefs.daySeen !== today.day } : null);
   }
 
   private applyMotion(): void {
