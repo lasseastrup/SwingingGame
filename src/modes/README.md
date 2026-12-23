@@ -40,8 +40,8 @@ view.update(dt);
 ```
 
 - **Events** the modes emit into `out`: `collect` (Free Swing, every spark: `id`, running `count`,
-  `total`), `challengeStart` (the clock started), `ringPassed` (`index`, `total`), `challengeEnd`
-  (`time`, `medal`, `best`).
+  `total`), `challengeStart` (the clock started), `ringPassed` (`index`, `total`), `ringMissed`
+  (`index`, `penalty`), `challengeEnd` (`time`, `medal`, `best`).
 - **Saving.** Modes never write `Progress`. On `collect`: `collectSpark(ui.progress.get(), seed, e.id);
   ui.progress.save()`. On `challengeEnd`: `ui.results.finish(e.id, e.time)` records best time, medal
   and unlocks and opens the results screen (same medal rule as `medalFor` here). `status.result` holds
@@ -52,6 +52,11 @@ view.update(dt);
   movement), not on a countdown: a fresh spawn stands still until the first press, so the player
   starts when ready and the time measures only the run. Times are simulation seconds from the
   snapshots; the finish is placed between two updates along the hero's path.
+- **A missed ring** is over: `RING_PENALTY` (3 s) goes on the clock and the next one lights up. A ring is
+  missed by going past it outside its radius, no more than 45 m to the side and at any height (a car can fly
+  high over a street, and the ring below is behind it all the same), or by flying through one of the two after
+  it first (`crossing.ts`, `ringReached`). Three seconds is more than any way round saves, and less than
+  turning round takes.
 - **Pause** needs nothing: no simulation steps, no time passes.
 
 ## Public API
@@ -73,25 +78,26 @@ view.update(dt);
   `createChallenge(id, content, progress?): ChallengeMode | null`.
 - `FreeSwingMode` — `status`, `stats` (`style`, `topSpeed`, `chain`, `longestChain`, `laps`),
   `isCollected(id)`, `collectedIds()`, `collectedCount`, `start()`, `update(...)`.
-- `ChallengeMode` — `status`, `phase` (`ready | running | finished`), `next` (rings passed / gates
+- `ChallengeMode` — `status`, `phase` (`ready | running | finished`), `next` (rings passed or missed / gates
   crossed), `time`, `misses`, `course`, `descriptor`, `start()`, `reset(best?)`, `update(...)`.
 - `challengesFor(content)`: the challenges this planet has courses for (all nine on the default
   planet), in unlock order.
 - `CHALLENGES: ChallengeDescriptor[]` (unlock order, `unlockedBy`), `challengeById(id)`,
   `medalFor(time, times)`, `medalTimesFrom(seconds)`, `MEDAL_BASIS`.
 - `ModesView` — `root`, `setMode(mode | null)`, `onEvent(e)`, `update(dt)`, `dispose()`.
-- `crossRing`, `crossGate`, `reachSphere`, `segmentDistanceSq`: the crossing tests.
+- `crossRing`, `ringReached`, `crossGate`, `reachSphere`, `segmentDistanceSq`: the crossing tests.
 
 `src/modes/bot/index.ts` (tools and tests only; the app never imports it)
 
 - `PlannerBot({ goal })` implements D's `Bot`; `goalFor(course)`; `runCourse(query, descriptor,
   course, bot, { seconds })` → `CourseRun` with the time and a replayable input recording;
   `buildHeadlessCity(seed)`; `copySimulation(dst, src)`.
+- `ThumbBot(course, { seed })`: somebody who does what the game says, a little late.
 
 ## Content
 
-**Sparks** (about 140 with the countryside; 122 without it on the game's city): 66 over avenues and
-streets at swing height, 42 just above roofs all round the city, 5 on the landmarks (above the
+**Sparks** (about 140 with the countryside; 120 without it on the game's city): 66 over avenues and
+streets at swing height, 40 just above roofs all round the city, 5 on the landmarks (above the
 Needle's spire tip and on its roof, over the cranes and water towers), 9 over the park, and up to 20
 over countryside trees from the planet's tree anchors, round the city. Each keeps a 2 m sphere clear of the world. Ids are indices
 in that order, countryside last, so they are stable for a seed (given the same generators).
@@ -106,7 +112,7 @@ in that order, countryside last, so they are stable for a seed (given the same g
 | Old Town Hop (`rings-oldtown`) | the old town's lanes, round two corners | 325 m | 6, r 6.5 m, 9–11 m up |
 | Perfect Ten (`flow-perfect10`) | ten perfect releases in a row, from the longest radial | — | — |
 | The Ring (`rings-ring`) | half way round the Ring, from the middle of a side, four bends | 621 m | 7, r 7 m, 16–19 m up |
-| Downtown Slalom (`rings-slalom`) | a downtown staircase past the Needle, weaving side to side | 495 m | 8, r 6.5 m, 14–29 m up |
+| Downtown Slalom (`rings-slalom`) | a downtown staircase past the Needle, weaving side to side | 495 m | 8, r 7 m, 10–15 m up |
 | The Summit (`summit`) | the street in front of the Needle to its spire tip (180 m), within 6 m | 196 m | goal |
 | City Circuit (`circuit`) | once round downtown on the Ring, from the middle of a side; a hidden gate in the middle of every side | 1285 m | gates |
 
@@ -117,17 +123,18 @@ as at least half of the route is the district's own). Rings sit on the straight 
 after a corner, 15–20 m before one), so every turn happens between two rings; a route too short for
 six rings at its spacing gets them closer, down to 42 m. Each ring's hoop and the line from the ring
 before (unless a corner lies between) are checked clear of buildings, and a blocked ring is nudged
-up, down or toward the middle of the street, or dropped with a warning (none are, on the game's city
-and seeds 1–7). Courses on the Ring start on its carriageway, off the trees of its median. A gate of
+up, down or toward the middle of the street, as little as will do, or dropped with a warning (none are, on
+the game's city and seeds 1–7). They hang where a swing down a street goes by itself: higher up than some 16 m
+only the top of an arc gets, for a moment, and a row of rings there cannot be flown. Courses on the Ring start on its carriageway, off the trees of its median. A gate of
 the City Circuit counts where the hero crosses its angle round the centre between 120 and 340 m out,
 the way the circuit runs: cutting across downtown or round the outside does not.
 
 **The course of the day** (`content/daily.ts`, `modes/daily.ts`). A number makes a walk of 540–940 m
 through any streets but the Ring, round three to nine junctions, with eight rings or more, some of
 them weaving. `node tools/modes/daily.mjs --count 60 --write` has the bot drive number after number
-with the stick and keeps those it finishes in 19 to 60 seconds, missing one ring at most, with its
+with the stick and keeps those it finishes in 17 to 60 seconds, missing one ring at most, with its
 time, in `daily.json`; the game takes them in turn, one a day. Like the medal times they belong to one city:
-when the streets or the movement change, empty the list and run the tool again.
+when the streets or the movement change, run it with `--again`, which starts the list from nothing.
 
 **Spots.** `freeSpawn`: a roof within 260 m of the Needle, facing it, where both hands have an anchor
 (the dive from orbit ends there, DESIGN §12.1). `tutorial.start`: the longest radial avenue, 70 m out
@@ -148,25 +155,31 @@ tap, which works anywhere on the ground).
 ## Medal times
 
 `node tools/modes/medals.mjs --write` plays every challenge on the game's city (seed 5150, Standard
-assist) with the planner bot, once with the stick and once with two hands, several at a time, and
-writes its times to `medals.json`; `challenges.ts` turns the slower of the two into medal times. The
-bot thinks three seconds ahead and never blinks, so people get a little longer: **gold = ⌈1.15 t⌉,
+assist) with the bots, with the stick and with two hands, three times each, and writes the best times
+to `medals.json`; `challenges.ts` turns the slower of the two schemes into medal times. The
+planner thinks three seconds ahead and never blinks, so people get a little longer: **gold = ⌈1.15 t⌉,
 silver = ⌈1.45 t⌉, bronze = ⌈2 t⌉**. Measured:
 
 | Challenge | Stick | Two hands | Gold / silver / bronze (s) |
 | --- | --- | --- | --- |
-| rings-avenue | 19.44 s | 12.89 s | 23 / 29 / 39 |
-| flow-level3 | 10.15 s | 11.86 s | 14 / 18 / 24 |
-| rings-corners | 16.07 s | 21.05 s | 25 / 31 / 43 |
-| rings-oldtown | 15.43 s | 14.54 s | 18 / 23 / 31 |
-| flow-perfect10 | 12.92 s | 29.87 s | 35 / 44 / 60 |
-| rings-ring | 26.65 s | 45.08 s | 52 / 66 / 91 |
-| rings-slalom | 33.22 s | 26.27 s | 39 / 49 / 67 |
-| summit | 47.05 s | not reached in 400 s | 55 / 69 / 95 |
-| circuit | 49.78 s | 42.71 s | 58 / 73 / 100 |
+| rings-avenue | 12.49 s | 10.70 s | 15 / 19 / 25 |
+| flow-level3 | 14.65 s | 9.28 s | 17 / 22 / 30 |
+| rings-corners | 15.21 s | 18.04 s | 21 / 27 / 37 |
+| rings-oldtown | 20.48 s | 12.97 s | 24 / 30 / 41 |
+| flow-perfect10 | 25.09 s | 16.42 s | 29 / 37 / 51 |
+| rings-ring | 20.13 s | 28.66 s | 33 / 42 / 58 |
+| rings-slalom | 26.28 s | 17.23 s | 31 / 39 / 53 |
+| summit | 15.07 s | 30.64 s | 18 / 22 / 31 |
+| circuit | 32.55 s | 42.58 s | 49 / 62 / 86 |
 
-(With two hands the bot comes within some twenty metres of the Needle's tip again and again and never
-gets the last bit; before the city grew its rooftops it did, in 42 s.)
+- **Best of three.** One ring missed costs a bot ten seconds, and which one it misses changes with every small
+  change to the movement; the clean run is the one that says something.
+- **The flow trials** count how well a swing is let go, and the planner cannot get that wrong: it tries it in its
+  head first, and had ten perfect ones in a row in 8.5 s. With the stick a **thumb** plays them (`bot/thumb.ts`):
+  it points down the street, holds HAND, answers the light 0.15 to 0.35 s late, holds on again when it falls, and
+  does a trick on the way over the top where that counts.
+- **The Summit** goes by the stick's time alone, because the stick's car climbs walls and two hands have to swing
+  all the way up. Whoever only holds on, from the street to the tip, needs 27 s: a bronze.
 
 Why the planner sets the times and not D's skilled bot: on the real city the skilled bot cannot
 follow a course closely enough to thread rings, and it reaches neither flow level 3 nor a ten-streak.
@@ -187,7 +200,7 @@ Re-run the tool whenever the movement's tuning or the city changes: the times mo
 
 - `tests/modes/crossing.test.ts` — ring passing (through, grazing outside, backwards), gates (the
   way the circuit runs, and not too near the centre, beyond its stretch or on the far side), spheres.
-- `tests/modes/challenge.test.ts` — clock on first move, rings in order, timer and finish, medals
+- `tests/modes/challenge.test.ts` — clock on first move, rings in order, what a missed one costs, timer and finish, medals
   and best, the City Circuit needing its gates (back and forth, wrong way, across downtown), the
   Summit, flow trials, restart, respawn.
 - `tests/modes/free.test.ts` — spark collection along the path, persistence of ids, objective,
@@ -204,7 +217,7 @@ Re-run the tool whenever the movement's tuning or the city changes: the times mo
 - `tests/modes/view.test.ts` — the view's draw calls per mode, popping sparks, the arrow's aim.
 - `node tools/modes/play.mjs --course all [--log]` — every course with the planner.
 - `node tools/modes/medals.mjs [--write]` — the medal table; `node tools/modes/daily.mjs --count 60
-  [--write]` — the numbers of the courses of the day.
+  [--again] [--write]` — the numbers of the courses of the day.
 - `?scene=modes&course=<id>|sparks&view=overview|start|ring<N>|spark<N>|goal|street|spawn[&play=1]` with
   hooks `view`, `flyAt`, `fly`, `play`, `playAt`, `stats`;
   `node tools/shoot.mjs modes --query "course=<id>" --script tools/modes/shots.mjs --no-shot`.

@@ -4,9 +4,10 @@
  * after another with the stick, and those it can finish in a decent time are written down with what it
  * needed, in src/modes/daily.json. The game takes them in turn, one a day.
  *
- *   node tools/modes/daily.mjs [--count 40] [--from 1] [--jobs 3] [--write]
+ *   node tools/modes/daily.mjs [--count 40] [--from 1] [--jobs 3] [--again] [--write]
  *
- * Without --write it only says what it found. A list that exists is added to, not made again.
+ * Without --write it only says what it found. A list that exists is added to; with --again it is made from
+ * nothing, which is what a change to the streets or to the movement asks for.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -20,7 +21,7 @@ const argv = process.argv.slice(2);
 const arg = (name, d) => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${name}`) + 1] : d);
 const MARK = 'DAY ';
 /** Not over before it has begun, and not a journey (s); and one ring missed is nobody's fault. */
-const DECENT = [19, 60];
+const DECENT = [17, 60];
 const MISSES = 1;
 
 if (argv.includes('--drive')) await drive();
@@ -55,6 +56,7 @@ async function drive() {
 async function all() {
   const file = resolve(root, 'src/modes/daily.json');
   const json = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { note: '', days: [] };
+  if (argv.includes('--again')) json.days = [];
   const want = Number(arg('count', 40));
   let next = Math.max(Number(arg('from', 1)), 1 + Math.max(0, ...json.days.map((d) => d.seed)));
   const found = [];

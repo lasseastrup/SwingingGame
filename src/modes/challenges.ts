@@ -1,10 +1,11 @@
 /**
  * The challenges (DESIGN §11), in unlock order: each opens once the one before it has been finished
  * with any medal. Medal times come from `medals.json`, which `tools/modes/medals.mjs` writes from the
- * bot's runs on the default planet, one with the stick and one with two hands; the slower counts. The
- * bot thinks three seconds ahead and never blinks, so people get a little longer: gold is 1.15 times
- * what it needed, silver 1.45 times and bronze twice that (seconds, rounded up; lower is better). For
- * the flow trials the time is how long reaching the goal took.
+ * bots' runs on the default planet, their best with the stick and their best with two hands; the slower
+ * of the two counts. The planner thinks three seconds ahead and never blinks, so people get a little
+ * longer: gold is 1.15 times what it needed, silver 1.45 times and bronze twice that (seconds, rounded
+ * up; lower is better). For the flow trials the time is how long reaching the goal took, and with the
+ * stick it is a thumb's, which is as late as anybody's.
  */
 import type { Medal } from '../contracts/game';
 import type { ChallengeDescriptor } from '../contracts/modes';
@@ -25,9 +26,12 @@ export function medalTimesFrom(seconds: number): Record<Medal, number> {
   };
 }
 
-/** What the bot needed for each challenge with the controls that suited it least (s). */
+/**
+ * What the bot needed for each challenge with the controls that suited it least (s). The Summit's is the
+ * stick's: its car can climb the Needle hand over hand, two hands have to swing all the way up.
+ */
 export const MEDAL_BASIS: Readonly<Record<string, number>> = Object.fromEntries(
-  Object.entries(basis.courses as Record<string, { stick?: number; hands?: number }>).map(([id, c]) => [id, Math.max(c.stick ?? 0, c.hands ?? 0)]),
+  Object.entries(basis.courses as Record<string, { stick?: number; hands?: number }>).map(([id, c]) => [id, id === SUMMIT_ID ? (c.stick ?? 0) : Math.max(c.stick ?? 0, c.hands ?? 0)]),
 );
 
 const LIST: Omit<ChallengeDescriptor, 'medalTimes' | 'unlockedBy'>[] = [

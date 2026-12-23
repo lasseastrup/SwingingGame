@@ -1,42 +1,43 @@
 {
-  "note": "Written by `node tools/modes/medals.mjs --write`: what the planner bot needed for each course (s) on the city of seed 5150 with standard assist, with the stick and with two hands. src/modes/challenges.ts makes the medal times from the slower of the two.",
+  "note": "Written by `node tools/modes/medals.mjs --write`: what the bots needed for each course (s), the best of a few tries, on the city of seed 5150 with standard assist, with the stick and with two hands. src/modes/challenges.ts makes the medal times from the slower of the two (the Summit's from the stick's).",
   "seed": 5150,
   "assist": "standard",
   "courses": {
     "rings-avenue": {
-      "hands": 12.89,
-      "stick": 19.44
+      "hands": 10.7,
+      "stick": 12.49
     },
     "flow-level3": {
-      "hands": 11.86,
-      "stick": 10.15
+      "hands": 9.28,
+      "stick": 14.65
     },
     "rings-corners": {
-      "hands": 21.05,
-      "stick": 16.07
+      "hands": 18.04,
+      "stick": 15.21
     },
     "rings-oldtown": {
-      "hands": 14.54,
-      "stick": 15.43
+      "hands": 12.97,
+      "stick": 20.48
     },
     "flow-perfect10": {
-      "hands": 29.87,
-      "stick": 12.92
+      "hands": 16.42,
+      "stick": 25.09
     },
     "rings-slalom": {
-      "hands": 26.27,
-      "stick": 33.22
+      "hands": 17.23,
+      "stick": 26.28
     },
     "summit": {
-      "stick": 47.05
+      "stick": 15.07,
+      "hands": 30.64
     },
     "rings-ring": {
-      "hands": 45.08,
-      "stick": 26.65
+      "hands": 28.66,
+      "stick": 20.13
     },
     "circuit": {
-      "hands": 42.71,
-      "stick": 49.78
+      "hands": 42.58,
+      "stick": 32.55
     }
   }
 }
