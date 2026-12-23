@@ -325,7 +325,9 @@ export const GROUND_FRAGMENT = {
   }
   #ifdef GROUND_NIGHT
     float gNight = smoothstep(0.05, -0.15, dot(normalize(vLitWorldPos - uPlanetCenter), uSunDir));
-    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.60, 0.29) * (vShade.x * vShade.x * 1.5 * gNight);
+    // Grass gives back little of a lamp's red: lit like the paving, a verge would glow yellow.
+    vec3 gLamp = vKind.x > 12.5 && vKind.x < 13.5 ? vec3(0.40, 0.36, 0.24) : vec3(1.0, 0.60, 0.29);
+    totalEmissiveRadiance += diffuseColor.rgb * gLamp * (vShade.x * vShade.x * 1.5 * gNight);
   #endif
 }`,
 };

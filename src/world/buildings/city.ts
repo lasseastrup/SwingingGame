@@ -59,11 +59,14 @@ export interface CityBuildings {
   dispose(): void;
 }
 
+/** What the buildings need of the city's layout. Without its streets nothing is laid out before the houses. */
+export type BuiltLayout = Pick<CityLayout, 'lots'> & Partial<Pick<CityLayout, 'streets'>>;
+
 /**
  * Generate every lot's building: massings merged per cell, colliders and anchors. Call `lod.update(camera, eye)`
  * every frame.
  */
-export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, opts: CityBuildingsOptions = {}): Promise<CityBuildings> {
+export async function generateCityBuildings(layout: BuiltLayout, opts: CityBuildingsOptions = {}): Promise<CityBuildings> {
   const t0 = performance.now();
   const useWorker = opts.worker ?? typeof Worker !== 'undefined';
   if (!useWorker) {
@@ -71,7 +74,7 @@ export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, op
     const city = assemble(r.data, opts, performance.now() - t0, false, [r.data.stats.ms]);
     city.dressed = (async () => {
       if (opts.dress !== false) {
-        dressWith(city, await dressHere(r.plans, r.roofs), opts);
+        dressWith(city, await dressHere(r.plans, r.roofs, layout.streets), opts);
         await signsHere(city.dressing!, opts.tier ?? 'high');
       }
       await roomsHere(city.textures);
@@ -101,7 +104,7 @@ export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, op
   city.dressed = (async () => {
     try {
       if (opts.dress !== false) {
-        const dressing = await ask(workers[0], { type: 'dress' });
+        const dressing = await ask(workers[0], { type: 'dress', streets: layout.streets ?? [] });
         if (dressing.type === 'dress') dressWith(city, dressing.data, opts);
       }
       const rooms = await ask(workers[0], { type: 'rooms' });
@@ -144,7 +147,7 @@ async function inSlices<T>(work: Generator<void, T>, ms = 5): Promise<T> {
 }
 
 /** The same without a worker. */
-const dressHere = (plans: readonly LotPlan[], roofs: readonly (RoofPlan | null)[]): Promise<DressingData> => inSlices(dressCity({ plans, roofs }));
+const dressHere = (plans: readonly LotPlan[], roofs: readonly (RoofPlan | null)[], streets?: CityLayout['streets']): Promise<DressingData> => inSlices(dressCity({ plans, roofs, streets }));
 
 async function signsHere(dressing: CityDressing, tier: QualityTier): Promise<void> {
   if (typeof document === 'undefined') return;

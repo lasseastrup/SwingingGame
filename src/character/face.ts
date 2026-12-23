@@ -33,6 +33,9 @@ export const MOODS: Readonly<Record<FaceMood, Float32Array>> = {
   focus: faceOf({ upL: 0.28, upR: 0.28, lowL: 0.2, lowR: 0.2, tilt: -0.4, pupil: 0.9, smile: 0.12, open: 0.02, width: 0.19, skew: 0.35, browL: -0.2, browR: -0.2, browTilt: -0.5, tail: 0.6, tailLid: 0.25, ears: 0.3 }),
 };
 
+/** Nobody in there: a lamp, a lamp, and a grille. */
+const PLAIN = faceOf({ upL: 0, upR: 0, lowL: 0, lowR: 0, tilt: 0, bow: 0, pupil: 1, smile: 0.22, open: 0, width: 0.27, skew: 0, browL: 0, browR: 0, browTilt: 0, tail: 0.6, tailTilt: 0, tailLid: 0, tailSmile: 0, ears: 0 });
+
 const BLINK = 0.15;
 const m = new Matrix4();
 const q = new Quaternion();
@@ -52,6 +55,13 @@ export class Face {
   /** Added by what it wears on its eyes: heavy lids, hearts, one eyebrow up. */
   lidBase = 0;
   artBase = 0;
+  /**
+   * How much it is only a car (1): plain headlights, a plain grille, nobody in there. The commercial
+   * starts like that. In between it is waking up.
+   */
+  asleep = 0;
+  /** The headlights switched on (0 … 1 and more), whatever the hour. */
+  beams = 0;
   posh = 0;
   /** Where the eyes look, −1 … 1 (+ its left, + up). */
   readonly gaze = new Vector3();
@@ -117,6 +127,7 @@ export class Face {
     }
     x[F.art] = wish[F.art] || this.artBase;
     x[F.tailArt] = wish[F.tailArt] || (this.artBase === 1 ? 1 : 0);
+    if (this.asleep > 0) this.sleep(this.asleep);
 
     // --- Eyes ---
     look.copy(lookAt);
@@ -159,7 +170,8 @@ export class Face {
     u.uLidL.value.set(lid(x[F.upL], base, shut), Math.max(clamp(x[F.lowL], 0, 1), shut * 0.55), tilt, bow);
     u.uLidR.value.set(lid(x[F.upR], base + 0.3 * this.posh, shut), Math.max(clamp(x[F.lowR], 0, 1), shut * 0.55), tilt, bow);
     u.uEyeArt.value.x = x[F.art];
-    u.uEyeArt.value.z = this.night * 1.5;
+    u.uEyeArt.value.y = this.asleep;
+    u.uEyeArt.value.z = Math.max(this.night * 1.5, this.beams);
     u.uMisc.value.w = this.night;
 
     // --- Mouth ---
@@ -207,9 +219,16 @@ export class Face {
     u.uMisc.value.x = (u.uMisc.value.x + dt) % 3600;
   }
 
+  /** Whatever it feels, it does not show: every part of the face on its way back to being a car. */
+  private sleep(k: number): void {
+    const x = this.now;
+    for (let i = 0; i < F.art; i++) x[i] += (PLAIN[i] - x[i]) * k;
+    if (k > 0.5) x[F.art] = x[F.tailArt] = 0;
+  }
+
   private blinks(dt: number): void {
-    // One every couple of seconds, now and then two together.
-    this.nextBlink -= dt;
+    // One every couple of seconds, now and then two together (a car that is only a car does not).
+    this.nextBlink -= dt * (this.asleep > 0.5 ? 0 : 1);
     if (this.nextBlink <= 0 && this.blinkT < 0) {
       this.blinkT = 0;
       this.nextBlink = 1.5 + 3.4 * this.rand();

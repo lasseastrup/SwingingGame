@@ -1,7 +1,8 @@
 /** What the bespoke people have in common: the body everybody has, in the detail a close-up needs. */
 import { MODE, PuppetGeometryBuilder } from '../puppet/geometry';
-import { INK, LIMB, REST } from '../puppet/layout';
+import { INK, LIMB, NODE, REST } from '../puppet/layout';
 import { shoes } from '../puppet/person';
+import { P, hangNode, nodes, setNode } from '../puppet/rig';
 import { along, curve, type Shape, type V3 } from '../puppet/shape';
 
 const { sin, cos } = Math;
@@ -49,6 +50,69 @@ export function onHead(yaw: number, pitch: number, lift = 0): V3 {
 export function lock(s: Shape, a: V3, b: V3, c: V3, r: number, near: boolean, tip = 0.1): void {
   const n = near ? 3 : 1;
   s.tube(curve([onHead(...a), onHead(...b), onHead(...c)], n), along([r * 0.7, r, r * tip], n), { cap: near ? 2 : 1 });
+}
+
+/** Turns something that faces +z to face a direction: `rot` for blobs and boxes. */
+export function facing(n: V3): V3 {
+  const l = Math.hypot(...n) || 1;
+  return [-Math.asin(n[1] / l), Math.atan2(n[0], n[2]), 0];
+}
+
+/** Which way the head's surface faces at a yaw and pitch. */
+export function outOf(yaw: number, pitch: number): V3 {
+  const a = onHead(yaw, pitch, 0);
+  const b = onHead(yaw, pitch, 0.02);
+  return [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+}
+
+/** Let the pieces added since `from` bend: each ring hangs on the nodes its height says (node, other, how much of it). */
+export function bend(s: Shape, from: number, hang: (y: number, z: number) => [number, number, number]): void {
+  for (let i = from; i < s.rings.length; i++) {
+    const r = s.rings[i];
+    const [node, node2, blend] = hang(r.cy, r.cz);
+    r.style = { ...r.style, node, node2, blend };
+  }
+}
+
+/** 0 at a, 1 at b, smoothly. */
+export const soft = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+// ---------------------------------------------------------------------------------------------
+// Placing free nodes, once the body has been posed
+
+/** Put a node on another at a point of it, turned there. Its own origin comes to lie on that point. */
+export function attach(node: number, parent: number, x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0, k = 1): void {
+  setNode(node, x, y, z, yaw, pitch, roll, k);
+  hangNode(node, parent);
+}
+
+/** The same in a hand (hand space), in the thing's own size whatever the hand's. */
+export function inHand(node: number, right: boolean, x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0, k = 1): void {
+  const h = (right ? NODE.handR : NODE.handL) * 12;
+  const size = Math.hypot(nodes[h], nodes[h + 4], nodes[h + 8]) || 1;
+  attach(node, right ? NODE.handR : NODE.handL, x, y, z, yaw, pitch, roll, k / size);
+}
+
+/** An arm that is busy holding something: out, up, forward; pitch, twist, roll; how far the elbow is out and down; the grip. */
+export function hold(p: Float32Array, right: boolean, x: number, y: number, z: number, pitch: number, twist: number, roll = 0, bow = 0.04, drop = 0.5, curl = 0.92): void {
+  const h = right ? P.rx : P.lx;
+  p[h] = x;
+  p[h + 1] = y;
+  p[h + 2] = z;
+  p[h + 3] = 0;
+  p[h + 4] = pitch;
+  p[h + 5] = roll;
+  p[h + 6] = twist;
+  p[h + 7] = 0.05;
+  p[h + 8] = curl;
+  p[h + 9] = curl;
+  p[h + 10] = 0.7;
+  p[h + 11] = 1;
+  p[h + 12] = bow;
+  p[h + 13] = drop;
 }
 
 export { shoes };

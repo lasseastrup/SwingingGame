@@ -11,6 +11,8 @@
 import type { QualityLevel, Settings, TimeOfDay } from '../contracts/game';
 import { createAudioSystem } from '../audio';
 import { createCarView, createEffectsView } from '../character';
+import type { CarView } from '../character/carView';
+import { createStudio } from '../studio';
 import { createGameRenderer } from '../render/renderer';
 import { createUI, registerServiceWorker } from '../ui';
 import { DEFAULT_PLANET_SEED } from '../world/planet/config';
@@ -41,6 +43,7 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
     createRenderer: (root, quality) => {
       const renderer = createGameRenderer(root, quality.quality);
       renderer.setPixelRatio(quality.pixelRatio);
+      quality.measure(renderer);
       // Under the interface, which is already in the container.
       root.prepend(renderer.domElement);
       return renderer;
@@ -54,6 +57,7 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
       audio.applySettings(settings);
       return { character, effects, audio };
     },
+    createStudio: (renderer, views) => (views.character ? createStudio(renderer, views.character as CarView) : null),
     loadWorld: (worldSeed, renderer, settings, quality, progress) => loadGameWorld({ seed: worldSeed, quality, timeOfDay: settings.timeOfDay, renderer, progress }),
     createSim: (world, settings) => new SimAdapter(world.query, world.spawn, settings),
   });

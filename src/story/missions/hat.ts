@@ -11,7 +11,7 @@ import type { Mission } from '../mission';
 import type { Piece } from '../pieces';
 import type { Places, Spot, Stretch } from '../places';
 import type { Stage } from '../stage';
-import { above, facing, meet, ringRoad, titleShot, Track, upAt } from './kit';
+import { above, block, facing, meet, ringRoad, titleShot, Track, upAt } from './kit';
 
 /** The podium's top (m). */
 const PODIUM = 1.15;
@@ -38,6 +38,7 @@ export const hat: Mission = {
     k.traffic(0.3);
     k.clearRoad(at.point, 40, 90);
     k.piece('podium', at);
+    block(k, at.point, at.ahead, { x: 1.32, y: PODIUM / 2, z: 1.08 });
     const stand = above(at.point, PODIUM);
     const bare = k.actor('mayor', { ...at, point: stand }, { variant: 'hatless' });
     bare.visible = false;
@@ -319,7 +320,7 @@ function* theSpeech(k: Stage, at: Spot, mayor: ReturnType<Stage['actor']>, bare:
     k.hero.feel('surprised', 1.5);
     yield* k.wait(1.3);
     k.hero.look(null);
-    k.camera.cut(k.closeUp(mayor, -1, { distance: 4, distanceTo: 3.4, pitch: -5 }));
+    k.camera.cut(around(() => mayor.head(v3()), at.ahead, { distance: 4.2, distanceTo: 3.5, yaw: 16, yawTo: 10, pitch: -4, fov: 38, seconds: 4 }));
     mayor.play('talk');
     yield* k.say('hat.spare');
     k.camera.cut(around(() => k.hero.at, at.ahead, { distance: 9, distanceTo: 12, yaw: 10, yawTo: 24, pitch: 5, lift: 1, fov: 40, seconds: 4 }));
