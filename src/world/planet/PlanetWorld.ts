@@ -572,6 +572,9 @@ export class PlanetWorld {
     this.lastUpdate = now;
     this.time += dt;
     this.glide.update(this.look, this.real);
+    // An evening's play is long, and the shaders count the seconds in 32 bits: rain falling for hours would
+    // begin to stutter. The clock starts over where the picture cuts anyway, or in the end just so.
+    if (this.time > (this.glide.cut ? 1200 : 7200)) this.time = 0;
     this.clock.update(dt, this.real, this.look.hour, this.glide.cut);
     this.placeSun();
     if (!this.built) return;

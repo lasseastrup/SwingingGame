@@ -424,12 +424,13 @@ float weatherOn(inout vec3 albedo, vec3 p, vec3 n, vec3 up, float open) {
     float grain = textureLod(uNoise, m * 0.021, 0.0).g;
     if (uWeather.z > 0.001) {
       float soak = uWeather.z * (0.45 + 0.55 * smoothstep(0.1, 0.8, level)) * smoothstep(-0.6, -0.1, level);
-      // Runs down the walls while it rains.
-      if (uWeather.x > 0.01 && level < 0.5) {
+      // Runs down the walls while it rains, and drips on for as long as they are wet.
+      float pour = max(uWeather.x, 0.45 * smoothstep(0.4, 1.0, uWeather.z));
+      if (pour > 0.01 && level < 0.5) {
         vec3 side = normalize(cross(up, n) + 1e-4);
         float along = dot(m, side);
         float run = textureLod(uNoise, vec3(along * 0.16, (length(p - uPlanetCenter) / uMetre) * 0.012 + uTime * 0.05, 0.37), 0.0).b;
-        soak += uWeather.x * 0.4 * smoothstep(0.55, 0.8, run);
+        soak += pour * 0.4 * smoothstep(0.55, 0.8, run);
       }
       soak = clamp(soak, 0.0, 1.0);
       albedo *= mix(vec3(1.0), 0.42 + 0.35 * albedo, soak);
