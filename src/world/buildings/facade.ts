@@ -348,7 +348,9 @@ vec3 fcRoom(vec2 o, vec3 v, vec3 size, vec4 win, vec3 s, float h1, float h2, flo
   float tx = ((v.x < 0.0 ? -0.5 : 0.5) * size.x - o.x) / fcNz(v.x);
   float ty = ((v.y < 0.0 ? 0.0 : size.y) - o.y) / fcNz(v.y);
   float tz = size.z / v.z;
-  float t = min(tz, min(tx, ty));
+  // (A pane may reach higher than the ceiling: a level look at that strip must not end behind the glass, where the
+  // daylight below would grow without bounds, a line of white fire along every tower at the height of the eye.)
+  float t = max(min(tz, min(tx, ty)), 0.0);
   vec3 p = vec3(o, 0.0) + v * t;
   vec3 paint = FC_PAINTS[int(h1 * 7.99)];
   vec3 a;

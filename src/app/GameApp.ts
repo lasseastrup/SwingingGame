@@ -24,7 +24,7 @@ import type { CosmeticSlot, Loadout } from '../contracts/cosmetics';
 import type { ControlScheme, GameEvent, Hand, InputFrame, Settings } from '../contracts/game';
 import type { HudMetaView } from '../contracts/meta';
 import type { ChallengeDescriptor } from '../contracts/modes';
-import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
+import type { AudioEars, AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
 import { createCarried } from '../character';
 import { InputController } from '../input';
 import { CityLife, newLifeFocus } from '../life';
@@ -926,7 +926,8 @@ export class GameApp {
     let t1 = t0;
     let t2 = t0;
 
-    if (this.studio?.current === 'garage') {
+    // (While somebody plays, it is the story that has gone in there: a set like the other one.)
+    if (this.studio?.current === 'garage' && this.state !== 'play') {
       this.input.poll();
       this.studio.update(dt);
       t1 = t2 = performance.now();
@@ -1005,7 +1006,7 @@ export class GameApp {
 
     if (this.views.audio) {
       this.updateListener(world, sim, dt);
-      this.views.audio.update(dt, this.listener);
+      this.views.audio.update(dt, this.listener, this.earsAt(sim));
     }
     if (sim && (this.state === 'play' || this.state === 'pause' || this.state === 'results')) {
       this.syncHud(sim);
@@ -1110,6 +1111,7 @@ export class GameApp {
       dress: (trying) => this.dress(trying),
       showroom: (on) => {
         const { studio } = this;
+        this.views.audio?.setScene(on ? 'garage' : this.state === 'menu' ? 'menu' : this.state === 'play' ? 'play' : 'pause');
         if (studio) {
           if (on && !studio.active) {
             studio.enter('garage');
@@ -1383,6 +1385,17 @@ export class GameApp {
     const st = this.mode?.status;
     v.sparks = st?.mode === 'free' ? (st.sparks ?? null) : null;
     this.seam.meta.hud(v);
+  }
+
+  private readonly ears = { position: new THREE.Vector3(), right: new THREE.Vector3() };
+
+  /** The camera's ears. Over the menu and on a set nothing of the city is anywhere in particular. */
+  private earsAt(sim: SimRuntime | null): AudioEars | null {
+    if (!sim || this.state === 'menu' || this.state === 'loading' || this.studio?.active) return null;
+    const { ears, pose } = this;
+    ears.position.copy(pose.position);
+    ears.right.copy(pose.target).sub(pose.position).cross(pose.up).normalize();
+    return ears;
   }
 
   private updateListener(world: WorldRuntime, sim: SimRuntime | null, dt: number): void {

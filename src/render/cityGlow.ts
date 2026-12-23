@@ -16,8 +16,12 @@ import { CITY_MAP_HALF, CITY_MAP_HEIGHT, ROOF_MAP_HEIGHT } from './shaders/light
 
 /** Texels a side: two metres each. */
 const SIZE = 640;
-/** The brightest light the map holds (1 = as bright as a white wall in open shade by day). */
-export const GLOW_MOST = 2.4;
+/**
+ * What the map's light never quite reaches (1 = as bright as a white wall in open shade by day). A lamp, two
+ * shop windows and a screen over the same metres of asphalt add up, but the eye gives way: under all of them
+ * a street is still a dark one.
+ */
+export const GLOW_MOST = 1.7;
 /** Main-thread time a frame while it is being made (ms). */
 const SLICE_MS = 2.5;
 
@@ -27,7 +31,7 @@ export interface GlowLight {
   z: number;
   /** How high it hangs (m): the higher, the wider and fainter its pool. */
   height: number;
-  /** The light on the ground right under it (linear, 0…2.4): a street lamp is about 1. */
+  /** The light on the ground right under it (linear): a street lamp is about 1. */
   color: readonly [number, number, number];
   /** It stands on a roof this high (m), `height` over that: it lights what is up there, and not the street. */
   floor?: number;
@@ -155,7 +159,10 @@ export class CityGlow {
     }
     for (const [out, light, heights, most] of [[this.data, street, a, CITY_MAP_HEIGHT], [this.roofData, above, floors, ROOF_MAP_HEIGHT]] as const) {
       for (let i = 0; i < n * n; i++) {
-        for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(255 * Math.sqrt(Math.min(1, light[i * 3 + k] / GLOW_MOST)));
+        // (All three colours by as much: many warm lamps are no whiter than one.)
+        const o = i * 3, sum = Math.max(light[o], light[o + 1], light[o + 2]) / GLOW_MOST;
+        const share = 1 / Math.sqrt(1 + sum * sum);
+        for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(255 * Math.sqrt((light[o + k] * share) / GLOW_MOST));
         out[i * 4 + 3] = Math.round(255 * Math.min(1, heights[i] / most));
         if (i % 60000 === 59999) yield;
       }

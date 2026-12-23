@@ -1,6 +1,6 @@
 /** B. What one does with arms: the city at every hour of the day, at the end of a line. */
 import type { Point2 } from '../../../src/contracts/city';
-import { addScaled, along, beside, copy, cross, fly, frames, hand, hang, Late, lerpV, light, normalize, pan, projectOnPlane, scale, smooth, upAt, v3, type Stage } from '../kit';
+import { addScaled, along, beside, copy, cross, fly, frames, hand, hang, Late, lerpV, light, normalize, pan, projectOnPlane, rotateAround, scale, smooth, upAt, v3, type Stage } from '../kit';
 import { forever, type FilmShot } from './shot';
 
 /** Up the high street, from the ring road past the Needle to the other end. */
@@ -74,20 +74,29 @@ export const FLYING: Record<string, FilmShot> = {
       const { blimp } = k.host.sky;
       const [x] = k.places.chart(blimp.position);
       light(k, { x }, 17.9);
-      k.host.sky.blimpText('LET GO', 60);
       k.own(k.hero.hold());
       const under = beside(blimp.position, blimp.forward, 2.4, -blimp.half.y * 0.96, 0, v3());
-      hang(k, 'right', blimp, under, 6.2);
+      // It looks our way.
+      hang(k, 'right', blimp, under, 6.6, { ahead: rotateAround(v3(), blimp.forward, blimp.up, (76 * Math.PI) / 180) });
       k.hero.feel('joy');
       const p = v3();
-      yield* frames(14);
+      yield* frames(50);
+      // (Its text goes off between two readings: it starts one now.)
+      k.host.sky.blimpText('LET GO', 60);
       k.hero.gesture('wave', 0);
       k.camera.handheld = 0.008;
+      const near = v3();
+      const far = v3();
       k.camera.cut((t, out) => {
-        const e = smooth((t - 1.2) / 1.7);
+        const e = smooth((t - 0.95) / 0.85);
         copy(out.up, blimp.up);
-        beside(blimp.position, blimp.forward, 7 + 11 * e, -9.5 - 1.5 * e, -(6 + 22 * e), out.position);
-        beside(blimp.position, blimp.forward, 1.6 - 1.2 * e, -11 + 7.4 * e, 0, p);
+        // It is having a lovely time. Now what it says up there.
+        beside(k.hero.at, blimp.forward, 1.2, -0.5, -7.2, near);
+        beside(blimp.position, blimp.forward, 15, -12, -29, far);
+        lerpV(out.position, near, far, e);
+        addScaled(near, k.hero.at, blimp.up, 0.7);
+        beside(blimp.position, blimp.forward, 0.4, -3.4, 0, far);
+        lerpV(p, near, far, e);
         copy(out.target, p);
         out.fov = 50;
       });

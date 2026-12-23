@@ -96,7 +96,7 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
   vec4 eyes = PP_LOOK(row, 22), paint = PP_LOOK(row, 23), odd = PP_LOOK(row, 27);
   vec3 lineInk = PP_LOOK(row, 12).rgb, hair = PP_LOOK(row, 7).rgb, lip = PP_LOOK(row, 13).rgb, white = PP_LOOK(row, 15).rgb;
   vec4 worn = PP_LOOK(row, 20);
-  if (worn.x > 15.5) {
+  if (abs(worn.x - 16.0) < 0.5) {
     // Patches on the face as well, but never right up to an eye: it would be lost.
     float clear = smoothstep(1.45, 1.6, length((vec2(abs(f.x), f.y) - eyes.yz) / (eyes.x * vec2(0.86, 1.18))));
     skin = mix(skin, PP_LOOK(row, 2).rgb, clear * ppPatches(q * vec3(0.9, 0.7, 0.9) + vec3(0.35, 0.2, 0.9), worn.y));
@@ -270,6 +270,7 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     n = max(ppFill(d, px * 1.4) * step(0.0, r.z), ppFill(abs(v - 0.655) - 0.012, px * 1.4));
   } else if (id == 14) n = ppFill(0.835 + 0.012 * cos(ang * 6.0) - v, px * 1.4);
   else if (id == 15) n = ppFill(abs((v - 0.75) * 0.8 - u * 0.75) - 0.032, px * 1.4);
+  else if (id == 18) n = ppFill(abs(v - 0.722) - 0.04 * k, px * 1.4);
   else if (id == 16) {
     n = ppPatches(r, k);
   } else if (id == 17) {

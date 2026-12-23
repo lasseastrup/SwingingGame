@@ -190,6 +190,8 @@ export interface HeroActing {
   rightGone: boolean;
   /** Worn over everything: the cardboard disguise. */
   disguise: boolean;
+  /** Hanging from a line, its nose points this way (unit) instead of where it is being taken. */
+  facing?: Vec3 | null;
 }
 
 // ---------------------------------------------------------------------------------------------

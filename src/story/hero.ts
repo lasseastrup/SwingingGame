@@ -3,6 +3,8 @@
  * story holds the reins the player's hands are off: the simulation gets a stick and two buttons that
  * the story moves, so the car drives through a scene by the same physics as ever.
  */
+import { Vector3 } from 'three';
+import type { CameraPose } from '../app/runtime';
 import type { InputFrame, PlayerSnapshot } from '../contracts/game';
 import { newInputFrame } from '../contracts/game';
 import type { FaceMood, HeroGesture } from '../contracts/story';
@@ -27,7 +29,7 @@ export class Hero {
   private hand = false;
   private slap = false;
   private limit = Infinity;
-  private readonly pose = { position: v3(), target: v3(), up: v3(0, 1, 0), fov: 60, shift: 0 };
+  private readonly pose: CameraPose = { position: new Vector3(), target: new Vector3(), up: new Vector3(0, 1, 0), fov: 60, shift: 0 };
   private readonly f = v3();
   private readonly r = v3();
   private readonly d = v3();
@@ -129,7 +131,7 @@ export class Hero {
   private head(to: Vec3, amount: number): void {
     const s = this.now;
     // The stick turns with the simulation's own camera, whatever the scene is showing.
-    this.host.sim.cameraPose(this.pose as unknown as Parameters<StoryHost['sim']['cameraPose']>[0]);
+    this.host.sim.cameraPose(this.pose);
     projectOnPlane(this.f, sub(this.f, this.pose.target, this.pose.position), s.up);
     if (normalize(this.f, this.f) === 0) copy(this.f, s.heading);
     cross(this.r, this.f, s.up);
