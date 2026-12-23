@@ -225,8 +225,9 @@ export function lookAt(p: Float32Array, a: number, yaw: number, pitch: number, k
   p[a + P.lookY] += (max(-1, min(1, -q * 0.5)) - p[a + P.lookY]) * k;
 }
 
-/** Blinks: a quick close every few seconds, now and then a double. */
+/** Blinks: a quick close every few seconds, now and then a double. Not while the eyes are popping out. */
 export function blink(p: Float32Array, a: number, clock: number, seed: number): void {
+  if (p[a + P.pop] > 0.7) return;
   const period = 2.7 + seed * 2.6;
   const u = clock / period + seed * 7;
   const n = Math.floor(u);
