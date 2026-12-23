@@ -3,9 +3,10 @@
  * audio from `sprites.ts`, the voices from the same limited channels as the synthesised effects.
  *
  * A sound with a position is panned and falls off with distance from the listener, who is the camera
- * (`Ears`, given to the audio system's `update`). Until the app says where that is, everything is
- * heard in the middle and close by, which is how it was before there were positions.
+ * (`AudioEars`, given to the audio system's `update`). When there is none, over the menu or on a set,
+ * everything is heard in the middle and close by.
  */
+import type { AudioEars } from '../contracts/systems';
 import type { Vec3 } from '../contracts/world';
 import { Rng } from '../core/rng';
 import { FOLEY, FOLEY_IDS, RING_ROOTS, foleyGainDb, ringTake, type FoleyId } from './foley';
@@ -13,13 +14,6 @@ import { dbToGain } from './mix';
 import type { SfxPlayer } from './sfxplayer';
 import type { SpriteBank } from './sprites';
 import { isChordTone, type Chord } from './theory';
-
-/** Where the player listens from, in the simulation's frame. */
-export interface Ears {
-  position: Vec3;
-  /** Unit vector towards the listener's right. */
-  right: Vec3;
-}
 
 /** Inside this distance (m) nothing gets quieter: the camera is about this far from the car. */
 const NEAR = 11;
@@ -80,7 +74,7 @@ export class FoleyPlayer {
   }
 
   /** Where the listener is this frame. */
-  hear(e: Ears | null | undefined): void {
+  hear(e: AudioEars | null | undefined): void {
     this.hearing = !!e;
     if (!e) return;
     this.at.x = e.position.x;

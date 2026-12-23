@@ -199,6 +199,11 @@ export class Soundtrack {
     return this.silenced ?? this.scene;
   }
 
+  /** The scene that is on, or will be when the title on the screen has gone. */
+  get lasting(): SceneName {
+    return this.scene === 'title' ? this.before : this.scene;
+  }
+
   /** What the adaptive music is to be driven as: its own style, or as in play while the band is on. */
   get style(): MusicStyle {
     return this.funkOn || !PLAN[this.scene].piece ? PLAN[this.scene].style : 'play';

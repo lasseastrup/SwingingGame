@@ -12,14 +12,14 @@
 import { DEFAULT_LOADOUT, type EngineId, type HornId, type Loadout } from '../contracts/cosmetics';
 import type { GameEvent, Settings } from '../contracts/game';
 import { DEFAULT_SETTINGS } from '../contracts/game';
-import type { AudioListenerState, AudioScene, AudioSystem } from '../contracts/systems';
+import type { AudioEars, AudioListenerState, AudioScene, AudioSystem } from '../contracts/systems';
 import { Rng } from '../core/rng';
 import { AmbienceLayers } from './ambience';
 import { CarLayers } from './car';
 import type { MusicStyle } from './composer';
 import { MAX_CUES, cuesForEvent, newCue, type Cue } from './eventmap';
 import { FOLEY_PACKS, type FoleyId } from './foley';
-import { FoleyPlayer, type Ears } from './foleyplayer';
+import { FoleyPlayer } from './foleyplayer';
 import { buildMixGraph, type MixGraph } from './graph';
 import { ROLL_CALL } from './guests';
 import { Intensity } from './intensity';
@@ -112,11 +112,6 @@ export interface GameAudio extends AudioSystem {
   readonly voice: SpeechPlayer;
   readonly sprites: SpriteBank;
   readonly rack: Rack;
-  /**
-   * The contract's `update`, and where the listener is: the camera's position and right-hand side in
-   * the simulation's frame. With it, whatever happens somewhere is heard from there.
-   */
-  update(dt: number, s: AudioListenerState, ears?: Ears | null): void;
   applyLoadout(loadout: Loadout): void;
   horn(): void;
   /** A snapshot for debugging displays (allocates; not for every frame). */
@@ -200,6 +195,8 @@ class AudioSystemImpl implements GameAudio {
   private readonly intensity = new Intensity();
   private scene: AudioScene = 'menu';
   private beforePause: SceneName = 'menu';
+  /** Somebody looks into the garage while the game is paused: what the pause is laid over waits. */
+  private visiting = false;
   private musicVolume = DEFAULT_SETTINGS.musicVolume;
   private sfxVolume = DEFAULT_SETTINGS.sfxVolume;
   private readonly listener: AudioListenerState = {
@@ -255,7 +252,7 @@ class AudioSystemImpl implements GameAudio {
     };
     this.voice.onRelease = () => {
       // The game goes on after a pause. A story tells nobody which scene it was in: it has not changed.
-      if (this.scene === 'pause') this.setScene(this.beforePause);
+      if (this.scene === 'pause' || this.visiting) this.setScene(this.beforePause);
     };
     this.sprites = o.sprites ?? new SpriteBank({ offlineClass: o.offlineClass });
     this.sprites.onPack = (name) => this.onPack(name);
@@ -345,7 +342,12 @@ class AudioSystemImpl implements GameAudio {
       // A second title right after another starts over; every other scene goes on.
       if (scene === this.scene && scene !== 'title') return;
       const prev = this.scene;
-      if (scene === 'pause' && prev !== 'pause') this.beforePause = prev;
+      if (scene === 'pause') {
+        if (this.visiting) this.soundtrack?.setScene(this.beforePause, this.now());
+        else this.beforePause = prev as SceneName;
+      }
+      this.visiting = scene === 'garage' && prev === 'pause';
+      if (this.visiting && this.soundtrack) this.beforePause = this.soundtrack.lasting;
       this.scene = scene;
       this.applyScene(prev);
     } catch (e) {
@@ -391,7 +393,7 @@ class AudioSystemImpl implements GameAudio {
     }
   }
 
-  update(dt: number, s: AudioListenerState, ears?: Ears | null): void {
+  update(dt: number, s: AudioListenerState, ears?: AudioEars | null): void {
     try {
       const l = this.listener;
       l.speed = s.speed;

@@ -179,7 +179,7 @@ the next one of whatever is playing, but never more than 2.3 s away.
 | --- | --- | --- | --- |
 | `menu` | funk: pads, a soft arpeggio, somebody whistling far away | at once, faded .8 s | |
 | `play` `challenge` `results` | the adaptive funk (below) | on the bar; `results` on the beat | |
-| `pause` | whatever was on, −10 dB through a 700 Hz low-pass | at once | |
+| `pause` | whatever was on, −10 dB through a 700 Hz low-pass | at once | with `voice.pause(false)`, or any other scene. A look into the `garage` in between changes nothing |
 | `garage` | a lazy radio | beat | loops |
 | `advert` | a car commercial that cannot be faulted, 50 s | cut; picked up where it was if it was left less than a minute ago | `armPop` derails it |
 | `title` | a sting, by which card it is and whose line is spoken | cut to black, then with the words | goes back to the scene before 1.1 s after `titleOut` unless another scene follows |

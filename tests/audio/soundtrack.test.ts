@@ -261,6 +261,44 @@ describe('the soundtrack', () => {
     expect(param(g.musicPause.frequency).last).toBe(20000);
   });
 
+  it('comes back from a look into the garage to the pause, and to what the pause is laid over', async () => {
+    const d = await desk();
+    const g = d.audio.graph!;
+    await d.scene('errand');
+    d.run(3);
+    d.audio.voice.pause(true);
+    d.audio.setScene('pause');
+    d.run(1);
+    await d.scene('garage');
+    d.run(3);
+    expect(d.playing).toBe('garage');
+    expect(param(g.musicPause.frequency).last, 'nothing between the player and the radio').toBe(20000);
+    d.audio.setScene('pause');
+    d.run(3);
+    expect(d.playing).toBe('errand');
+    expect(param(g.musicPause.frequency).last).toBeLessThan(1000);
+    // … or straight back into the street.
+    await d.scene('garage');
+    d.run(3);
+    d.audio.voice.pause(false);
+    expect(d.audio.info().scene).toBe('errand');
+    d.run(3);
+    expect(d.playing).toBe('errand');
+    expect(param(g.musicPause.frequency).last).toBe(20000);
+    // From the menu it is a scene like any other.
+    d.audio.setScene('menu');
+    d.run(1);
+    await d.scene('garage');
+    d.run(3);
+    d.audio.setScene('menu');
+    d.run(1);
+    expect(d.playing).toBe('adaptive');
+    d.audio.setScene('pause');
+    d.audio.voice.pause(true);
+    d.audio.voice.pause(false);
+    expect(d.audio.info().scene).toBe('menu');
+  });
+
   it('is in tune with whatever plays', async () => {
     const d = await desk();
     await d.scene('chase');
