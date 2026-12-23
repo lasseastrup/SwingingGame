@@ -2,7 +2,7 @@
  * A day's filming for the trailer: the shots named in SHOTS (or all of them), one after the other, each
  * with its own `lead` of undrawn time. See the film camera (`tools/film.mjs`) for size, speed and stills.
  *
- *   SHOTS=canyon,dive node tools/film.mjs tools/trailer/take.mjs --out film/trailer --quality high
+ *   SHOTS=dive,neon node tools/film.mjs tools/trailer/take.mjs --out film/trailer --quality high
  *
  * FROM and TO (frames) film only a part of each.
  */

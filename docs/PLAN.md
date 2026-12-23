@@ -123,10 +123,10 @@ tested alone can be built alone.
 - `.github/workflows/pages.yml` tests and builds every pull request and every push to `main`, and publishes
   `main` with GitHub Pages. That needs Settings → Pages → Source set to **GitHub Actions**, once.
 - **Visibility.** Spline-road-mesh is private, so the owner made this repository private too; the vendored
-  road code is pushed with everything else. The site was meant to serve only the built game. **It serves more
-  than that:** the build has source maps (`build.sourcemap` in `vite.config.ts`), they contain the full text
-  of the sources, the vendored road generator's among them, and the workflow publishes `dist/` as it is. See
-  §11.3.
+  road code is pushed with everything else. The site was meant to serve only the built game, and until 23
+  December it was set up to serve more than that: the build had source maps, which contain the full text of the
+  sources, the vendored road generator's among them, and the workflow publishes `dist/` as it is. Now a build
+  has them only when it is asked for them (`SOURCEMAPS=1`, for `tools/scripts/load.mjs`).
 
 ## 8. What was planned in case something went wrong
 
@@ -242,16 +242,12 @@ honest rest. [`DEVICE-TEST.md`](DEVICE-TEST.md) is the shortest way to shorten i
 
 | What | Where |
 | --- | --- |
-| **The site publishes the sources,** and as it is set up it has done so since October. A build of 23 December has 38 source maps with the text of some 800 files in them. Leave the maps out of what is uploaded, or out of the build (`load.mjs` reads them) | `vite.config.ts`, `.github/workflows/pages.yml` |
-| ***Play* pressed before the city is ready** dives onto the roof first, in a new game too, and only then comes the commercial that should come first. `play()` knows a new game from an old one, `load()` does not. Read in the code, not seen: the tools wait for the city | `src/app/GameApp.ts` (`wantPlay`) |
-| **The story is tested on one planet.** The tests play every mission on 5150 only, although their heading says more; on other planets only the street moments' places are looked for (two more seeds). Everybody can start another planet and play the story there | `tests/story/missions.test.ts` (`theatre({ seed })` is ready for it) |
+| **The story is only looked at on one planet.** The tests play every mission on 5150. On 23 December all ten were also played to the end on eight others (1, 3, 8, 77, 512, 2026, 4242 and 99999: `SEEDS=… npx vitest run tests/story/missions.test.ts`), but by the robot, in a theatre without pictures: no camera has been checked there | `tests/story/missions.test.ts` |
 | **The city's place is the same on every planet.** It was chosen for 5150. Elsewhere the coast decides how much city there is | `src/world/chart.ts`, `site.ts` |
-| **Medals are kept by course, not by planet.** The best time of any planet stands for all of them, although the *New planet* screen sounds as if each had its own; and all medal times were measured on 5150 | `src/ui/screens/newPlanet.ts`, `src/ui/progress.ts` |
+| **Medals are kept by course, not by planet.** The best time of any planet stands for all of them, and all medal times were measured on 5150 | `src/ui/progress.ts` |
 | **Skill pays less than it should.** The skilled bot was to be 1.8 times as fast as the masher and is 1.0 to 1.3 times | `tests/sim/bots.test.ts`, marked as failing |
 | **The Summit with two hands** is beyond the bot, so its medals come from the stick alone | `src/modes/medals.json` |
-| ***Show me the ropes again*** promises lessons at the next Play. With the stick there are none | `src/ui/screens/settings.ts`, DESIGN §12.5 |
-| **Nobody can look round** while driving. The camera is ready for a gamepad's right stick or a mouse; nothing is connected to it | `src/app/runtime.ts` (`look`) |
-| **The first visit is heavy.** Playing needs 1.9 MB of code (compressed). But the offline copy is made at the same time: 6.5 MB, sounds and all, fetched past the browser's cache, while the page fetches much of the same for itself. Nobody has tried that on a slow line | `src/app/index.ts` (registers the worker first of all), `scripts/sw-template.js` |
+| **The first visit is heavy.** Playing needs 1.9 MB of code (compressed) and brings 4 MB of sounds after it; the copy for playing offline adds little to that, waits until the city stands and fetches nothing twice. Nobody has tried it on a slow line | `src/app/index.ts`, `scripts/sw-template.js` |
 | **Code without a game:** the first hero, a person with a scarf, is still there for its sandbox scenes | `src/character/view.ts` and what it uses |
 
 ### 11.4 Added by hand

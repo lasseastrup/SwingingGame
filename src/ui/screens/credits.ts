@@ -11,7 +11,9 @@ export const CREDITS: readonly { name: string; what: string }[] = [
   { name: 'BuildingInterior (Storey)', what: 'Every tower, house and warehouse' },
   { name: 'Spline-road-mesh', what: 'Roads, junctions, kerbs, pavements, crossings' },
   { name: 'Three.js', what: 'Draws all of it, many times a second' },
-  { name: 'Web Audio', what: 'Every sound and all the music, made in code' },
+  { name: 'three-mesh-bvh, polygon-clipping', what: 'Know where the walls are, and cut the roofs to fit' },
+  { name: 'The band', what: 'Nobody. It is all numbers. They rehearsed anyway' },
+  { name: 'The voices', what: 'Made by a machine that was asked nicely. It imitates nobody real' },
 ];
 
 const CAST: readonly [SpeakerId, string, string][] = [

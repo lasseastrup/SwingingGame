@@ -95,6 +95,11 @@ the left hand until it ends, wherever the finger slides; the same for the right.
 The interface shows the glyphs of whatever was used last (`InputDeviceKind`), and every menu can be used with keys or a
 pad alone.
 
+**Looking round** (`InputController.look`) is for those with a finger to spare, in both schemes: the pad's right stick,
+the mouse with its right button held, or C for what is straight behind (the right stick pressed). The camera eases there
+and comes back by itself (`CameraRig.setLook`); where the car goes has nothing to do with it. A phone has no thumb left
+for it.
+
 ### 2.4 The stick and the two buttons
 
 | Input | On the ground | In the air |
@@ -595,7 +600,7 @@ the key, button or touch control in use.
 
 With **two hands** a short tutorial runs in Free Swing the first time: hold right → let go → hold left → alternate →
 release on the upswing → tap to zip → hold one side longer to turn. It can be skipped, and *Show me the ropes again*
-(Settings → Comfort) has it shown at the next Play; with the stick there is nothing for it to show.
+(Settings → Comfort) has it shown at the next Play. With the stick the same button brings the first mission back.
 
 ### 12.6 Pause and results
 
@@ -788,7 +793,8 @@ and update, player collision at most 0.3 ms a step (`node tools/bots/bench.mjs`)
 - **Installed from the browser** (Add to Home Screen): full screen, its own icon, starts without the network. There is
   no native build.
 - **Offline.** A service worker (`scripts/sw-template.js`, production builds only) keeps every file of the build except
-  the voices; a line is kept when it is first heard. A new version waits until the player accepts it.
+  the voices; a line is kept when it is first heard. It starts when the city stands, and takes what the page has already
+  fetched from the browser's cache. A new version waits until the player accepts it.
 - **Landscape.** A web app cannot lock the orientation on iOS: held upright, the game pauses behind a card that says to
   turn the phone.
 - **Safe areas** come from `env(safe-area-inset-*)`; `?insets=` pretends to have them. The HUD keeps clear of the notch,

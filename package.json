@@ -2,7 +2,7 @@
   "name": "swinging-game",
   "private": true,
   "version": "0.1.0",
-  "description": "Pocket Swing: swing through a city wrapped round a tiny planet. TypeScript + Three.js, landscape iPhone first.",
+  "description": "CAR WITH ARMS?: a car that has grown arms, and a city on a tiny planet that has questions. TypeScript + Three.js, landscape iPhone first.",
   "type": "module",
   "scripts": {
     "dev": "vite",

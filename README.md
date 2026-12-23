@@ -30,6 +30,7 @@ come as subtitles only.)
 | **Drive** | left half: a stick appears under your thumb | WASD or the arrows | left stick or d-pad |
 | **HAND** | right half: the large button | Space (or Enter, J) | A, or a trigger |
 | **SLAP** | right half: the button beside it | Shift (or K, E) | X or B, or a shoulder button |
+| **Look round** | | C looks behind; drag with the right mouse button for anywhere else | right stick; press it to look behind |
 | **Pause** | top left | P or Esc | Start |
 
 - **HAND** takes hold. Tap it on the road to hop. Hold it, and an arm flies to the building marked for it, and
@@ -144,8 +145,8 @@ Two of them give the ending away.
 
 `.github/workflows/pages.yml` tests and builds every pull request and every push to `main`. A push to `main`
 is then published with GitHub Pages, as long as Settings → Pages → Source is set to **GitHub Actions**. The
-repository is private, but the site serves the whole build, and the build has source maps, which contain the
-source code (`build.sourcemap` in `vite.config.ts`).
+repository is private, and the site serves everything in `dist/`. So a build has no source maps, which contain
+the source code, unless it is asked for them (`SOURCEMAPS=1 npm run build`): do not publish one that has.
 
 Phones that have the game keep it. A new version is fetched in the background and waits until the player says
 yes.
