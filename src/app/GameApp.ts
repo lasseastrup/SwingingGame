@@ -1427,9 +1427,12 @@ export class GameApp {
   private updateListener(world: WorldRuntime, sim: SimRuntime | null, dt: number): void {
     const l = this.listener;
     if (!sim || this.state === 'menu' || this.state === 'loading') {
-      l.speed = 0;
+      // Whatever was going on when somebody left for the menu is over: nothing drives, floats or passes by.
+      l.speed = l.wallProximity = l.throttle = l.drift = l.boost = l.lift = 0;
+      l.crowd = l.traffic = 0;
       l.swinging = l.falling = l.diving = false;
-      l.wallProximity = 0;
+      l.grounded = true;
+      this.askStreetIn = 0;
       return;
     }
     const s = sim.current;
