@@ -161,9 +161,15 @@ async function view(text) {
   const pose = { position: eye, target, up, fov: Number(fovText || 60), shift: 0 };
   const focus = eye.clone().addScaledVector(target.clone().sub(eye).normalize(), 25);
   await world.buildings.dressed;
-  world.applyCamera(app.camera, pose, 'street');
-  world.update(1 / 60, app.camera, pose, focus);
-  app.renderer.info.reset();
-  world.render(app.renderer, app.camera, 1 / 60);
+  // The street lights' map is made a few milliseconds a frame: have it now.
+  world.planet.cityGlow?.finish();
+  // A few frames from the same place, each a cut: the sun is where it is going, the exposure settled, nothing smears.
+  for (let i = 0; i < 4; i++) {
+    world.look.snap = true;
+    world.applyCamera(app.camera, pose, 'street');
+    world.update(1 / 60, app.camera, pose, focus);
+    app.renderer.info.reset();
+    world.render(app.renderer, app.camera, 1 / 60);
+  }
   return { note, calls: world.mainPass.mainCalls, ktris: Math.round(world.mainPass.mainTriangles / 1000), programs: app.renderer.info.programs.length };
 }
