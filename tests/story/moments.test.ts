@@ -52,6 +52,29 @@ describe('What goes on in the streets', () => {
     }, 60_000);
   }
 
+  it('the cleaner stays on the roof of the car, however far it takes him to find some ground', () => {
+    const t = theatre({ script: NOTHING, done: ALL });
+    t.story.arrange('cleaner');
+    t.story.begin();
+    const ground = 'Find him some ground';
+    t.until(() => t.notes.objectives.at(-1) === ground, 60);
+    expect(t.notes.objectives.at(-1)).toBe(ground);
+    // Right across town, and up on a roof there: that is no ground.
+    const [x, z] = t.places.chart(t.sim.current.position);
+    const out = Math.hypot(x, z) || 1;
+    const roof = t.places.roof([-(x / out) * 200, -(z / out) * 200], { min: 8, max: 60, within: 200 })!;
+    const [rx, rz] = t.places.chart(t.places.edge(roof, 0, 0, 2).point);
+    expect(Math.hypot(rx - x, rz - z)).toBeGreaterThan(250);
+    t.story.s.hero.place(t.places.edge(roof, 0, 0, 2));
+    t.untilBy(() => false, 6, () => undefined, false);
+    expect(t.notes.shouts).not.toContain('BACK ON THE GROUND');
+    expect(t.actors.size).toBeGreaterThan(0);
+    // Down in the street he gets off.
+    t.story.s.hero.place(t.places.lane(t.places.stretch([rx, rz], 30), 10));
+    t.untilBy(() => t.notes.shouts.includes('BACK ON THE GROUND'), 12, () => undefined, false);
+    expect(t.notes.shouts).toContain('BACK ON THE GROUND');
+  }, 60_000);
+
   it('marks somebody who waits for the car to stop again, when it shoots past', () => {
     const t = theatre({ script: NOTHING, done: ALL });
     t.story.arrange('mayor');

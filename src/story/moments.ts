@@ -29,8 +29,11 @@ export interface Moment {
   readonly headline?: string;
   /** The place for it nearest to chart `near`; the same one every time for the same `n`. Null when there is none. */
   where(p: Places, near: Point2, n: number): Spot | null;
-  /** `lost`: the car was here, and has shot past; until it is back the place is marked again. */
-  play(k: Stage, at: Spot, lost: () => void): Flow<boolean>;
+  /**
+   * `lost`: the car was here, and has shot past; until it is back the place is marked again. `rides`: from now on it
+   * goes along with the car, and is not over because that is far from where it began.
+   */
+  play(k: Stage, at: Spot, lost: () => void, rides: () => void): Flow<boolean>;
 }
 
 /** Near enough to be spoken to, over the noise of the traffic (m). */
@@ -343,7 +346,7 @@ const cleaner: Moment = {
     const r = p.roof(near, { min: 10, max: 26, within: 130 });
     return r && p.edge(r, near[0], near[1], 0);
   },
-  *play(k, at) {
+  *play(k, at, _lost, rides) {
     const up = upAt(at.point);
     const foot = beside(at.point, at.ahead, 0.42, -1.85, 0, v3());
     const man = person(k, 'crowd6', { ...at, point: foot });
@@ -365,6 +368,7 @@ const cleaner: Moment = {
     k.wish('cleaner', () => !held && k.hero.to(at.point) < 90, () => void (held = true));
     yield* k.until(() => held);
     // He rides on the roof, with his eyes shut.
+    rides();
     const seat = v3();
     const ride = k.each(() => man.place(beside(k.hero.at, k.hero.ahead, -0.35, 0.39, 0, seat), k.hero.ahead, k.hero.up));
     man.play('panic');
@@ -379,7 +383,9 @@ const cleaner: Moment = {
         if (man.visible) man.play('sit');
       })(),
     );
-    yield* k.until(() => k.hero.grounded && k.hero.now.altitude < 3.5 && k.hero.speed < 9);
+    const down = () => k.hero.grounded && k.hero.now.altitude < 3.5 && k.hero.speed < 9;
+    k.wish('ground', () => !down(), () => k.hero.place(k.places.lane(k.places.stretch(k.places.chart(k.hero.at), 30), 10)));
+    yield* k.until(down);
     o.text('Ground');
     ride();
     const s = k.places.floor(beside(k.hero.at, k.hero.ahead, 0.4, 0, 2.3, v3()), along({ ...at, point: k.hero.at, ahead: k.hero.ahead }));
@@ -678,11 +684,12 @@ export function* streets(k: Stage, host: MomentHost, taken: Point2 | null, momen
     let good: boolean | null = null;
     let came = false;
     let near = false;
+    let along = false;
     yield* k.part(function* (k) {
       k.marker(above(at.point, 2.7), { kind: 'person', hidden: () => came && (near || k.hero.held) });
       const scene = k.fork(
         (function* () {
-          good = yield* k.part((k) => m.play(k, at, () => (near = false)));
+          good = yield* k.part((k) => m.play(k, at, () => (near = false), () => (along = true)));
         })(),
       );
       let waited = 0;
@@ -691,7 +698,7 @@ export function* streets(k: Stage, host: MomentHost, taken: Point2 | null, momen
         if (d < HAIL) came = true;
         near ||= d < (m.near ?? HAIL);
         waited += k.gdt;
-        return scene.done || d > GONE || (!came && waited > PATIENCE && d > 70);
+        return scene.done || (d > GONE && !along) || (!came && waited > PATIENCE && d > 70);
       });
     });
     if (good) host.won(m, k);
