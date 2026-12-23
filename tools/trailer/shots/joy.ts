@@ -364,11 +364,9 @@ export const PHONE: Record<string, FilmShot> = {
       if (!studio) return;
       const acting = k.play.acts.out;
       studio.enter('advert');
-      const set = (studio as unknown as { stage: { directs: boolean } }).stage;
-      set.directs = false;
       k.own(() => {
-        set.directs = true;
         studio.leave();
+        k.hero.feel('neutral');
         k.ui.finePrint(null);
         k.host.wear(null);
         acting.arms = 1;
@@ -376,15 +374,15 @@ export const PHONE: Record<string, FilmShot> = {
       // The same black room; but somebody is at home in there now.
       studio.shot('caught');
       acting.arms = 1;
-      k.hero.feel('happy', 0);
+      k.hero.feel('happy');
       yield* until(END.phone + 6);
       k.cue('phonePickUp');
       k.fork(k.say('armsCall.myCar', { unwritten: true }));
       yield* until(END.phone + 40);
-      k.hero.feel('surprised', 0);
+      k.hero.feel('surprised');
       yield* until(END.phone + 86);
       // What arms?
-      k.hero.feel('worried', 0);
+      k.hero.feel('worried');
       k.fork(
         (function* () {
           while (acting.arms > 0) {
@@ -398,7 +396,7 @@ export const PHONE: Record<string, FilmShot> = {
       yield* until(END.beige);
       // (Silently: what there is to hear at that moment is a wrong note.)
       k.host.wear({ paint: 'beige' });
-      k.hero.feel('neutral', 0);
+      k.hero.feel('neutral');
       k.ui.finePrint('Colour supplied: Beige.');
       yield* until(END.beige + 44);
       acting.arms = 1;
