@@ -18,11 +18,11 @@ type Maker = (s: Shape, near: boolean) => void;
 
 /** Grid sizes: segments, rings; for the near and the far level of detail. */
 export const SLOT_GRID = {
-  hair: [[12, 28], [6, 14]],
-  hat: [[12, 24], [6, 14]],
+  hair: [[12, 28], [8, 14]],
+  hat: [[12, 24], [8, 14]],
   prop: [[8, 32], [6, 16]],
   /** Things as big as people, and dogs: drawn by a mesh of their own (`aPick` says which). */
-  extra: [[8, 70], [8, 70]],
+  extra: [[8, 84], [8, 84]],
 } as const;
 
 export type SlotName = keyof typeof SLOT_GRID;
@@ -99,7 +99,7 @@ export const HAIR: Record<string, Maker> = {
   curls: (s, near) => {
     hairInk(s, 0.15);
     if (!near) {
-      s.blob({ at: [0, HY + 0.1, -0.06], r: [0.33, 0.3, 0.3], rings: 9 });
+      s.blob({ at: [0, HY + 0.12, -0.05], r: [0.352, 0.318, 0.32], rings: 9 });
       return;
     }
     s.blob({ at: [0, HY + 0.085, -0.06], r: [0.32, 0.29, 0.29], rings: 7 });
@@ -120,12 +120,12 @@ export const HAIR: Record<string, Maker> = {
   },
   spikes: (s, near) => {
     cap(hairInk(s, 0.35), { fat: 0.024, tilt: -0.55, from: -0.02, rings: near ? 8 : 5, hem: (a) => (near ? 0.035 * Math.cos(a * 6) : 0) * front(a, 1.1) });
-    const tuft = (x: number, y: number, z: number, dx: number, dy: number, dz: number) => s.tube([[x, HY + y, z], [x + dx, HY + y + dy, z + dz]], [0.085, 0.012], { cap: 1 });
-    tuft(0, 0.23, 0.12, 0.02, 0.17, 0.06);
-    tuft(0.13, 0.22, 0.03, 0.1, 0.14, 0.0);
+    const tuft = (x: number, y: number, z: number, dx: number, dy: number, dz: number) => s.tube([[x, HY + y, z], [x + dx, HY + y + dy, z + dz]], [0.122, 0.014], { cap: 1 });
+    tuft(0.03, 0.2, 0.12, 0.04, 0.165, 0.08);
+    tuft(0.13, 0.17, 0.0, 0.13, 0.14, 0.02);
     if (near) {
-      tuft(-0.13, 0.22, 0.03, -0.1, 0.14, 0.02);
-      tuft(0, 0.24, -0.09, 0, 0.17, -0.08);
+      tuft(-0.1, 0.18, 0.05, -0.1, 0.15, 0.05);
+      tuft(0, 0.2, -0.08, -0.01, 0.16, -0.06);
     }
   },
   sides: (s, near) => {
@@ -222,9 +222,9 @@ export const HATS: Record<string, Maker> = {
     s.blob({ at: [0, BAND + 0.22, -0.05], r: [0.33, 0.13, 0.32], rings: near ? 7 : 5 });
   },
   headphones: (s, near) => {
-    hat(s, INK.hat2, 0.5).tube([[0.31, HY + 0.02, -0.02], [0.27, HY + 0.24, -0.02], [0, HY + 0.345, -0.02], [-0.27, HY + 0.24, -0.02], [-0.31, HY + 0.02, -0.02]], 0.026, { ref: [0, 0, 1], flat: 1, cap: 1 });
+    hat(s, INK.hat2, 0.5).tube([[0.325, HY + 0.02, -0.02], [0.3, HY + 0.215, -0.02], [0.17, HY + 0.335, -0.02], [0, HY + 0.372, -0.02], [-0.17, HY + 0.335, -0.02], [-0.3, HY + 0.215, -0.02], [-0.325, HY + 0.02, -0.02]], 0.028, { ref: [0, 0, 1], flat: 1, cap: 1 });
     hat(s, INK.hat, 0.4);
-    if (near) for (const x of [-1, 1]) s.blob({ at: [x * 0.318, HY - 0.01, -0.012], r: [0.05, 0.095, 0.085], rings: 5 });
+    if (near) for (const x of [-1, 1]) s.blob({ at: [x * 0.33, HY - 0.005, -0.012], r: [0.058, 0.108, 0.096], rings: 5 });
   },
   helmet: (s, near) => {
     hat(s, INK.hat, 0.5).blob({ at: [0, BAND + 0.0, -0.03], r: [0.332, 0.255, 0.345], from: 0.0, rings: near ? 8 : 6, rot: [-0.06, 0, 0], e: 2.4 });
@@ -396,15 +396,20 @@ export const EXTRAS: Record<string, Maker> = {
     s.ink(INK.skin, 0.3).blob({ at: [0, 0.605, -0.135], r: [0.08, 0.078, 0.085], rings: 4 });
     for (const x of [-1, 1]) s.ink(INK.line, 0.5).capsule([x * 0.15, 0.5, -0.22], [x * 0.15, 0.78, -0.47], 0.013, 0.013, { cap: 0 });
     s.ink(INK.line, 0.4).capsule([-0.17, 0.78, -0.47], [0.17, 0.78, -0.47], 0.022, 0.022, { cap: 0 });
-    for (const z of [-1, 1]) s.ink(INK.sole, 0.4).capsule([-0.19, 0.115, z * 0.19], [0.19, 0.115, z * 0.19], 0.112, 0.112, { cap: 0 });
+    // Springs and wheels.
+    for (const x of [-1, 1]) {
+      s.ink(INK.sole, 0.5).tube([[x * 0.15, 0.115, 0.2], [x * 0.13, 0.4, 0.0], [x * 0.15, 0.115, -0.2]], 0.014, { cap: 0, ref: [1, 0, 0] });
+      for (const z of [-1, 1]) s.ink(INK.line, 0.4).capsule([x * 0.155, 0.118, z * 0.2], [x * 0.195, 0.118, z * 0.2], 0.12, 0.12, { cap: 0 });
+    }
   },
   wheelchair: (s) => {
     s.on(NODE.c).ink(INK.prop, 0.3).box([0, 0.36, -0.02], [0.42, 0.07, 0.4], { round: 0.6, e: 6 });
     s.box([0, 0.6, -0.235], [0.4, 0.42, 0.05], { round: 0.5, e: 6 });
     s.ink(INK.prop2, 0.5).box([0, 0.1, 0.36], [0.3, 0.025, 0.14], { round: 0.5, e: 5 });
-    // Each tyre twice, an eighth of a turn apart by half: eight sides are not a circle, sixteen are.
-    for (const x of [-1, 1]) for (const f of [0, PI / 8]) s.on(NODE.d).ink(INK.line, 0.35).capsule([x * 0.265, 0, 0], [x * 0.297, 0, 0], 0.29, 0.29, { cap: 0, ref: [0, Math.cos(f), Math.sin(f)] });
-    for (const x of [-1, 1]) s.on(NODE.d).ink(INK.prop, 0.5).capsule([x * 0.262, 0, 0], [x * 0.303, 0, 0], 0.235, 0.235, { cap: 0 });
+    for (const x of [-1, 1]) {
+      s.on(NODE.d).ink(INK.line, 0.35).torus([x * 0.28, 0, 0], 0.272, 0.021, { axis: [1, 0, 0], steps: 16 });
+      s.ink(INK.prop, 0.5).capsule([x * 0.268, 0, 0], [x * 0.292, 0, 0], 0.235, 0.235, { cap: 0 });
+    }
     s.on(NODE.c).ink(INK.line, 0.4).capsule([-0.15, 0.07, 0.27], [0.15, 0.07, 0.27], 0.07, 0.07, { cap: 0 });
   },
   rollator: (s) => {
@@ -480,9 +485,10 @@ export interface Wardrobe {
 }
 
 /** Pack a list of makers into grids; `fill` writes one row. */
-export function bakeRow(data: Float32Array, width: number, row: number, column: number, segments: number, rings: number, make: (s: Shape) => void, detail: number, label: string): void {
+export function bakeRow(data: Float32Array, width: number, row: number, column: number, segments: number, rings: number, make: (s: Shape) => void, detail: number, label: string, swell = 1): void {
   const s = new Shape(detail);
   make(s);
+  if (swell !== 1) for (const r of s.rings) if (r.e < 4) for (const k of ['ux', 'uy', 'uz', 'vx', 'vy', 'vz'] as const) r[k] *= swell;
   if (s.rings.length > rings) throw new Error(`wardrobe: ${label} has ${s.rings.length} rings, the grid has ${rings}`);
   const g = s.bake(segments);
   for (let r = 0; r < rings; r++) {
@@ -535,7 +541,9 @@ export function wardrobe(): Wardrobe {
       for (const lod of [0, 1] as const) {
         if (slot === 'extra' && lod === 1) continue;
         const [segments, rings] = SLOT_GRID[slot][lod];
-        bakeRow(data, width, i + 1, columns.get(`${slot}${lod}`)!, segments, rings, (s) => makers[slot][name](s, lod === 0), lod === 0 ? 1 : 0.62, `${slot} "${name}" (lod ${lod})`);
+        // Hair and hats sit close to the skull: with few sides they are drawn round the outside of the circle, not inside it, or the head would show through.
+        const swell = slot === 'hair' || slot === 'hat' ? (lod === 0 ? 1.012 : 1 / Math.cos(PI / segments)) : 1;
+        bakeRow(data, width, i + 1, columns.get(`${slot}${lod}`)!, segments, rings, (s) => makers[slot][name](s, lod === 0), lod === 0 ? 1 : 0.62, `${slot} "${name}" (lod ${lod})`, swell);
       }
     });
   }

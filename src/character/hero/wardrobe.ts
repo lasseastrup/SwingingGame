@@ -5,9 +5,13 @@
  * uniforms, never a material, so nothing is compiled when the player tries things on.
  */
 import * as THREE from 'three';
-import type { GlovesId, PaintId, WheelsId } from '../../contracts/cosmetics';
+import type { EyesId, GlovesId, HatId, PaintId, WheelsId } from '../../contracts/cosmetics';
+import type { CarryId } from '../../contracts/story';
 import { buildCar } from './body';
+import { EYES } from './eyewear';
 import { GLOVE_FINISH, buildHands } from './gloves';
+import { HATS } from './hats';
+import { buildBox, buildLoad } from './loads';
 import { HeroMesh } from './mesh';
 import { BONE } from './rig';
 import type { HeroUniforms } from './shader';
@@ -75,11 +79,9 @@ export function dressGloves(u: HeroUniforms, id: GlovesId): void {
   u.uGlove.value.set(g.weave, g.gloss, g.coat, g.metal);
   color.set(g.arm);
   u.uArm.value.set(color.r, color.g, color.b, g.glow ?? 0);
-  if (g.sleeve === undefined) u.uSleeve.value.set(0, 0, 0, 0);
-  else {
-    color.set(g.sleeve);
-    u.uSleeve.value.set(color.r, color.g, color.b, 1);
-  }
+  const stripes = g.sleeve ?? [];
+  for (let i = 0; i < 6; i++) u.uSleeve.value[i].set(stripes[i % Math.max(1, stripes.length)] ?? 0);
+  u.uKnit.value.set(Math.min(6, stripes.length), g.heart ? 1 : 0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -114,4 +116,40 @@ export function wheelsGeometry(id: WheelsId, fine = false): THREE.BufferGeometry
 
 export function handsGeometry(id: GlovesId, fine = false): THREE.BufferGeometry {
   return once(`hands-${id}${fine}`, () => buildHands(id, fine));
+}
+
+/** Nothing, in the rig's format: what a mesh holds while there is nothing to show. */
+export function emptyGeometry(): THREE.BufferGeometry {
+  return once('nothing', () => {
+    const m = new HeroMesh();
+    m.add([0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 0, 0, 1, 0, 0, 1, 0], [0, 1, 2], null, BONE.chassis, {});
+    return m.build('nothing');
+  });
+}
+
+export function hatGeometry(id: HatId, fine = false): THREE.BufferGeometry {
+  if (id === 'none' || !HATS[id]) return emptyGeometry();
+  return once(`hat-${id}${fine}`, () => {
+    const m = new HeroMesh();
+    HATS[id].build(m, { base: BONE.hat, tip: BONE.hatTip, spin: BONE.hatSpin }, fine ? 2 : 1);
+    return m.build(`hero-hat-${id}`);
+  });
+}
+
+export function eyesGeometry(id: EyesId, fine = false): THREE.BufferGeometry {
+  const build = EYES[id]?.build;
+  if (!build) return emptyGeometry();
+  return once(`eyes-${id}${fine}`, () => {
+    const m = new HeroMesh();
+    build(m, fine ? 2 : 1);
+    return m.build(`hero-eyes-${id}`);
+  });
+}
+
+export function loadGeometry(id: Exclude<CarryId, 'arm'>, count: number, fine = false): THREE.BufferGeometry {
+  return once(`load-${id}-${count}${fine}`, () => buildLoad(id, count, fine));
+}
+
+export function boxGeometry(): THREE.BufferGeometry {
+  return once('box', buildBox);
 }

@@ -103,6 +103,10 @@ export class CarPose {
   steerAngle = 0;
   /** How far the wheels hang below the body's rest in the air (m). */
   droop = 0;
+  /** What it stands on: the wheels' radius, how far out they are, how much higher they carry the body (m). */
+  wheelRadius: number = CAR.wheelRadius;
+  track: number = CAR.wheelX;
+  private ride = 0;
 
   /** Seconds of dizziness left (a crash, a trick landed on its side). */
   dizzy = 0;
@@ -228,6 +232,13 @@ export class CarPose {
       default:
         break;
     }
+  }
+
+  /** Put on wheels of another size: their radius, how much further out they stand, how far they lift the body (m). */
+  wheels(radius: number, out: number, lift: number): void {
+    this.wheelRadius = radius;
+    this.track = CAR.wheelX + out;
+    this.ride = lift;
   }
 
   /** Knock the body about directly (an arm popping out, a sneeze): speeds for its springs. */
@@ -444,12 +455,12 @@ export class CarPose {
     this.bodyQ.premultiply(qa);
     if (this.trickT < 0) this.bodyLift += this.clearance();
     // body = car · T(pivot + lift) · R · S · T(−pivot): it leans and squashes about the axles.
-    this.bodyLocal.compose(tmp.set(0, CAR.pivotY + this.bodyLift, 0), this.bodyQ, this.bodyScale);
+    this.bodyLocal.compose(tmp.set(0, CAR.pivotY + this.ride + this.bodyLift, 0), this.bodyQ, this.bodyScale);
     this.bodyLocal.multiply(mA.makeTranslation(0, -CAR.pivotY, 0));
     this.bodyMatrix.multiplyMatrices(this.carMatrix, this.bodyLocal);
 
     // 5. Wheels: spin by distance on the ground, run down in the air; steer; droop off the ground.
-    const R0 = CAR.wheelRadius;
+    const R0 = this.wheelRadius;
     if (grounded) {
       const rate = this.rolling(f, along, dt, snap) / R0;
       this.spinFront = wrap(this.spinFront + rate * dt);
@@ -479,7 +490,7 @@ export class CarPose {
     let need = 0;
     for (let i = 0; i < 4; i++) {
       tmp.set(i % 2 === 0 ? 0.56 : -0.56, 0.2 - CAR.pivotY, i < 2 ? 1.33 : -1.33).multiply(this.bodyScale).applyQuaternion(this.bodyQ);
-      need = Math.max(need, 0.035 - (CAR.pivotY + this.bodyLift + tmp.y));
+      need = Math.max(need, 0.035 - (CAR.pivotY + this.ride + this.bodyLift + tmp.y));
     }
     return Number.isFinite(need) ? Math.min(need, 0.6) : 0;
   }
@@ -565,7 +576,7 @@ export class CarPose {
 
   /** The point of a wheel's contact patch (root frame). */
   wheelContact(side: Hand, rear: boolean, out: Vector3): Vector3 {
-    return out.set(side === 'left' ? CAR.wheelX : -CAR.wheelX, -this.droop, rear ? -CAR.wheelZ : CAR.wheelZ).applyMatrix4(this.carMatrix);
+    return out.set(side === 'left' ? this.track : -this.track, -this.droop, rear ? -CAR.wheelZ : CAR.wheelZ).applyMatrix4(this.carMatrix);
   }
 }
 

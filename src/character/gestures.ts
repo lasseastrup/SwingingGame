@@ -84,6 +84,7 @@ export function hand(
   h.shape = shape;
   h.hz = hz;
   h.zeta = zeta;
+  h.eager = 1;
   return h;
 }
 
@@ -126,6 +127,8 @@ const SMALL = part({ smile: 0.05, open: 0.12, round: 0.9, width: 0.1, tongue: 0 
 const BLAST = part({ smile: 0.2, open: 1, width: 0.29, round: 0.4, tongue: 1, tail: 1.4, ears: 1 });
 const SHEEPISH = part({ smile: 0.5, open: 0.02, width: 0.18, skew: 0.8, browL: 0.7, browR: 0.7, browTilt: 0.6, upL: 0.16, upR: 0.16 });
 const BITE = part({ smile: -0.1, open: 0.16, width: 0.16, tongue: 0, round: 0 });
+/** A smile that has seen things. */
+const WRY = part({ smile: 0.35, open: 0, width: 0.17, skew: 1, upL: 0.2, upR: 0.26, lowL: 0.12, lowR: 0.12, browL: 0.95, browR: 0.8, browTilt: 0.85, tilt: 0.55, pupil: 1.12, tail: 0.4, tailTilt: 0.8, ears: 0.4 });
 const ASKING = part({ smile: 0.7, open: 0.14, browL: 0.8, browR: 0.8, browTilt: 0.5, pupil: 1.12, ears: -0.5 });
 
 /** The ones the actor borrows for its fidgets. */
@@ -261,6 +264,7 @@ const ACTS: Record<HeroGesture, Act> = {
     const jab = 0.12 * Math.max(0, wave(t - 0.55, 2.4)) * (t > 0.55 && t < 1.4 ? 1 : 0);
     const r = go ? 1.15 + jab : 0.25;
     const h = g.w.hand(s);
+    h.eager = 1;
     h.wrist.set(s * 0.72 + v.x * r, 1.16 + v.y * r, 0.05 + v.z * r - (go ? 0 : 0.3));
     h.point.copy(v);
     h.palm.set(0, -1, 0);
@@ -662,6 +666,7 @@ const ACTS: Record<HeroGesture, Act> = {
     if (!g.told) v.set(0, 0, 1);
     const r = 0.45 + 1.5 * k;
     const h = g.w.hand(s);
+    h.eager = 1;
     h.wrist.set(s * 0.6 + v.x * r, 0.86 + 0.12 * k + 0.02 * wave(t, 1.2) + v.y * r * 0.6, 0.25 + v.z * r);
     h.point.set(v.x, 0.05, v.z).normalize();
     h.palm.set(0, 1, 0);
@@ -692,6 +697,87 @@ const ACTS: Record<HeroGesture, Act> = {
 };
 
 /**
+ * The same with no arms. The body and the eyes do it alone, a beat slower, because each time it has
+ * forgotten. (The springs in the sockets try: `eager`, arms.ts.)
+ */
+const BARE: Partial<Record<HeroGesture, Act>> = {
+  shrug(g) {
+    const { t, w } = g;
+    const n = t / (Number.isFinite(g.len) ? g.len : 2);
+    // To one side: nothing. To the other: nothing there either. Well.
+    const one = hill(n, 0.03, 0.12, 0.2, 0.27);
+    const two = hill(n, 0.24, 0.32, 0.4, 0.47);
+    const up = hill(n, 0.47, 0.57, 0.74, 0.84);
+    const after = on(0.76, 0.88, n);
+    for (const s of [1, -1]) {
+      const mine = s > 0 ? one : two;
+      const h = hand(g, s, 'tray', 1.1 + 0.35 * up + 0.12 * mine, 0.72 + 0.72 * up + 0.2 * mine, 0.2, 1, 0.2, 0.2, 0, 1, 0);
+      h.eager = Math.max(up, 0.75 * mine);
+    }
+    w.roll = -0.1 * one + 0.1 * two + 0.055 * up;
+    w.yaw = 0.07 * one - 0.07 * two;
+    w.lift = 0.02 * (one + two) + 0.11 * up - 0.045 * after;
+    w.squash = -0.13 * up + 0.09 * hill(n, 0.8, 0.86, 0.9, 1);
+    w.pitch = -0.04 * up + 0.05 * after;
+    // Down at each socket, then straight at whoever is asking.
+    glance(g, 1.0 * one - 1.0 * two, -0.35 * (one + two) + 0.2 * up, 1);
+    put(w.face, WIDE, 0.6 * Math.max(one, two));
+    put(w.face, WRY, on(0.44, 0.54, n));
+    w.face[F.tail] = 0.35;
+  },
+
+  inspect(g) {
+    const { t, w } = g;
+    const n = t / (Number.isFinite(g.len) ? g.len : 3.2);
+    // Holds them up in front of the headlights, as it always does. Counts them.
+    const k = on(0.02, 0.12, n);
+    const left = hill(n, 0.06, 0.12, 0.28, 0.33) + hill(n, 0.54, 0.57, 0.62, 0.66);
+    const right = hill(n, 0.28, 0.33, 0.48, 0.53);
+    const sad = on(0.62, 0.78, n);
+    for (const s of [1, -1]) {
+      const h = hand(g, s, 'open', 0.5, 0.75, 1.9, 0, 1, 0, 0, 0, -1);
+      h.eager = k * (1 - sad);
+    }
+    glance(g, 0.62 * left - 0.62 * right, -0.3 * k - 0.42 * sad, 1);
+    w.face[F.cross] = 0.25 * k * (1 - sad);
+    w.pitch = 0.07 * k + 0.05 * sad;
+    w.roll = -0.035 * left + 0.035 * right;
+    w.lift = 0.02 * k - 0.07 * sad;
+    w.squash = 0.06 * sad;
+    put(w.face, WIDE, 0.8 * k * (1 - sad));
+    put(w.face, SMALL, 0.8 * k * (1 - sad));
+    // Perhaps it needs to clean its headlights.
+    put(w.face, SHUT, hill(n, 0.485, 0.505, 0.525, 0.545));
+    put(w.face, BLUE, sad);
+  },
+
+  offer(g) {
+    const { t, w, main: s } = g;
+    const n = t / (Number.isFinite(g.len) ? g.len : 2.4);
+    // Puts its shoulder forward and holds out … ah.
+    const k = hill(n, 0.04, 0.2, 0.62, 0.84);
+    const sees = on(0.38, 0.44, n);
+    const back = on(0.62, 0.8, n);
+    v.copy(g.look);
+    if (!g.told) v.set(0, 0, 1);
+    const h = hand(g, s, 'tray', 0.6 + 1.2 * s * v.x, 0.9, 0.3 + 1.6 * Math.max(0.3, v.z), 0, 0, 1, 0, 1, 0);
+    h.eager = k * (1 - 0.5 * back);
+    w.yaw = -s * 0.2 * k;
+    w.pitch = 0.1 * k + 0.05 * back;
+    w.roll = -s * 0.06 * k + s * 0.05 * hill(n, 0.62, 0.7, 0.9, 1);
+    w.lift = 0.02 * k - 0.05 * back;
+    // Down along the arm that is not there; back up, a little sideways.
+    const look = sees * (1 - on(0.72, 0.8, n));
+    glance(g, s * 0.75 * look, -0.55 * look - 0.1 * back, 1);
+    put(w.face, ASKING, k * (1 - sees));
+    put(w.face, WIDE, 0.7 * look);
+    put(w.face, SMALL, look);
+    put(w.face, WRY, on(0.68, 0.78, n));
+    w.face[F.tail] = 0.6 - 0.35 * sees;
+  },
+};
+
+/**
  * Play a gesture at `time` seconds into it. False when it is over (or on its way out): the hands go
  * home by themselves.
  */
@@ -703,7 +789,7 @@ export function playGesture(id: HeroGesture, time: number, length: number, g: St
   g.len = length > 0 ? length * speed : Infinity;
   // An arm that came off does not go home: whoever asked for it says what happens to it next.
   if (id !== 'pullOff' && g.t > g.len - OUT) return false;
-  ACTS[id]?.(g);
+  ((g.leftGone && g.rightGone && BARE[id]) || ACTS[id])?.(g);
   return true;
 }
 

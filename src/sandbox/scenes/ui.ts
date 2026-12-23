@@ -28,7 +28,7 @@ import { buildPlaceholderWorld, groundPoint } from '../../world/placeholder';
 import { InputController } from '../../input';
 import { createUI, standardTutorial, type ScreenName, type UI } from '../../ui';
 import { browserStore, STORAGE_KEYS, saveProgress } from '../../ui/storage';
-import { FAKE_CHALLENGES, FakeGame, fakeProgress } from '../../ui/dev/fake';
+import { FAKE_CHALLENGES, FakeGame, fakeGarage, fakeProgress } from '../../ui/dev/fake';
 import { Workbench, backdropFor } from '../../ui/dev/workbench';
 import { parseInsets } from '../../ui/safeArea';
 import type { GameEvent, Medal, Settings } from '../../contracts/game';
@@ -137,6 +137,15 @@ export default function uiScene(ctx: SandboxContext): void {
     uiRoot,
     {
       onFirstGesture: () => log.gestures++,
+      // The app's side of what outlasts a run, with nothing behind it.
+      onGarageOpen: () => ui.meta.garage(fakeGarage()),
+      onGarageClose: () => call('garageClose'),
+      onPreview: (slot, id) => call(`preview:${slot}:${id}`),
+      onEquip: (slot, id) => call(`equip:${slot}:${id}`),
+      onBuy: (slot, id) => {
+        call(`buy:${slot}:${id}`);
+        return true;
+      },
       onPlay: () => {
         call('play');
         paused = false;

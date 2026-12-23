@@ -49,9 +49,10 @@ export class Face {
   /** The face as it is now (names in wish.ts), and how fast it is changing. */
   readonly now = faceOf({});
   private readonly v = new Float32Array(F.count);
-  /** Added by what it wears on its eyes: heavy lids, hearts. */
+  /** Added by what it wears on its eyes: heavy lids, hearts, one eyebrow up. */
   lidBase = 0;
   artBase = 0;
+  posh = 0;
   /** Where the eyes look, −1 … 1 (+ its left, + up). */
   readonly gaze = new Vector3();
   blink = 0;
@@ -156,7 +157,7 @@ export class Face {
     const tilt = clamp(x[F.tilt], -1, 1);
     const bow = clamp(x[F.bow], -1, 1);
     u.uLidL.value.set(lid(x[F.upL], base, shut), Math.max(clamp(x[F.lowL], 0, 1), shut * 0.55), tilt, bow);
-    u.uLidR.value.set(lid(x[F.upR], base, shut), Math.max(clamp(x[F.lowR], 0, 1), shut * 0.55), tilt, bow);
+    u.uLidR.value.set(lid(x[F.upR], base + 0.3 * this.posh, shut), Math.max(clamp(x[F.lowR], 0, 1), shut * 0.55), tilt, bow);
     u.uEyeArt.value.x = x[F.art];
     u.uEyeArt.value.z = this.night * 1.5;
     u.uMisc.value.w = this.night;
@@ -165,7 +166,9 @@ export class Face {
     // The smile lives a little: it breathes, and quivers when it is very unhappy.
     const quiver = x[F.smile] < -0.6 ? 0.05 * Math.sin(this.time * 31) : 0;
     u.uMouth.value.set(clamp(x[F.smile] + quiver, -1, 1), clamp(x[F.open], 0, 1), clamp(x[F.width], 0.1, 0.32), clamp(x[F.skew], -1, 1));
-    u.uMouth2.value.set(1, clamp(x[F.tongue], 0, 1), clamp(x[F.round], 0, 1), 0);
+    const round = clamp(x[F.round], 0, 1);
+    // (A round mouth has no teeth to show.)
+    u.uMouth2.value.set(1 - round, clamp(x[F.tongue], 0, 1), round, 0);
 
     // --- Behind ---
     const brake = f.inContact && f.throttle < 0.02 && pose.accel.z < -6 ? 0.8 : 0;
@@ -175,7 +178,7 @@ export class Face {
     const M = heroMounts();
     for (let k = 0; k < 2; k++) {
       const side = k === 0 ? 1 : -1;
-      const lift = clamp(k === 0 ? x[F.browL] : x[F.browR], -1.2, 1.4);
+      const lift = clamp(k === 0 ? x[F.browL] + 0.5 * this.posh : x[F.browR] - 0.2 * this.posh, -1.2, 1.4);
       const t = clamp(x[F.browTilt], -1.2, 1.2);
       // Peaks ride up over the lens, or come down over it, and lean.
       q.setFromAxisAngle(Z, -side * 0.3 * t).multiply(qa.setFromAxisAngle(X, -0.12 * Math.max(0, lift)));

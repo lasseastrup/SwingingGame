@@ -100,10 +100,12 @@ export interface AirArt {
 }
 
 export const DEFAULT_AIR: AirArt = {
-  gain: 1.55,
+  gain: 1.7,
   saturation: 1.22,
-  shadeSaturation: 1.02,
-  shade: 1.5,
+  // The sky alone would make every shadow three to six times as blue as it is red. An eye (and a
+  // camera set for daylight) makes less of that: the shade is blue, not painted blue.
+  shadeSaturation: 0.62,
+  shade: 1.7,
   ground: [0.4, 0.34, 0.27],
 };
 

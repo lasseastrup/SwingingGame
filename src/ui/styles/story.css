@@ -19,7 +19,8 @@
 
 /* ------------------------------------------------------------------ Cinema */
 .cn { position: absolute; inset: 0; z-index: 24; }
-.cn.can-skip { pointer-events: auto; }
+.cn.can-skip:not(.is-shared) { pointer-events: auto; }
+.cn.can-skip.is-shared .cn__skip { pointer-events: auto; opacity: 1; }
 .cn__bar { position: absolute; left: 0; right: 0; height: 11%; background: #05060d; transition: transform .42s cubic-bezier(.5, 0, .2, 1); }
 .cn__bar--t { top: 0; transform: translateY(-102%); }
 .cn__bar--b { bottom: 0; transform: translateY(102%); }
@@ -52,7 +53,9 @@
 /* ------------------------------------------------------------------ Voices */
 .dl { --tag: var(--gold); position: absolute; z-index: 34; left: 19rem; right: 26rem; bottom: calc(max(var(--sa-b) * .62, .7rem) + .5rem); display: flex; justify-content: center; visibility: hidden; }
 .dl.is-on { visibility: visible; }
-.is-cinema .dl { left: 12% !important; right: 12% !important; }
+.is-cinema:not(.is-asked) .dl { left: 12% !important; right: 12% !important; }
+/* The front page is read, not heard. */
+.is-paper .dl { opacity: 0; }
 .dl__move { transform-origin: 50% 100%; will-change: transform; max-width: min(100%, 60rem); }
 .dl__box { position: relative; display: flex; align-items: center; min-height: 5.4rem; }
 .dl__face { position: absolute; left: 0; top: 50%; width: 5.4rem; height: 5.4rem; margin-top: -2.7rem; }

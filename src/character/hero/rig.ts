@@ -30,7 +30,10 @@ export const HAND = {
   count: 10,
 } as const;
 
-const HANDS = 32;
+/** Links of the chain that a load stands on. */
+export const CARRY_LINKS = 8;
+
+const HANDS = 38;
 const ARMS = HANDS + 2 * HAND.count;
 
 export const BONE = {
@@ -57,18 +60,19 @@ export const BONE = {
   hat: 19,
   hatTip: 20,
   hatSpin: 21,
+  /** `CARRY_LINKS` of them. */
   carry0: 22,
-  carry1: 23,
-  carry2: 24,
-  carry3: 25,
-  disguise: 26,
-  /** Things worn on the face, which ride the body but may wobble (glasses, googly pupils). */
-  specs: 27,
-  /** The two sockets' covers, shown when an arm is gone. */
-  socketL: 28,
-  socketR: 29,
-  tag: 30,
-  spare: 31,
+  disguise: 30,
+  /** Glasses, which may slide; or the left one of a pair of googly pupils. */
+  specs: 31,
+  spare: 32,
+  /** The rubber boots the arms come out of, and the spring that is in there when one is missing. */
+  socketL: 33,
+  socketR: 34,
+  coilL: 35,
+  coilR: 36,
+  /** A loose end of yarn at the left cuff. */
+  yarn: 37,
   handL: HANDS,
   handR: HANDS + HAND.count,
   armL: ARMS,
