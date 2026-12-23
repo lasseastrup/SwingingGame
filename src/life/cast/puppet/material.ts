@@ -371,6 +371,8 @@ export interface PuppetMaterials {
   readonly lit: Material;
   /** Draws into the near shadow cascade (three's scene override is refused, see below). */
   readonly shadow: Material;
+  /** How many times nearer the lens of the last picture brought everything than the one that is driven with (list.ts, measurePixel). */
+  zoom: number;
   dispose(): void;
 }
 
@@ -413,6 +415,7 @@ export function createPuppetMaterials(pose: DataTexture, look: DataTexture, shap
   shadow.allowOverride = false;
   return {
     uniforms,
+    zoom: 1,
     lit,
     shadow,
     dispose() {
