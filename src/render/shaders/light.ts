@@ -334,11 +334,20 @@ float sunReaches(vec3 p) {
 #endif
 
 // Where the clouds are, by direction from the planet's centre: below 0 none, at 1 as tall as they get.
-float cloudField(vec3 d) {
-  float n = texture(uNoise, d * 1.5 + uCloudDrift).r;
+// The first is for surfaces, whose neighbouring pixels tell the GPU how much of the noise falls into one.
+// Whoever marches along a ray says so himself (level: of the noise's mipmaps): in a loop the pixels next
+// door are somewhere else on theirs, and what the GPU makes of that is another level at every step and in
+// every frame, and clouds that never stop flickering.
+float cloudsMade(float n, vec3 d) {
   n -= 0.5 * (1.0 - smoothstep(0.35, 1.0, min(length(d - uCloudGap.xyz) / max(uCloudGap.w, 1e-3), length(d - uMoonGap.xyz) / max(uMoonGap.w, 1e-3))));
   // (A narrower ramp would cut the tallest off at the layer's top: tables, not heaps.)
   return (n - 1.02 + uCloudShade.z) / 0.38;
+}
+float cloudField(vec3 d) {
+  return cloudsMade(texture(uNoise, d * 1.5 + uCloudDrift).r, d);
+}
+float cloudField(vec3 d, float level) {
+  return cloudsMade(textureLod(uNoise, d * 1.5 + uCloudDrift, level).r, d);
 }
 // Broad, soft shadows of the clouds drifting over: how much light they leave.
 float cloudShade(vec3 p, vec3 up) {
