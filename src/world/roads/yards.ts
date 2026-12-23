@@ -9,6 +9,7 @@ import { Rng, mixSeed } from '../../core/rng';
 import { planLot } from '../buildings/lot';
 import { scaleAt } from '../chart';
 import { PavingIndex } from '../layout/clearance';
+import type { YardSpot } from '../dressing/yards';
 import type { CityPlan } from '../layout/index';
 import { halfWidths } from '../layout/blocks';
 import { area, centroid, clipHalfPlane, edgeLength, type Polygon } from '../layout/polygon';
@@ -83,7 +84,8 @@ export function cityYards(city: CityPlan): Yard[] {
     };
     if (needle && holds(polygon, centroid(needle.outline))) {
       yard.kind = GROUND.compass;
-        yard.color = [196, 180, 154];
+      yard.color = [196, 180, 154];
+      yard.seed &= 127;
       yard.origin = needleAxis(needle);
     }
     out.push(yard);
@@ -119,6 +121,23 @@ export function cityYards(city: CityPlan): Yard[] {
     add(poly, 'harbour', true);
   }
   return out;
+}
+
+/**
+ * The statue stands in the middle of a compass, as the Needle does, laid into its square's own cobbles: past the
+ * compass's last hoop the shader goes back to those (`ground.ts`), which it knows by the upper half of the seed.
+ */
+export function paveSquare(yards: readonly Yard[], squares: readonly YardSpot[]): void {
+  for (const s of squares) {
+    if (s.kind !== 'statue') continue;
+    const yard = yards.find((y) => holds(y.polygon, [s.x, s.z]));
+    if (!yard) continue;
+    yard.kind = GROUND.compass;
+    yard.seed |= 128;
+    yard.origin = [s.x, s.z];
+    // North on the rose is where the statue looks.
+    yard.dir = [s.dx, s.dz];
+  }
 }
 
 /**

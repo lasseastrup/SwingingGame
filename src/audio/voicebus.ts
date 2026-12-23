@@ -15,7 +15,7 @@
 import type { VoiceChannel } from '../contracts/story';
 import { mulberry32 } from '../core/rng';
 import type { MixGraph } from './graph';
-import { SPEECH_DUCK, dbToGain } from './mix';
+import { SPEECH_DUCK, dbToGain, type SpeechDuck } from './mix';
 import { kRate, softClipCurve } from './synth/kit';
 import { makeBuffer } from './synth/render';
 import { generateImpulse } from './synth/reverb';
@@ -28,8 +28,8 @@ export interface VoiceBus {
   /** The radio's hiss opens at `from` and shuts at `to` (audio time), with a click at both. */
   radio(from: number, to: number): void;
   radioOff(now: number): void;
-  /** The soundtrack makes room from `from` until `to` (audio time). */
-  speaking(from: number, to: number): void;
+  /** The soundtrack makes room from `from` until `to` (audio time): this much of it. */
+  speaking(from: number, to: number, duck: SpeechDuck): void;
   /** Nobody is speaking after all. */
   silent(now: number): void;
 }
@@ -77,11 +77,11 @@ export function buildVoiceBus(ctx: BaseAudioContext, graph: MixGraph, volume: nu
     return c;
   };
 
-  const out = gain(volume, graph.master);
+  const out = gain(volume, graph.voices);
 
   // Built backwards, like everything here: the last node first.
   const announcer = gain(1, filter('lowshelf', 160, 0.7, 2, filter('peaking', 3600, 0.8, 1.5, squeeze(-20, 2.5, 0.004, 0.18, gain(0.92, out)))));
-  announcer.connect(gain(0.05, graph.musicSend));
+  announcer.connect(gain(0.05, graph.voiceHall));
 
   const drive = ctx.createWaveShaper();
   drive.curve = softClipCurve(2.2);
@@ -132,7 +132,7 @@ export function buildVoiceBus(ctx: BaseAudioContext, graph: MixGraph, volume: nu
   const HISS = 0.03;
   return {
     inputs: { announcer, radio, world, off },
-    street: graph.worldSend,
+    street: graph.voiceStreet,
     volume: out,
     radio(from, to) {
       const g = gate.gain;
@@ -146,16 +146,16 @@ export function buildVoiceBus(ctx: BaseAudioContext, graph: MixGraph, volume: nu
       gate.gain.cancelScheduledValues(now);
       gate.gain.setTargetAtTime(0, now, 0.01);
     },
-    speaking(from, to) {
+    speaking(from, to, duck) {
       const make = (p: AudioParam, held: number, rest: number): void => {
         p.cancelScheduledValues(from);
-        p.setTargetAtTime(held, from, SPEECH_DUCK.attack);
-        p.setTargetAtTime(rest, to + SPEECH_DUCK.hold, SPEECH_DUCK.release);
+        p.setTargetAtTime(held, from, duck.attack);
+        p.setTargetAtTime(rest, to + duck.hold, duck.release);
       };
-      make(graph.musicSpeech.gain, dbToGain(SPEECH_DUCK.musicDb), 1);
-      make(graph.musicWords.gain, SPEECH_DUCK.wordsDb, 0);
-      make(graph.ambienceSpeech.gain, dbToGain(SPEECH_DUCK.ambienceDb), 1);
-      make(graph.worldSpeech.gain, dbToGain(SPEECH_DUCK.worldDb), 1);
+      make(graph.musicSpeech.gain, dbToGain(duck.musicDb), 1);
+      make(graph.musicWords.gain, duck.wordsDb, 0);
+      make(graph.ambienceSpeech.gain, dbToGain(duck.ambienceDb), 1);
+      make(graph.worldSpeech.gain, dbToGain(duck.worldDb), 1);
     },
     silent(now) {
       const rest = (p: AudioParam, v: number): void => {

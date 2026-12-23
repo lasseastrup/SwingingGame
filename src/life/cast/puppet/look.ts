@@ -28,7 +28,7 @@ export interface Look {
   socks: number;
   /** Eyes: size, spacing, height (head radii), whites (0 dots … 1 cartoon). */
   eyes: [number, number, number, number];
-  /** Glasses (0–3), beard, freckles, lashes. */
+  /** Glasses (0–3), beard (0–1; 2 is an animal's muzzle), freckles, lashes. */
   paint: [number, number, number, number];
   nose: number;
   ears: number;

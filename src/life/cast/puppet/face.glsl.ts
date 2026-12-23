@@ -22,6 +22,13 @@ float ppSegment(vec2 p, vec2 a, vec2 b) {
 }
 float ppFill(float d, float aa) { return clamp(0.5 - d / aa, 0.0, 1.0); }
 
+// Patches: a few big blots, no two cows' the same (k says which cow).
+float ppPatches(vec3 r, float k) {
+  vec3 q = r * 1.35 + k * vec3(7.13, 3.71, 5.17);
+  float s = sin(q.x * 3.1 + 1.7 * sin(q.z * 2.3)) + sin(q.y * 3.7 + 1.9 * sin(q.x * 2.1 + 1.0)) + sin(q.z * 3.3 + 1.6 * sin(q.y * 2.7 + 2.0));
+  return smoothstep(-1.0, 1.0, (s - 0.55) / max(length(vec2(dFdx(s), dFdy(s))) * 1.2, 0.02));
+}
+
 // One eye: p from its centre (angular head units), s = +1 for the puppet's left eye.
 void ppEye(inout vec3 col, vec2 p, float s, float aa, vec4 eyes, vec4 f0, vec4 f1, vec4 f3, vec4 paint, float slit, vec3 lineInk, vec3 lidInk, vec3 whiteInk) {
   float pop = clamp(f1.w, 0.0, 1.0);
@@ -38,7 +45,12 @@ void ppEye(inout vec3 col, vec2 p, float s, float aa, vec4 eyes, vec4 f0, vec4 f
   // The upper lid's edge, a flat curve that comes down; the lower lid pushes up in the middle.
   float k = p.x / ball.x;
   float upper = mix(ball.y * 1.08, -ball.y * 0.32, closed) - ball.y * 0.22 * k * k * (1.0 - closed) + ball.y * 0.28 * k * k * closed;
+  // Lids take the brows' side: down at the outer ends when tender, at the inner ones when cross.
+  float tilt = clamp(f1.y, -1.0, 1.0);
+  upper -= ball.y * 0.34 * tilt * k * s * (1.0 - closed) * smoothstep(0.05, 0.4, closed + 0.35 * max(0.0, -tilt));
   float lower = mix(-ball.y * 1.15, ball.y * 0.34, clamp(f0.w, 0.0, 1.0)) - ball.y * 0.5 * k * k * clamp(f0.w, 0.0, 1.0);
+  // A big eye closes all the way; of a dot, what shows under the lid is the lashes.
+  lower = mix(lower, upper + aa, smoothstep(0.72, 0.97, closed) * white);
   float open = ppFill(p.y - upper, aa) * ppFill(lower - p.y, aa);
   float inBall = ppFill(dBall, aa);
   if (white > 0.02) {
@@ -61,7 +73,7 @@ void ppEye(inout vec3 col, vec2 p, float s, float aa, vec4 eyes, vec4 f0, vec4 f
     // Two highlights make it alive.
     vec2 h = p - gaze - pupil * vec2(-0.3, 0.36);
     float shine = ppFill(ppEllipse(h, pupil * mix(0.34, 0.4, pop)), aa) + 0.7 * ppFill(length(p - gaze - pupil * vec2(0.32, -0.42)) - pupil.x * 0.15, aa);
-    col = mix(col, whiteInk * 1.15, eye * clamp(shine, 0.0, 1.0) * smoothstep(aa * 0.3, aa * 1.6, pupil.x * 0.5));
+    col = mix(col, mix(whiteInk * 1.15, vec3(1.1), slit), eye * clamp(shine, 0.0, 1.0) * smoothstep(aa * 0.3, aa * 1.6, pupil.x * 0.5));
   }
   // The closing lid's edge.
   float lidLine = abs(p.y - upper) - max(0.013, aa * 0.5);
@@ -83,17 +95,23 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
   vec4 f0 = PP_POSE(row, PP_FACE), f1 = PP_POSE(row, PP_FACE + 1), f2 = PP_POSE(row, PP_FACE + 2), f3 = PP_POSE(row, PP_FACE + 3);
   vec4 eyes = PP_LOOK(row, 22), paint = PP_LOOK(row, 23), odd = PP_LOOK(row, 27);
   vec3 lineInk = PP_LOOK(row, 12).rgb, hair = PP_LOOK(row, 7).rgb, lip = PP_LOOK(row, 13).rgb, white = PP_LOOK(row, 15).rgb;
+  vec4 worn = PP_LOOK(row, 20);
+  if (worn.x > 15.5) {
+    // Patches on the face as well, but never right up to an eye: it would be lost.
+    float clear = smoothstep(1.45, 1.6, length((vec2(abs(f.x), f.y) - eyes.yz) / (eyes.x * vec2(0.86, 1.18))));
+    skin = mix(skin, PP_LOOK(row, 2).rgb, clear * ppPatches(q * vec3(0.9, 0.7, 0.9) + vec3(0.35, 0.2, 0.9), worn.y));
+  }
   vec3 col = skin;
   // Features slide a little with the look, as if the face were soft.
   vec2 g = f - f0.xy * vec2(0.05, 0.035);
   float seen = smoothstep(-0.05, 0.2, q.z);
 
-  // Beard and stubble: the lower face in the hair's colour, clear of the mouth.
+  // Beard and stubble: the lower face in the hair's colour, clear of the mouth (over 1: a muzzle, which is not).
   if (paint.y > 0.02) {
-    float edge = -0.16 - 0.10 * cos(g.x * 2.0) + 0.22 * smoothstep(0.5, 1.1, abs(g.x));
+    float edge = -0.16 - 0.10 * cos(g.x * 2.0) + (paint.y > 1.0 ? -1.0 : 0.22) * smoothstep(0.5, paint.y > 1.0 ? 1.45 : 1.1, abs(g.x));
     float mouthHole = ppEllipse(g - vec2(0.0, -0.36), vec2(0.17 * f2.z + 0.03, 0.085 + 0.2 * f2.x));
-    float beard = ppFill(g.y - edge, aa) * (1.0 - ppFill(mouthHole, aa) * 0.85);
-    col = mix(col, hair, beard * paint.y);
+    float beard = ppFill(g.y - edge, aa) * (1.0 - ppFill(mouthHole, aa) * 0.85 * step(paint.y, 1.0));
+    col = mix(col, hair, beard * min(1.0, paint.y));
   }
   // Cheeks.
   vec2 ck = vec2(abs(g.x) - 0.63, g.y + 0.245) / vec2(0.16, 0.105);
@@ -207,7 +225,8 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     float s = 0.0628 * k;
     n = 0.5 * ppBand(u / s, px / s) + 0.5 * ppBand(v / s, px / s);
   } else if (id == 5) {
-    // Dungarees: a bib and straps over the shirt.
+    // Dungarees: a bib and straps over the shirt (which is a checked one when the scale says so).
+    if (k > 1.5) a *= mix(vec3(1.0), vec3(0.62, 0.5, 0.5), 0.5 * ppBand(u / 0.0785, px / 0.0785) + 0.5 * ppBand(v / 0.0785, px / 0.0785));
     float front = step(0.0, r.z);
     float bib = ppFill(max(abs(u) - 0.092 - 0.25 * max(0.0, 0.72 - v), v - 0.815), px * 1.4) * front;
     float strap = ppFill(abs(abs(u) - mix(0.075, 0.062, front)) - 0.0185, px * 1.4) * step(0.70, v);
@@ -252,10 +271,23 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
   } else if (id == 14) n = ppFill(0.835 + 0.012 * cos(ang * 6.0) - v, px * 1.4);
   else if (id == 15) n = ppFill(abs((v - 0.75) * 0.8 - u * 0.75) - 0.032, px * 1.4);
   else if (id == 16) {
-    // Patches: a few big blots, no two cows' the same.
-    vec3 q = r * 1.35 + k * vec3(7.13, 3.71, 5.17);
-    float s = sin(q.x * 3.1 + 1.7 * sin(q.z * 2.3)) + sin(q.y * 3.7 + 1.9 * sin(q.x * 2.1 + 1.0)) + sin(q.z * 3.3 + 1.6 * sin(q.y * 2.7 + 2.0));
-    n = smoothstep(-1.0, 1.0, (s - 0.55) / max(length(vec2(dFdx(s), dFdy(s))) * 1.2, 0.02));
+    n = ppPatches(r, k);
+  } else if (id == 17) {
+    // A coupé (r: from the middle of its belly): glass between the pillars, a bright line along the flank, two doors.
+    float w = px * 1.4, out_ = abs(r.x);
+    float roof = 0.5 + 0.385 * sqrt(max(0.0, 1.0 - pow((r.z + 0.16) / (r.z > -0.16 ? 0.8 : 1.2), 2.0)));
+    float pillarA = abs((r.z - 0.47) * 0.6 + (r.y - 0.54) * 0.8) - 0.026;
+    float pillarC = abs((r.z + 0.93) * -0.55 + (r.y - 0.54) * 0.835) - 0.05;
+    float glass = max(max(0.555 - r.y, r.y - roof + 0.062), max(-pillarA, -pillarC));
+    n = ppFill(glass, w);
+    // What the sky leaves on it.
+    float s = r.x * 0.9 + r.z * 0.35 + (r.y - 0.5) * 0.75;
+    b = mix(b, b * 1.6 + vec3(0.05, 0.09, 0.16), ppFill(min(abs(s - 0.05) - 0.045, abs(s - 0.16) - 0.016), w));
+    float flank = step(0.5, out_);
+    float door = min(max(abs(r.z - 0.34 + (r.y - 0.3) * 0.12) - 0.004, max(r.y - 0.53, 0.09 - r.y)), max(abs(r.z + 0.47 - (r.y - 0.3) * 0.16) - 0.004, max(r.y - 0.53, 0.09 - r.y)));
+    a = mix(a, a * 0.5, ppFill(door, w) * flank * smoothstep(0.02, 0.006, px));
+    a = mix(a, vec3(0.86, 0.9, 0.97), ppFill(max(abs(r.y - 0.345) - 0.0095, abs(r.z + 0.03) - 1.24), w) * flank);
+    a = mix(a, a * 0.35, ppFill(r.y - 0.055, w));
   }
   return mix(a, b, clamp(n, 0.0, 1.0));
 }

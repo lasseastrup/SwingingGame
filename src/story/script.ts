@@ -440,6 +440,41 @@ const SCENES: Record<string, { channel?: VoiceChannel; rows: Row[] }> = {
   },
 
   // -------------------------------------------------------------------------------------------
+  // What goes on in the streets when nothing is going on (`moments.ts`). Whoever has had a mission
+  // turns up again, getting on with things.
+  moment: {
+    channel: 'world',
+    rows: [
+      ['balloon1', 'pip', 'My balloon! It’s gone to see the Moon!', '[a bright, fearless child, calling] My balloon! It’s gone to see the MOON!'],
+      ['balloon2', 'pip', 'You got it! Its name is Kevin.', '[delighted child] You GOT it! [pause] Its name is Kevin.'],
+      ['queue1', 'crowd3', 'The bus is late. Do us instead.', '[dry, calling across the road] The bus is late. Do US instead.'],
+      ['queue2', 'crowd3', 'Best bus I’ve ever missed.', '[quietly pleased] Best bus I’ve ever missed.'],
+      ['learner1', 'crowd2', 'I’ve been at this junction since Thursday!', '[calling out of a car window, desperate, cheerful] I’ve been at this junction since THURSDAY!'],
+      ['learner2', 'crowd2', 'I’m driving! I’m driving! How do I stop?', '[thrilled, then worried, getting further away] I’m driving! I’m DRIVING! [pause] How do I stop?'],
+      ['photo1', 'crowd1', 'Excuse me! You’ve got hands. Would you take our picture?', '[friendly tourist] Excuse me! You’ve got hands. Would you take our picture?'],
+      ['photo2', 'crowd1', 'That’s your thumb.', '[looking at a photograph, kind] That’s… your thumb.'],
+      ['photo3', 'crowd5', 'It’s a very good thumb.', '[grumpy older man, sincere] It’s a VERY good thumb.'],
+      ['dance1', 'crowd4', 'Dance-off! You and us! Go on!', '[screaming fan, over music] DANCE-off! You and us! Go ON!'],
+      ['dance2', 'crowd6', 'I felt that in my knees.', '[booming, out of breath, happy] I felt that in my KNEES.'],
+      ['cleaner1', 'crowd6', 'Don’t mind me! I missed a bit!', '[calling from high up, straining, polite] Don’t mind me! I missed a bit!'],
+      ['cleaner2', 'crowd6', 'Ooh. Ground. I’d forgotten about ground.', '[booming, relieved, tender] Ooh. Ground. [pause] I’d forgotten about ground.'],
+      ['mayor1', 'mayor', 'My fellow… pigeons.', '[grand politician, rehearsing, losing heart] My fellow… [pause] pigeons.'],
+      ['mayor2', 'mayor', 'Applause! Did everybody see that? Write that down, pigeons!', '[grand politician, overjoyed] Applause! Did everybody SEE that? Write that DOWN, pigeons!'],
+      ['olive1', 'olive', 'You! Catch!', '[fierce chef, calling] You! CATCH!'],
+      ['olive2', 'olive', 'On the house! You are too thin. Look at your arms.', '[fierce chef, affectionate] On the HOUSE! You are too thin. LOOK at your arms.'],
+      ['olive3', 'olive', 'On the house, I said. Not on the roof.', '[fierce chef, sighing] On the HOUSE, I said. Not on the ROOF.'],
+      ['norm1', 'norm', 'Quickly. Nobody’s looking.', '[nervous official, whispering] Quickly. Nobody’s looking.'],
+      ['norm2', 'norm', 'That did not happen. Same time tomorrow?', '[nervous official, clearing his throat, then hopeful] That did not happen. [pause] Same time tomorrow?'],
+      ['perigee1', 'perigee', 'Yesterday it was one thumb wide. Today it’s two!', '[breathless scientist] Yesterday it was ONE thumb wide. Today it’s TWO!'],
+      ['perigee2', 'perigee', 'Don’t wave at it! Well. A small one.', '[breathless scientist, hissing, then giving in] Don’t WAVE at it! [pause] Well. A small one.'],
+      ['bo1', 'bo', 'She won’t cross. She’s waiting for the green man.', '[slow, calm farmer] She won’t cross. She’s waiting for the green man.'],
+      ['bo2', 'bo', 'Well, look at that. She hates everybody.', '[slow, calm farmer, impressed] Well, look at that. She hates EVERYBODY.'],
+      ['legs1', 'legs', 'Race you to the corner. I’ve already started.', '[cool, honest, jogging] Race you to the corner. I’ve already started.'],
+      ['legs2', 'legs', 'Good race. I’m mostly knees.', '[cool, honest, out of breath] Good race. I’m mostly knees.'],
+    ],
+  },
+
+  // -------------------------------------------------------------------------------------------
   // What people shout from the pavement. Six voices; short enough to hear at speed.
   bark: {
     channel: 'world',

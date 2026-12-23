@@ -47,48 +47,40 @@ Rules:
     them with their time (`propsMs`), as transferables, together with the terrain's direction
     lookup grid (`TriangleLocator.grid`, adopted on the main thread with `adoptLocator()`), so the
     game's ground function does not build it a second time. `GeneratorClient` is unchanged.
-  - **Sun control** (`render/PlanetView.ts`). `setSunDirection(dir)` holds the sun in a world
-    direction instead of `sunAzimuth`/`sunElevation` (the game's planet does not spin; time of day
-    is where you are). `moonSpeed` (0 holds the moons still) and `pointMoonAt(i, dir)` place the
-    moon in the night sky, out of the planet's shadow, tilting its orbit through that direction.
-    The moon's shading no longer gates its light on the direction from the planet's centre
-    (`materials/terrain.ts`, MOON): that darkened a sunlit moon over the planet's night side.
-  - **Static sun shadows and a near cascade** (`render/SunShadow.ts`, `render/PlanetView.ts`,
-    `render/shaders/common.ts`). `setShadowOptions()` picks the planet-wide map's size, makes it
-    static (drawn only when the sun, terrain, props or `invalidateShadows()` change it; upstream
-    redraws it every frame because the planet turns), and adds a near cascade: `SunShadow.
-    renderFocused()` draws a texel-snapped column round `setShadowFocus()` every frame, from objects
-    on the new `CASCADE_LAYER` (terrain, puffs, the game's meshes; props via
-    `setPropsInCascade()`). `sunShadowMap()` uses the cascade where it covers the receiver and fades
-    to the planet map over its outer tenth; depth biases are per map (`uShadowBias`), and
-    `SHADOW_TAPS` 4 gives a 2×2 filter instead of 4×4. Without a cascade, or on a frame it is not
-    drawn, the planet map is bound to its sampler: three's empty shadow texture is never uploaded,
-    nor is a new cascade's before its first draw (the menu, after a tier change), and every draw
-    that declares the sampler then fails.
-    `casterRadius` widens the planet map for the city's towers.
-  - **Quality as uniforms** (`render/shaders/common.ts`, `render/PostFX.ts`, `render/PlanetView.ts`).
-    The sun's transmittance steps (`uSunSteps`, at most `SUN_STEPS`, 0 for `SUN_STEPS`), the shadow
-    filter's taps (`uShadowTaps` 4: 2×2 in the 4×4 build) and the atmosphere pass's steps
-    (`uAtmoSteps`, `uAtmoLightSteps`, at most 16 and 6) are uniforms that the loops break at, so
-    every quality compiles the same programs and a quality change compiles nothing (upstream
-    recompiles every planet program with new defines). `PostFX.setQuality()` sets its two.
-  - **Ground-level rendering.** Terrain material gets a polygon offset, so ground-level geometry
-    5 cm above the flattened terrain never z-fights with it. `SpaceBackground.follow(camera,
-    brightness)` keeps the stars and the sun billboard round the camera and inside its far plane
-    (they sat at 900 and 800 world units) and fades stars and nebula under a daylit sky.
-    `PostFX`: inside the atmosphere the haze no longer depends on the camera's pitch; the ray march
-    is jittered per pixel (thick atmosphere, few steps: rings otherwise); `setLook()` takes the haze
-    (Mie) share of the intensity, so the sky can be brightened from the ground without blowing out
-    the glow round the sun. `PlanetView.atmoScaleRayleigh`/`atmoScaleMie` (scale heights as
-    fractions of the atmosphere, upstream 0.26/0.11), `skyLightScale` and `skyLightTint` (how far
-    the sky light leans towards the sky colour, upstream 0.55). The terrain's
-    `uFineDetail` (`PlanetView.fineDetail`) adds metre-scale ground detail at street level.
-  - **Light at the ends of the day** (`render/shaders/common.ts` and the terrain, prop, ocean and
-    cloud materials). `uNightLight`/`nightLight()`: a cool fill on the night side, added to each
-    material's ambient. `uSunsetTint`/`sunsetTint()`: sunlight warms near the horizon
-    (sunTransmittance, and the haze's glow in the atmosphere pass); white leaves both as upstream.
+  - **The game's own light** (`render/shaders/common.ts`, `render/PlanetView.ts`, `render/materials/`).
+    Upstream lights a planet seen from space; the game lights a street, a planet and the Moon with one
+    set of rules, which live in `src/render/shaders/light.ts` (the sun or the Moon through the shadow
+    maps, the sky by the normal, the lamps' glow, the weather). `common.ts` includes that chunk and
+    keeps only the planet's climate uniforms and the normal helpers; `SharedUniforms` is its uniforms
+    plus the climate. The terrain and prop materials take their light from `lightAt()`, get wet and
+    snowed on by `weatherOn()`, and write the share of the light that is fill into alpha, for the
+    ambient occlusion (see `src/render/litMaterial.ts`). They no longer tone map: everything is drawn
+    into the game's own linear target.
+  - **Gone, with everything that only served them:** `render/PostFX.ts` (the post chain is
+    `src/render/post/`), `render/SpaceBackground.ts`, `render/materials/aurora.ts`, `clouds.ts` and
+    `rings.ts` (the sky is `src/render/sky/`), the moon variant of the terrain material, the puff variant
+    of the prop material, and in `PlanetView` the sun, the moons, the rings, the clouds, the storms, the
+    aurora and the shadow maps' bookkeeping. The generator's side of them (`planet/rings.ts`,
+    `placePuffs()`, the parameters, `cloudPuffGeometry()`) is upstream's and unchanged: nothing calls it,
+    and the build drops it.
+  - **The sea** (`render/materials/ocean.ts`) is rewritten: slopes from a tiling noise volume (`uFlow`)
+    instead of a dozen simplex calls a pixel, the real sky in its reflections, glitter that widens with
+    distance, foam that breaks up on the shore, a wake (`uWake`, `WAKE_POINTS`), rain, and
+    `uDepthMetres` (metres in a unit of terrain height). Lava, sea ice, the flat-shaded and the glowing
+    seas of other planets are gone. `PlanetView.oceanUniforms` hands its uniforms to the game.
+  - **Shadow maps** (`render/SunShadow.ts`). A map is aimed and drawn by its owner
+    (`src/render/shadows.ts`, which decides what is redrawn when): `aim()` looks at a ball,
+    `aimFocused()` down a texel-snapped column round the hero, `clear()` empties the map and `draw()`
+    adds the casters of one layer. `tiles` puts several squares side by side in one texture (the two round
+    the hero), `CASCADE_LAYER` holds the hero's surroundings, `depthRange` turns a world bias into a
+    depth bias, the depth is 16 bits (steps of two centimetres; half the memory and bandwidth), and
+    `casterMaterial` is exposed so that the game compiles its programs ahead.
+  - **Ground-level rendering.** The terrain material gets a polygon offset, so ground-level geometry
+    5 cm above the flattened terrain never z-fights with it. `uFineDetail` (`PlanetView.fineDetail`)
+    adds metre-scale ground detail at street level.
   - `PlanetView.update()` no longer forces a matrix update of the whole subtree, so a static scene
     graph under the planet (the game's city, matrixAutoUpdate off) is not recomputed every frame.
+    `setQuality()` leaves a material whose defines do not change as it is, so nothing recompiles.
   - **No garbage in the ground lookup** (`planet/props.ts`). `TriangleLocator.locate` picks the
     direction's components without building an array per call (the game's ground lookup runs it
     every simulation step outside the city); the same arithmetic on the same numbers.
@@ -96,22 +88,13 @@ Rules:
     triangles that reach down to the sea (it redrew the whole terrain mesh and discarded most of it;
     on the game's planet that is mostly land and city). `setPropsVisible()` hides the props for a
     draw (the game skips them while the countryside is below the horizon), and
-    `setTerrainInCascade()` keeps the terrain out of the near cascade when its hills are too far
-    to shadow it.
-  - **Compiling ahead; quality changes keep what they can** (`render/PostFX.ts`,
-    `render/PlanetView.ts`). `PostFX.sceneTarget`, and `PostFX.precompile(camera)` compiles the
-    full-screen passes (the atmosphere, the bloom's, off on the lowest quality, and the final pass)
-    ahead of their first use and returns their programs, and `SunShadow.casterMaterial` (through
-    `PlanetView.shadowCasterMaterial`) is the depth-only material both shadow maps draw casters with:
-    the game compiles every program before its first draw. `PlanetView.setQuality()` leaves a
-    material whose defines do not change as it is, and redraws a static planet map only when it is
-    new or a new size.
+    `setTerrainInCascade()` and `setPropsInCascade()` keep the terrain and the props out of the
+    hero's shadow maps when they are too far away to matter.
   - **Props by distance** (`render/propGeometry.ts`, `render/PlanetView.ts`). `propGeometryFar(kind,
     variant)`: a far level of detail from the same builder (each conifer tier a five-sided cone, a
     crown one low blob, a three-sided trunk; same parts, ambient occlusion and sway), null for
     rocks, houses and the tower. `PlanetView.propMeshByKey`, `propDiscByKey` and `propMaterial`
-    give the game's culling (world/planet/propLod.ts) the prop meshes, and `beforeShadowMap` runs
-    right before the planet-wide shadow map is drawn, so every prop can be put back for it.
+    give the game's culling (world/planet/propLod.ts) the prop meshes.
 
 ## `src/vendor/roads`
 

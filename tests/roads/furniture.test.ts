@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { newRayHit, newSphereContact, vec3, type AnchorFeature } from '../../src/contracts/world';
 import { GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../src/world/chart';
+import { yardLamps } from '../../src/world/dressing/yards';
 import { generateCityPlan } from '../../src/world/layout/index';
 import { PavingIndex } from '../../src/world/layout/clearance';
 import { contains, pointSegment2, type Polygon } from '../../src/world/layout/polygon';
 import { StaticWorldQuery, SURFACE_KINDS, sphereGround } from '../../src/world/physics/staticWorld';
 import { buildCityRoads, treeAnchors, treeColliders, TREE_ID_BASE } from '../../src/world/roads/index';
 import { TREE_CROWN_R, TREE_CROWN_Y, treeMatrix } from '../../src/world/roads/furniture';
+import { crownGeometry } from '../../src/world/roads/tree';
 import { GroundLight } from '../../src/world/roads/light';
 import { cityYards, wallSpans } from '../../src/world/roads/yards';
 
@@ -15,7 +17,9 @@ vi.setConfig({ testTimeout: 120_000 });
 
 const city = generateCityPlan(1);
 const roads = buildCityRoads(city);
-const { lamps, trees } = roads.furniture;
+const { trees } = roads.furniture;
+/** The streets' own lamps. Those round the pieces in the squares come after them (tests/buildings/squares.test.ts). */
+const lamps = roads.furniture.lamps.slice(0, -yardLamps(roads.furniture.squares).length);
 const concrete = new PavingIndex(city.flat.pieces, ['concrete']);
 const asphalt = new PavingIndex(city.flat.pieces, ['asphalt']);
 
@@ -96,6 +100,32 @@ describe('trees', () => {
     expect(park).toBeGreaterThan(80);
     expect(yard).toBeGreaterThan(100);
     expect(yard).toBeLessThan(500);
+  });
+
+  it('have crowns one cannot see through', () => {
+    for (const detail of [0, 1]) {
+      const crown = new THREE.Mesh(crownGeometry(detail), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      const ray = new THREE.Raycaster();
+      const middle = new THREE.Vector3(0, 6.2, 0);
+      let through = 0;
+      // From all round, at points well inside the outline: the first leaf a sightline meets must be one that faces it.
+      for (let i = 0; i < 1500; i++) {
+        const y = 1 - (2 * (i + 0.5)) / 1500, r = Math.sqrt(1 - y * y), t = i * 2.399963;
+        const from = new THREE.Vector3(Math.cos(t) * r, y, Math.sin(t) * r);
+        const side = new THREE.Vector3(Math.sin(i * 7.1), Math.sin(i * 3.3), Math.sin(i * 5.7)).multiplyScalar(1.1);
+        ray.set(from.clone().multiplyScalar(20).add(middle).add(side), from.clone().negate());
+        const hit = ray.intersectObject(crown)[0];
+        if (!hit || hit.face!.normal.dot(ray.ray.direction) > 0) through++;
+      }
+      expect(through, `detail ${detail}`).toBe(0);
+    }
+  });
+
+  it('have lamps in them here and there where people sit, and none along the roads', () => {
+    const strung = trees.filter((t) => t.lit), yard = trees.filter((t) => t.lit !== undefined);
+    expect(strung.length).toBeGreaterThan(yard.length * 0.15);
+    expect(strung.length).toBeLessThan(yard.length * 0.6);
+    for (const t of trees) if (t.lit === undefined) expect(t.scale, 'a tree of the roads or the park').toBeGreaterThan(0.7);
   });
 
   it('give one anchor each, in the upper crown, with its own id', () => {

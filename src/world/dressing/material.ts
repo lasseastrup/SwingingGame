@@ -204,7 +204,17 @@ const FRAGMENT_MAIN = /* glsl */ `
     vec4 w = texture2D(uGround, vPic * 4.0 + vec2(vClock * 0.021, vClock * 0.013)), v = texture2D(uGround, vPic * 6.0 - vec2(vClock * 0.017, vClock * 0.027));
     float caustic = smoothstep(0.06, 0.0, abs(w.g - v.g));
     paint *= 0.85 + 0.45 * caustic;
-    shine = paint * (0.12 + 0.45 * night * glow);
+    // Lit from under the water, where it is lit; and the sky in it, the more so the flatter it is looked at.
+    shine = paint * (0.12 * (1.0 - night) + 0.5 * night * glow);
+#ifdef DRESS_SUN
+    vec3 eye = normalize(vLitWorldPos - cameraPosition), up = normalize(vLitWorldPos - uPlanetCenter);
+    vec3 face = normalize(inverseTransformDirection(normal, viewMatrix) + 0.22 * vec3(w.g - v.a, v.g - w.a, w.a - v.g));
+    vec3 away = reflect(eye, face);
+    float shy = 1.0 - max(-dot(eye, face), 0.0);
+    float mirror = 0.03 + 0.75 * shy * shy * shy * shy;
+    shine += skyRadiance(normalize(away + up * max(0.0, 0.05 - dot(away, up))), up, 0.0) * mirror;
+    paint *= 1.0 - mirror;
+#endif
   }
   diffuseColor.rgb = paint;
   totalEmissiveRadiance += shine;

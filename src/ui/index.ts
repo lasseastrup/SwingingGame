@@ -235,13 +235,15 @@ class UIShell implements UI {
     this.meta = new MetaView(this.hudView, {
       cb: this.cb,
       prefs: this.prefs,
-      open: (name, el) => {
+      open: (name, el, fill) => {
         if (!this.views[name]) {
           this.views[name] = { el };
           this.pages.append(el);
         }
-        if (!this.stack.includes(name)) this.push(name);
-        else this.nav.point();
+        if (!this.stack.includes(name)) return this.push(name, fill);
+        fill();
+        // What had the focus may have been replaced.
+        if (this.screen === name) this.nav.renew();
       },
       shut: (name) => {
         if (!this.stack.includes(name)) return;
@@ -250,6 +252,12 @@ class UIShell implements UI {
       cue,
       tap: () => this.ui('tap'),
       reduced: () => this.reduced,
+      keys: () => this.nav.active,
+      point: () => this.nav.point(),
+      quiet: () => this.quiet(),
+      banner: (on) => this.root.classList.toggle('is-banner', on),
+      sync: () => this.nav.sync(),
+      toast: (text) => this.toast(text),
     });
     this.tutorialView = new TutorialView(this.root);
     this.nav = new Nav(this.root, { layer: () => this.layer(), back: () => this.goBack() });
@@ -265,6 +273,7 @@ class UIShell implements UI {
     this.root.append(
       this.probe,
       this.hudView.el,
+      this.meta.moments.el,
       this.tutorialView.el,
       this.pages,
       this.story.el,
@@ -440,6 +449,7 @@ class UIShell implements UI {
     this.hudView.update(snapshot, info);
     this.tutorialView.update(dt);
     this.story.update();
+    this.meta.update(dt);
   }
 
   onEvent(e: GameEvent): void {
@@ -493,7 +503,8 @@ class UIShell implements UI {
 
   // -------------------------------------------------------------------------------------------
 
-  private sync(): void {
+  /** The screens follow the stack; `fill` puts something on the one that has just come up. */
+  private sync(fill?: () => void): void {
     const top = this.screen;
     if (top === 'credits' && !this.creditsScreen) {
       // Seventeen portraits: drawn when somebody wants to see them.
@@ -512,6 +523,7 @@ class UIShell implements UI {
     this.hudView.setVisible(top === 'play');
     if (top !== 'newplanet' && document.activeElement === this.newPlanetScreen.input) this.newPlanetScreen.input.blur();
     this.before = top;
+    fill?.();
     this.nav.sync();
   }
 
@@ -539,15 +551,23 @@ class UIShell implements UI {
     return false;
   }
 
+  /** Whether news can be shown now: not over a scene, a card, a front page or a menu, and rather not over a voice or a big word. */
+  private quiet(): 'yes' | 'talk' | 'no' {
+    const c = this.root.classList;
+    if (this.screen !== 'play' || this.blocked || this.loaderView.visible) return 'no';
+    if (c.contains('is-title') || c.contains('is-cinema') || c.contains('is-paper') || c.contains('is-asked')) return 'no';
+    return this.story.speaking || this.hudView.shouts.busy ? 'talk' : 'yes';
+  }
+
   private get reduced(): boolean {
     return this.root.classList.contains('is-reduced');
   }
 
-  private push(screen: ScreenName): void {
+  private push(screen: ScreenName, fill?: () => void): void {
     if (this.screen === screen) return;
     this.stack.push(screen);
     this.ui('open');
-    this.sync();
+    this.sync(fill);
   }
 
   private onClick(e: MouseEvent): void {
@@ -750,9 +770,10 @@ class UIShell implements UI {
   /** The app is asked for what goes in there and opens it (`ui.meta`); the screen changes when it does. */
   private openMeta(which: 'garage' | 'album' | 'map' | 'photo'): void {
     this.ui('tap');
-    const open = { garage: this.cb.onGarageOpen, album: this.cb.onAlbumOpen, map: this.cb.onMapOpen, photo: this.cb.onPhotoOpen }[which];
-    if (open) open.call(this.cb);
-    else this.toast({ garage: 'The garage door is painted on. For now.', album: 'The album is at the printer’s.', map: 'The map is still being folded.', photo: 'The camera has its cap on.' }[which]);
+    if (which === 'garage') this.cb.onGarageOpen?.();
+    else if (which === 'album') this.cb.onAlbumOpen?.();
+    else if (which === 'map') this.cb.onMapOpen?.();
+    else this.cb.onPhotoOpen?.();
   }
 
   private openResults(d: ResultsData): void {

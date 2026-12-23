@@ -53,6 +53,9 @@ const GRASS = '#7ccf6a';
 const NIGHT = '#5a5fd0';
 const PLUM = '#b06be0';
 
+/** How many different ones `story/moments.ts` has. */
+const MOMENTS = 12;
+
 const share = (n: number, of: number): number => Math.min(1, n / of);
 /** So many of something the career counts. */
 const count = (what: string, of = 1): Needs => (f) => share(f.stat(what), of);
@@ -158,6 +161,14 @@ const PAGES: readonly Row[] = [
   ['balcony', 'Room Service', 'Deliver 10 things to people who were waiting.', count('deliveries', 10), TEAL],
   ['telescope', 'Peer Reviewed', 'High five a professor.', count('five.perigee'), NIGHT],
 
+  // ---- What goes on in the streets
+  ['hug', 'People Person', 'Stop for 5 things that are going on in the street.', count('moments', 5), PINK],
+  ['balloon', 'Kevin', 'Bring somebody’s balloon back.', count('moment.balloon'), CORAL],
+  ['pigeon', 'Standing Ovation', 'Applaud a speech nobody else came to.', count('moment.mayor'), NIGHT],
+  ['pizzaTower', 'You Are Too Thin', 'Catch a pizza you did not order.', count('moment.olive'), MUSTARD],
+  ['clamp', 'That Did Not Happen', 'Be the inspector’s secret.', count('moment.norm'), SKY],
+  ['rainbow', 'Good Neighbour', 'Stop for every kind of thing that goes on in the street.', count('momentKinds', MOMENTS), GRASS, { rare: true }],
+
   // ---- Being somewhere
   ['cat', 'He Will See You Now', 'High five Mister Business.', count('five.cat'), PLUM, { riddle: 'By appointment only.' }],
   ['rain', 'Weatherproof', 'Give 10 high fives in the rain.', count('rainFives', 10), SKY],
@@ -177,6 +188,7 @@ const PAGES: readonly Row[] = [
   ['trophy', 'Nothing Left to Prove', 'Become Bigger Than the Moon.', (f) => share(f.level, 8), CORAL, { rare: true, id: 'top' }],
   ['flag', 'Course Correction', 'Win a medal. Any medal.', (f) => share(f.medals, 1), TEAL],
   ['stopwatch', 'Time Off', 'Win 3 gold medals.', (f) => share(f.golds, 3), MUSTARD],
+  ['dog', 'Walkies', 'Drive the course of the day on 5 different days.', count('days', 5), GRASS],
   ['medal', 'Heavy Neck', 'Win 8 medals.', (f) => share(f.medals, 8), CORAL],
 
   // ---- Having things

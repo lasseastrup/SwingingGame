@@ -1,19 +1,22 @@
 /**
- * Which sign goes where: every kind dealt from a shuffled pack, so a street never says the same thing twice and
- * every joke is told before any is repeated.
+ * Which sign goes where: every kind dealt from a shuffled pack, so a street never says the same thing twice and no
+ * joke is repeated before most of the others have been told.
  */
 import type { DistrictId } from '../../contracts/city';
 import { Rng, mixSeed } from '../../core/rng';
 import { ADVERTS, BLADES, NEON, POSTERS, SHOPS } from './jokes';
 
 export class Deck<T> {
-  private at = 0;
   constructor(private readonly cards: T[]) {}
 
-  /** The next card; the pack goes round. */
-  deal(): T {
-    const c = this.cards[this.at];
-    this.at = (this.at + 1) % this.cards.length;
+  /**
+   * The next card that will do, or simply the next one; it goes to the bottom of the pack. So one that is hard to
+   * place works its way to the top, and is there when its place comes.
+   */
+  deal(fits?: (card: T) => boolean): T {
+    const i = fits ? Math.max(0, this.cards.findIndex(fits)) : 0;
+    const [c] = this.cards.splice(i, 1);
+    this.cards.push(c);
     return c;
   }
 

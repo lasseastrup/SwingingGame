@@ -14,7 +14,16 @@
  * along it (`turn` degrees off); or `orbit: true` for the menu's view. `moon: true` turns the camera to
  * the Moon wherever it stands (`aside` degrees to the right of it, `above` degrees over it). `round:
  * { dist, yaw, up }` stands about the hero (yaw from the way it faces; `hero: [x, z]` on the shot puts
- * it on a roof near there first), and `fly` (m/s) moves the camera ahead, for motion blur.
+ * it on a roof near there first), and `fly` (m/s) moves the camera ahead, for motion blur. `sunrise: h`
+ * is the last shot of the credits: straight at the sun from over a meadow, at h o'clock there.
+ * `play: s` is no fixed view: the game goes on for s seconds (`stick: [x, y]` held) and its own camera
+ * shows where the car is by then. It starts with a fall from the sky, or at `from: [x, y, z, yaw]` (chart
+ * metres and degrees, as `at`).
+ * `aurora: 0…1` lights the northern sky (no field of the look asks for it).
+ * `photo: "HEADLINE"` on a shot also photographs it as the story does, saves that as <name>-photo.png
+ * and puts it on the city's screens for the shots after it; `at: { screen: n }` stands before one.
+ * `passes: true` (or PASSES=1 for all) logs what each pass of the frame took and how many pixels it drew:
+ * the GPU is waited for after every one, so they add up to more than the frame, and compare with each other.
  * TOD, LOOK (JSON) and QUALITY give the defaults for every shot. `read: ["litBlurRT"]` also saves
  * those targets of the post chain, as <name>-<target>.png (their alpha as <name>-<target>-a.png).
  */
@@ -45,7 +54,7 @@ export const VIEWS = {
 
 export async function run(h) {
   const sb = (fn, ...a) => h.sandbox(fn, ...a);
-  await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 90000 });
+  await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 600000 });
   const defaults = { tod: process.env.TOD || 'golden', look: process.env.LOOK ? JSON.parse(process.env.LOOK) : {}, quality: process.env.QUALITY };
   await sb('settings', { tutorialDone: true, timeOfDay: defaults.tod });
   await sb('play');
@@ -62,8 +71,36 @@ export async function run(h) {
       await sb('teleportNear', s.hero[0], s.hero[1]);
       await sb('ff', s.heroTime ?? 1.2, 60, false);
     }
+    if (s.play !== undefined) {
+      if (s.from) {
+        const [p, d] = await h.page.evaluate(async ([x, y, z, yaw]) => {
+          const chart = await import('/src/world/chart.ts');
+          const f = chart.frameAt(x, z, chart.newFrame()), a = (yaw * Math.PI) / 180;
+          const q = chart.chartToLocal(x, y, z, { x: 0, y: 0, z: 0 });
+          return [[q.x, q.y, q.z], ['x', 'y', 'z'].map((k) => Math.sin(a) * f.east[k] - Math.cos(a) * f.south[k])];
+        }, s.from);
+        await sb('teleport', p, d);
+      }
+      if (s.stick) await sb('stick', s.stick[0], s.stick[1]);
+      if (s.play > 0) await sb('ff', s.play, 60, false);
+      const up = await h.page.evaluate((look) => {
+        const { app } = window.__sandbox;
+        app.renderer.setAnimationLoop(null);
+        Object.assign(app.world.look, look, { snap: true });
+        app.showPlayViews?.(true);
+        app.world.planet.heroSize = 0.95;
+        app.world.planet.cityGlow?.finish();
+        for (let i = 0; i < 2; i++) app.step(1 / 60, performance.now());
+        return app.camera.position.length() / app.world.planet.view.uniforms.uMetre.value - 700;
+      }, { ...defaults.look, ...(s.look ?? {}) });
+      await h.shot(s.name);
+      if (s.stick) await sb('stick', 0, 0);
+      h.log(s.name, `the camera ${Math.round(up)} m up`);
+      continue;
+    }
     const at = { ...(s.view || !s.at ? (VIEWS[s.view] ?? VIEWS.street) : {}), ...(s.at ?? {}) };
-    const ms = await h.page.evaluate(draw, { at, look: { ...defaults.look, ...(s.look ?? {}) }, settle: s.settle ?? 0, keep: !!s.keep });
+    await h.page.evaluate((k) => void (window.__sandbox.app.world.planet.aurora = k), s.aurora ?? 0);
+    const { ms, passes } = await h.page.evaluate(draw, { at, look: { ...defaults.look, ...(s.look ?? {}) }, settle: s.settle ?? 0, keep: !!s.keep, passes: s.passes ?? !!process.env.PASSES });
     await h.shot(s.name);
     for (const target of s.read ?? []) {
       const out = process.argv.indexOf('--out');
@@ -72,13 +109,28 @@ export async function run(h) {
       writeFileSync(join(dir, `${s.name}-${target}.png`), Buffer.from(rgb.split(',')[1], 'base64'));
       writeFileSync(join(dir, `${s.name}-${target}-a.png`), Buffer.from(a.split(',')[1], 'base64'));
     }
-    h.log(s.name, `${Math.round(ms)} ms`);
+    if (s.photo) {
+      const out = process.argv.indexOf('--out');
+      const url = await h.page.evaluate(photograph, s.photo);
+      writeFileSync(join(resolve(out > 0 ? process.argv[out + 1] : 'shots/game'), `${s.name}-photo.png`), Buffer.from(url.split(',')[1], 'base64'));
+    }
+    h.log(s.name, `${Math.round(ms)} ms${passes ? `, ${passes}` : ''}`);
   }
   h.log(JSON.stringify(await h.page.evaluate(() => {
     const { app } = window.__sandbox;
     const s = window.__sandbox.stats?.() ?? {};
     return { programs: app.renderer.info.programs?.length, textures: app.renderer.info.memory.textures, geometries: app.renderer.info.memory.geometries, gpuMB: app.world.stats().gpuMB, load: app.world.stats().load, stats: Object.keys(s) };
   })));
+}
+
+/** In the page: the next frame as the front page gets it, on the city's screens with its headline. */
+async function photograph(headline) {
+  const { app } = window.__sandbox;
+  const taken = app.world.photograph(960, 600);
+  app.world.render(app.renderer, app.camera, 1 / 60);
+  const c = await taken;
+  app.world.signs?.photo(c, headline);
+  return c.toDataURL('image/png');
 }
 
 /** In the page: a target of the post chain as two pictures, its colour and its alpha. */
@@ -117,7 +169,7 @@ function readTarget(name) {
 }
 
 /** In the page: set the look, stand the camera where `at` says and draw one frame. */
-async function draw({ at, look, settle, keep }) {
+async function draw({ at, look, settle, keep, passes }) {
   const chart = await import('/src/world/chart.ts');
   const { newLook } = await import('/src/contracts/look.ts');
   const app = window.__sandbox.app;
@@ -145,6 +197,28 @@ async function draw({ at, look, settle, keep }) {
     pose.target.copy(hero).addScaledVector(up, at.round.aim ?? 0.3);
     pose.up.copy(up);
     focus = hero;
+  } else if (at.screen !== undefined) {
+    // Across the street from a video screen, looking up at it.
+    const p = world.signs.screens[at.screen];
+    const set = (q) => v().set(q.x, q.y, q.z);
+    const middle = set(p.position), up = middle.clone().normalize();
+    pose.position.copy(middle).addScaledVector(set(p.normal), at.dist ?? p.width * 1.7).addScaledVector(set(p.right), at.side ?? p.width * 0.7).addScaledVector(up, -(at.under ?? p.height * 0.7));
+    pose.target.copy(middle);
+    pose.up.copy(up);
+    focus = pose.position.clone();
+  } else if (at.sunrise) {
+    const { hourAt } = await import('/src/story/missions/kit.ts');
+    const s = app.story.host.places.meadow([1, 0.1], 60);
+    world.look.hour = hourAt(s, at.sunrise);
+    pose.up.set(s.point.x, s.point.y, s.point.z).normalize();
+    pose.position.set(s.point.x, s.point.y, s.point.z).addScaledVector(pose.up, 30);
+    // Where the sun will be: the first look at it places it.
+    world.update(0, app.camera, pose, null);
+    world.look.snap = true;
+    const sun = world.sunward(v());
+    const level = sun.addScaledVector(pose.up, -sun.dot(pose.up)).normalize();
+    pose.target.copy(pose.position).addScaledVector(level.addScaledVector(pose.up, at.lift ?? 0.035), 100);
+    pose.fov = at.fov ?? 20;
   } else {
     let { x = 0, z = 0, y = 2, yaw = 0 } = at;
     if (at.street) {
@@ -220,5 +294,27 @@ async function draw({ at, look, settle, keep }) {
   const t0 = performance.now();
   step(1 / 60);
   sync();
-  return performance.now() - t0;
+  const ms = performance.now() - t0;
+  if (!passes) return { ms };
+  // The same frame again, waiting after every pass. (The shadows are drawn before the chain begins.)
+  const chain = world.planet.chain, render = chain.render, took = {};
+  let t = 0;
+  const lap = (name) => {
+    sync();
+    const now = performance.now();
+    took[name] = (took[name] ?? 0) + now - t;
+    t = now;
+  };
+  chain.render = function (...a) {
+    lap('shadows');
+    return render.apply(this, a);
+  };
+  chain.onPass = lap;
+  t = performance.now();
+  step(1 / 60);
+  delete chain.render;
+  chain.onPass = null;
+  const size = `${chain.scene.width}x${chain.scene.height}, targets ${(chain.bytes / 1e6).toFixed(0)} MB, world ${app.world.stats().gpuMB} MB`;
+  const main = world.mainPass;
+  return { ms, passes: `${size}, ${main.mainCalls} draws, ${Math.round(main.mainTriangles / 1000)}k: ${Object.entries(took).map(([k, v]) => `${k} ${v.toFixed(0)}${chain.passes[k] ? ` (${(chain.passes[k] / 1e6).toFixed(2)}M)` : ''}`).join(', ')}` };
 }

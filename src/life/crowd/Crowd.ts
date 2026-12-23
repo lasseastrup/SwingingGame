@@ -23,6 +23,7 @@ import { heldBy } from '../cast/puppet/held';
 import { POSE_SIZE, restPose } from '../cast/puppet/rig';
 import { writeLook } from '../cast/puppet/look';
 import { styleId } from '../cast/puppet/wardrobe';
+import { Clear } from '../kit/clear';
 import { CRATE, DO, Citizen, newHero, perform, stand, standAt, wear, wrap, type Big, type Hero, type Rows } from './citizen';
 import { HandDirector } from './director';
 import { DogPack } from './dogs';
@@ -116,6 +117,8 @@ export class Crowd implements CrowdSystem {
   private setup: Generator<void, void> | null;
   private filled = false;
   private lookDirty = false;
+  /** Lines from a camera to what it films, and who has made way for them. */
+  private readonly lines = new Set<{ zone: Clear; out: Citizen[] }>();
   private readonly groups = new Set<Gathering>();
   private nearR = NEAR;
   private turn = 0;
@@ -590,7 +593,7 @@ export class Crowd implements CrowdSystem {
     c.vx = c.vz = c.v = 0;
     c.pop = pop ? 0 : 1;
     c.popV = 0;
-    c.hidden = false;
+    c.hidden = c.offstage = false;
     c.seen = false;
     c.stale = -1;
     if (c.dog >= 0) this.dogs.bring(c);
@@ -1415,6 +1418,37 @@ export class Crowd implements CrowdSystem {
     return g;
   }
 
+  /** Whoever stands there is not in the picture until it is a different one. */
+  vacate(a: Vec3, b: Vec3, radius: number): () => void {
+    // They live on the map, so the line is laid on it too.
+    const from = localToChart(a.x, a.y, a.z, { x: 0, y: 0, z: 0 });
+    const zone = new Clear(from, localToChart(b.x, b.y, b.z, { x: 0, y: 0, z: 0 }), radius / scaleAt(from.x, from.z));
+    const line = { zone, out: [] as Citizen[] };
+    this.lines.add(line);
+    this.standAside(this.people);
+    return () => {
+      this.lines.delete(line);
+      for (const c of line.out.splice(0)) c.held--;
+    };
+  }
+
+  /** Out of every line that is kept clear, whoever of these stands in one: also those who have only just come. */
+  standAside(people: readonly Citizen[]): void {
+    const chest = { x: 0, y: 0, z: 0 };
+    for (const { zone, out } of this.lines) {
+      for (const c of people) {
+        if (!c.on || out.includes(c)) continue;
+        chest.x = c.x;
+        chest.y = c.y + c.air + 1.1 * c.build.scale;
+        chest.z = c.z;
+        if (!zone.holds(chest)) continue;
+        c.held++;
+        c.offstage = true;
+        out.push(c);
+      }
+    }
+  }
+
   /** The gathering has gone home. */
   dissolve(g: Gathering): void {
     this.groups.delete(g);
@@ -1523,6 +1557,13 @@ export class Crowd implements CrowdSystem {
       // Behind a wall one is not drawn; behind the camera one may still cast a shadow into the picture.
       const seen = c.inView && !c.hidden;
       c.seen = seen;
+      if (c.offstage) {
+        if (c.held > 0 || c.inView) {
+          c.stale = -1;
+          continue;
+        }
+        c.offstage = false;
+      }
       const wait = c.stale;
       c.stale = wait < 0 ? -1 : wait + dt;
       if (!seen && d > 13 && !(c.raised || c.do === DO.offer)) {

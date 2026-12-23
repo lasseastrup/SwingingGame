@@ -19,6 +19,7 @@ import type { HeroActing } from '../contracts/story';
 import type { CharacterView } from '../contracts/systems';
 import type { Vec3 } from '../contracts/world';
 import type { HeroPoints } from '../fx/points';
+import { planetLighting } from '../render/litMaterial';
 import { Actor } from './actor';
 import { type ArmOptions, CarArms } from './arms';
 import { CAR } from './carModel';
@@ -73,11 +74,12 @@ export class CarView implements CharacterView, HeroPoints {
   readonly worn: Worn;
   /** What it wears now. */
   readonly loadout: Loadout = { ...DEFAULT_LOADOUT };
-  private readonly fine: boolean;
+  private fine: boolean;
   private readonly aerial = new Dangle(4.2, 0.09, 0.011, 0.42);
   private readonly plate = new Dangle(5.5, 0.12, 0.012, 0.3);
   private readonly lastPos = new THREE.Vector3();
-  private acting: HeroActing | null = null;
+  /** The directions it is following (null: none yet). */
+  acting: HeroActing | null = null;
   private shownLoad = '';
   private shownCount = 0;
   private dressed = false;
@@ -171,6 +173,20 @@ export class CarView implements CharacterView, HeroPoints {
     Object.assign(now, l);
   }
 
+  /**
+   * Meshes fine enough for a lens a metre away (the studio), or the game's own again. Built the first
+   * time (a tenth of a second on a desk, most of one on a phone) and kept after that.
+   */
+  closeup(on: boolean): void {
+    if (on === this.fine) return;
+    this.fine = on;
+    if (on) this.setRain(0);
+    this.dressed = false;
+    this.shownLoad = '';
+    this.meshes.body.geometry = bodyGeometry(on);
+    this.applyLoadout({ ...this.loadout });
+  }
+
   update(prev: PlayerSnapshot, next: PlayerSnapshot, alpha: number, dt: number): void {
     const f = this.frame.set(prev, next, alpha);
     const snap = this.first || isTeleport(f.position, this.lastPos, f.speed, dt);
@@ -184,6 +200,7 @@ export class CarView implements CharacterView, HeroPoints {
     }
     this.first = false;
     this.lastPos.copy(f.position);
+    this.weather();
     const { pose, actor } = this;
     actor.update(f, pose, this.acting, dt);
     pose.update(f, actor.wishes, dt);
@@ -272,7 +289,23 @@ export class CarView implements CharacterView, HeroPoints {
     dir.copy(this.pose.forward).negate();
   }
 
+  hasHand(hand: Hand): boolean {
+    const a = this.acting;
+    return !a || (a.arms > 0.4 && !(hand === 'left' ? a.leftGone : a.rightGone));
+  }
+
+  lamps(): number {
+    // Under a cardboard box they light the inside of a cardboard box.
+    return this.acting?.disguise ? 0 : this.face.shining;
+  }
+
   // -------------------------------------------------------------------------------------------
+
+  /** It notices rain by itself: wipers on. (Not on the Moon, and not indoors.) */
+  private weather(): void {
+    const u = this.fine ? null : planetLighting()?.uniforms;
+    if (u) this.setRain((u.uAway.value as THREE.Vector4).w > 0 ? 0 : (u.uWeather.value as THREE.Vector4).x);
+  }
 
   /** An arm bursting out of its window throws the car the other way. */
   private recoil(): void {

@@ -4,10 +4,11 @@
  * the signs (../signs/paint.ts), where the browser can draw off the main thread. The main thread lets it go once it
  * has them all.
  */
-import type { Lot } from '../../contracts/city';
+import type { Lot, StreetLine } from '../../contracts/city';
 import { dressCityNow, dressTransfers, type DressingData } from '../dressing/assemble';
 import { paintAtlas } from '../signs/paint';
 import { planRoofs, type RoofPlan } from '../dressing/roofs';
+import type { YardSpot } from '../dressing/yards';
 import { planLot, type LotPlan } from './lot';
 import { buildCityData, transferables, type CityData } from './massing';
 import { drawRooms } from './rooms';
@@ -16,7 +17,7 @@ export type ToWorker =
   /** Build the lots `indices` names. `lots` is the whole city's: what goes on whose roof is decided for all of it. */
   | { type: 'city'; lots: Lot[]; indices: number[]; slotBase?: number; slotLimit?: number }
   /** Dress the whole city (one worker does it all, whoever built what). */
-  | { type: 'dress' }
+  | { type: 'dress'; streets: readonly StreetLine[]; squares: readonly YardSpot[] }
   | { type: 'rooms' }
   | { type: 'signs'; size: number };
 
@@ -63,7 +64,7 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   }
   try {
     if (m.type === 'dress') {
-      const data = dressCityNow({ plans, roofs });
+      const data = dressCityNow({ plans, roofs, streets: m.streets, squares: m.squares });
       post({ type: 'dress', data }, dressTransfers(data));
       return;
     }

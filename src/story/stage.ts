@@ -17,10 +17,11 @@ import type { AudioScene, BurstKind } from '../contracts/systems';
 import type { Point2 } from '../contracts/city';
 import type { Vec3 } from '../contracts/world';
 import type { Catcher, FiveOffer, Slappable } from '../play/index';
-import { addScaled, copy, cross, dist, len, normalize, projectOnPlane, scale, sub, v3 } from '../sim/vec';
+import { addScaled, copy, cross, dist, len, normalize, projectOnPlane, rotateAround, scale, sub, v3 } from '../sim/vec';
 import { around, over, smooth, StageCamera, type AroundOptions, type At, type OverOptions, type Shot } from './camera';
 import { Flows, type Flow, type Task } from './flow';
 import { Hero } from './hero';
+import { Lens } from './lens';
 import type { Elsewhere, StoryHost } from './host';
 import type { Piece, PieceKind } from './pieces';
 import type { Spot } from './places';
@@ -83,7 +84,9 @@ export class Production {
   private markerIds = 0;
 
   constructor(readonly host: StoryHost) {
-    this.camera = new StageCamera(host.query);
+    this.camera = new StageCamera(host.query, host.places.poles);
+    const lens = new Lens(host);
+    this.camera.onCut = (shot) => lens.clear(shot);
     this.speech = new Speech(host.voice, host.ui);
     this.hero = new Hero(host, () => this.fast);
   }
@@ -558,6 +561,7 @@ export class Stage {
     a.place(at.point, at.ahead);
     // Nobody with something to say stands behind a parked car.
     if (who !== 'cow') this.sweep(at.point);
+    if (o?.as) this.cast(o.as, a);
     return this.adopt(a);
   }
 
@@ -657,8 +661,8 @@ export class Stage {
   /** The stage is swept: nothing parked, standing or lying about within `radius`, for as long as this stage lasts. */
   sweep(at: Vec3, radius = 9): void {
     const { traffic, props } = this.host;
-    const cars = traffic.vacate?.(at, radius);
-    const things = props.vacate?.(at, radius);
+    const cars = traffic.vacate?.(at, at, radius);
+    const things = props.vacate?.(at, at, radius);
     this.own(() => {
       cars?.();
       things?.();
@@ -802,17 +806,18 @@ export class Stage {
     return dist(a.head(v3()), a.position(v3()));
   }
 
-  /** Close on somebody's face, turned a little to `side` (−1 left, 1 right). */
-  closeUp(a: Actor, side = 1, o: Partial<AroundOptions> = {}): Shot {
+  /** Close on somebody's face, turned a little to `side` (−1 left, 1 right): from where the car is, or from the way they are `facing`. */
+  closeUp(a: Actor, side = 1, o: Partial<AroundOptions> = {}, facing?: Vec3): Shot {
     const p = v3();
     const h = this.tall(a);
     return around(
       () => {
         a.head(p);
         const r = len(p);
-        return scale(p, p, (r - 0.12 * h) / r);
+        // What they say is written under them: the face goes above the middle.
+        return scale(p, p, (r - 0.2 * h) / r);
       },
-      () => sub(v3(), this.hero.at, a.position(v3())),
+      facing ?? (() => sub(v3(), this.hero.at, a.position(v3()))),
       { distance: 1.7 * h + 0.5, distanceTo: 1.45 * h + 0.45, yaw: 24 * side, yawTo: 18 * side, pitch: 3, fov: 34, seconds: 5, ...o },
     );
   }
@@ -838,6 +843,24 @@ export class Stage {
   /** The car's face. */
   portrait(o: Partial<AroundOptions> = {}): Shot {
     return around(this.hero.at, this.hero.ahead, { distance: 5.4, distanceTo: 4.9, yaw: 26, yawTo: 18, pitch: 7, fov: 36, seconds: 5, ...o });
+  }
+
+  /**
+   * The Moon over the roofs, from the nearest place that has it in view. `low` degrees of the picture are
+   * left to what it hangs above.
+   */
+  moonView(o: { height?: number; low?: number; fov?: number; fovTo?: number; seconds?: number } = {}): Shot {
+    const m = this.moonward();
+    const eye = this.places.clearView(this.hero.at, m, o.height ?? 7);
+    const up = normalizeTo(eye);
+    const aim = rotateAround(v3(), m, normalizeTo(cross(v3(), m, up)), (-(o.low ?? 0) * Math.PI) / 180);
+    const { fov = 22, fovTo = fov, seconds = 2 } = o;
+    return (t, out) => {
+      copy(out.position, eye);
+      copy(out.up, up);
+      addScaled(out.target, eye, aim, 100);
+      out.fov = fov + (fovTo - fov) * smooth(t / seconds);
+    };
   }
 
   /** A talk: the camera finds its own way between the two of them, line by line. */

@@ -3,10 +3,13 @@
  * things in it, over a photograph of the real game. Development only: nothing here is in the build's
  * main path, and the photographs are fetched from the dev server by name, never imported.
  */
+import { CATALOGUE } from '../../meta/catalogue';
 import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
 import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } from '../../contracts/story';
 import type { UI } from '../index';
 import { fakeGarage } from './fake';
+import { fakeMap } from './fakeMap';
+import type { FakeCamera } from './fakePhoto';
 import { fakeAlbum } from './fakeStickers';
 
 const PHOTOS = ['downtown', 'oldtown', 'night', 'warm', 'space', 'garage'] as const;
@@ -77,10 +80,13 @@ export class Workbench {
   readonly hold = { hand: false, slap: false };
   private points: WaypointView[] = [];
   private live = false;
+  /** The film script has stopped the clock: nobody may count seconds. */
+  still = false;
 
   constructor(
     private readonly ui: UI,
     private readonly params: URLSearchParams,
+    private readonly camera: FakeCamera,
   ) {
     void this.params;
   }
@@ -156,6 +162,9 @@ export class Workbench {
       release: { button: 'hand', action: 'release', text: 'Let go at the bottom' },
       give: { button: 'hand', action: 'tap', text: 'Give a hand' },
       text: { text: 'Look up' },
+      // The longest that the story has for either button.
+      throw: { button: 'slap', action: 'tap', text: 'SLAP to throw it to them' },
+      grab: { button: 'hand', action: 'hold', text: 'Hold HAND to grab something' },
     };
     this.ui.story.prompt(P[which] ?? null);
   }
@@ -274,6 +283,36 @@ export class Workbench {
         if (o.slot) this.ui.root.querySelector<HTMLElement>(`.gr__tab:nth-child(${String(o.slot)})`)?.click();
         if (o.item) this.ui.root.querySelector<HTMLElement>(`.gi[data-id="${String(o.item)}"]`)?.click();
         return true;
+      case 'still':
+        this.still = o.on !== 0;
+        return true;
+      case 'sticker': {
+        // One, or as many as `n`, at once instead of in a quiet moment.
+        const all = fakeAlbum(2).stickers;
+        const i = Math.max(0, all.findIndex((s) => s.id === str(o.id, 'backflip')));
+        for (let k = 0; k < num(o.n, 1); k++) this.ui.meta.sticker(all[(i + k * 7) % all.length]);
+        this.ui.show('play');
+        this.live = true;
+        if (o.wait === undefined) {
+          this.ui.meta.moments.clear();
+          this.ui.meta.moments.update(60, 'yes');
+        }
+        return true;
+      }
+      case 'fame': {
+        const level = num(o.level, 3);
+        const { name, fans } = FAME_LEVELS[level];
+        const items = CATALOGUE.filter((c) => c.source.by === 'fame').slice(0, num(o.items, 2));
+        this.ui.show('play');
+        this.live = true;
+        this.ui.meta.fameUp({ level, name, fans, toNext: 0.02, next: FAME_LEVELS[level + 1]?.name ?? null }, items.length < num(o.items, 2) ? CATALOGUE.slice(3, 3 + num(o.items, 2)) : items);
+        this.meta.fame = { level, name, fans, toNext: 0.02, next: FAME_LEVELS[level + 1]?.name ?? null };
+        if (o.wait === undefined) {
+          this.ui.meta.moments.clear();
+          this.ui.meta.moments.update(60, 'yes');
+        }
+        return true;
+      }
       case 'album': {
         // `seen` keeps the old ones where they are; without it everything is new.
         const view = fakeAlbum(num(o.share, 1));
@@ -287,11 +326,47 @@ export class Workbench {
         if (o.open) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.al__half .as[data-id="${String(o.open)}"]`)?.click(), 750);
         return true;
       }
+      case 'map': {
+        // `sel` presses a pin by its id, once the paper lies still.
+        this.ui.meta.map(o.off ? null : fakeMap(num(o.done, 3), num(o.gloves, 5), num(o.seed, 1)));
+        if (o.sel) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.mp__pin[aria-label^="${String(o.sel)}"]`)?.click(), num(o.after, 2600));
+        return true;
+      }
+      case 'photo': {
+        // `tool` opens a tray; any part of the state by its name; `take` presses the button; `share` pretends there is somebody to show it to.
+        const { camera, ui } = this;
+        if (o.off) {
+          ui.meta.photo(null);
+          return true;
+        }
+        if (o.share) Object.assign(navigator, { canShare: () => true, share: () => Promise.resolve() });
+        camera.slow = num(o.slow, 0.5);
+        camera.blank = Boolean(o.blank);
+        camera.open();
+        const patch: Record<string, unknown> = {};
+        for (const k of ['fov', 'roll', 'blur', 'exposure', 'filter', 'frame', 'gesture', 'timeOfDay', 'hideHero']) if (o[k] !== undefined) patch[k] = o[k];
+        camera.change(patch);
+        const press = (sel: string) => ui.root.querySelector<HTMLElement>(sel)?.click();
+        if (o.tool) press(`.ph__tool[data-id="${String(o.tool)}"]`);
+        if (o.dial) press(`.ph__dial[data-id="${String(o.dial)}"]`);
+        if (o.take) press('.ph__shutter');
+        return true;
+      }
+      case 'calm':
+        this.ui.settings.set('reduceMotion', o.on !== 0);
+        return true;
       case 'finished':
         this.ui.menu.setFinished(o.on !== 0);
         return true;
       case 'continue':
         this.ui.menu.setContinue(o.on !== 0, o.next === undefined ? 'CAR WITH HAT?' : String(o.next) || undefined);
+        return true;
+      case 'boot':
+        // The page's own first picture again, which a sandbox takes away as it starts.
+        void fetch('./').then(async (r) => {
+          const page = new DOMParser().parseFromString(await r.text(), 'text/html');
+          document.body.append(document.adoptNode(page.getElementById('boot')!));
+        });
         return true;
       case 'loading':
         this.ui.loader.show(str(o.label, 'Raising the city'), o.tip as string | undefined);

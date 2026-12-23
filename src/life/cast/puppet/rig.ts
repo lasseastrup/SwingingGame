@@ -151,20 +151,16 @@ export const ARM_LENGTH = 0.47;
 /** Palm centre in hand space, before the hand's size. */
 export const PALM = { y: 0.068, z: 0.036 } as const;
 
-/**
- * Pose a puppet: compute its nodes and hoses and write its row of the pose texture. The caller can
- * fill the free nodes afterwards with `writeNode`.
- */
-export function writePuppet(out: Float32Array, row: number, p: Float32Array, at: number, b: Build, s: Stand): void {
-  const o = row * ROW;
+/** The root of a pose: where it stands, its own turn and lean about its feet, squash and size. */
+export function writeStance(out: Float32Array, row: number, p: Float32Array, at: number, scale: number, s: Stand): void {
   // The root: where it stands, its own turn and lean about its feet, squash and size.
   euler(root, 0, p[at + P.yaw], p[at + P.pitch], p[at + P.roll]);
   const sq = Math.max(0.05, p[at + P.squash]);
-  const wide = b.scale / Math.sqrt(sq);
-  const tall = b.scale * sq;
-  const tx = p[at + P.x] * b.scale, ty = p[at + P.y] * b.scale, tz = p[at + P.z] * b.scale;
+  const wide = scale / Math.sqrt(sq);
+  const tall = scale * sq;
+  const tx = p[at + P.x] * scale, ty = p[at + P.y] * scale, tz = p[at + P.z] * scale;
   // Turn and lean about a point a little up the body when off the ground, so tumbles look like tumbles.
-  const pv = Math.min(0.6, Math.max(0, p[at + P.y]) * 1.5) * b.scale;
+  const pv = Math.min(0.6, Math.max(0, p[at + P.y]) * 1.5) * scale;
   for (let c = 0; c < 3; c++) {
     const k = c === 1 ? tall : wide;
     const x = root[c] * k, y = root[4 + c] * k, z = root[8 + c] * k;
@@ -177,7 +173,17 @@ export function writePuppet(out: Float32Array, row: number, p: Float32Array, at:
   root[3] = s.x + s.lx * tx + s.ux * ry + s.fx * tz - root[1] * pk;
   root[7] = s.y + s.ly * tx + s.uy * ry + s.fy * tz - root[5] * pk;
   root[11] = s.z + s.lz * tx + s.uz * ry + s.fz * tz - root[9] * pk;
-  for (let i = 0; i < 12; i++) out[o + T_ROOT * 4 + i] = root[i];
+  const o = (row * POSE_TEXELS + T_ROOT) * 4;
+  for (let i = 0; i < 12; i++) out[o + i] = root[i];
+}
+
+/**
+ * Pose a puppet: compute its nodes and hoses and write its row of the pose texture. The caller can
+ * fill the free nodes afterwards with `writeNode`.
+ */
+export function writePuppet(out: Float32Array, row: number, p: Float32Array, at: number, b: Build, s: Stand): void {
+  const o = row * ROW;
+  writeStance(out, row, p, at, b.scale, s);
 
   // Hips, chest and head, each about its own joint.
   euler(nodes, HIPS, p[at + P.hipYaw], p[at + P.hipPitch], p[at + P.hipRoll]);
@@ -355,6 +361,12 @@ export function hangNode(node: number, parent: number): void {
   under(nodes, node * 12, nodes, parent * 12);
 }
 
+/** Set a node so that a point of its own (x, y, z) comes to lie at a point of the body, turned about it. */
+export function jointNode(node: number, px: number, py: number, pz: number, x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0, k = 1): void {
+  setNode(node, 0, 0, 0, yaw, pitch, roll, k);
+  pivot(nodes, node * 12, px, py, pz, x, y, z);
+}
+
 /** Turn a node about a point of another it hangs on, both in that other's space (hats, jaws, ears, bells). */
 export function pivotNode(node: number, parent: number, px: number, py: number, pz: number, yaw = 0, pitch = 0, roll = 0, k = 1): void {
   const o = node * 12;
@@ -422,6 +434,15 @@ export interface Point {
   x: number;
   y: number;
   z: number;
+}
+
+/** A point given in a node's space, in body space, for the puppet being written. */
+export function bodyPoint<T extends Point>(node: number, x: number, y: number, z: number, out: T): T {
+  const o = node * 12;
+  out.x = nodes[o] * x + nodes[o + 1] * y + nodes[o + 2] * z + nodes[o + 3];
+  out.y = nodes[o + 4] * x + nodes[o + 5] * y + nodes[o + 6] * z + nodes[o + 7];
+  out.z = nodes[o + 8] * x + nodes[o + 9] * y + nodes[o + 10] * z + nodes[o + 11];
+  return out;
 }
 
 /** A point given in a node's space, in the mesh's space, for the puppet last written. */

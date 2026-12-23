@@ -5,8 +5,10 @@
 import type { Vec3 } from '../contracts/world';
 
 export type PieceKind =
-  /** A lectern with too many microphones, for somebody tall. */
+  /** A platform to say things from. */
   | 'podium'
+  /** A lectern with too many microphones, for somebody tall. */
+  | 'lectern'
   /** "NORMAL MOTORS DELIVERIES": paint on the road, a rope, a very small red carpet. */
   | 'deliveryBay'
   /** The tall hat of office, and the small one it had underneath. */

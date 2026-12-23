@@ -72,6 +72,7 @@ export class Gathering implements CrowdGroup {
       if (c.pop < 1) c.pop = -0.12 * crowd.rng.next() - 0.01 * i;
       c.begin(DO.group, 'idle', crowd.rng.range(0, 0.7));
     });
+    crowd.standAside(this.members);
   }
 
   /** Places to stand on: on the ground, the pavement or a roof, not in a wall, not in a lamp. */

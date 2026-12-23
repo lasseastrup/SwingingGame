@@ -13,18 +13,22 @@ import type { LostGlove } from '../meta/finds';
 import { factsOf, newStickers, STICKERS, stickerView } from '../meta/stickers';
 import type { Mission } from '../story/mission';
 import type { Places, Spot } from '../story/places';
+import type { Pictures } from './pictures';
 import type { CityContent } from '../world/content/types';
 import { localToChart } from '../world/chart';
 
 export interface DeskApp {
   readonly meta: MetaUI;
   readonly career: Career;
+  readonly pictures: Pictures;
   save(): void;
   emit(e: GameEvent): void;
   /** Put on what is chosen, with `trying` over it. */
   dress(trying: Partial<Loadout> | null): void;
   /** The car on its stand behind the garage's shelves, or back where it was. */
   showroom(on: boolean): void;
+  /** The car turns the side to us that is being talked about, or has an opinion (`bought`, `poor`). */
+  pose(side: CosmeticSlot | null, opinion?: string): void;
   readonly missions: readonly Mission[];
   readonly nextMission: Mission | null;
   readonly places: Places | null;
@@ -61,6 +65,8 @@ const NUMBERS: readonly [what: string, label: string, unit?: (n: number) => stri
   ['prop.bench', 'Benches'],
   ['vehicle.slap', 'Vehicles patted'],
   ['deliveries', 'Things delivered'],
+  ['moments', 'People in the street seen to'],
+  ['days', 'Courses of the day'],
   ['horns', 'Times the horn was necessary'],
   ['nothing', 'Times it was necessary', () => '0'],
 ];
@@ -112,6 +118,10 @@ export class Desk {
     this.app.showroom(false);
   }
 
+  shelf(slot: CosmeticSlot): void {
+    this.app.pose(slot);
+  }
+
   preview(slot: CosmeticSlot, id: string): void {
     this.trying = { [slot]: id } as Partial<Loadout>;
     this.app.dress(this.trying);
@@ -126,7 +136,11 @@ export class Desk {
   }
 
   buy(slot: CosmeticSlot, id: string): boolean {
-    if (!this.app.career.buy(slot, id)) return false;
+    if (!this.app.career.buy(slot, id)) {
+      this.app.pose(null, 'poor');
+      return false;
+    }
+    this.app.pose(null, 'bought');
     this.stock();
     this.app.save();
     return true;
@@ -156,11 +170,14 @@ export class Desk {
   }
 
   album(): AlbumView {
-    const { career } = this.app;
+    const { career, missions, pictures } = this.app;
     const p = career.progress;
     const f = factsOf(p, career.level);
+    const printed = missions.map((m, i) => ({ id: m.id, chapter: i + 1, headline: m.front.headline, subhead: m.front.subhead })).filter((m) => p.story.done.includes(m.id));
     return {
       stickers: STICKERS.map((s) => stickerView(s, p, f)),
+      clippings: pictures.clippings(printed),
+      photos: pictures.photos(),
       stats: NUMBERS.map(([what, label, unit]) => ({ label, value: unit ? unit(career.stat(what)) : whole.format(career.stat(what)) })),
     };
   }

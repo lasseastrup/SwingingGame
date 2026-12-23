@@ -13,8 +13,9 @@
  *        <yaw> degrees from facing the wall (positive to the right) and <pitch> up
  *   name=<district>:<n>,<along>,<away>,<height>[,<yaw>,<pitch>][/fov]     the district's nth lot, tallest first
  *   name=on:<kind>:<n>[,<turn>,<height>,<far>][/fov]
- *        the nth thing of a kind on the roofs (src/world/dressing/roofs.ts: garden, pool, tank, giant-hat …), or the
- *        nth screen, billboard or mural; seen from <turn> degrees round it, <height> m up, <far> times as far off
+ *        the nth thing of a kind on the roofs (src/world/dressing/roofs.ts: garden, pool, tank, giant-hat …), or in the
+ *        squares and on the quays (dressing/yards.ts: yard-statue, yard-fountain, yard-market …), or the nth screen,
+ *        billboard or mural; seen from <turn> degrees round it, <height> m up, <far> times as far off
  * Logs each view's draw calls and triangles (main pass). HERO=1 keeps the hero and the interface.
  */
 const PRESETS = {
@@ -131,6 +132,11 @@ async function view(text) {
         return [a / l, b / l];
       };
       return { at: [at.x, at.y, at.z], out: flat(p.normal), right: flat(p.right), turn: 24, height: -1, far: p.width * 1.05, look: 0, note: `${kind} ${nth} of ${list.length}` };
+    }
+    if (kind.startsWith('yard-')) {
+      const { squares } = (await world.city.roads).roads.furniture;
+      const list = squares.filter((s) => s.kind === kind.slice(5)), s = list[nth];
+      return s ? { at: [s.x, 0, s.z], out: [s.dx, s.dz], right: [s.dz, -s.dx], turn: 25, height: 3.2, far: Math.max(s.w, s.d), look: 1.8, note: `${kind} ${nth} of ${list.length} at ${s.x.toFixed()},${s.z.toFixed()}` } : null;
     }
     const { GIANTS } = await import('/src/world/dressing/things.ts');
     if (!window.__roofs) {

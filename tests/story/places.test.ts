@@ -1,13 +1,10 @@
 /** The location scout, sent into the real city. */
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Vec3 } from '../../src/contracts/world';
 import { newGroundSample, newSphereContact } from '../../src/contracts/world';
 import { Places } from '../../src/story/places';
 import { buildHeadlessCity } from '../../src/modes/bot/world';
+import { addScaled, dot, len, scale, v3 } from '../../src/sim/vec';
 import { DEFAULT_PLANET_SEED } from '../../src/world/planet/config';
-
-const len = (p: Vec3) => Math.hypot(p.x, p.y, p.z);
-const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
 
 let places: Places;
 beforeAll(() => {
@@ -51,6 +48,18 @@ describe('places', () => {
     const e = places.edge(roof, mid.x, mid.z);
     expect(Math.abs(e.height - roof.height)).toBeLessThan(0.6);
     expect(Math.hypot(e.x - mid.x, e.z - mid.z)).toBeLessThan(Math.hypot(roof.x - mid.x, roof.z - mid.z));
+  });
+
+  it('finds a roof and a place in the air with the Moon in view', () => {
+    const s = places.stretch([0, 0], 150, { minWidth: 6 });
+    const mid = places.on(s, 75);
+    const up = scale(v3(), mid.point, 1 / len(mid.point));
+    const moon = addScaled(v3(), scale(v3(), up, Math.sin(0.5)), mid.ahead, Math.cos(0.5));
+    const roof = places.roof([mid.x, mid.z], { min: 24, max: 110, within: 220, view: moon })!;
+    expect(places.sees(roof.point, moon)).toBe(true);
+    const eye = places.clearView(mid.point, moon, 7);
+    expect(places.sees(eye, moon, 0)).toBe(true);
+    expect(len(eye) - len(mid.point)).toBeGreaterThan(6.5);
   });
 
   it('knows the Needle, the crane, the square, the meadow and the sea', () => {

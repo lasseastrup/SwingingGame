@@ -6,7 +6,7 @@
  * unknown car's did, so a level takes about as long to earn at the top as at the bottom.
  */
 import { DEFAULT_LOADOUT, type CosmeticItem, type CosmeticSlot } from '../contracts/cosmetics';
-import type { GameEvent, PlayerSnapshot, Progress } from '../contracts/game';
+import type { GameEvent, Medal, PlayerSnapshot, Progress } from '../contracts/game';
 import type { PropKind } from '../contracts/life';
 import { FAME_LEVELS, type FameView, type GarageView } from '../contracts/meta';
 import { CATALOGUE, findItem, itemKey } from './catalogue';
@@ -15,7 +15,11 @@ import { CATALOGUE, findItem, itemKey } from './catalogue';
 export const AUDIENCE: readonly number[] = [1, 2, 5, 11, 24, 50, 100, 220, 400];
 
 /** Bolts for the small things. Missions name their own price. */
-export const BOLTS = { spark: 10, glove: 50, billboard: 25, perfect: 1, level: 100 } as const;
+export const BOLTS = { spark: 10, glove: 50, billboard: 25, perfect: 1, level: 100, day: 30 } as const;
+/** What a medal is worth, melted down. */
+const METAL: Record<Medal, number> = { bronze: 25, silver: 50, gold: 100 };
+/** The days in a row that still pay more than the one before. */
+const LONGEST_RUN = 7;
 /** Bolts that were inside for some reason. */
 const INSIDE: Partial<Record<PropKind, number>> = { parkingMeter: 5, newsbox: 3, mailbox: 2, hydrant: 2, crate: 3, barrel: 2, bin: 1, letter: 1, teddy: 8, gnome: 4, duck: 2 };
 
@@ -118,6 +122,36 @@ export class Career {
     this.fans(first ? fans : fans * 0.1);
     this.bolts(first ? bolts : Math.round(bolts * 0.25));
     return items;
+  }
+
+  /** Something between two missions went well (`story/moments.ts`): word gets round, the first time most. */
+  moment(id: string): void {
+    this.count('moments');
+    const first = this.count(`moment.${id}`) === 1;
+    if (first) this.count('momentKinds');
+    this.fans((first ? 90 : 35) * this.audience);
+    this.bolts(first ? 30 : 10);
+  }
+
+  /** A better medal than the one there was (either may be none): the difference in bolts. */
+  medal(had: Medal | null, has: Medal | null): void {
+    const more = (has ? METAL[has] : 0) - (had ? METAL[had] : 0);
+    if (more <= 0) return;
+    this.bolts(more);
+    this.fans(more * this.audience);
+  }
+
+  /** The course of the day has been driven to its end: once a day, and better every day in a row. */
+  day(day: number): void {
+    const s = this.progress.stats;
+    if (s.dayLast === day) return;
+    s.dayRun = s.dayLast === day - 1 ? (s.dayRun ?? 0) + 1 : 1;
+    s.dayLast = day;
+    this.count('days');
+    this.best('dayBest', s.dayRun);
+    const run = Math.min(LONGEST_RUN, s.dayRun);
+    this.bolts(BOLTS.day * run);
+    this.fans(60 * run * this.audience);
   }
 
   /** A medal, or one more lost glove: what is waiting for that many. */

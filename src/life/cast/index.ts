@@ -8,11 +8,20 @@
 import { Object3D } from 'three';
 import type { LifeContext, LifeFocus } from '../../contracts/life';
 import type { Actor, ActorOptions, CastId, CastSystem } from '../../contracts/story';
+import { Beast, type Creature } from './beast';
 import { Floor } from './floor';
 import { Human, type Style } from './human';
 import { Badge, MARKS } from './marks';
 import { PERSON, anybody } from './parts/anybody';
+import { BO, bo } from './parts/bo';
+import { CAT, cat } from './parts/cat';
+import { COW, cow } from './parts/cow';
+import { LEGS, Strider } from './parts/legs';
+import { MAYOR, MAYOR_BARE, mayor } from './parts/mayor';
+import { NANA, NANA_KNITTING, nana } from './parts/nana';
 import { NORM, NORM_OPEN, norm } from './parts/norm';
+import { OLIVE, olive } from './parts/olive';
+import { PERIGEE, perigee } from './parts/perigee';
 import { PIP, pip } from './parts/pip';
 import { Player, type Part } from './player';
 import { Troupe, type ModelSource } from './troupe';
@@ -21,11 +30,19 @@ import { Troupe, type ModelSource } from './troupe';
 const PEOPLE: Partial<Record<CastId, (o: ActorOptions) => Style>> = {
   person: anybody,
   pip,
+  nana,
+  mayor,
   norm,
+  perigee,
+  olive,
+  bo,
 };
 
+/** Everybody who goes on four legs. */
+const BEASTS: Partial<Record<CastId, (o: ActorOptions) => Creature>> = { cat, cow };
+
 /** What to sew while nobody is waiting, the ones that are needed first first. */
-const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, PERSON, NORM_OPEN];
+const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, MAYOR, OLIVE, PERIGEE, BO, PERSON, CAT, COW, LEGS, NANA, NORM_OPEN, MAYOR_BARE, NANA_KNITTING];
 
 /** Metres from the camera: full detail; a shadow; at all. */
 const NEAR = 34;
@@ -46,6 +63,9 @@ export function createCast(ctx: LifeContext): Cast {
   let count = 0;
 
   function partOf(who: CastId, o: ActorOptions): Part {
+    if (who === 'legs') return new Strider(o, troupe);
+    const beast = BEASTS[who];
+    if (beast) return new Beast(beast(o), troupe);
     const style = PEOPLE[who] ?? anybody;
     return new Human(style({ seed: STANDINS[who], ...o }), troupe);
   }

@@ -246,6 +246,8 @@ vec3 objectNormal = pup.n;
     print = int((lower ? prints.z : prints.x) + 0.5);
     vTone.z = max(0.2, lower ? prints.w : prints.y);
     vInkB = PP_LOOK(ppRow, lower ? 4 : 2).rgb;
+    // Along a hose a print that is made of blots needs something to go by.
+    if (print == 16 && int(aPart.x + 0.5) == ${KIND.hose}) vRest = vec3(position.x * 0.12 + aPart.y * 1.7, pup.rest.x * pup.rest.y, position.y * 0.12);
     // Dungarees make the trousers.
     if (!lower && print == 5) vInkB = PP_LOOK(ppRow, 3).rgb;
   } else if (pup.mode == ${MODE.bare}) {
@@ -297,6 +299,9 @@ float ppGlow = 0.0;
     } else if (vTag.z == 4) {
       float x = vRest.x * vRest.y / (0.0628 * vTone.z);
       c = mix(vInkA, vInkB, 0.25 + 0.5 * ppBand(x, fwidth(x)));
+    } else if (vTag.z == 5 && vTone.z > 1.5) {
+      vec2 g = vec2(vRest.x * vRest.y / 0.0785, 0.0);
+      c *= mix(vec3(1.0), vec3(0.62, 0.5, 0.5), 0.25 + 0.5 * ppBand(g.x, fwidth(g.x)));
     }
   } else if (mode == ${MODE.bare}) {
     // Socks.

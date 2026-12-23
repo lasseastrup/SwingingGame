@@ -11,6 +11,15 @@ import { formatDistance } from '../format';
 import { layoutWord, letterSprite, PAINTS, STICKER_SHAPE } from '../lettering/word';
 
 const MAX = 10;
+/** The middle of a pin stands this far above its place (px, on a phone). */
+const RAISED = 26;
+
+export interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
 
 const pin = (fill: string, inside: string) =>
   `<svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="27" fill="#fff"/><circle cx="30" cy="30" r="24.5" fill="${INK}"/><circle cx="30" cy="30" r="20.5" fill="${fill}"/><path d="M15.5 24A16 16 0 0 1 27 14.4" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".55"/>${inside}</svg>`;
@@ -39,7 +48,7 @@ class Pin {
   private readonly nameEl: HTMLElement;
   id = '';
   private kind = '';
-  private s = { on: false, x: NaN, y: NaN, edge: false, a: NaN, d: -1, label: '' };
+  private s = { on: false, x: NaN, y: NaN, edge: false, under: false, a: NaN, d: -1, label: '' };
 
   constructor() {
     this.face = h('div', { class: 'hw__face' });
@@ -49,7 +58,7 @@ class Pin {
     this.el = h('div', { class: 'hw', 'aria-hidden': 'true' }, h('div', { class: 'hw__bob' }, this.beak, this.face), h('div', { class: 'hw__dist' }, this.dist), this.nameEl);
   }
 
-  show(w: WaypointView, x: number, y: number, angle: number, edge: boolean): void {
+  show(w: WaypointView, x: number, y: number, angle: number, edge: boolean, under: boolean): void {
     const s = this.s;
     if (w.kind !== this.kind) {
       this.kind = w.kind;
@@ -63,6 +72,10 @@ class Pin {
     if (edge !== s.edge) {
       s.edge = edge;
       this.el.classList.toggle('is-edge', edge);
+    }
+    if (under !== s.under) {
+      s.under = under;
+      this.el.classList.toggle('is-under', under);
     }
     x = Math.round(x * 2) / 2;
     y = Math.round(y * 2) / 2;
@@ -107,9 +120,21 @@ export class Waypoints {
   private readonly pins: Pin[] = [];
   private readonly place = newArrowPlacement();
   private zones: ArrowZones | null = null;
+  /** What a hint covers, grown by a pin's own size. */
+  private cover: Box | null = null;
 
   setZones(z: ArrowZones): void {
     this.zones = z;
+  }
+
+  /** Pins go out under a hint: half of one looking out from behind it is worse than none. */
+  setCover(b: Box | null): void {
+    this.cover = b;
+  }
+
+  private under(x: number, y: number): boolean {
+    const c = this.cover;
+    return c !== null && x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1;
   }
 
   /** Every frame: a pin keeps its waypoint for as long as the waypoint is there. */
@@ -140,8 +165,8 @@ export class Waypoints {
       }
       if (w.offScreen && this.zones) {
         placeAngle(w.angle, this.zones, this.place);
-        pin.show(w, this.place.x, this.place.y, w.angle, true);
-      } else pin.show(w, w.x, w.y, 0, false);
+        pin.show(w, this.place.x, this.place.y, w.angle, true, this.under(this.place.x, this.place.y));
+      } else pin.show(w, w.x, w.y, 0, false, this.under(w.x, w.y - RAISED));
     }
   }
 }

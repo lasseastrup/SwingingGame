@@ -255,7 +255,7 @@ function jawRest(): THREE.Matrix4 {
 /** One right-hand glove of each kind, for bones from `b`. */
 function buildGlove(m: HeroMesh, id: GlovesId, b: number, side: 'left' | 'right', fine: boolean): void {
   const S = fine ? 2 : 1;
-  const cell = fine ? 0.0105 : 0.0165;
+  const cell = fine ? 0.0105 : 0.0178;
   const cuff = b + HAND.cuff;
   const palm = b + HAND.palm;
   const glove = (color: number, o: Partial<Look> = {}): Look => ({ kind: KIND.glove, color, gloss: 0.18, ...o });

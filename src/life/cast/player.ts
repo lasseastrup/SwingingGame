@@ -10,6 +10,7 @@ import type { Object3D } from 'three';
 import type { Actor, ActorGesture, ActorOptions, CastId } from '../../contracts/story';
 import type { LifeFocus } from '../../contracts/life';
 import type { Vec3 } from '../../contracts/world';
+import { Aside } from './aside';
 import { newCue, type Cue } from './puppet/acting';
 import { newStand, type Stand } from './puppet/rig';
 import type { Floor } from './floor';
@@ -23,6 +24,8 @@ export interface Part {
   readonly tall: number;
   /** The palm it would hold up, likewise. */
   readonly reach: number;
+  /** Metres of hat over what `head` calls the top of the head: marks float over that. */
+  readonly over?: number;
   /** Radius of the shade under it (m), 0 for none. */
   readonly shade: number;
   /** Work out and write the pose for this frame, then say where the palm and the crown are (`p.palmAt`, `p.headAt`, world space). */
@@ -113,6 +116,7 @@ export class Player implements Actor {
   private readonly palmOff: Vec3;
   private readonly headOff: Vec3;
 
+  private readonly aside: Aside;
   private readonly q: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly w: Vec3 = { x: 0, y: 0, z: 0 };
   readonly focus: { hero: Vec3; speed: number; night: number; lift: number } = { hero: { x: 0, y: 0, z: 0 }, speed: 0, night: 0, lift: 0 };
@@ -126,6 +130,7 @@ export class Player implements Actor {
     private readonly floor: Floor,
     readonly badge: Mark,
   ) {
+    this.aside = new Aside(who);
     this.palmOff = { x: 0, y: part.reach, z: 0.2 };
     this.headOff = { x: 0, y: part.tall, z: 0 };
     if (part.limb) this.limb = (side, grown) => part.limb!(side, grown);
@@ -270,11 +275,19 @@ export class Player implements Actor {
     if (this.going) this.travel(dt);
     else this.v = max(0, this.v - dt * 12);
     this.look(dt, cut);
+    this.lift();
+    const { aside } = this;
+    const hopped = aside.air > 0;
+    aside.update(dt, this.at, this.up, this.upright, cut, f);
+    if (!this.leap) {
+      this.air = aside.air;
+      if (hopped && !aside.air) this.landed = 0;
+    }
     this.frame();
     this.part.act(this, dt, cut);
     this.inward(this.palmAt, this.palmOff);
     this.inward(this.headAt, this.headOff);
-    this.root.position.set(this.at.x, this.at.y, this.at.z);
+    this.root.position.set(this.stand.x, this.stand.y, this.stand.z);
   }
 
   /** What it looks at, and how it turns to it. */
@@ -293,7 +306,6 @@ export class Player implements Actor {
       // Relative to the heading it was placed with.
       const { at, up, ahead } = this;
       this.lift();
-      const s = this.stand;
       const eye = this.part.tall * 0.86;
       const x = to.x - at.x - up.x * eye, y = to.y - at.y - up.y * eye, z = to.z - at.z - up.z * eye;
       const u = x * up.x + y * up.y + z * up.z;
@@ -312,7 +324,6 @@ export class Player implements Actor {
       this.pitch = -atan2(u, max(0.3, hypot(a, b)));
       if (this.target && this.part.turns !== false && !this.going) want = angle;
       this.yaw = wrap(angle - this.turn);
-      void s;
     }
     this.heed += (care - this.heed) * min(1, dt * 7);
     if (cut) this.heed = care;
@@ -519,9 +530,10 @@ export class Player implements Actor {
     w.z /= l;
     const lx = up.y * w.z - up.z * w.y, ly = up.z * w.x - up.x * w.z, lz = up.x * w.y - up.y * w.x;
     const c = cos(this.turn), n = sin(this.turn);
-    s.x = at.x;
-    s.y = at.y;
-    s.z = at.z;
+    const { off, hop } = this.aside;
+    s.x = at.x + off.x + up.x * hop;
+    s.y = at.y + off.y + up.y * hop;
+    s.z = at.z + off.z + up.z * hop;
     s.ux = up.x;
     s.uy = up.y;
     s.uz = up.z;

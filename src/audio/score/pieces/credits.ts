@@ -4,7 +4,7 @@
  * commercial. Then the key goes up a tone, as it must, and since this is a car you can hear the gear.
  */
 import type { Piece } from '../types';
-import { THEME, THEME_AAH, THEME_ARMS, THEME_BRASS, THEME_CAR, THEME_CHORDS, THEME_HIGH, THEME_WITH } from './finale';
+import { THEME, THEME_AAH, THEME_ARMS, THEME_BRASS, THEME_CAR, THEME_CHORDS, THEME_HIGH, THEME_WITH } from '../theme';
 import { REST, again, bars, comp, up } from './write';
 
 const groove = (root: string, fifth: string, sixth: string, top: string, third: string): string => `${root}:3 ${root}?:1 .:2 ${fifth}:1 ${sixth}?:1 ${top}:2 .:2 ${fifth}:2 ${third}`;

@@ -7,6 +7,7 @@
  * for everything that happens, `update` after the play layer, `view` once the chase camera has its
  * place, `present` when the camera is where it will be.
  */
+import type { Point2 } from '../contracts/city';
 import type { GameEvent, InputFrame } from '../contracts/game';
 import type { Actor, WaypointView } from '../contracts/story';
 import type { Vec3 } from '../contracts/world';
@@ -16,6 +17,8 @@ import type { Flow } from './flow';
 import type { StoryHost } from './host';
 import type { Mission } from './mission';
 import { highStreet } from './missions/arms';
+import { hourAt } from './missions/kit';
+import { streets, type Moment, type MomentHost } from './moments';
 import { Quips } from './quips';
 import { sceneLines } from './script';
 import { SilentVoice } from './speech';
@@ -26,10 +29,14 @@ export interface Rewards {
   /** Returns what is new in the garage. */
   mission(m: Mission, first: boolean): { name: string; slot: string }[];
   save(): void;
-  /** The front page is out: its photograph is on every screen in the city. */
-  news?(photo: HTMLCanvasElement | null, headline: string): void;
+  /** A front page is out (a mission's, or something from the street): its photograph is on every screen in the city. */
+  news?(photo: HTMLCanvasElement | null, headline: string, mission?: Mission): void;
   /** The credits have been sat through. */
   credits?(): void;
+  /** Something in the street between two missions went well. */
+  moment?(m: Moment): void;
+  /** How often that one has. */
+  moments?(id: string): number;
 }
 
 export interface StoryScript {
@@ -89,6 +96,10 @@ export class Story {
   get next(): Mission | null {
     return this.script.missions.find((m) => !this.host.progress.done.includes(m.id)) ?? null;
   }
+  /** The one furthest on that is done: what the papers are still full of. */
+  get last(): Mission | null {
+    return this.script.missions.filter((m) => this.isDone(m.id)).at(-1) ?? null;
+  }
   isDone(id: string): boolean {
     return this.host.progress.done.includes(id);
   }
@@ -110,6 +121,13 @@ export class Story {
     this.wanted = m;
     if (!this.flow) this.begin();
     return true;
+  }
+
+  /** Something else in place of the story: the shots of a film are played by the same rules (tools/trailer). */
+  direct(play: (k: Stage) => Flow): void {
+    this.abort();
+    const k = (this.root = new Stage(this.s));
+    this.flow = k.run(play(k));
   }
 
   /** Drop everything (quitting to the menu, another planet): nothing of it is left on the street. */
@@ -257,6 +275,8 @@ export class Story {
     }
     const next = this.next;
     if (!next) {
+      this.preload(['moment', 'free', 'bark']);
+      this.street(k, null);
       yield* k.until(() => this.wanted !== null);
       return this.take(null);
     }
@@ -270,6 +290,8 @@ export class Story {
       return this.wanted ? this.take(null) : { mission: next, giver: null };
     }
     const spot = next.where(k.places);
+    this.preload(['moment']);
+    this.street(k, [spot.x, spot.z]);
     const giver = host.cast.create(next.giver.who, next.giver.options);
     giver.place(spot.point, spot.ahead);
     giver.visible = true;
@@ -299,6 +321,28 @@ export class Story {
     return { mission: next, giver };
   }
 
+  /** Something is always going on somewhere, until a mission wants the street for itself. */
+  private street(k: Stage, taken: Point2 | null): void {
+    k.fork(streets(k, this.sidewalk, taken));
+  }
+
+  private readonly sidewalk: MomentHost = {
+    asked: null,
+    isDone: (id) => this.isDone(id),
+    seen: (id) => this.rewards.moments?.(id) ?? 0,
+    won: (m, k) => {
+      k.shout(m.won, 'great');
+      if (m.headline && this.s.photo) this.rewards.news?.(this.s.photo, m.headline);
+      this.rewards.moment?.(m);
+      this.rewards.save();
+    },
+  };
+
+  /** Have this happen in the next street, whoever's turn it is (`MOMENTS`). */
+  arrange(id: string): void {
+    this.sidewalk.asked = id;
+  }
+
   private take(giver: Actor | null): { mission: Mission; giver: Actor | null } {
     const m = this.wanted!;
     this.wanted = null;
@@ -320,6 +364,7 @@ export class Story {
     if (m === this.script.missions[this.script.missions.length - 1]) host.pieces.prepare?.([], this.script.letters);
     const k = new Stage(s);
     if (giver) k.adopt(giver);
+    if (m.hour !== undefined) k.look({ hour: hourAt(m.where(k.places), m.hour), snap: true });
     let finished = false;
     try {
       yield* k.run(m.play(k, giver));
@@ -350,7 +395,7 @@ export class Story {
     if (!k.s.photoTaken) k.photograph();
     // The picture is taken by the next frame drawn; it is worth waiting a moment for.
     yield* k.until(() => k.s.photo !== null, 1.2);
-    this.rewards.news?.(k.s.photo, m.front.headline);
+    this.rewards.news?.(k.s.photo, m.front.headline, m);
     let on = false;
     const free = k.hero.hold();
     k.host.music('results');

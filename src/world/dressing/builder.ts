@@ -116,6 +116,10 @@ export class Dresser {
   private little = 0;
   /** Going through the motions: nothing is built (a rooftop's colliders are asked for before its looks). */
   mute = false;
+  /** What is built next stands on a roof, at the height 0 of its frames: its lights are for the roof. */
+  onRoof = false;
+  /** The lights that hang here, seven numbers each: where (planet-local metres), what they lay on the ground (linear), and how high over the roof they light, or −1. */
+  readonly glows: number[] = [];
 
   // The place everything is put with, relative to the origin: a building's own metres, or the planet's.
   private readonly M = new Float64Array(12);
@@ -220,6 +224,20 @@ export class Dresser {
   leaves(c: string | number, sway = 0.25, bloom = 0, petal = 0): this {
     const v = (petal + 0.5) / 8;
     return this.picture([bloom, v, bloom, v], c, sway, KIND.leaf);
+  }
+
+  /**
+   * A light at (x, y, z), for whoever lights the city by night (render/cityGlow.ts): the ground, the walls, cars and
+   * people near it take its colour. `power` 1 is a little over a street lamp's, on the ground right under it. `over`:
+   * how high it hangs over the roof it lights; under 0, over the street.
+   */
+  light(x: number, y: number, z: number, c: string | number, power: number, over = this.onRoof ? y : -1): this {
+    if (this.mute) return this;
+    const F = this.F, o = this.origin, h = hexOf(c);
+    for (let k = 0; k < 3; k++) this.glows.push(o[k] + F[k] * x + F[3 + k] * y + F[6 + k] * z + F[9 + k]);
+    for (const s of [16, 8, 0]) this.glows.push((((h >> s) & 255) / 255) ** 2.2 * power);
+    this.glows.push(over);
+    return this;
   }
 
   private room(): void {
@@ -449,6 +467,58 @@ export class Dresser {
           this.triangle(a + i1, b + i1, b + i);
         }
       }
+    }
+  }
+
+  /** A level ring facing up, from radius r0 out to r1: a rim. */
+  rim(x: number, y: number, z: number, r0: number, r1: number, sides: number): void {
+    const base = this.count, k = this.rect ?? WHOLE;
+    for (let i = 0; i < sides; i++) {
+      const t = (i / sides) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
+      this.vertex(x + c * r0, y, z + s * r0, 0, 1, 0, k[0], k[1]);
+      this.vertex(x + c * r1, y, z + s * r1, 0, 1, 0, k[0], k[1]);
+    }
+    for (let i = 0; i < sides; i++) {
+      const a = base + i * 2, b = base + ((i + 1) % sides) * 2;
+      this.triangle(a, b, b + 1);
+      this.triangle(a, b + 1, a + 1);
+    }
+  }
+
+  /**
+   * A smooth skin over rings of points, all of one length: a hull, a car's body, an arm. Each ring runs right-handed
+   * about the way the skin goes (thumb along it, fingers round it); `caps` closes the first end (1), the last (2) or both.
+   */
+  skin(rings: readonly (readonly V3[])[], caps = 0): void {
+    const n = rings.length, m = rings[0].length, base = this.count, k = this.rect;
+    const minus = (a: Readonly<V3>, b: Readonly<V3>): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let low = Infinity, high = -Infinity;
+    for (const r of rings) for (const p of r) [low, high] = [Math.min(low, p[1]), Math.max(high, p[1])];
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < m; j++) {
+        const p = rings[i][j];
+        const t = minus(rings[i][(j + 1) % m], rings[i][(j + m - 1) % m]), a = minus(rings[Math.min(n - 1, i + 1)][j], rings[Math.max(0, i - 1)][j]);
+        this.vertex(p[0], p[1], p[2], t[1] * a[2] - t[2] * a[1], t[2] * a[0] - t[0] * a[2], t[0] * a[1] - t[1] * a[0], k ? k[0] : 0, k ? k[1] : 0, this.foot + ((1 - this.foot) * (p[1] - low)) / (high - low || 1));
+      }
+    }
+    for (let i = 0; i + 1 < n; i++) {
+      for (let j = 0; j < m; j++) {
+        const a = base + i * m + j, b = base + i * m + ((j + 1) % m);
+        this.triangle(a, b, b + m);
+        this.triangle(a, b + m, a + m);
+      }
+    }
+    for (const end of [0, 1]) {
+      if (!(caps & (1 << end))) continue;
+      const r = rings[end ? n - 1 : 0], c = this.count;
+      const e = minus(rings[end ? n - 1 : 1][0], rings[end ? n - 2 : 0][0]);
+      // The way the skin goes, from the ring itself: a ring need not lie square to its first point's step.
+      const u = minus(r[Math.floor(m / 4)], r[0]), v = minus(r[Math.floor(m / 2)], r[0]);
+      const f: V3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      const s = (f[0] * e[0] + f[1] * e[1] + f[2] * e[2] < 0 ? -1 : 1) * (end ? 1 : -1);
+      for (const p of r) this.vertex(p[0], p[1], p[2], f[0] * s, f[1] * s, f[2] * s, k ? k[0] : 0, k ? k[1] : 0);
+      for (let j = 1; j + 1 < m; j++) if (end) this.triangle(c, c + j, c + j + 1);
+        else this.triangle(c, c + j + 1, c + j);
     }
   }
 

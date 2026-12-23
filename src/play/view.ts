@@ -5,14 +5,22 @@
  */
 import { Group, Matrix4, type Object3D, Vector3 } from 'three';
 import type { CarryId } from '../contracts/story';
-import type { Throws } from './throws';
+import type { Flight, Throws } from './throws';
 
 /** What lies flat and spins like a plate; the rest turns head over heels. */
 const FLAT: Partial<Record<CarryId, true>> = { pizza: true, hat: true, clamp: true };
 
+interface Shown {
+  item: CarryId | null;
+  object: Object3D | null;
+}
+const NOTHING: Flight = { item: null, position: { x: 0, y: 0, z: 0 }, up: { x: 0, y: 1, z: 0 }, spin: 0 };
+
 export class FlightView {
   readonly root = new Group();
-  private readonly shown: { item: CarryId | null; object: Object3D | null }[] = [];
+  private readonly shown: Shown[] = [];
+  /** What hangs about (`throws.loose`): upright, turning a little. */
+  private readonly hung: Shown[] = [];
   private readonly kept = new Map<CarryId, Object3D[]>();
   private readonly up = new Vector3();
   private readonly side = new Vector3();
@@ -25,10 +33,14 @@ export class FlightView {
   }
 
   update(throws: Throws): void {
-    const { flights } = throws;
-    for (let i = 0; i < flights.length; i++) {
-      const f = flights[i];
-      const s = (this.shown[i] ??= { item: null, object: null });
+    this.draw(throws.flights, this.shown, false);
+    this.draw(throws.loose, this.hung, true);
+  }
+
+  private draw(flights: readonly Flight[], shown: Shown[], upright: boolean): void {
+    for (let i = 0; i < Math.max(flights.length, shown.length); i++) {
+      const f = i < flights.length ? flights[i] : NOTHING;
+      const s = (shown[i] ??= { item: null, object: null });
       if (s.item !== f.item) {
         if (s.object && s.item) {
           s.object.visible = false;
@@ -45,7 +57,7 @@ export class FlightView {
       this.side.set(0.36, 0.48, 0.8).cross(this.up).normalize();
       this.ahead.crossVectors(this.side, this.up);
       this.m.makeBasis(this.side, this.up, this.ahead);
-      this.m.multiply(FLAT[f.item] ? this.turn.makeRotationY(f.spin) : this.turn.makeRotationX(f.spin * 0.6));
+      this.m.multiply(upright || FLAT[f.item] ? this.turn.makeRotationY(f.spin) : this.turn.makeRotationX(f.spin * 0.6));
       this.m.setPosition(f.position.x, f.position.y, f.position.z);
       object.matrix.copy(this.m);
       object.matrixWorldNeedsUpdate = true;

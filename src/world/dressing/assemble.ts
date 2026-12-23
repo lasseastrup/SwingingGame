@@ -4,27 +4,46 @@
  * close by; one per sector of the city for what makes its skyline.
  */
 import { Rng, mixSeed } from '../../core/rng';
+import type { StreetLine } from '../../contracts/city';
 import type { LotPlan } from '../buildings/lot';
 import { CELL_SIZE, apply, cellKeyOf, placementOf, rotate3 } from '../buildings/massing';
 import { normalise } from '../buildings/mesh';
-import { chartToLocal } from '../chart';
-import { GroundLight } from '../roads/light';
+import { chartToLocal, localToChart, placementMatrix } from '../chart';
+import { YARD_Y } from '../roads/yards';
 import { SignDecks, shuffled } from '../signs/deck';
 import type { Panel, SignsData } from '../signs/index';
 import { signStreet } from '../signs/place';
 import { buildMural, buildScreen, placeMurals, placeScreens, type WallPanel } from '../signs/walls';
 import { Dresser, type DressArrays, type V3 } from './builder';
 import { dressWalls } from './facades';
+import { dressGround, dressTerraces } from './gardens';
+import { dressNeedle } from './needle';
+import { Ground } from './ground';
 import { buildRoof, type RoofPlan } from './roofs';
 import { outlinesOf, siteOf, type Site } from './site';
+import { LAMP_ROOM, PLINTH, buildSquare, standOn, statueAfter, statueBefore } from './squares';
+import { storeysOf } from './walls';
+import type { YardSpot } from './yards';
 
 /** Sectors of the skyline pieces, chart metres: they hold few triangles, so few draws matter more than culling. */
 const SECTOR = 480;
+/** Lights higher than this over the street are for the roofs they hang over, m. */
+const OVER_ROOFS = 14;
 
 export interface DressingData {
   near: { key: string; arrays: DressArrays }[];
   far: DressArrays[];
   signs: SignsData;
+  /** What stands on the statue's plinth before the car has earned a statue, and after; the middle of its top, up, and the way it faces (planet-local). */
+  statue: { before: DressArrays; after: DressArrays; at: V3; up: V3; front: V3 } | null;
+  /** The lighthouse's lamp, planet-local metres, and up from there. */
+  beam: { at: V3; up: V3 } | null;
+  /**
+   * What lights the city besides its street lamps (shop windows, neon, screens, strings of bulbs), seven numbers each:
+   * chart x and z, how high it hangs over what it lights, the light on the ground under it (linear), and how high that
+   * ground is: 0 for the streets, or a roof.
+   */
+  glows: Float32Array;
   /** Triangles drawn close by, how many of them are of small things, and those always drawn. */
   stats: { nearTris: number; smallTris: number; farTris: number; bytes: number; ms: number };
 }
@@ -33,6 +52,10 @@ export interface DressingInput {
   plans: readonly LotPlan[];
   /** What stands on each plan's roof (roofs.ts), as its colliders were made from. */
   roofs: readonly (RoofPlan | null)[];
+  /** What stands in the squares, courts and quays (yards.ts), as its colliders were made from. */
+  squares?: readonly YardSpot[];
+  /** The streets, for what lies between the houses and the pavement (gardens.ts); without them there is none of it. */
+  streets?: readonly StreetLine[];
 }
 
 const originAt = (x: number, z: number): V3 => {
@@ -45,7 +68,8 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
   const t0 = performance.now();
   const { plans, roofs } = input;
   const seed = plans[0]?.lot.seed ?? 1;
-  const room = new GroundLight(outlinesOf(plans));
+  const ground = new Ground(outlinesOf(plans), input.streets);
+  for (const q of input.squares ?? []) ground.addSquare(q);
   const decks = new SignDecks(mixSeed(seed, 0x5195));
   const rng = new Rng(mixSeed(seed, 0x5196));
   const near = new Map<string, Dresser>();
@@ -63,13 +87,19 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
     s.far.place(places[i]);
     return s;
   };
+  /** The two pieces things at a chart point go into. */
+  const dressers = (cx: number, cz: number): [Dresser, Dresser] => {
+    const kx = Math.floor(cx / CELL_SIZE), kz = Math.floor(cz / CELL_SIZE), sx = Math.floor(cx / SECTOR + 0.5), sz = Math.floor(cz / SECTOR + 0.5);
+    return [dresser(near, cellKeyOf(cx, cz), (kx + 0.5) * CELL_SIZE, (kz + 0.5) * CELL_SIZE), dresser(far, `${sx},${sz}`, sx * SECTOR, sz * SECTOR)];
+  };
   plans.forEach((plan, i) => {
     if (!plan.building) return;
-    const { cx, cz } = plan.frame;
-    const kx = Math.floor(cx / CELL_SIZE), kz = Math.floor(cz / CELL_SIZE), sx = Math.floor(cx / SECTOR + 0.5), sz = Math.floor(cz / SECTOR + 0.5);
-    const n = dresser(near, cellKeyOf(cx, cz), (kx + 0.5) * CELL_SIZE, (kz + 0.5) * CELL_SIZE);
-    const f = dresser(far, `${sx},${sz}`, sx * SECTOR, sz * SECTOR);
-    sites[i] = siteOf(plan, i, room, n, f);
+    const s = (sites[i] = siteOf(plan, i, ground, ...dressers(plan.frame.cx, plan.frame.cz)));
+    for (const w of s.walls) {
+      if (w.k0 || storeysOf(s.b, w)[0].window?.kind !== 'storefront') continue;
+      const [ax, az] = s.chart(w.at[0], w.at[2]), [bx, bz] = s.chart(w.at[0] + w.right[0] * w.length, w.at[2] + w.right[1] * w.length);
+      ground.addShops({ ax, az, bx, bz });
+    }
   });
   yield;
 
@@ -97,10 +127,11 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
     p.site.taken.push({ wall: p.wall, x0: p.x - p.w / 2 - 0.6, x1: p.x + p.w / 2 + 0.6, y0: p.y - p.h / 2 - 1.8, y1: p.y + p.h / 2 + 0.6 });
     return panelAt(i, id, facing(p), p.wall.right, p.wall.out, p.w, p.h, -1, 0);
   });
-  const murals = placeMurals(list);
-  murals.forEach((p, k) => {
-    buildMural(at(p.site, indexOf.get(p.site)!).far, p, 0.25 + 0.6 * ((k * 0.618) % 1));
+  const murals = placeMurals(list).map((p, id) => {
+    const i = indexOf.get(p.site)!, fame = 0.25 + 0.6 * ((id * 0.618) % 1);
+    buildMural(at(p.site, i).far, p, fame);
     p.site.taken.push({ wall: p.wall, x0: p.x - p.w / 2, x1: p.x + p.w / 2, y0: p.y - p.h / 2, y1: p.y + p.h / 2 });
+    return panelAt(i, id, facing(p), p.wall.right, p.wall.out, p.w, p.h, p.mural, fame);
   });
   yield;
 
@@ -114,7 +145,10 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
     at(s, i);
     dressWalls(s);
     signStreet(s, decks);
-    const roof = roofs[i];
+    dressTerraces(s);
+    if (input.streets) dressGround(s, sites);
+    const mark = plans[i].landmark, roof = roofs[i];
+    if (mark?.kind === 'spire') dressNeedle(s, mark);
     if (roof) {
       let fame = 0;
       buildRoof(plans[i], roof, s.near, s.far, null, (spot) => {
@@ -130,7 +164,41 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
     yield;
   }
 
-  const out: DressingData = { near: [], far: [], signs: { billboards, spans: [], screens }, stats: { nearTris: 0, smallTris: 0, farTris: 0, bytes: 0, ms: 0 } };
+  let statue: DressingData['statue'] = null, beam: DressingData['beam'] = null;
+  for (const q of input.squares ?? []) {
+    buildSquare(q, ...dressers(q.x, q.z));
+    if (q.kind === 'statue') {
+      const on = (build: (d: Dresser) => void): DressArrays => {
+        const d = new Dresser(originAt(q.x, q.z));
+        build(standOn(d, q));
+        return d.finish()!;
+      };
+      const m = placementMatrix(q.x, q.z, 0);
+      statue = {
+        before: on(statueBefore),
+        after: on(statueAfter),
+        at: apply(m, [0, YARD_Y + PLINTH, 0]) as V3,
+        up: normalise(rotate3(m, [0, 1, 0])) as V3,
+        front: normalise(rotate3(m, [q.dx, 0, q.dz])) as V3,
+      };
+    } else if (q.kind === 'lighthouse') {
+      const m = placementMatrix(q.x, q.z, 0);
+      beam = { at: apply(m, [0, LAMP_ROOM, 0]) as V3, up: normalise(rotate3(m, [0, 1, 0])) as V3 };
+    }
+    yield;
+  }
+
+  const glows: number[] = [], spot = { x: 0, y: 0, z: 0 };
+  for (const { glows: g } of [...near.values(), ...far.values()]) {
+    for (let i = 0; i < g.length; i += 7) {
+      localToChart(g[i], g[i + 1], g[i + 2], spot);
+      const over = g[i + 6];
+      if (over >= 0) glows.push(spot.x, spot.z, over, g[i + 3], g[i + 4], g[i + 5], spot.y - over);
+      else if (spot.y < OVER_ROOFS) glows.push(spot.x, spot.z, spot.y, g[i + 3], g[i + 4], g[i + 5], 0);
+    }
+  }
+
+  const out: DressingData = { near: [], far: [], signs: { billboards, spans: [], screens, murals }, statue, beam, glows: Float32Array.from(glows), stats: { nearTris: 0, smallTris: 0, farTris: 0, bytes: 0, ms: 0 } };
   for (const [key, d] of near) {
     const arrays = d.finish();
     if (!arrays) continue;
@@ -165,7 +233,7 @@ export function dressCityNow(input: DressingInput): DressingData {
 
 /** The typed arrays behind it, to hand over without copying. */
 export function dressTransfers(d: DressingData): ArrayBuffer[] {
-  const out: ArrayBuffer[] = [];
-  for (const a of [...d.near.map((n) => n.arrays), ...d.far]) for (const k of ['position', 'normal', 'color', 'uv', 'fold', 'index'] as const) out.push(a[k].buffer as ArrayBuffer);
+  const out: ArrayBuffer[] = [d.glows.buffer as ArrayBuffer];
+  for (const a of [...d.near.map((n) => n.arrays), ...d.far, ...(d.statue ? [d.statue.before, d.statue.after] : [])]) for (const k of ['position', 'normal', 'color', 'uv', 'fold', 'index'] as const) out.push(a[k].buffer as ArrayBuffer);
   return out;
 }

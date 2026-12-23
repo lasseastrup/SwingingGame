@@ -19,6 +19,7 @@ import { mixSeed, mulberry32 } from '../../core/rng';
 import type { GameQuality, QualityTier } from '../../render/quality';
 import { GROUND_RADIUS } from '../../world/chart';
 import { Atlas } from '../kit/atlas';
+import { KeptClear } from '../kit/clear';
 import { Decals, MARK } from '../kit/decals';
 import { Later } from '../kit/slices';
 import { LOOK, ToyBatch, layShape } from '../kit/toyBatch';
@@ -391,7 +392,7 @@ export class CityTraffic implements TrafficSystem {
     for (let i = 0; i < slots.length; i++) {
       if (this.owner[i] >= 0) continue;
       const s = slots[i];
-      if (Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) > reach || this.isKept(s)) continue;
+      if (Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) > reach || (this.kept.any && this.kept.holds(s, () => this.inSight(s.x, s.y, s.z)))) continue;
       while (next < end && this.vehicles[next].role !== ROLE.none) next++;
       if (next === end) break;
       const v = this.vehicles[next];
@@ -957,22 +958,17 @@ export class CityTraffic implements TrafficSystem {
   }
 
   /** Where nobody may park for now. */
-  private readonly kept = new Set<{ x: number; y: number; z: number; r: number }>();
+  private readonly kept = new KeptClear();
 
-  vacate(center: Vec3, radius: number): () => void {
+  vacate(a: Vec3, b: Vec3, radius: number): () => void {
     if (!this.built) this.later.finish();
-    const zone = { x: center.x, y: center.y, z: center.z, r: radius };
-    this.kept.add(zone);
-    for (let i = MOVING_MAX; i < MOVING_MAX + PARKED_MAX; i++) {
-      const v = this.vehicles[i];
-      if (v.role === ROLE.parked && Math.hypot(v.seat.x - zone.x, v.seat.y - zone.y, v.seat.z - zone.z) < radius) this.dismiss(v);
+    const zone = this.kept.add(a, b, radius);
+    for (const v of this.vehicles) {
+      if (v.role === ROLE.parked ? !zone.holds(v.seat) : v.role !== ROLE.road || !zone.holds(v.at)) continue;
+      if (v.role === ROLE.road) this.sim.despawn(this.sim.cars[v.index]);
+      this.dismiss(v);
     }
-    return () => void this.kept.delete(zone);
-  }
-
-  private isKept(s: { x: number; y: number; z: number }): boolean {
-    for (const z of this.kept) if (Math.hypot(s.x - z.x, s.y - z.y, s.z - z.z) < z.r) return true;
-    return false;
+    return () => this.kept.open(zone);
   }
 
   hire(kind: VehicleKind): DynamicBody | null {

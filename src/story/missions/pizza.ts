@@ -3,7 +3,7 @@
  * get hungry too. Teaches carrying, throwing, and that the city has an upstairs.
  */
 import { addScaled, v3 } from '../../sim/vec';
-import type { Actor, SpeakerId } from '../../contracts/story';
+import type { Actor, BystanderId } from '../../contracts/story';
 import { around } from '../camera';
 import type { Flow } from '../flow';
 import type { Mission } from '../mission';
@@ -25,6 +25,7 @@ export const pizza: Mission = {
   title: { lead: 'CAR WITH', word: 'PIZZA?', line: 'title.pizza', colour: 'mustard', finePrint: 'Serving suggestion. Do not serve car.' },
   giver: { who: 'olive' },
   where: (p) => p.kerb(restaurant(p), 24, 'right', 0.5),
+  hour: 14.4,
   place: 'Slice of Life, the old town',
   reward: { fans: 1500, bolts: 150 },
   front: { headline: 'PIZZA ARRIVES HOT; RESIDENTS SUSPICIOUS', subhead: 'Crane operator: “Finally, a restaurant that looks up”' },
@@ -118,15 +119,11 @@ function* round(k: Stage, home: Spot): Flow {
 }
 
 /** Somebody for a table, with a voice of the crowd's. */
-function guest(k: Stage, at: Spot, voice: SpeakerId, seed: number): Actor {
-  const a = k.actor('person', at, { seed });
-  k.cast(voice, a);
-  return a;
-}
+const guest = (k: Stage, at: Spot, as: BystanderId): Actor => k.actor('person', at, { as });
 
 function* balcony(k: Stage, o: Objective, home: Spot, served: () => void): Flow {
   const roof = k.places.roof([home.x, home.z], { min: 8, max: 30, atLeast: 40, within: 170 }) ?? k.places.roofs[0];
-  const a = guest(k, k.places.edge(roof, home.x, home.z, 0.8), 'crowd1', 11);
+  const a = guest(k, k.places.edge(roof, home.x, home.z, 0.8), 'crowd1');
   o.text('Table one is a balcony');
   k.chat(0.4, 'pizzaRadio.balcony');
   const p = v3();
@@ -149,7 +146,7 @@ function* upstairs(k: Stage, o: Objective, home: Spot, served: () => void): Flow
   const basket = hover(k, 'balloon', { x: 0.95, y: 0.55, z: 0.95 }, foot, over.ahead, { bob: 0.9, drift: 3 });
   const silk = k.body('balloon', { x: 3.4, y: 3.6, z: 3.4 }, { solid: false });
   const balloon = k.piece('balloon', { ...over, point: foot }, { colour: 0xff6b57 });
-  const a = guest(k, { ...over, point: foot }, 'crowd6', 23);
+  const a = guest(k, { ...over, point: foot }, 'crowd6');
   k.each(() => {
     balloon.place(basket.foot, basket.ahead);
     a.place(above(basket.foot, 0.15), basket.ahead);
@@ -175,7 +172,7 @@ function* crane(k: Stage, o: Objective, served: () => void): Flow {
   const mark = k.places.landmark('crane', k.places.chart(k.hero.at));
   const high = k.places.roof(k.places.chart(k.hero.at), { min: 24, max: 80, atLeast: 60 }) ?? k.places.roofs[0];
   const top = mark ? { ...k.places.floor(mark.top, k.hero.ahead), point: mark.top } : high;
-  const a = guest(k, top, 'crowd3', 37);
+  const a = guest(k, top, 'crowd3');
   o.text('Table three is on the crane');
   yield* deliver(k, a, { item: 'pizza', label: 'Table three', reach: 22 });
   served();
@@ -188,7 +185,7 @@ function* bus(k: Stage, o: Objective, served: () => void): Flow {
   const road = laneOf(ring, near, 2600);
   const r = k.hire('bus', k.places.spot(road[0][0], road[0][1]));
   const start = k.places.on(k.places.stretch(near, 40), 20);
-  const a = guest(k, start, 'crowd4', 41);
+  const a = guest(k, start, 'crowd4');
   if (r) {
     r.drive(road, 7.5, 6);
     aboard(k, a, r, 1);

@@ -7,6 +7,7 @@ import type { PromptView } from '../../contracts/story';
 import { glove } from '../art/glove';
 import { placed, svg as picture } from '../art/ink';
 import { h } from '../dom';
+import { twoLines } from '../format';
 import { kick, release, sample } from '../motion';
 import { KEY_NAMES, type InputDevice } from './controls';
 
@@ -59,15 +60,17 @@ export class PromptBubble {
     return this.view;
   }
 
-  set(p: PromptView | null): void {
+  /** True when this is another hint than before: the same one may be given on every frame. */
+  set(p: PromptView | null): boolean {
     const key = p ? `${p.button ?? ''}|${p.action ?? ''}|${p.text}` : '';
-    if (key === this.key) return;
+    if (key === this.key) return false;
     this.key = key;
     this.view = p;
     this.el.classList.toggle('is-on', p !== null);
-    if (!p) return;
+    if (!p) return true;
     this.draw();
     if (!this.reduced) kick(this.bubble, IN);
+    return true;
   }
 
   private draw(): void {
@@ -77,8 +80,10 @@ export class PromptBubble {
     this.demo.dataset.button = p.button ?? 'none';
     this.demo.hidden = !p.action || !p.button || p.button === 'stick';
     const names = this.device === 'touch' ? null : KEY_NAMES[this.device];
+    // Beside SLAP it has to stay clear of HAND, which is as likely to be what the thumb is on.
+    const text = this.el.dataset.at === 'slap' ? twoLines(p.text, 18) : p.text;
     this.words.replaceChildren(
-      ...promptParts(p.text).map((w) =>
+      ...promptParts(text).map((w) =>
         w.control ? h('span', { class: names ? 'key key--in' : `hq__word hq__word--${w.control}` }, names ? names[w.control] : w.text) : document.createTextNode(w.text),
       ),
     );
