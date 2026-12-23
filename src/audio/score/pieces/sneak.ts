@@ -54,5 +54,32 @@ export const sneak: Piece = {
     },
   ],
   loop: 0,
-  pop: 'fumble',
+  pop: { spill: 'fumble', then: 'sneak', after: 3.8 },
+};
+
+/** The clarinet's nerves. Then nobody moves for a bar and a half. */
+export const fumble: Piece = {
+  bpm: 110,
+  gain: 8.5,
+  askew: true,
+  players: {
+    squeak: { i: 'squeak', lufs: -20, pan: 0.2, hall: 0.35 },
+    pizz: { i: 'pizz', lufs: -22, pan: -0.35, hall: 0.25, strum: 25 },
+    block: { i: 'block', lufs: -27, pan: 0.5, hall: 0.3 },
+    bassoon: { i: 'bassoon', lufs: -25, pan: -0.15, hall: 0.25 },
+  },
+  sections: [
+    {
+      bars: 2,
+      chords: 'I I',
+      parts: {
+        squeak: '.X.............. | ................',
+        pizz: `.:0.5 [D3 A3 Eb4 G#4]:1' .:14.5 | ${REST}`,
+        block: '...x..x.xo-..... | ................',
+        // It comes out by itself.
+        bassoon: `${REST} | .:5 E2?:0.5~ C#2??:0.7 .:9.8`,
+      },
+    },
+  ],
+  loop: -1,
 };

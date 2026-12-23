@@ -6,7 +6,7 @@
  * strings go up as the camera finds the car from the front.
  */
 import type { Piece } from '../types';
-import { REST, again, bars, comp, comps } from './write';
+import { REST, again, bars, comp, comps, slide } from './write';
 
 const SWAY = 'x--..o--x-..o-..';
 const BASS_I = 'D2:5 .:1 A2?:2 D3:5 .:1 C#3?:2';
@@ -143,5 +143,76 @@ export const advert: Piece = {
     },
   ],
   loop: 1,
-  pop: 'collapse',
+  pop: { spill: 'spill', then: 'limp', after: 4.9 },
+};
+
+/**
+ * An arm has come out of the car. The strings slide off their chair, a stick goes on the floor and
+ * bounces, somebody's elbow is on the piano. The vibraphone has its eyes closed and plays three more
+ * notes, in time, the last of them alone in the room.
+ */
+export const spill: Piece = {
+  bpm: 120,
+  gain: 5,
+  askew: true,
+  players: {
+    strings: { i: 'strings', lufs: -24, pan: -0.25, hall: 0.4, tone: 7000 },
+    horn: { i: 'brass', lufs: -26, pan: -0.45, hall: 0.4, tone: 2600 },
+    bass: { i: 'upright', lufs: -22, hall: 0.05 },
+    rhodes: { i: 'rhodes', lufs: -25, pan: -0.3, hall: 0.2, strum: 14 },
+    stick: { i: 'stick', lufs: -23, pan: 0.3, hall: 0.3 },
+    crash: { i: 'crash', lufs: -31, pan: 0.45, hall: 0.25 },
+    kick: { i: 'softKick', lufs: -25, hall: 0.05 },
+    vibes: { i: 'vibes', lufs: -23.5, pan: 0.4, hall: 0.4, echo: 0.12 },
+  },
+  sections: [
+    {
+      bars: 2,
+      chords: 'I I',
+      parts: {
+        strings: `${slide('A5', 'C#5', 7)} .:9 | ${REST}`,
+        horn: `.:1 ${slide('D4', 'G3', 7)} .:8 | ${REST}`,
+        bass: `.:1 ${slide('D3', 'E2', 6)} .:9 | ${REST}`,
+        rhodes: `.:3 [E4 F4 G4 Bb4]:5 .:8 | ${REST}`,
+        stick: '..X...x..x.xor-. | ..........o.....',
+        crash: '....o........... | ................',
+        kick: '....x.....o..... | ................',
+        vibes: '.:4 D5:5.5 B4:5.5 .:1 | F#5?:10 .:6',
+      },
+    },
+  ],
+  loop: -1,
+};
+
+/**
+ * “Keep reading.” So they keep playing: slower, those who are still there, in nearly the same key. The
+ * vibraphone finds its wrong notes one at a time and puts them right.
+ */
+export const limp: Piece = {
+  bpm: 74,
+  gain: 6,
+  askew: true,
+  players: {
+    bass: { i: 'upright', lufs: -25, hall: 0.05, loose: 34, cents: -18 },
+    rhodes: { i: 'rhodes', lufs: -30, pan: -0.3, hall: 0.16, strum: 22, loose: 30, cents: -24 },
+    vibes: { i: 'vibes', lufs: -24.5, pan: 0.4, hall: 0.35, loose: 24, cents: 12 },
+    violin: { i: 'strings', lufs: -31, pan: -0.15, hall: 0.4, loose: 40, cents: -36, tone: 5200 },
+    tap: { i: 'brushTap', lufs: -31, pan: 0.12, hall: 0.18, loose: 45 },
+    swirl: { i: 'brushSwirl', lufs: -37, pan: 0.15, hall: 0.12, loose: 30 },
+  },
+  sections: [
+    {
+      bars: 4,
+      chords: 'I vi IV V',
+      parts: {
+        bass: 'D2:5 .:3 A2?:4 .:4 | C2?:1~ B1:5 .:2 F#2?:3 .:5 | G2:4 .:4 F2?:1 F#2?:1 G2?:3 .:3 | A2:4 .:5 G#2?:1 A2?:2 .:4',
+        rhodes: '.:2 [F#3 A3 B3 E4]?:5 .:9 | .:2 [F#3 A3 B3 D4]?:4 .:4 [F#3 A3 B3 D4]??:4 .:2 | .:2 [F#3 A3 Bb3 D4]?:1 [F#3 A3 B3 D4]?:5 .:8 | .:3 [G3 C#4 E4]?:5 .:8',
+        vibes: 'D5:3 B4:3 F5:1.5 F#5:5 .:3.5 | .:5 E5?:2 D5?:4 .:5 | A4:3 C5:1.5 B4:3.5 D5?:6 .:2 | .:7 E5?:3 Eb5??:2 E5?:4',
+        violin: `${REST} | .:8 F#5?:8 | D5?:7~ Eb5:2~ D5?:5 .:2 | ${REST}`,
+        tap: '....x......-x... | ....x........x.. | .....x.....-x... | ....x......o....',
+        swirl: 'o.......o....... | o.......o....... | o............... | o.......o.......',
+      },
+    },
+  ],
+  loop: 0,
 };
