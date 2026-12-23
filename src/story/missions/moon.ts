@@ -334,14 +334,22 @@ function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
       k.look({ moonSize: 0, snap: true });
       const heart = addScaled(v3(), from, moonward, TOUCH + BALL * 0.97);
       const other = k.actor('moon', { point: heart, ahead: scale(v3(), moonward, -1), x: 0, z: 0 }, { scale: BALL });
-      const view = overThere(moonward, side);
+      // (The bus is not in the middle of the world: what goes through both of them is the way to the Moon's heart.)
+      const line = copy(v3(), heart);
+      normalize(line, line);
+      const view = overThere(line, side);
       other.place(heart, view.face, view.up);
       other.play('faint');
+      // Aimed at the middle of the two, from the clouds on the far side of the one (740 m) to the far side
+      // of the other (330, with what rises from it), as far off as a picture of 16:9 needs to have both.
+      const off = 4000;
+      const across = cross(v3(), view.up, view.toward);
+      const near = dot(heart, view.toward);
+      const middle = (a: number) => (off * (a + 330 - 740) + 740 * near) / (2 * off - near);
+      const aim = addScaled(v3(), scale(v3(), across, middle(dot(heart, across))), view.up, middle(dot(heart, view.up)));
       k.camera.cut((t, out) => {
-        const f = smooth(t / 6);
-        scale(out.target, moonward, 1144 + 60 * f);
-        addScaled(out.target, out.target, view.up, -150);
-        addScaled(out.position, out.target, view.toward, 3000 - 120 * f);
+        copy(out.target, aim);
+        addScaled(out.position, aim, view.toward, off * (1.02 - 0.05 * smooth(t / 6)));
         copy(out.up, view.up);
         out.fov = 34;
       });
@@ -364,7 +372,7 @@ function overThere(moonward: Vec3, side: Vec3): { toward: Vec3; up: Vec3; face: 
   const along = projectOnPlane(v3(), moonward, toward);
   normalize(along, along);
   const over = cross(v3(), toward, along);
-  const a = 0.245;
+  const a = 0.17;
   const up = addScaled(v3(), scale(v3(), along, Math.sin(a)), over, Math.cos(a));
   // It faces the town, and us a little.
   const face = addScaled(v3(), scale(v3(), moonward, -0.72), toward, 0.7);

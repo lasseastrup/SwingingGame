@@ -360,7 +360,7 @@ export class FxView implements EffectsView {
         thrower.throw(THROWS.sunny, this.bodyPoint(tA), f.up, 1);
         break;
       case 'cue':
-        this.cue(e.cue, e.position);
+        this.cue(e.cue, e.position, e.strength);
         break;
       default:
         break;
@@ -676,7 +676,7 @@ export class FxView implements EffectsView {
     }
   }
 
-  private cue(cue: Extract<GameEvent, { type: 'cue' }>['cue'], position?: Vec3): void {
+  private cue(cue: Extract<GameEvent, { type: 'cue' }>['cue'], position?: Vec3, strength = 1): void {
     const { thrower, frame: f } = this;
     const at = position ?? this.bodyPoint(tC);
     switch (cue) {
@@ -697,7 +697,8 @@ export class FxView implements EffectsView {
         thrower.throw(BURSTS.hearts, at, f.up, 1);
         break;
       case 'gust':
-        // Whatever was lying about upwind.
+        // Whatever was lying about upwind. (A small one is only somebody breathing, on a world without trees.)
+        if (strength <= 0.5) break;
         thrower.throw(BURSTS.leaves, tA.copy(f.position).addScaledVector(f.up, 1.5), tB.copy(f.leftDir).addScaledVector(f.up, 0.3), 1.2);
         break;
       default:
