@@ -30,6 +30,9 @@ export function chaptersOf(stickers: readonly { page?: string }[]): Chapter[] {
   return out.reduce((n, c) => n + c.to - c.from, 0) === stickers.length ? out : [];
 }
 
+/** How many rows of numbers the chart after them takes up. */
+export const CHART_ROWS = 4;
+
 export function albumPages(stickers: number, chapters: readonly Chapter[], stats: number, perPage: number, rows: number): AlbumPage[] {
   const pages: AlbumPage[] = [{ kind: 'owner' }];
   if (chapters.length) pages.push({ kind: 'contents' });
@@ -42,7 +45,13 @@ export function albumPages(stickers: number, chapters: readonly Chapter[], stats
     for (let i = c.from; i < c.to; i += perPage) pages.push({ kind: 'stickers', from: i, to: Math.min(c.to, i + perPage), chapter: chapters.length ? n : -1, first: i === c.from });
   });
   if (stats > 0) even();
-  for (let i = 0; i < stats; i += rows) pages.push({ kind: 'stats', from: i, to: Math.min(stats, i + rows) });
+  for (let i = 0; i < stats; ) {
+    const left = stats - i;
+    // The last two pages share evenly, but for the room that the second one needs for its chart.
+    const n = left > rows && left <= 2 * rows ? Math.min(rows, Math.max(Math.ceil(left / 2), left - (rows - CHART_ROWS))) : Math.min(left, rows);
+    pages.push({ kind: 'stats', from: i, to: i + n });
+    i += n;
+  }
   even();
   return pages;
 }

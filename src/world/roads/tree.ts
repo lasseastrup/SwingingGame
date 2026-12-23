@@ -39,9 +39,9 @@ export function crownGeometry(detail: number): THREE.BufferGeometry {
       round(a.fromBufferAttribute(p, i));
       round(b.fromBufferAttribute(p, i + 1));
       round(c.fromBufferAttribute(p, i + 2));
-      // Inside another blob, nobody will ever see it.
-      const gx = (a.x + b.x + c.x) / 3, gy = (a.y + b.y + c.y) / 3, gz = (a.z + b.z + c.z) / 3;
-      if (BLOBS.some(([ox, oy, oz, or], j) => j !== k && Math.hypot(gx - ox, gy - oy, gz - oz) < or * (detail ? 0.84 : 0.5))) continue;
+      // Inside another blob, nobody will ever see it: with all its corners behind the other's flattest face, that is.
+      // One corner sticking out would be missed as a hole one can see the sky through.
+      if (BLOBS.some(([ox, oy, oz, or], j) => j !== k && [a, b, c].every((v) => Math.hypot(v.x - ox, v.y - oy, v.z - oz) < or * (detail ? 0.86 : 0.8)))) continue;
       for (const v of [a, b, c]) {
         pos.push(v.x, v.y, v.z);
         // Between the blob's own roundness and the whole crown's: lumps that belong together.

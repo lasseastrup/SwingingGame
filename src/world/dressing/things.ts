@@ -56,9 +56,10 @@ export function hang(d: Dresser, x0: number, x1: number, top: number, foot: numb
   }
 }
 
-/** A line of bulbs from p to q, sagging. */
+/** A line of bulbs from p to q, sagging, and the light of all of them together. */
 export function lights(d: Dresser, p: Readonly<V3>, q: Readonly<V3>, sag: number, seed: number): void {
   const l = Math.hypot(q[0] - p[0], q[2] - p[2]), n = Math.max(3, Math.round(l / 1.2));
+  d.light((p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - sag, (p[2] + q[2]) / 2, 0xffd09a, l * 0.035);
   let at: V3 = [p[0], p[1], p[2]];
   for (let i = 1; i <= n; i++) {
     const t = i / n, b: V3 = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t - sag * 4 * t * (1 - t), p[2] + (q[2] - p[2]) * t];
@@ -446,7 +447,7 @@ export function chess(k: Kit): void {
   k.solid(-0.55, 0.55, 0, 0.8, -0.55, 0.55);
 }
 
-function pigeon(d: Dresser, x: number, y: number, z: number, turn: number): void {
+export function pigeon(d: Dresser, x: number, y: number, z: number, turn: number): void {
   const c = Math.cos(turn), s = Math.sin(turn);
   d.paint(0x8b93a0);
   d.ball(x, y + 0.1, z, 0.13, 0.09, 0.09, 5, 2);

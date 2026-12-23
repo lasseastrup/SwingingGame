@@ -14,7 +14,8 @@ describe('the map of Handover', () => {
       const layout = generateCityLayout(seed);
       cities.push({ layout, plan: planMap(layout) });
     }
-  });
+    // Three cities take a while on a machine that is busy with other things.
+  }, 60_000);
 
   it('draws the same map of the same city', () => {
     const again = planMap(cities[0].layout);

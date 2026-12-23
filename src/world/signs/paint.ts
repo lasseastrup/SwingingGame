@@ -3,7 +3,7 @@
  * thread with frames to draw can do it a few signs at a time.
  */
 import { Rng, mixSeed } from '../../core/rng';
-import { ATLAS_UNITS, BIG_PATTERNS, MORE_PATTERNS, PAD, PATTERNS, SIGN_ATLAS, paintOf, type BigPattern, type Cell, type Pattern } from './atlas';
+import { ATLAS_UNITS, BIG_PATTERNS, MORE_PATTERNS, NEON_TUBES, PAD, PATTERNS, SIGN_ATLAS, paintOf, type BigPattern, type Cell, type Pattern } from './atlas';
 import { writeLine, writable, type Line } from './font';
 import { drawIcon, type Ctx } from './icons';
 import { ADVERTS, BLADES, DOORMAT, FAME_ADVERTS, FAME_POSTERS, MURALS, NEON, PLAQUES, POSTERS, SHOPS, type Advert, type Mural, type Poster, type Shop } from './jokes';
@@ -69,7 +69,7 @@ export function* paintAtlas(c: Ctx, size: number): Generator<void, void> {
     yield;
   }
   for (let i = 0; i < NEON.length; i++) {
-    cell(A.neon[i], '#15162a', (w, h) => tube(c, NEON[i], w, h, TUBES[i % TUBES.length], TUBES[(i * 3 + 2) % TUBES.length]));
+    cell(A.neon[i], '#15162a', (w, h) => tube(c, NEON[i], w, h, NEON_TUBES[i % NEON_TUBES.length], NEON_TUBES[(i * 3 + 2) % NEON_TUBES.length]));
     yield;
   }
   for (let i = 0; i < MURALS.length; i++) {
@@ -90,7 +90,6 @@ export function* paintAtlas(c: Ctx, size: number): Generator<void, void> {
   }
 }
 
-const TUBES = ['#ff5f9a', '#4fe3e0', '#7dffb0', '#ff6f52', '#b48cff', '#ffe9c4'];
 const POSTER_PAINTS = [
   ['#f4e7cc', '#8c2733', '#1f7a78'], ['#1f5f66', '#fdf0d8', '#ef8a78'], ['#f0b7ad', '#3a2350', '#ffffff'], ['#24305e', '#f7e6c6', '#ef6f5e'],
   ['#dfe8dc', '#22422f', '#d2574c'], ['#b8433b', '#fff0da', '#f2c879'],

@@ -12,6 +12,8 @@ import { AlbumScreen } from './album';
 import { GarageScreen } from './garage';
 import { MapScreen } from './map';
 import { Moments, type Quiet } from './moments';
+import { PhotoScreen } from './photo';
+import type { PhotoInfo } from '../photo/frames';
 
 export type MetaScreen = 'garage' | 'album' | 'map' | 'photo';
 
@@ -32,12 +34,16 @@ export interface MetaShell {
   quiet(): Quiet;
   /** The top of the screen is wanted for a banner. */
   banner(on: boolean): void;
+  /** A screen has put something over itself, or taken it away: the keys go with it. */
+  sync(): void;
+  toast(text: string): void;
 }
 
 export class MetaView implements MetaUI {
   private garageScreen: GarageScreen | null = null;
   private albumScreen: AlbumScreen | null = null;
   private mapScreen: MapScreen | null = null;
+  private photoScreen: PhotoScreen | null = null;
   readonly moments: Moments;
 
   constructor(
@@ -66,6 +72,7 @@ export class MetaView implements MetaUI {
     if (!view) return this.shell.shut('garage');
     const { cb } = this.shell;
     this.garageScreen ??= new GarageScreen({
+      shelf: (slot) => cb.onGarageShelf?.(slot),
       preview: (slot, id) => cb.onPreview?.(slot, id),
       equip: (slot, id) => cb.onEquip?.(slot, id),
       buy: (slot, id) => cb.onBuy?.(slot, id) ?? false,
@@ -92,21 +99,39 @@ export class MetaView implements MetaUI {
     this.shell.open('map', this.mapScreen.el);
     this.mapScreen.show(view);
   }
-  photo(_state: PhotoState | null): void {}
+  /** `info` is what the frames say in the finder; the app gives the same to `drawPhotoFrame` for the print. */
+  photo(state: PhotoState | null, info?: PhotoInfo): void {
+    if (!state) return this.shell.shut('photo');
+    const { cb, cue, tap, reduced, keys, point, sync, toast } = this.shell;
+    this.photoScreen ??= new PhotoScreen({
+      change: (patch) => cb.onPhotoChange?.(patch),
+      move: (dx, dy, pan, zoom) => cb.onPhotoMove?.(dx, dy, pan, zoom),
+      take: () => cb.onPhotoTake?.() ?? Promise.resolve(null),
+      cue,
+      tap,
+      reduced,
+      keys,
+      point,
+      sync,
+      toast,
+    });
+    if (!this.photoScreen.open) this.shell.open('photo', this.photoScreen.el);
+    this.photoScreen.show(state, info);
+  }
 
   /** A press on something with one of these screens' actions. */
   handle(action: string, el: HTMLElement): boolean {
-    return (this.garageScreen?.handle(action, el) || this.albumScreen?.handle(action, el) || this.mapScreen?.handle(action, el)) ?? false;
+    return (this.garageScreen?.handle(action, el) || this.albumScreen?.handle(action, el) || this.mapScreen?.handle(action, el) || this.photoScreen?.handle(action, el)) ?? false;
   }
 
   /** What has the keys on that screen, when it is not all of it. */
   layer(name: MetaScreen): HTMLElement | null {
-    return name === 'album' ? (this.albumScreen?.layer ?? null) : null;
+    return (name === 'album' ? this.albumScreen?.layer : name === 'photo' ? this.photoScreen?.layer : null) ?? null;
   }
 
   /** Back, inside a screen: true when there was something of its own to close first. */
   escape(name: MetaScreen): boolean {
-    return name === 'album' ? (this.albumScreen?.escape() ?? false) : false;
+    return (name === 'album' ? this.albumScreen?.escape() : name === 'photo' ? this.photoScreen?.escape() : false) ?? false;
   }
 
   /** The player goes back from a screen: tell the app. */
@@ -124,5 +149,6 @@ export class MetaView implements MetaUI {
     if (name === 'garage') this.garageScreen?.leave();
     else if (name === 'album') this.albumScreen?.leave();
     else if (name === 'map') this.mapScreen?.leave();
+    else this.photoScreen?.leave();
   }
 }

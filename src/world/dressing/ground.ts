@@ -4,6 +4,7 @@
  */
 import type { StreetLine } from '../../contracts/city';
 import { CURB_WIDTH, ROAD_CLASSES, halfCarriageway } from '../layout/params';
+import { toSpot, type YardSpot } from './yards';
 
 /** A stretch of a building's outline. */
 export interface Span {
@@ -33,6 +34,7 @@ export class Ground {
   private readonly houses = new Map<number, House[]>();
   private readonly streets = new Map<number, Stretch[]>();
   private readonly shops = new Map<number, Span[]>();
+  private readonly squares = new Map<number, YardSpot[]>();
 
   /** `outlines`: each building's, closed, at its own index; an empty one where there is none. */
   constructor(outlines: readonly (readonly Span[])[], streets: readonly StreetLine[] = []) {
@@ -59,6 +61,18 @@ export class Ground {
       if (inside) return h.id;
     }
     return -1;
+  }
+
+  /** Something that stands in the open (yards.ts): it keeps the gardens off its ground. */
+  addSquare(s: YardSpot): void {
+    const r = Math.hypot(s.w, s.d) / 2 + 2;
+    put(this.squares, s, s.x, s.z, s.x, s.z, r * 1.3);
+  }
+
+  /** Whether (x, z) is within a step of something that stands in the open. */
+  taken(x: number, z: number): boolean {
+    for (const s of this.squares.get(keyOf(x, z)) ?? NONE) if (toSpot(s, x, z) < 1) return true;
+    return false;
   }
 
   /** A stretch of wall with shops in it, from its left end to its right as one faces it. */

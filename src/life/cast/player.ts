@@ -295,7 +295,6 @@ export class Player implements Actor {
       // Relative to the heading it was placed with.
       const { at, up, ahead } = this;
       this.lift();
-      const s = this.stand;
       const eye = this.part.tall * 0.86;
       const x = to.x - at.x - up.x * eye, y = to.y - at.y - up.y * eye, z = to.z - at.z - up.z * eye;
       const u = x * up.x + y * up.y + z * up.z;
@@ -314,7 +313,6 @@ export class Player implements Actor {
       this.pitch = -atan2(u, max(0.3, hypot(a, b)));
       if (this.target && this.part.turns !== false && !this.going) want = angle;
       this.yaw = wrap(angle - this.turn);
-      void s;
     }
     this.heed += (care - this.heed) * min(1, dt * 7);
     if (cut) this.heed = care;

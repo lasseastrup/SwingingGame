@@ -35,7 +35,7 @@ export interface Site {
   sink: number;
   /** Its doors, as `dressWalls` hangs them. */
   doors: Door[];
-  /** Free ground in front of a wall at x (m from its left end): how far one can walk straight out, up to 16 m. */
+  /** Free ground in front of a wall at x (m from its left end): how far one can walk straight out before something stands there, up to 16 m. */
   reach(w: Wall, x: number): number;
   /** What stands across from a wall at x within 16 m: how far off, and which building it is. */
   across(w: Wall, x: number): { far: number; who: number } | null;
@@ -93,7 +93,8 @@ export function siteOf(plan: LotPlan, index: number, ground: Ground, near: Dress
     reach(w, x) {
       let free = 0.8;
       for (const d of STEPS) {
-        if (ground.building(...before(w, x, d)) >= 0) break;
+        const p = before(w, x, d);
+        if (ground.building(...p) >= 0 || ground.taken(...p)) break;
         free = d;
       }
       return free;

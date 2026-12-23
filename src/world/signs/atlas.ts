@@ -38,6 +38,8 @@ const SMALL = 68;
 const TUBE = { w: 52, h: 212 };
 const MURAL = { w: 250, h: 216 };
 const PLAQUE = { w: 128, h: 68 };
+/** The squares' plaques are low ones: four of them fit at the end of the shops' last row. */
+const LOW_PLAQUE = { w: 128, h: SHOP.h, n: 4 };
 const BIG = 132;
 
 const grid = (n: number, x: number, y: number, w: number, h: number, across: number): Cell[] =>
@@ -55,7 +57,7 @@ export interface SignAtlas {
   murals: Cell[];
   fameMurals: Cell[];
   big: Record<BigPattern, Cell>;
-  /** What is cut in the statue's plinth: before there is a statue, and after. */
+  /** What is cut in the statue's plinth, before there is a statue and after; then the plates by the squares' other pieces. */
   plaques: Cell[];
   /** The adverts' grid, in 0…1: where it begins, a cell's pitch; and how far down (v) each kind's famous twin is. */
   board: { x: number; y: number; w: number; h: number };
@@ -87,8 +89,9 @@ export function layoutAtlas(): SignAtlas {
   const fameMurals = grid(4, x3, y3 + MURAL.h, MURAL.w, MURAL.h, 4);
   const bx = (MURALS.length - 4) * MURAL.w, by = y3 + TUBE.h;
   const big = grid(BIG_PATTERNS.length, bx, by, BIG, BIG, 4);
-  const plaques = grid(PLAQUES.length, bx, by + BIG, PLAQUE.w, PLAQUE.h, 4);
-  const more = grid(MORE_PATTERNS.length, bx + PLAQUES.length * PLAQUE.w, by + BIG, SMALL, SMALL, 8);
+  const cut = PLAQUES.length - LOW_PLAQUE.n;
+  const plaques = grid(cut, bx, by + BIG, PLAQUE.w, PLAQUE.h, 4).concat(grid(LOW_PLAQUE.n, U - LOW_PLAQUE.n * LOW_PLAQUE.w, y1 - SHOP.h, LOW_PLAQUE.w, LOW_PLAQUE.h, LOW_PLAQUE.n));
+  const more = grid(MORE_PATTERNS.length, bx + cut * PLAQUE.w, by + BIG, SMALL, SMALL, 8);
   const cells = { shops, adverts, fameAdverts, posters, famePosters, blades, neon, murals, fameMurals, plaques };
   for (const [name, list] of Object.entries({ ...cells, tiles, big, more })) {
     for (const c of list) if (c.x + c.w + PAD > U || c.y + c.h + PAD > U) throw new Error(`signs: ${name} run off the atlas (${c.x + c.w}, ${c.y + c.h})`);
@@ -129,6 +132,8 @@ const DEEP = ['#1c5a5c', '#7c2430', '#22315f', '#24513a', '#51294f', '#2c3440', 
 const PALE = ['#f7ead0', '#f6dfd2', '#e4ecdc', '#dfe9ee', '#f3e3ea', '#efe4c4'];
 const INKS = ['#22315f', '#8c2733', '#1f5b46', '#5a2c57', '#2f2a2c'];
 const TUBES = ['#ff5f9a', '#4fe3e0', '#7dffb0', '#ff7a5c', '#b48cff', '#fff0d0'];
+/** The tubes of the upright neons, in turn: what they are painted in, and what they throw on the street. */
+export const NEON_TUBES = ['#ff5f9a', '#4fe3e0', '#7dffb0', '#ff6f52', '#b48cff', '#ffe9c4'] as const;
 const CANDY = ['#e86f66', '#3f9f99', '#d77fa1', '#5b8fc4', '#8f74b8', '#79a65b'];
 
 export function paintOf(i: number): SignPaint {

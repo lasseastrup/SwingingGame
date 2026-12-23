@@ -126,10 +126,27 @@ export function dolly(from: At, to: At, target: At, o: { seconds: number; fov?: 
 /** How far a shot may be walked round its subject to see it (degrees), the least first; when in the shot that is looked at (s). */
 const SIDES = [0, 14, -14, 28, -28, 45, -45, 65, -65, 90, -90, 130, -130] as const;
 const MOMENTS = [0, 1.5, 3] as const;
+const NOW = [0] as const;
 /** Beyond this it is not about a subject but about a view (m). */
 const ROUND = 40;
 /** The height of a lamp post (m). */
 const POLE = 7;
+/** Places in the picture (shares of half its width and height) that want air in front of them, and how badly. */
+const PICTURE = [[-0.4, 0, 0.2], [0.4, 0, 0.2], [-0.8, 0.1, 0.12], [0.8, 0.1, 0.12], [0, 0.55, 0.1]] as const;
+/** Half the width of the picture for half its height: letterboxed, on a telephone. */
+const WIDE = 2.1;
+/** Whoever a shot is about may walk off, or float up behind a tree: it is looked at again this often (s). */
+const GLANCE = 0.35;
+
+/** Where the operator stands: how far round the subject from where the shot was asked for (radians), and where they are going. */
+interface Walk {
+  readonly shot: Shot;
+  turn: number;
+  to: number;
+  /** Until the next look, and how many times in a row it was a bad one. */
+  next: number;
+  poor: number;
+}
 
 export class StageCamera {
   private shot: Shot | null = null;
@@ -142,6 +159,12 @@ export class StageCamera {
   private readonly shown = newView();
   private readonly want = newView();
   private leaving = false;
+  /** The shot is about somebody, and may be walked round them. */
+  private walk: Walk | null = null;
+  private readonly look = newView();
+  private readonly fwd = v3();
+  private readonly right = v3();
+  private readonly over = v3();
   private readonly hit = newRayHit();
   private readonly d = v3();
   private readonly side = v3();
@@ -165,7 +188,7 @@ export class StageCamera {
 
   /** To this shot, at once; from another side if there is a tree or a corner in the way of one that is about somebody. */
   cut(shot: Shot): void {
-    this.shot = portraits.has(shot) ? this.clearSide(shot) : shot;
+    this.shot = this.take(shot);
     this.time = 0;
     this.glide = 1;
     this.leaving = false;
@@ -175,7 +198,7 @@ export class StageCamera {
   /** To this shot from wherever the camera is. */
   move(shot: Shot, seconds: number): void {
     this.set(this.from, this.shown);
-    this.shot = shot;
+    this.shot = this.take(shot);
     this.time = 0;
     this.glide = seconds > 0 ? 0 : 1;
     this.glideSeconds = seconds;
@@ -188,6 +211,7 @@ export class StageCamera {
     this.onCut?.(null);
     this.set(this.from, this.shown);
     this.shot = null;
+    this.walk = null;
     this.glide = seconds > 0 ? 0 : 1;
     this.glideSeconds = seconds;
     this.leaving = true;
@@ -203,6 +227,7 @@ export class StageCamera {
     this.time += dt;
     this.glide = Math.min(1, this.glide + dt / Math.max(1e-3, this.glideSeconds));
     if (this.shot) {
+      if (this.walk) this.stepAside(this.walk, dt);
       this.shot(this.time, this.want);
       this.keepOut(this.want);
       this.breathe(this.want);
@@ -224,59 +249,106 @@ export class StageCamera {
   reset(): void {
     if (this.shot) this.onCut?.(null);
     this.shot = null;
+    this.walk = null;
     this.glide = 1;
     this.leaving = false;
   }
 
-  /** The same shot, walked round what it looks at until nothing stands in between: not at all, mostly. */
-  private clearSide(shot: Shot): Shot {
-    const { query } = this;
-    if (!query) return shot;
-    const v = newView();
+  /** A shot as it will be taken: one that is about somebody from wherever they are best seen. */
+  private take(shot: Shot): Shot {
+    this.walk = null;
+    if (!this.query || !portraits.has(shot)) return shot;
+    const turn = this.clearSide(shot, 0, MOMENTS);
+    if (turn === null) return shot;
+    const walk: Walk = { shot, turn, to: turn, next: GLANCE, poor: 0 };
+    this.walk = walk;
     const d = v3();
-    let best = 0;
-    let bestScore = -1;
-    for (const degrees of SIDES) {
-      const a = (degrees * Math.PI) / 180;
-      let score = -0.12 * Math.abs(a);
-      for (const t of MOMENTS) {
-        shot(t, v);
-        sub(d, v.position, v.target);
-        const far = normalize(d, d);
-        // A view of something far away is a view from here.
-        if (far < 0.5 || far > ROUND) return shot;
-        if (a !== 0) rotateAround(d, d, v.up, a);
-        score += this.openness(v.target, d, v.up, far) / MOMENTS.length;
-      }
-      if (degrees === 0 && score > 0.99) return shot;
-      if (score > bestScore + 0.02) {
-        best = a;
-        bestScore = score;
-      }
-    }
-    if (best === 0) return shot;
     return (t, out) => {
       shot(t, out);
+      if (walk.turn === 0) return;
       sub(d, out.position, out.target);
-      rotateAround(d, d, out.up, best);
+      rotateAround(d, d, out.up, walk.turn);
       out.position.x = out.target.x + d.x;
       out.position.y = out.target.y + d.y;
       out.position.z = out.target.z + d.z;
     };
   }
 
+  /** Something has come in between, or they have gone behind it: the operator walks on until they are seen again. */
+  private stepAside(w: Walk, dt: number): void {
+    w.turn += (w.to - w.turn) * (1 - Math.exp(-3.2 * dt));
+    w.next -= dt;
+    if (w.next > 0) return;
+    w.next = GLANCE;
+    w.poor = this.seen(w.shot, this.time, w.to) < 0.62 ? w.poor + 1 : 0;
+    if (w.poor < 2) return;
+    w.poor = 0;
+    const to = this.clearSide(w.shot, this.time, NOW);
+    // Not from one tree to the next.
+    if (to !== null && this.seen(w.shot, this.time, to) > this.seen(w.shot, this.time, w.to) + 0.25) w.to = to;
+  }
+
+  /**
+   * How far round what it looks at the shot is to be walked until nothing stands in between (radians): not
+   * at all, mostly. Null when it is not about a subject but about a view, which is a view from here.
+   */
+  private clearSide(shot: Shot, from: number, moments: readonly number[]): number | null {
+    let best = 0;
+    let bestScore = -1;
+    for (const degrees of SIDES) {
+      const a = (degrees * Math.PI) / 180;
+      let score = -0.12 * Math.abs(a);
+      for (const t of moments) {
+        const s = this.seen(shot, from + t, a);
+        if (s < 0) return null;
+        score += s / moments.length;
+      }
+      if (degrees === 0 && score > 0.99) return 0;
+      if (score > bestScore + 0.02) {
+        best = a;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
+  /** How well the shot shows its subject at `t`, walked `turn` radians round it: 1 is perfectly, −1 that it has none. */
+  private seen(shot: Shot, t: number, turn: number): number {
+    const { look, d } = this;
+    shot(t, look);
+    sub(d, look.position, look.target);
+    const far = normalize(d, d);
+    if (far < 0.5 || far > ROUND) return -1;
+    if (turn !== 0) rotateAround(d, d, look.up, turn);
+    return this.openness(look.target, d, look.up, far, look.fov);
+  }
+
   /** How well `target` is seen from `far` metres away in the direction `d`: 1 is perfectly. */
-  private openness(target: Vec3, d: Vec3, up: Vec3, far: number): number {
-    const { hit, side, p } = this;
+  private openness(target: Vec3, d: Vec3, up: Vec3, far: number, fov: number): number {
+    const { hit, side, p, fwd, right, over } = this;
+    const query = this.query!;
     let open = 1;
-    if (this.query!.raycast(target, d, far + 0.4, hit)) open = 0.7 * Math.min(1, hit.distance / (far + 0.4));
+    if (query.raycast(target, d, far + 0.4, hit)) open = 0.55 * Math.min(1, hit.distance / (far + 0.4));
     else {
       // The face may be free and an ear behind a wall.
       cross(side, d, up);
       normalize(side, side);
       for (const s of [-0.4, 0.4]) {
         addScaled(p, target, side, s);
-        if (this.query!.raycast(p, d, far, hit)) open -= 0.12;
+        if (query.raycast(p, d, far, hit)) open -= 0.12;
+      }
+      // Nor is half the picture to be the bark of a tree that stands beside the camera.
+      addScaled(p, target, d, far);
+      scale(fwd, d, -1);
+      cross(right, fwd, up);
+      normalize(right, right);
+      cross(over, right, fwd);
+      const tall = Math.tan((fov * Math.PI) / 360);
+      for (const [x, y, weight] of PICTURE) {
+        addScaled(side, fwd, right, x * tall * WIDE);
+        addScaled(side, side, over, y * tall);
+        const reach = 0.85 * far * normalize(side, side);
+        if (query.raycast(p, side, reach, hit)) open -= weight * (1.1 - hit.distance / reach);
       }
     }
     return open - 0.45 * this.behindPole(target, d, far);
@@ -312,7 +384,8 @@ export class StageCamera {
     if (!this.query) return;
     sub(this.d, v.position, v.target);
     const far = normalize(this.d, this.d);
-    if (far < 0.5) return;
+    // What it looks at far away may well be behind a house: that is a direction, not a subject.
+    if (far < 0.5 || far > ROUND) return;
     if (!this.query.raycast(v.target, this.d, far + 0.4, this.hit)) return;
     addScaled(v.position, v.target, this.d, Math.max(1.4, this.hit.distance - 0.4));
   }
