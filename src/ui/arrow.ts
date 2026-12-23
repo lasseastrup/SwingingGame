@@ -66,6 +66,8 @@ export interface ArrowZones {
    * buttons' (bottom right), each grown by the arrow's reach and running off into its corner.
    */
   avoid: { x0: number; y0: number; x1: number; y1: number }[];
+  /** One more of those, for the card that brings a sticker (`besideCard`): it changes nothing while its left side is at `right`. */
+  card: { x0: number; y0: number; x1: number; y1: number };
   /** The controls themselves: the stick, HAND and SLAP. */
   controls: Spot[];
   /** How far from the middle the arrow keeps on the bottom edge. */
@@ -89,11 +91,13 @@ export function arrowZones(width: number, height: number, insets: Insets): Arrow
   // Never a rectangle turned inside out on a tiny viewport: it collapses onto the middle instead.
   const cx = width / 2;
   const cy = height / 2;
+  const right = Math.max(cx, sx1 - edge);
+  const card = { x0: right, y0: -Infinity, x1: Infinity, y1: Infinity };
   return {
     cx,
     cy,
     left: Math.min(cx, sx0 + edge),
-    right: Math.max(cx, sx1 - edge),
+    right,
     top: Math.min(cy, sy0 + g.chipsBottom * s + edge),
     bottom: Math.max(cy, sy1 - edge),
     avoid: [
@@ -101,7 +105,9 @@ export function arrowZones(width: number, height: number, insets: Insets): Arrow
       // On a small phone these would reach up to the middle, and the arrow would leap along their tops.
       { x0: -Infinity, y0: Math.max(cy + 12, stick.y - stick.r - edge), x1: stick.x + stick.r + edge, y1: Infinity },
       { x0: slap.x - slap.r - edge, y0: Math.max(cy + 12, Math.min(hand.y - hand.r, slap.y - slap.r) - edge), x1: Infinity, y1: Infinity },
+      card,
     ],
+    card,
     controls: [stick, hand, slap],
     heroClear: Math.min(Math.max(g.heroClear, g.heroShare * height), slap.x - slap.r - edge - cx),
     safe: { x0: sx0, y0: sy0, x1: sx1, y1: sy1 },
@@ -113,6 +119,20 @@ export function arrowZones(width: number, height: number, insets: Insets): Arrow
 export function besideFives(z: ArrowZones): number {
   const s = z.reach / ARROW_GEOMETRY.reach;
   return Math.min(z.cx, Math.max(z.left, z.safe.x0 * 0.75 + ARROW_GEOMETRY.fivesRight * s + z.reach));
+}
+
+/**
+ * How far in the track's corner has to come (`card.x0`) for the card that brings a sticker, which hangs from
+ * the right edge below the cluster (`left` and `bottom`, px). Below it the pins have the edge to themselves
+ * again; but where it comes near the height of the middle, as it does on a phone, they stay beside it all the
+ * way down: the nearer it is, the faster they would shoot along under it.
+ */
+export function besideCard(z: ArrowZones, left: number, bottom: number): number {
+  const edge = z.reach + ARROW_GEOMETRY.gap;
+  const below = z.cy - (bottom + edge);
+  // Fast is more than 7000 px per radian, which is what the stick's corner makes of it on the smallest phone.
+  z.card.y1 = below * 7000 > (z.right - z.cx) ** 2 ? bottom + edge : Infinity;
+  return Math.min(z.right, Math.max(z.cx + z.heroClear, left - edge));
 }
 
 /** The objective as the app gives it (HudInfo.target): CSS px, mirrored when behind. */

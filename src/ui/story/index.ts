@@ -33,7 +33,7 @@ export class StoryView implements StoryUI {
     this.titles = new TitleCards({ ...hooks, active: (on) => hooks.mark('is-title', on) });
     this.bars = new Cinema((on) => hooks.mark('is-cinema', on));
     this.curtain = new Curtain(() => hooks.reduced());
-    this.voices = new Dialogue(hooks);
+    this.voices = new Dialogue({ ...hooks, talking: (on) => hud.setTalk(on) });
     this.paper = new Newspaper(hooks, (on) => hooks.mark('is-paper', on));
     this.el.append(this.curtain.fadeEl, this.bars.el, hud.shouts.el, this.titles.el, this.curtain.fineEl, this.voices.el, this.curtain.flashEl, this.paper.el);
   }
@@ -58,7 +58,6 @@ export class StoryView implements StoryUI {
   }
   subtitle(line: SubtitleView | null): void {
     this.voices.subtitle(line);
-    this.hud.setTalk(this.voices.speaking);
   }
   /** Somebody of the cast has the word. */
   get speaking(): boolean {
@@ -69,13 +68,13 @@ export class StoryView implements StoryUI {
   }
   call(from: SpeakerId | null): void {
     this.voices.call(from);
-    this.hud.setTalk(this.voices.speaking);
   }
   finePrint(line: string | null): void {
     // Marked first: how much room it has depends on it.
     this.hooks.mark('is-fine', !!line);
     const height = this.curtain.finePrint(line);
     if (height) this.el.style.setProperty('--fine', `${height}px`);
+    this.hud.settle();
   }
   cinema(on: boolean, skip?: () => void): void {
     this.bars.set(on, skip);
@@ -109,6 +108,8 @@ export class StoryView implements StoryUI {
     this.voices.clear();
     this.prompt(null);
     this.bars.set(false);
+    // By way of the mark it leaves on the interface, which would go on hiding the small print of every card.
+    this.finePrint(null);
     this.curtain.clear();
     this.paper.show(null);
     this.hud.clearStory();

@@ -142,6 +142,15 @@ export const DEFAULT_PHOTO: Readonly<PhotoState> = Object.freeze({
   fov: 55, roll: 0, blur: 0.35, exposure: 1, filter: 'none', frame: 'none', gesture: null, timeOfDay: 'golden', hideHero: false,
 });
 
+/** The words of a photograph's frame. */
+export interface PhotoInfo {
+  /** "CAR WITH ARMS?" */
+  title: string;
+  /** A headline. */
+  line: string;
+  date: string;
+}
+
 /** What the interface can show (`ui.meta`). */
 export interface MetaUI {
   /** Every frame of play; cheap when nothing changed. */
@@ -151,7 +160,8 @@ export interface MetaUI {
   garage(view: GarageView | null): void;
   album(view: AlbumView | null): void;
   map(view: MapView | null): void;
-  photo(state: PhotoState | null): void;
+  /** `info` is what the frames have to say, in the finder as on the print. */
+  photo(state: PhotoState | null, info?: PhotoInfo): void;
 }
 
 /** What the player did there (given to the interface by the app). */

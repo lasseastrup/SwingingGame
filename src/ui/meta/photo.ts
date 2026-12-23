@@ -6,13 +6,13 @@
  * The app owns the camera and the state: every change goes there and comes back through `show`.
  */
 import type { CueId } from '../../contracts/game';
-import type { PhotoState } from '../../contracts/meta';
+import type { PhotoInfo, PhotoState } from '../../contracts/meta';
 import { art } from '../art/menuArt';
 import { CAMERA, FILTER_NAMES, FRAME_NAMES, HOURS, POSES, PRINTS } from '../copy/photo';
 import { FINE } from '../copy/fine';
-import { blocking, button, h } from '../dom';
+import { blocking, button, gamepads, h } from '../dom';
 import { bake, ease, play, ring, span } from '../motion';
-import { drawPhotoFrame, PHOTO_INFO, type PhotoInfo } from '../photo/frames';
+import { drawPhotoFrame, PHOTO_INFO } from '../photo/frames';
 import { DIAL_KEYS, DIALS, finder, type DialKey, type Patch } from '../photo/dials';
 import { goneSvg, poseSvg } from '../photo/poses';
 import { printButtons, printSheet, savePrint, sharePrint, type Print } from '../photo/print';
@@ -212,7 +212,7 @@ export class PhotoScreen {
     this.reach(null);
     this.result.classList.remove('is-on');
     this.fling.x = this.fling.y = 0;
-    this.hint.textContent = this.hooks.keys() ? (pads().length ? CAMERA.pad : CAMERA.keys) : matchMedia('(pointer: coarse)').matches ? CAMERA.touch : CAMERA.mouse;
+    this.hint.textContent = this.hooks.keys() ? (gamepads().length > 0 ? CAMERA.pad : CAMERA.keys) : matchMedia('(pointer: coarse)').matches ? CAMERA.touch : CAMERA.mouse;
     this.hint.classList.add('is-on');
     this.timers.push(window.setTimeout(() => this.hint.classList.remove('is-on'), 6500));
     this.last = performance.now();
@@ -517,7 +517,7 @@ export class PhotoScreen {
       y = held('KeyW') - held('KeyS');
       z = held('Equal', 'NumpadAdd', 'KeyE') - held('Minus', 'NumpadSubtract', 'KeyQ');
     }
-    for (const p of pads()) {
+    for (const p of gamepads()) {
       const dead = (v = 0) => (Math.abs(v) > 0.16 ? v : 0);
       x -= dead(p.axes[2]);
       y -= dead(p.axes[3]);
@@ -649,9 +649,4 @@ export class PhotoScreen {
     for (const t of this.timers) clearTimeout(t);
     this.timers.length = 0;
   }
-}
-
-function pads(): Gamepad[] {
-  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
-  return navigator.getGamepads().filter((p): p is Gamepad => p?.connected === true);
 }

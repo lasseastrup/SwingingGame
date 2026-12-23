@@ -22,7 +22,7 @@
 import * as THREE from 'three';
 import type { CosmeticSlot, Loadout } from '../contracts/cosmetics';
 import type { ControlScheme, GameEvent, Hand, InputFrame, Settings } from '../contracts/game';
-import type { HudMetaView } from '../contracts/meta';
+import type { HudMetaView, PhotoInfo } from '../contracts/meta';
 import type { ChallengeDescriptor } from '../contracts/modes';
 import type { AudioEars, AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
 import { createCarried } from '../character';
@@ -277,7 +277,7 @@ export class GameApp {
       onPhotoChange: (patch) => {
         this.photo?.change(patch);
         if (this.photo && this.views.character) this.views.character.root.visible = !this.photo.state.hideHero;
-        if (this.photo) this.seam.meta.photo(this.photo.state);
+        if (this.photo) this.seam.meta.photo(this.photo.state, this.photoInfo());
       },
       onPhotoMove: (dx, dy, pan, zoom) => this.photo?.move(dx, dy, pan, zoom),
       onPhotoTake: () => this.takePhoto(),
@@ -797,7 +797,8 @@ export class GameApp {
       if (this.freeSwing) this.setMode(this.freeSwing);
       else this.sim.reset();
     }
-    this.ui.menu.setContinue(carryOn);
+    const next = this.story?.next?.title;
+    this.ui.menu.setContinue(carryOn, next && `${next.lead} ${next.word}`);
     if (!uiDone) this.ui.show('menu');
     this.enter('menu');
   }
@@ -966,6 +967,9 @@ export class GameApp {
       } else {
         for (const e of input.events) if (e.kind === 'press') this.ui.hud.press(e.hand);
         if (this.controls === 'stick') this.ui.hud.setStick(this.input.stickView, input.action.down);
+        // A thumb that misses the drawing still means the button that is drawn nearest to it.
+        const { hand, slap } = this.ui.hud.buttons;
+        this.input.setButtons(hand.x, hand.y, slap.x, slap.y);
         this.seam.setSlap(input.slap.down);
         vdt = this.runPlay(sim, world, input, dt, now);
       }
@@ -1215,7 +1219,12 @@ export class GameApp {
     if (!sim || !world || !playing || !playable || this.photo) return;
     this.photo = new PhotoMode(world, playing.acts, playable.query, sim.current, this.state === 'menu' ? sim.cameraPose(this.chase) : this.pose, this.settings.timeOfDay);
     if (this.state === 'menu') this.showPlayViews(true);
-    this.seam.meta.photo(this.photo.state);
+    this.seam.meta.photo(this.photo.state, this.photoInfo());
+  }
+
+  /** What the frames say: the paper's last headline, in the finder as on the print. */
+  private photoInfo(): PhotoInfo {
+    return { ...PHOTO_INFO, line: this.story?.last?.front.headline ?? PHOTO_INFO.line };
   }
 
   private closePhoto(): void {
@@ -1232,7 +1241,7 @@ export class GameApp {
     if (!photo || !sim) return null;
     this.career.count('photos');
     if (photo.selfie(sim.current, this.pose)) this.career.count('selfies');
-    const picture = await photo.take(drawPhotoFrame, { ...PHOTO_INFO, line: this.story?.last?.front.headline ?? PHOTO_INFO.line });
+    const picture = await photo.take(drawPhotoFrame, this.photoInfo());
     // One for the album.
     if (picture) void this.pictures.photo(picture).catch(() => undefined);
     return picture;

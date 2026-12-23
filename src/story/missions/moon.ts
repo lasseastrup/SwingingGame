@@ -19,22 +19,22 @@ import type { Places, Spot, Stretch } from '../places';
 import type { Stage } from '../stage';
 import { above, meet, skyward, titleOf, upAt } from './kit';
 
-const GRAVITY = 0.33;
+export const GRAVITY = 0.33;
 /** The climb: metres from one loose thing to the next, and how far above the Needle the last one hangs. */
 const STEP = 11.5;
 const BEYOND = 46;
 /** Metres from the planet's centre to the Moon's: near enough to fill the sky, far enough for a planet to be one. */
-const FAR = 3300;
-const MOON = 60;
+export const FAR = 3300;
+export const MOON = 60;
 /** How far the arm has to go, and how large it is as seen from beside the two of them (m). */
-const TOUCH = 1500;
-const BALL = 300;
+export const TOUCH = 1500;
+export const BALL = 300;
 
-function foot(p: Places): Stretch {
+export function foot(p: Places): Stretch {
   const n = needle(p);
   return p.stretch([n.x, n.z], 60, { turn: 3 });
 }
-function needle(p: Places): { x: number; z: number; height: number } {
+export function needle(p: Places): { x: number; z: number; height: number } {
   return p.landmark('needle') ?? { x: 0, z: 0, height: 120 };
 }
 
@@ -71,7 +71,7 @@ export const moon: Mission = {
 // ---------------------------------------------------------------------------------------------
 // Up
 
-interface Loose {
+export interface Loose {
   body: DynamicBody;
   /** Metres above the street its top is, more or less. */
   height: number;
@@ -85,7 +85,7 @@ const LOOSE: readonly (VehicleKind | 'cow' | 'wreckage')[] = [
 ];
 
 /** A stair of things that ought not to be up there, round and round the Needle and off its end; the last is a bus. */
-function loose(k: Stage): Loose[] {
+export function loose(k: Stage): Loose[] {
   const n = needle(k.places);
   const top = n.height + BEYOND;
   const count = Math.round(top / STEP);
@@ -113,7 +113,7 @@ function loose(k: Stage): Loose[] {
 }
 
 /** One of them, turning over very slowly in the air. */
-function adrift(k: Stage, kind: VehicleKind | 'cow' | 'wreckage', s: Spot, height: number, i: number): Loose {
+export function adrift(k: Stage, kind: VehicleKind | 'cow' | 'wreckage', s: Spot, height: number, i: number): Loose {
   const hired = kind !== 'cow' && kind !== 'wreckage' ? k.hire(kind, s) : null;
   const body = hired?.body ?? k.body(kind === 'cow' ? 'cow' : 'platform', kind === 'cow' ? { x: 0.75, y: 0.85, z: 1.35 } : { x: 2.4, y: 0.25, z: 2.4 });
   const cow = kind === 'cow' ? k.actor('cow', s, { seed: 30 + i }) : null;
@@ -365,7 +365,7 @@ function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
 }
 
 /** From far out to one side: the town at the lower left, the Moon at the upper right, and a camera (`toward` it from there) that has both. */
-function overThere(moonward: Vec3, side: Vec3): { toward: Vec3; up: Vec3; face: Vec3 } {
+export function overThere(moonward: Vec3, side: Vec3): { toward: Vec3; up: Vec3; face: Vec3 } {
   // A little of the town's own side, or there would be no telling that it is one.
   const toward = addScaled(v3(), scale(v3(), side, Math.cos(0.36)), moonward, Math.sin(0.36));
   normalize(toward, toward);
@@ -387,7 +387,7 @@ function overThere(moonward: Vec3, side: Vec3): { toward: Vec3; up: Vec3; face: 
 const RELIEF: Relief = moonHeight;
 
 /** The Moon as a place: a ball that looks home. Everything here is reckoned from its middle. */
-class Luna {
+export class Luna {
   /** The way its face looks (at the planet), the top of its head, and its right hand side. */
   readonly f = v3();
   readonly u = v3();
