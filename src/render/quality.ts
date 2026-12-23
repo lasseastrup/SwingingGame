@@ -102,7 +102,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         cascadeSize: 1024,
         cascadeHalfExtent: 128,
         shadowTaps: 9,
-        contact: { slices: 1, steps: 3 },
+        contact: { slices: 2, steps: 2 },
         beams: 5,
         clouds: { scale: 0.3, steps: 28 },
         wetSteps: 11,

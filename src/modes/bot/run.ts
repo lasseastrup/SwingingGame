@@ -2,7 +2,7 @@
  * Running a challenge with a bot, headless: the simulation from the course's start, the challenge
  * mode judging it exactly as in the game, and the bot playing through the input (tools, tests).
  */
-import type { AssistLevel, GameEvent, Hand, InputEvent } from '../../contracts/game';
+import type { AssistLevel, ControlScheme, GameEvent, Hand, InputEvent } from '../../contracts/game';
 import type { ChallengeDescriptor } from '../../contracts/modes';
 import type { WorldQuery } from '../../contracts/world';
 import type { Bot } from '../../sim/bots';
@@ -14,6 +14,8 @@ export interface CourseRunOptions {
   /** Give up after this much simulated time (s). */
   seconds: number;
   assist?: AssistLevel;
+  /** Which controls the bot plays with (its own business; two hands unless told otherwise). */
+  controls?: ControlScheme;
   /** Called after every step (e.g. to watch the run). */
   onStep?: (sim: Simulation, mode: ChallengeMode) => void;
 }
@@ -42,6 +44,7 @@ export interface CourseRun {
 export function runCourse(world: WorldQuery, descriptor: ChallengeDescriptor, course: Course, bot: Bot, o: CourseRunOptions): CourseRun {
   const t0 = now();
   const sim = new Simulation(world, { assist: o.assist ?? 'standard', spawn: course.start });
+  if (o.controls) sim.setControls(o.controls);
   const mode = new ChallengeMode(descriptor, course);
   mode.start();
   const inputs: CourseRun['inputs'] = [];

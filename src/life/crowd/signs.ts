@@ -80,9 +80,11 @@ export const SIGNS: readonly Sign[] = [
 ];
 
 /** Signs that belong to somebody in particular; nobody else holds these up. */
-const OWN: readonly Sign[] = [{ t: 'CAR WITH|ARMS?', c: BLUE, c2: BLUE, c3: 0xf0503c }];
+const OWN: readonly Sign[] = [{ t: 'CAR WITH|ARMS?', c: BLUE, c2: BLUE, c3: 0xf0503c }, { t: 'LEGS 2', c: INK }];
 /** Pip's: the question mark is in a different pen. */
 export const PIP_SIGN = SIGNS.length;
+/** On the back of Car With Legs. */
+export const LEGS_PLATE = SIGNS.length + 1;
 
 /** Card colours, sRGB. */
 export const CARDS = [0xf7f1e1, 0xfbf8f0, 0xc99f6e, 0xf3dfa6, 0xd6e8ee, 0xf4d3d6] as const;

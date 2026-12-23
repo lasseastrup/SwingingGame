@@ -22,7 +22,10 @@ export type CastId = 'pip' | 'nana' | 'mayor' | 'norm' | 'perigee' | 'legs' | 'o
 /** Everybody who speaks. `crowd1…` are people of Handover, each with a voice of their own. */
 export type SpeakerId =
   | 'gary' | 'director' | 'nana' | 'pip' | 'mayor' | 'norm' | 'perigee' | 'legs' | 'olive' | 'bo' | 'moon'
-  | 'crowd1' | 'crowd2' | 'crowd3' | 'crowd4' | 'crowd5' | 'crowd6';
+  | BystanderId;
+
+/** The people of Handover with something to say: woman with bagel, woman with hair, man with hat, fan, man on principle, large man. */
+export type BystanderId = 'crowd1' | 'crowd2' | 'crowd3' | 'crowd4' | 'crowd5' | 'crowd6';
 
 /**
  * How a line reaches the player: `announcer` in the ears, `radio` through the car's speaker (thin,
@@ -127,6 +130,8 @@ export interface ActorOptions {
    * face (metres across: `scale`), with or without its `arms`. Cat: asleep, for wearing on a roof.
    */
   variant?: 'coatOpen' | 'hatless' | 'knitting' | 'arms' | 'asleep';
+  /** A `person`: which of the bystanders, looking as on their portrait (`ui/art/cast.ts`). They speak with that voice. */
+  as?: BystanderId;
 }
 
 // ---------------------------------------------------------------------------------------------

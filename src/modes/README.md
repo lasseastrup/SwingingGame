@@ -96,19 +96,19 @@ Needle's spire tip and on its roof, over the cranes and water towers), 9 over th
 over countryside trees from the planet's tree anchors, round the city. Each keeps a 2 m sphere clear of the world. Ids are indices
 in that order, countryside last, so they are stable for a seed (given the same generators).
 
-**Courses** (the game's city, seed 5150; medal times in seconds, from `medals.json`, see below):
+**Courses** (the game's city, seed 5150; medal times are below):
 
-| Challenge (id) | Course | Length | Rings | Gold / silver / bronze |
-| --- | --- | --- | --- | --- |
-| Avenue Run (`rings-avenue`) | the longest radial avenue, from the Ring to the Edge Road, straight | 319 m | 6, r 7.5 m, 12–17 m up | 15 / 18 / 23 |
-| Find the Flow (`flow-level3`) | reach flow level 3, from the longest radial, facing in | — | — | 14 / 17 / 22 |
-| Corner Whip (`rings-corners`) | an S through the residential blocks: four corner whips | 432 m | 6, r 7 m, 12–16 m up | 23 / 29 / 37 |
-| Old Town Hop (`rings-oldtown`) | the old town's lanes, round two corners | 325 m | 6, r 6.5 m, 9–11 m up | 14 / 18 / 22 |
-| Perfect Ten (`flow-perfect10`) | ten perfect releases in a row, from the longest radial | — | — | 14 / 17 / 21 |
-| The Ring (`rings-ring`) | half way round the Ring, from the middle of a side, four bends | 621 m | 7, r 7 m, 16–19 m up | 30 / 37 / 47 |
-| Downtown Slalom (`rings-slalom`) | a downtown staircase past the Needle, weaving side to side | 495 m | 8, r 6.5 m, 14–29 m up | 28 / 34 / 44 |
-| The Summit (`summit`) | the street in front of the Needle to its spire tip (180 m), within 6 m | 196 m | goal | 43 / 53 / 68 |
-| City Circuit (`circuit`) | once round downtown on the Ring, from the middle of a side; a hidden gate in the middle of every side | 1285 m | gates | 39 / 49 / 62 |
+| Challenge (id) | Course | Length | Rings |
+| --- | --- | --- | --- |
+| Avenue Run (`rings-avenue`) | the longest radial avenue, from the Ring to the Edge Road, straight | 319 m | 6, r 7.5 m, 12–17 m up |
+| Find the Flow (`flow-level3`) | reach flow level 3, from the longest radial, facing in | — | — |
+| Corner Whip (`rings-corners`) | an S through the residential blocks: four corner whips | 432 m | 6, r 7 m, 12–16 m up |
+| Old Town Hop (`rings-oldtown`) | the old town's lanes, round two corners | 325 m | 6, r 6.5 m, 9–11 m up |
+| Perfect Ten (`flow-perfect10`) | ten perfect releases in a row, from the longest radial | — | — |
+| The Ring (`rings-ring`) | half way round the Ring, from the middle of a side, four bends | 621 m | 7, r 7 m, 16–19 m up |
+| Downtown Slalom (`rings-slalom`) | a downtown staircase past the Needle, weaving side to side | 495 m | 8, r 6.5 m, 14–29 m up |
+| The Summit (`summit`) | the street in front of the Needle to its spire tip (180 m), within 6 m | 196 m | goal |
+| City Circuit (`circuit`) | once round downtown on the Ring, from the middle of a side; a hidden gate in the middle of every side | 1285 m | gates |
 
 Routes are walks on the street graph (`world/content/route.ts`: the layout's street lines split at
 every junction): along a radial, round the Ring, or through a district with a pattern of turns, the
@@ -121,6 +121,13 @@ up, down or toward the middle of the street, or dropped with a warning (none are
 and seeds 1–7). Courses on the Ring start on its carriageway, off the trees of its median. A gate of
 the City Circuit counts where the hero crosses its angle round the centre between 120 and 340 m out,
 the way the circuit runs: cutting across downtown or round the outside does not.
+
+**The course of the day** (`content/daily.ts`, `modes/daily.ts`). A number makes a walk of 540–940 m
+through any streets but the Ring, round three to nine junctions, with eight rings or more, some of
+them weaving. `node tools/modes/daily.mjs --count 60 --write` has the bot drive number after number
+with the stick and keeps those it finishes in 19 to 60 seconds, missing one ring at most, with its
+time, in `daily.json`; the game takes them in turn, one a day. Like the medal times they belong to one city:
+when the streets or the movement change, empty the list and run the tool again.
 
 **Spots.** `freeSpawn`: a roof within 260 m of the Needle, facing it, where both hands have an anchor
 (the dive from orbit ends there, DESIGN §12.1). `tutorial.start`: the longest radial avenue, 70 m out
@@ -141,33 +148,28 @@ tap, which works anywhere on the ground).
 ## Medal times
 
 `node tools/modes/medals.mjs --write` plays every challenge on the game's city (seed 5150, Standard
-assist) with the planner bot and writes its times to `medals.json`; `challenges.ts` turns each into
-medal times: **gold = ⌈t⌉, silver = ⌈1.25 t⌉, bronze = ⌈1.6 t⌉**. D's skilled bot (following the
-course's path, without double swings, which made it wander on the real city) and the masher are run
-for three times as long (two minutes at least) for reference, and what they managed is kept in the
-file. Measured (planner time; skilled bot; masher):
+assist) with the planner bot, once with the stick and once with two hands, several at a time, and
+writes its times to `medals.json`; `challenges.ts` turns the slower of the two into medal times. The
+bot thinks three seconds ahead and never blinks, so people get a little longer: **gold = ⌈1.15 t⌉,
+silver = ⌈1.45 t⌉, bronze = ⌈2 t⌉**. Measured:
 
-| Challenge | Planner | Skilled bot | Masher |
+| Challenge | Stick | Two hands | Gold / silver / bronze (s) |
 | --- | --- | --- | --- |
-| rings-avenue | 14.05 s | 0 of 6 rings in 120 s | 0 of 6 |
-| flow-level3 | 13.31 s | not reached in 120 s | not reached |
-| rings-corners | 22.95 s | 4 of 6 | 0 of 6 |
-| rings-oldtown | 13.70 s | 1 of 6 | 0 of 6 |
-| flow-perfect10 | 13.07 s | not reached in 120 s | not reached |
-| rings-ring | 29.24 s | 0 of 7 | 0 of 7 |
-| rings-slalom | 27.03 s | 0 of 8 | 0 of 8 |
-| summit | 42.03 s | not reached in 126 s | not reached |
-| circuit | 38.55 s | finished in 74.05 s | 1 of 9 gates in 120 s |
+| rings-avenue | 19.44 s | 12.89 s | 23 / 29 / 39 |
+| flow-level3 | 10.15 s | 11.86 s | 14 / 18 / 24 |
+| rings-corners | 16.07 s | 21.05 s | 25 / 31 / 43 |
+| rings-oldtown | 15.43 s | 14.54 s | 18 / 23 / 31 |
+| flow-perfect10 | 12.92 s | 29.87 s | 35 / 44 / 60 |
+| rings-ring | 26.65 s | 45.08 s | 52 / 66 / 91 |
+| rings-slalom | 33.22 s | 26.27 s | 39 / 49 / 67 |
+| summit | 47.05 s | not reached in 400 s | 55 / 69 / 95 |
+| circuit | 49.78 s | 42.71 s | 58 / 73 / 100 |
 
-On seed 2 the planner finishes all nine too (14.1, 7.2, 21.5, 17.0, 12.8, 33.6, 19.9, 127.4 and
-40.4 s), so a new planet's courses can be finished; its times are not comparable (DESIGN §11: the
-default planet is the one times compare on). Its Summit is a long climb for the planner, about three
-times the game's city's.
+(With two hands the bot comes within some twenty metres of the Needle's tip again and again and never
+gets the last bit; before the city grew its rooftops it did, in 42 s.)
 
 Why the planner sets the times and not D's skilled bot: on the real city the skilled bot cannot
 follow a course closely enough to thread rings, and it reaches neither flow level 3 nor a ten-streak.
-The flow trials' times are short, so their medal bands are narrow (8 / 10 / 13 s to reach level 3);
-worth a look in playtests.
 
 **The planner** (`bot/planner.ts`) plays like a skilled player with a few seconds of foresight:
 whenever its hands are free it tries every move (swing for 0.45–1.8 s, swing and let go in the sweet
@@ -175,7 +177,8 @@ spot, zip, hold a side with no anchor, slingshot, wait) and every follow-up afte
 copies of the simulation (it is deterministic), runs them 3.2 s on and scores the result with the
 course's goal; it makes the best first move and thinks again when it is done. It presses only at
 the anchors the aim assist shows, zips at most about twice a second and makes no decision faster than
-every 0.12 s; it does not overlap lines or use double swings. About 1.5–3× faster than real time on
+every 0.12 s; it does not overlap lines or use double swings. With the stick its moves are the same with a push of
+the thumb in front of them: along the course, a little to either side of it, or at the next corner. About 1.5–3× faster than real time on
 a desktop core (the City Circuit's 39 s in about 27 s, with the test suite running alongside).
 
 Re-run the tool whenever the movement's tuning or the city changes: the times move with them.
@@ -193,12 +196,15 @@ Re-run the tool whenever the movement's tuning or the city changes: the times mo
   rings clear of buildings, starts off the Ring's median, the City Circuit's gates, the Summit at the
   tip, spots; seed 2.
 - `tests/modes/bot.test.ts` — a copied simulation steps exactly like the original; the planner
-  finishes two courses; a recorded run replays exactly (a ghost, queuing each input at the step it
+  finishes two courses with two hands and one with the stick; a recorded run replays exactly (a ghost, queuing each input at the step it
   was made in).
+- `tests/modes/daily.test.ts` — a course for every day of the list, open to everybody, forgotten the
+  day after, paid once a day.
 - `tests/modes/tutorial.test.ts` — the UI's tutorial script played on the real city.
 - `tests/modes/view.test.ts` — the view's draw calls per mode, popping sparks, the arrow's aim.
 - `node tools/modes/play.mjs --course all [--log]` — every course with the planner.
-- `node tools/modes/medals.mjs [--write]` — the medal table.
+- `node tools/modes/medals.mjs [--write]` — the medal table; `node tools/modes/daily.mjs --count 60
+  [--write]` — the numbers of the courses of the day.
 - `?scene=modes&course=<id>|sparks&view=overview|start|ring<N>|spark<N>|goal|street|spawn[&play=1]` with
   hooks `view`, `flyAt`, `fly`, `play`, `playAt`, `stats`;
   `node tools/shoot.mjs modes --query "course=<id>" --script tools/modes/shots.mjs --no-shot`.

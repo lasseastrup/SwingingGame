@@ -37,8 +37,8 @@ export function newHandWish(): HandWish {
     point: new Vector3(0, -1, 0),
     palm: new Vector3(0, 0, 1),
     shape: 'relaxed',
-    hz: 4.5,
-    zeta: 0.5,
+    hz: 3.8,
+    zeta: 0.54,
     curl: [0, 0, 0],
     bulge: 0,
     root: new Vector3(),
@@ -50,8 +50,8 @@ export function newHandWish(): HandWish {
 
 export function resetHandWish(h: HandWish): void {
   h.shape = 'relaxed';
-  h.hz = 4.5;
-  h.zeta = 0.5;
+  h.hz = 3.8;
+  h.zeta = 0.54;
   h.curl[0] = h.curl[1] = h.curl[2] = 0;
   h.bulge = 0;
   h.root.set(0, 0, 0);

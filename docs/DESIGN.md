@@ -80,12 +80,12 @@ the mouse acts as one finger (click the left or right half), **P / Esc** pauses.
 keyboard all feed one `InputState`, so the simulation cannot tell them apart, and neither can the
 bots that drive it.
 
-### 2.4 The stick and the action button (Free Swing)
+### 2.4 The stick and the action button
 
 An experiment the owner asked for: a virtual joystick and one button say what the player wants
-and where they want to go, and they move the hero on the ground as well. It is Free Swing's
-(Settings → Controls: Stick, the default, or Two hands; `?controls=` overrides it). Challenges keep
-two hands: their courses, medal times and tutorial are made for them.
+and where they want to go, and they move the hero on the ground as well. It is the default (Settings
+→ Controls: Stick or Two hands; `?controls=` overrides it), in the city and in the challenges: a bot
+has driven every course both ways, and the medals go by the slower of the two.
 
 | Input | What happens |
 | --- | --- |
@@ -638,6 +638,11 @@ overshoots and settles instead of snapping.
 landmarks and out in the countryside. Collecting them is the light, ongoing goal. The run tracks
 style points (flow-multiplied), top speed, longest chain and circuits of the city.
 
+**The course of the day**: a ring run nobody drew, made from a number and a different one every day,
+the same for everybody (on the default planet). Which numbers are any good was found out beforehand by
+a bot that drove them (`tools/modes/daily.mjs`). Finishing it pays bolts and fans once a day, more
+every day in a row up to a week; its time and medal are forgotten at midnight.
+
 **Challenges** (unlocked one after another, each with bronze, silver and gold times):
 
 - **Ring runs**: fly through a chain of rings laid along a route through the city. Five to start,
@@ -652,7 +657,7 @@ is generated from a seed: the default planet is the same for everyone (so times 
 **New Planet** in the menu rolls another.
 
 *Later:* ghost replays of your best run (the simulation is deterministic, so a ghost is just the
-recorded input), a daily planet, more presets from the planet generator (Isle, Snowglobe).
+recorded input), more presets from the planet generator (Isle, Snowglobe).
 
 ---
 

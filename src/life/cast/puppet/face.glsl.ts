@@ -272,6 +272,22 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
   else if (id == 15) n = ppFill(abs((v - 0.75) * 0.8 - u * 0.75) - 0.032, px * 1.4);
   else if (id == 16) {
     n = ppPatches(r, k);
+  } else if (id == 17) {
+    // A coupé (r: from the middle of its belly): glass between the pillars, a bright line along the flank, two doors.
+    float w = px * 1.4, out_ = abs(r.x);
+    float roof = 0.5 + 0.385 * sqrt(max(0.0, 1.0 - pow((r.z + 0.16) / (r.z > -0.16 ? 0.8 : 1.2), 2.0)));
+    float pillarA = abs((r.z - 0.47) * 0.6 + (r.y - 0.54) * 0.8) - 0.026;
+    float pillarC = abs((r.z + 0.93) * -0.55 + (r.y - 0.54) * 0.835) - 0.05;
+    float glass = max(max(0.555 - r.y, r.y - roof + 0.062), max(-pillarA, -pillarC));
+    n = ppFill(glass, w);
+    // What the sky leaves on it.
+    float s = r.x * 0.9 + r.z * 0.35 + (r.y - 0.5) * 0.75;
+    b = mix(b, b * 1.6 + vec3(0.05, 0.09, 0.16), ppFill(min(abs(s - 0.05) - 0.045, abs(s - 0.16) - 0.016), w));
+    float flank = step(0.5, out_);
+    float door = min(max(abs(r.z - 0.34 + (r.y - 0.3) * 0.12) - 0.004, max(r.y - 0.53, 0.09 - r.y)), max(abs(r.z + 0.47 - (r.y - 0.3) * 0.16) - 0.004, max(r.y - 0.53, 0.09 - r.y)));
+    a = mix(a, a * 0.5, ppFill(door, w) * flank * smoothstep(0.02, 0.006, px));
+    a = mix(a, vec3(0.86, 0.9, 0.97), ppFill(max(abs(r.y - 0.345) - 0.0095, abs(r.z + 0.03) - 1.24), w) * flank);
+    a = mix(a, a * 0.35, ppFill(r.y - 0.055, w));
   }
   return mix(a, b, clamp(n, 0.0, 1.0));
 }

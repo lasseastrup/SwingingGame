@@ -210,8 +210,8 @@ describe('fuzz', () => {
         const pos = mesh.geometry.getAttribute('position').array as Float32Array;
         for (let k = 0; k < Math.min(pos.length, 4096); k++) if (!Number.isFinite(pos[k])) expect.fail(`NaN in ${mesh.name} at step ${i}`);
       }
-      const iPos = fx.particles.mesh.geometry.getAttribute('iPos').array as Float32Array;
-      for (let k = 0; k < fx.particles.count * 3; k++) if (!Number.isFinite(iPos[k])) expect.fail(`NaN in particles at step ${i}`);
+      const thrown = fx.particles.numbers;
+      for (let k = 0; k < thrown.length; k++) if (!Number.isFinite(thrown[k])) expect.fail(`NaN in particles at step ${i}`);
     }
   }, 120000);
 });

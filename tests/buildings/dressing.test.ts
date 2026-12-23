@@ -2,7 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Vec3 } from '../../src/contracts/world';
 import { GROUND_RADIUS, localToChart } from '../../src/world/chart';
-import { planLot } from '../../src/world/buildings/lot';
+import { planLot, type SpireSpec } from '../../src/world/buildings/lot';
+import { apply, placementOf } from '../../src/world/buildings/massing';
 import { dressCityNow, dressTransfers, type DressingData } from '../../src/world/dressing/assemble';
 import { Dresser, KIND, SMALL, blend, tone, type DressArrays, type V3 } from '../../src/world/dressing/builder';
 import { Ground, PAVEMENT_REACH } from '../../src/world/dressing/ground';
@@ -358,6 +359,26 @@ describe('the city dressed', () => {
         expect(a.fold[v * 4 + 3] & 31).toBe(v < s.from + 4 ? KIND.board : KIND.picture);
       }
     });
+  });
+
+  it('lights the Needle from its ledges to its tip, and has a word with whoever gets there', () => {
+    const plan = plans.find((p) => p.landmark?.kind === 'spire')!, spire = plan.landmark as SpireSpec;
+    const { matrix } = placementOf(plan);
+    const tip = apply(matrix, [spire.x, spire.top, spire.z]), foot = apply(matrix, [spire.x, spire.base, spire.z]);
+    const near = (list: readonly DressArrays[], p: readonly number[], r: number) => {
+      const found = new Map<number, number>();
+      for (const a of list) for (let v = 0; v < a.position.length / 3; v++) {
+        if (Math.hypot(a.position[v * 3] + a.origin[0] - p[0], a.position[v * 3 + 1] + a.origin[1] - p[1], a.position[v * 3 + 2] + a.origin[2] - p[2]) < r) {
+          const kind = a.fold[v * 4 + 3] & 31;
+          found.set(kind, (found.get(kind) ?? 0) + 1);
+        }
+      }
+      return found;
+    };
+    expect(near(data.far, tip, 1).get(KIND.bulb)).toBeGreaterThan(10);
+    // Strings of lamps end at the roof's corners: some forty of them hang within reach of the middle.
+    expect(near(data.far, tip, 40).get(KIND.bulb)).toBeGreaterThan(600);
+    expect(near(data.near.map((n) => n.arrays), foot, 5).get(KIND.plain)).toBeGreaterThan(500);
   });
 
   it('puts the statue on its plinth, and something for the time being before that', () => {

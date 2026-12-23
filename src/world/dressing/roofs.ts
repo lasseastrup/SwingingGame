@@ -107,12 +107,16 @@ interface Roof extends RoofPlan {
   /** Chart position of the middle. */
   cx: number;
   cz: number;
+  /** A water tower on its legs, which the rest keeps clear of (in the roof's frame), m. */
+  tower: { x: number; z: number; half: number } | null;
 }
 
 /** Every building's roof plan, in the plans' order; null where there is nothing to stand on or by. */
 export function planRoofs(plans: readonly LotPlan[]): (RoofPlan | null)[] {
   const roofs = plans.map(roofOf);
-  const flat = roofs.filter((r): r is Roof => !!r && !r.chimneys.length && r.outline.length > 0);
+  const all = roofs.filter((r): r is Roof => !!r && !r.chimneys.length && r.outline.length > 0);
+  // What there is only so many of goes where there is not a landmark already.
+  const flat = all.filter((r) => !r.tower);
   const rng = new Rng(mixSeed(plans[0]?.lot.seed ?? 1, 0x4007));
   const far = (list: readonly Roof[], r: Roof, d: number) => list.every((q) => Math.hypot(q.cx - r.cx, q.cz - r.cz) > d);
   /** Up to n roofs, in a random order, `apart` metres from each other, on which a w × d rectangle fits. */
@@ -138,7 +142,7 @@ export function planRoofs(plans: readonly LotPlan[]): (RoofPlan | null)[] {
   choose(things.GIANTS.length, 110, (r) => r.height > 8 && r.height < 60 && !r.spots.length, (r, i) => put(r, 'giant', KINDS.giant.w, KINDS.giant.d, i));
   choose(4, 80, (r) => r.district === 'downtown' && r.height > 60, (r) => put(r, 'helipad', KINDS.helipad.w, KINDS.helipad.d));
   choose(5, 90, (r) => r.district !== 'downtown' && !r.spots.length, (r) => put(r, 'court', KINDS.court.w, KINDS.court.d) || put(r, 'court', KINDS.court.d, KINDS.court.w));
-  for (const r of flat) furnish(r);
+  for (const r of all) furnish(r);
   return roofs;
 }
 
@@ -172,13 +176,18 @@ function roofOf(plan: LotPlan): Roof | null {
     district: plan.lot.district,
     cx: plan.frame.cx + ox * s,
     cz: plan.frame.cz + oz * s,
+    tower: null,
   };
   if (isPitched(b)) {
     roof.outline = [];
     if (plan.lot.district !== 'harbour') chimneysOn(roof);
     return roof.chimneys.length ? roof : null;
   }
-  if (plan.landmark) return null;
+  const mark = plan.landmark;
+  if (mark?.kind === 'waterTower') {
+    const x = mark.x - ox, z = mark.z - oz;
+    roof.tower = { x: x * right[0] + z * right[1], z: x * out[0] + z * out[1], half: mark.radius + 0.2 };
+  } else if (mark) return null;
   return roof;
 }
 
@@ -244,7 +253,7 @@ function furnish(r: Roof): void {
     add('solar', 0.5);
     add('mast', 0.4);
   } else {
-    add('tank', 0.14);
+    if (!r.tower) add('tank', 0.14);
     add('solar', 0.25);
     add('dish', 0.4);
   }
@@ -318,6 +327,8 @@ function covered(r: Roof): number {
 }
 
 function free(r: Roof, x: number, z: number, w: number, d: number): boolean {
+  const t = r.tower;
+  if (t && Math.abs(t.x - x) < t.half + w / 2 + 1 && Math.abs(t.z - z) < t.half + d / 2 + 1) return false;
   return r.spots.every((s) => {
     const [hw, hd] = halves(s);
     return Math.abs(s.x - x) > hw + w / 2 + APART || Math.abs(s.z - z) > hd + d / 2 + APART;

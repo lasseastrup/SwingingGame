@@ -171,10 +171,11 @@ export function riggedMesh(name: string, geometry: THREE.BufferGeometry, materia
   // 'detached': the bones are in the mesh's own frame, not the world's.
   mesh.bindMode = THREE.DetachedBindMode;
   mesh.bind(rig.skeleton, new THREE.Matrix4());
-  // The bounds would have to follow the arms, and the hero is always on screen. (Given a sphere, three
-  // does not work one out from the bones, which are not objects here; it sorts by its centre.)
+  // The bounds would have to follow the arms, and the hero is always on screen. (Given a sphere and a
+  // box, three does not work them out from the bones, which are not objects here; it sorts by the centre.)
   mesh.frustumCulled = false;
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.7, 0), 2);
+  mesh.boundingBox = new THREE.Box3(new THREE.Vector3(-1, 0, -1.8), new THREE.Vector3(1, 1.6, 1.8));
   mesh.castShadow = true;
   return mesh;
 }

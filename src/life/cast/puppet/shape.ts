@@ -188,6 +188,23 @@ export class Shape {
     return this;
   }
 
+  /** A hull (a car's, say): sections square to z, each `w` by `h` (half) about (0, y, z) with corners as square as `e`, closed at both ends. */
+  hull(sections: readonly (readonly [z: number, y: number, w: number, h: number, e?: number])[], o: { at?: V3; rot?: V3 } = {}): this {
+    const rot = o.rot ?? [0, 0, 0];
+    const at = o.at ?? [0, 0, 0];
+    q.setFromEuler(eu.set(rot[0], rot[1], rot[2], 'YXZ'));
+    const ring = (first: boolean, s: readonly [number, number, number, number, number?], k: number) => {
+      const p = a.set(0, s[1], s[0]).applyQuaternion(q);
+      const u = b.set(0, s[3] * k, 0).applyQuaternion(q);
+      const v = c.set(s[2] * k, 0, 0).applyQuaternion(q);
+      this.push(first, at[0] + p.x, at[1] + p.y, at[2] + p.z, u, v, 1, s[4] ?? 3);
+    };
+    ring(true, sections[0], 0);
+    for (const s of sections) ring(false, s, 1);
+    ring(false, sections[sections.length - 1], 0);
+    return this;
+  }
+
   /** A box with rounded edges, `size` full extents. */
   box(at: V3, size: V3, o: { rot?: V3; round?: number; e?: number } = {}): this {
     const r = Math.min(o.round ?? 0.2, 1);

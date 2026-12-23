@@ -1,19 +1,19 @@
 /**
  * What lies round a building's foot: front gardens with their paths and hedges, planters before the offices, tubs by
- * the doors, beds of vegetables and somebody's flamingos in the passages between the houses; and what hangs across
- * those passages, washing and strings of lights.
+ * the doors, beds of vegetables and somebody's flamingos in the passages between the houses; what hangs across those
+ * passages, washing and strings of lights; and the pots on the terraces of the towers.
  *
  * Nothing here is solid: it is soft, or no higher than a car's bonnet. What the car runs into stands in the yards
  * (yards.ts). All of it is near dressing, built on the building's own frame but standing on the ground, which falls
  * away from that frame as the planet does.
  */
-import { roofY } from '../../vendor/storey/storey.js';
+import { floorBase, roofY } from '../../vendor/storey/storey.js';
 import { GROUND_RADIUS } from '../chart';
 import { YARD_Y } from '../roads/yards';
 import { FACE, KIND, LEAVES, PETALS, blend, tone, type Dresser, type V3 } from './builder';
 import { PATTERN, onWall, pot, topiary } from './facades';
 import type { Site } from './site';
-import { CLOTHS, CREAM, DARK, TIMBER, chair, deckchair, duck, lights, line, parasol, planter, table } from './things';
+import { CLOTHS, CREAM, DARK, TIMBER, chair, deckchair, duck, lights, line, parasol, planter, table, terrace } from './things';
 import { bayAt, storeysOf, type Wall } from './walls';
 
 const SOIL = 0x5a4232;
@@ -61,6 +61,16 @@ interface Habits {
   brick: number;
   bloom: number;
   petal: number;
+}
+
+/** Where a tower steps in, somebody has put out pots: against the wall, for its outer edge is for landing on. */
+export function dressTerraces(s: Site): void {
+  for (const w of s.walls) {
+    const under = w.k0 ? s.walls.find((v) => v.edge === w.edge && v.k1 === w.k0) : undefined;
+    if (!under || s.b.floors[w.k0].terraceRoof) continue;
+    const deep = (under.at[0] - w.at[0]) * w.out[0] + (under.at[2] - w.at[2]) * w.out[1];
+    if (deep > 1.7) terrace(onWall(s.near, w, 0, floorBase(s.b, w.k0)).small(), w.length, deep, s.rng, s.rng.pick([0xb9ac98, 0x9c5a44, 0x4f6b66]));
+  }
 }
 
 export function dressGround(s: Site, sites: readonly (Site | undefined)[]): void {

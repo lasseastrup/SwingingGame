@@ -2,8 +2,9 @@
  * Wet streets and roofs: what lies flat and shines mirrors what stands on it. A ray is bounced off every
  * wet, level pixel (half resolution) and followed across the depth buffer; where it meets something, that
  * something's picture (a lit window, a neon sign, a pair of headlights) is stretched down the street, and
- * where it meets nothing it mirrors the sky. Puddles are smoother than the asphalt round them, and rain
- * breaks both up in rings.
+ * where it meets nothing it mirrors the sky and the street lamps, which the city's light map remembers
+ * beyond the picture's edge (all there is on Low). Puddles are smoother than the asphalt round them, and
+ * rain breaks both up in rings.
  *
  * Costs nothing when it is dry: the pass is not drawn. The surfaces darken by themselves
  * (`shaders/light.ts`: `weatherOn`).
@@ -103,12 +104,26 @@ void main() {
   float mu = dot(up, uSunDir);
   float s = airSunSine(mu, horizon);
   vec3 sky = skyAt(R, up, skyHeight(R, up, horizon), mu, s) + sunHaze(R, 0.1, s);
+  // Between the buildings, what the ray meets beyond the picture is mostly walls: the city's map knows how
+  // much of the sky is left over them.
+  float rise = max(dot(R, up), 0.0), high = (r - uAirGround) / uMetre;
+  float open = min(skyOpen(texture(uCityMap, cityUv(normalize(q + R * (14.0 * uMetre)))), high + 14.0 * rise),
+    skyOpen(texture(uCityMap, cityUv(normalize(q + R * (45.0 * uMetre)))), high + 45.0 * rise));
+  sky = mix(skyShade(normalize(up - R), up, mu, s) * 0.32, sky, open * open);
+  // The lamps hang six metres up: where the mirrored ray passes that height, the pools say how near one is.
+  if (uCityOn.x > 0.0) {
+    vec3 above = normalize(q + R * (6.0 * uMetre / max(dot(R, up), 0.035)));
+    vec3 pool = texture(uCityMap, cityUv(above)).rgb;
+    pool *= pool;
+    sky += pool * pool * (lampsOn(above) * 5.0);
+  }
   vec3 seen = sky;
   float jitter = 0.55 + 0.9 * n1;
   float before = 0.0;
   float reach = 0.0;
   for (float i = 0.0; i < uSteps; i++) {
-    reach = (0.1 + 0.02 * metres) * (pow(1.42, i + jitter) - 0.6) * uMetre;
+    // However few the steps: they grow so that the last one goes two hundred times as far as the first.
+    reach = (0.1 + 0.02 * metres) * (exp2((i + jitter) * 7.6 / uSteps) - 0.6) * uMetre;
     vec4 c = uViewProj * vec4(uEye + P + R * reach, 1.0);
     if (c.w <= 0.0) break;
     vec2 uv = c.xy / c.w * 0.5 + 0.5;
