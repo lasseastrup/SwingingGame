@@ -61,7 +61,7 @@ const EDIT = {
    * Where the picture changes: bar.beat of the film, an eighth later with a `+`. Everybody hits each of
    * them, in the harmony of the moment: `!` hard, with a breath drawn in before; `?` lightly.
    */
-  cuts: '9.1! 10.1 11.1! 12.1 13.1! 14.1  19.1! 20.1 21.1! 22.1  39.1! 40.1 41.1! 42.1 43.1!',
+  cuts: '9.1! 10.1 11.1! 12.1 13.1! 14.1  19.1! 19.3? 20.1 20.3? 21.1! 21.3? 22.1 22.3?  39.1! 40.1 40.3? 41.1! 41.3? 42.1 42.3? 43.1!',
 };
 
 // ------------------------------------------------------------------------------------- bars as cards

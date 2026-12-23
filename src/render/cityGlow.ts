@@ -31,7 +31,7 @@ export interface GlowLight {
   z: number;
   /** How high it hangs (m): the higher, the wider and fainter its pool. */
   height: number;
-  /** The light on the ground right under it (linear): a street lamp is about 1. */
+  /** Its light right under it (linear): a street lamp has about 1, of which the streets show their share (`uCityOn.z`). */
   color: readonly [number, number, number];
   /** It stands on a roof this high (m), `height` over that: it lights what is up there, and not the street. */
   floor?: number;

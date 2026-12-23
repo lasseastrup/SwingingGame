@@ -56,7 +56,9 @@ The share of a pixel's light that is fill goes into alpha: contact shadows darke
 
 What glows, before exposure: ordinary lit windows **1–2**, neon and screens **3–6**, headlights **4–8**. The bloom picks up
 what is brighter than a sunlit wall, so a white façade does not glow and a sign does. A thing that should light the street
-round it as well gets a light in the city's map: `planet.cityGlow.addLights([{ x, z, height, color }])`.
+round it as well gets a light in the city's map: `planet.cityGlow.addLights([{ x, z, height, color }])`. The streets and what
+stands on them show 0.4 of that light (`uCityOn.z`): the pool under a lamp is about as bright as open shade is by day, and it is
+dark between two of them. The air, the clouds and the wet have all of it.
 
 A material of one's own is `createLitMaterial()` with an `onBeforeCompile`: the light is put in after the caller's hook,
 and `planetLighting()` says whether there is any. A `ShaderMaterial` takes `planetLighting().uniforms` and `.defines`,

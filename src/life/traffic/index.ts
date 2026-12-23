@@ -54,6 +54,8 @@ const HIRED_MAX = 16;
 const VEHICLES = MOVING_MAX + PARKED_MAX + BOATS_MAX + HIRED_MAX;
 const ARMS = 40;
 const BODIES_MAX = 34;
+/** So many cars right here (those further off count for less) are as loud as a street gets. */
+const STREET_FULL = 13;
 
 /** Parked cars live within this of the hero (m), boats always. */
 const PARKED_REACH = 230;
@@ -956,6 +958,13 @@ export class CityTraffic implements TrafficSystem {
   clear(center: Vec3, radius: number, seconds: number): void {
     if (!this.built) this.later.finish();
     this.sim.zones.push({ x: center.x, y: center.y, z: center.z, r: radius, left: seconds });
+  }
+
+  busy(center: Vec3, radius: number): number {
+    if (!this.built) return 0;
+    let n = 0;
+    for (const { role, at } of this.vehicles) if (role === ROLE.road) n += Math.max(0, 1 - Math.hypot(at.x - center.x, at.y - center.y, at.z - center.z) / radius);
+    return Math.min(1, n / STREET_FULL);
   }
 
   /** Where nobody may park for now. */

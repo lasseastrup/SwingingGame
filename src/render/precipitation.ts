@@ -110,7 +110,7 @@ void main() {
   vec3 sky = skyShade(u, u, mu, s);
   float ahead = pow(max(dot(-toEye, uKeyDir), 0.0), 6.0);
   vec3 light = sky * (flake ? 1.3 : 1.15) + uSunColor * airTransmittance(s) * (1.0 - 0.94 * uOvercast) * (0.12 + 0.9 * ahead);
-  if (uCityOn.x > 0.0) light += cityGlow(textureLod(uCityMap, cityUv(u), 0.0), u, u, (r - uAirGround) / uMetre) * 1.3;
+  if (uCityOn.x > 0.0) light += cityGlow(textureLod(uCityMap, cityUv(u), 0.0), u, u, (r - uAirGround) / uMetre) * 3.2;
   vTint = vec4(light, fade);
 }
 `;

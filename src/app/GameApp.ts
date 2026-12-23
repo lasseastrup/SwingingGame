@@ -139,6 +139,8 @@ export class GameApp {
   /** The story's stage furniture. */
   sets: SetPieces | null = null;
   private readonly lifeFocus = newLifeFocus();
+  /** Seconds until the sound is told again how busy the street is. */
+  private askStreetIn = 0;
   /** The hands, the chain, what the car carries (VISION §5), and the story it is all in (§4). */
   playing: Play | null = null;
   story: Story | null = null;
@@ -1434,6 +1436,14 @@ export class GameApp {
     l.drift = s.drift;
     l.driftLevel = s.driftLevel;
     l.boost = s.boost;
+    l.lift = this.lifeFocus.lift;
+    // Who is about does not change from one frame to the next.
+    this.askStreetIn -= dt;
+    if (this.askStreetIn > 0 || !this.life) return;
+    this.askStreetIn = 0.35;
+    const away = this.underfoot?.away || this.studio?.active;
+    l.crowd = away ? 0 : this.life.crowd.busy?.(s.position, 45);
+    l.traffic = away ? 0 : this.life.traffic.busy?.(s.position, 80);
   }
 
   /** The space right of the menu's column, measured now and then (reading layout every frame is not free). */

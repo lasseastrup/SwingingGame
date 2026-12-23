@@ -886,7 +886,8 @@ export class Player {
       this.fireLine(hand, target, t);
       h.fired = true;
     } else {
-      this.emit({ type: 'lineFizzled', hand });
+      // (An arm that is not there throws nothing that could fall short.)
+      if (this.arms[hand]) this.emit({ type: 'lineFizzled', hand });
       h.buffered = true;
       h.bufferUntil = t + PRESS_BUFFER;
     }

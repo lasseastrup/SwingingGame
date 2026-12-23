@@ -26,6 +26,16 @@ function town(tier: 'high' | 'medium' = 'high') {
 }
 
 describe('the traffic round the hero', () => {
+  it('says how much is driving about, and that nothing is at the other end of the planet', () => {
+    const { traffic, focus, run } = town();
+    run(4);
+    const here = traffic.busy(focus.position, 80);
+    expect(here).toBeGreaterThan(0.1);
+    expect(here).toBeLessThanOrEqual(1);
+    const { x, y, z } = focus.position;
+    expect(traffic.busy({ x: -x, y: -y, z: -z }, 80)).toBe(0);
+  });
+
   it('is all there from the first frame on, and in the suggested numbers', () => {
     const t = town();
     expect(t.of(ROLE.road).length).toBeGreaterThan(55);
