@@ -52,8 +52,12 @@ view.update(dt);
   movement), not on a countdown: a fresh spawn stands still until the first press, so the player
   starts when ready and the time measures only the run. Times are simulation seconds from the
   snapshots; the finish is placed between two updates along the hero's path.
+- **The next ring** is `challenge.through`; give it to the simulation every frame (`sim.setThrough`), and the
+  stick's aim knows where the course goes (DESIGN §5.2).
+- **Through** is with the car's middle no more than `RING_TOUCH` (1.5 m) outside the hoop: a wheel or a hand
+  went through it.
 - **A missed ring** is over: `RING_PENALTY` (3 s) goes on the clock and the next one lights up. A ring is
-  missed by going past it outside its radius, no more than 45 m to the side and at any height (a car can fly
+  missed by going past it further out than that, no more than 45 m to the side and at any height (a car can fly
   high over a street, and the ring below is behind it all the same), or by flying through one of the two after
   it first (`crossing.ts`, `ringReached`). Three seconds is more than any way round saves, and less than
   turning round takes.
@@ -106,26 +110,29 @@ in that order, countryside last, so they are stable for a seed (given the same g
 
 | Challenge (id) | Course | Length | Rings |
 | --- | --- | --- | --- |
-| Avenue Run (`rings-avenue`) | the longest radial avenue, from the Ring to the Edge Road, straight | 319 m | 6, r 7.5 m, 12–17 m up |
+| Avenue Run (`rings-avenue`) | the longest radial avenue, from the Ring to the Edge Road, straight | 319 m | 6, r 7.5 m, 9–17 m up |
 | Find the Flow (`flow-level3`) | reach flow level 3, from the longest radial, facing in | — | — |
-| Corner Whip (`rings-corners`) | an S through the residential blocks: four corner whips | 432 m | 6, r 7 m, 12–16 m up |
+| Corner Whip (`rings-corners`) | an S through the residential blocks: four corner whips | 432 m | 6, r 7 m, 9–16 m up |
 | Old Town Hop (`rings-oldtown`) | the old town's lanes, round two corners | 325 m | 6, r 6.5 m, 9–11 m up |
 | Perfect Ten (`flow-perfect10`) | ten perfect releases in a row, from the longest radial | — | — |
 | The Ring (`rings-ring`) | half way round the Ring, from the middle of a side, four bends | 621 m | 7, r 7 m, 16–19 m up |
-| Downtown Slalom (`rings-slalom`) | a downtown staircase past the Needle, weaving side to side | 495 m | 8, r 7 m, 10–15 m up |
+| Downtown Slalom (`rings-slalom`) | a downtown staircase past the Needle, weaving side to side | 495 m | 8, r 7 m, 9–15 m up |
 | The Summit (`summit`) | the street in front of the Needle to its spire tip (180 m), within 6 m | 196 m | goal |
 | City Circuit (`circuit`) | once round downtown on the Ring, from the middle of a side; a hidden gate in the middle of every side | 1285 m | gates |
 
 Routes are walks on the street graph (`world/content/route.ts`: the layout's street lines split at
 every junction): along a radial, round the Ring, or through a district with a pattern of turns, the
 longest that fits (the district walks may use the avenues and the next district's streets, as long
-as at least half of the route is the district's own). Rings sit on the straight legs only (30–45 m
-after a corner, 15–20 m before one), so every turn happens between two rings; a route too short for
+as at least half of the route is the district's own). Rings sit on the straight legs only (40–48 m
+after a corner, 15–22 m before one), so every turn happens between two rings, and a fast car, which comes
+out of a bend along the far side, is back in the middle of the street; a route too short for
 six rings at its spacing gets them closer, down to 42 m. Each ring's hoop and the line from the ring
 before (unless a corner lies between) are checked clear of buildings, and a blocked ring is nudged
 up, down or toward the middle of the street, as little as will do, or dropped with a warning (none are, on
 the game's city and seeds 1–7). They hang where a swing down a street goes by itself: higher up than some 16 m
-only the top of an arc gets, for a moment, and a row of rings there cannot be flown. Courses on the Ring start on its carriageway, off the trees of its median. A gate of
+only the top of an arc gets, for a moment, and a row of rings there cannot be flown. The first one is at 9 m
+(`FIRST_HEIGHT`), because a car that has just left the road is still low when it gets there. How many an ordinary
+thumb flies through at the first try says `node tools/bots/thumb.mjs rings` (86 % here, 78 % on the days). Courses on the Ring start on its carriageway, off the trees of its median. A gate of
 the City Circuit counts where the hero crosses its angle round the centre between 120 and 340 m out,
 the way the circuit runs: cutting across downtown or round the outside does not.
 
@@ -162,15 +169,15 @@ silver = ⌈1.45 t⌉, bronze = ⌈2 t⌉**. Measured:
 
 | Challenge | Stick | Two hands | Gold / silver / bronze (s) |
 | --- | --- | --- | --- |
-| rings-avenue | 12.49 s | 10.70 s | 15 / 19 / 25 |
-| flow-level3 | 14.65 s | 9.28 s | 17 / 22 / 30 |
-| rings-corners | 15.21 s | 18.04 s | 21 / 27 / 37 |
-| rings-oldtown | 20.48 s | 12.97 s | 24 / 30 / 41 |
-| flow-perfect10 | 25.09 s | 16.42 s | 29 / 37 / 51 |
-| rings-ring | 20.13 s | 28.66 s | 33 / 42 / 58 |
-| rings-slalom | 26.28 s | 17.23 s | 31 / 39 / 53 |
-| summit | 15.07 s | 30.64 s | 18 / 22 / 31 |
-| circuit | 32.55 s | 42.58 s | 49 / 62 / 86 |
+| rings-avenue | 10.31 s | 12.61 s | 15 / 19 / 26 |
+| flow-level3 | 12.40 s | 9.28 s | 15 / 18 / 25 |
+| rings-corners | 14.49 s | 17.48 s | 21 / 26 / 35 |
+| rings-oldtown | 13.42 s | 11.98 s | 16 / 20 / 27 |
+| flow-perfect10 | 25.67 s | 16.42 s | 30 / 38 / 52 |
+| rings-ring | 21.46 s | 26.00 s | 30 / 38 / 52 |
+| rings-slalom | 21.56 s | 18.32 s | 25 / 32 / 44 |
+| summit | 17.52 s | 30.64 s | 21 / 26 / 36 |
+| circuit | 32.21 s | 42.58 s | 49 / 62 / 86 |
 
 - **Best of three.** One ring missed costs a bot ten seconds, and which one it misses changes with every small
   change to the movement; the clean run is the one that says something.
@@ -198,7 +205,7 @@ Re-run the tool whenever the movement's tuning or the city changes: the times mo
 
 ## Tests and tools
 
-- `tests/modes/crossing.test.ts` — ring passing (through, grazing outside, backwards), gates (the
+- `tests/modes/crossing.test.ts` — ring passing (through, touching, outside, backwards), gates (the
   way the circuit runs, and not too near the centre, beyond its stretch or on the far side), spheres.
 - `tests/modes/challenge.test.ts` — clock on first move, rings in order, what a missed one costs, timer and finish, medals
   and best, the City Circuit needing its gates (back and forth, wrong way, across downtown), the

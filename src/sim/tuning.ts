@@ -329,7 +329,10 @@ export interface Tuning {
    * the hands take turns, as a swing down a street does.
    */
   stickSide: number;
-  /** The stick this far off the travel (deg) asks for a turn: the arm on the wrong side lets go, and the other reaches out at once. */
+  /**
+   * The stick this far off the travel (deg) asks for a turn: the arm on the wrong side lets go, and the other reaches
+   * out at once. On a line it takes more of a slow car, and of a thumb that only means the street (`StickSwing.turns`).
+   */
   stickTurn: number;
   /** So much better a hold for that turn (the aim's measure) and it changes its grip. */
   stickGrip: number;

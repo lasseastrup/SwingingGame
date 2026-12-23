@@ -16,6 +16,7 @@ import { CameraRig, Simulation } from './sim';
 | `rope.ts` | `Rope`: one hand's line (flight, length, soft catch, reel-in, slingshot elastic) |
 | `swing.ts` | `StickSwing`: the stick's swing, a pendulum with an arm that gives (DESIGN §3.2) |
 | `reach.ts` | `StickAim`: what the stick's next line takes hold of, by swinging the best few in its head (DESIGN §5.2) |
+| `corners.ts` | `SideStreet`: the near corner of the next street to one side, for a turn |
 | `aim.ts` | `AimAssist`: the anchor each of two hands fires at (DESIGN §5.1) |
 | `camera.ts` | `CameraRig`: the chase camera (DESIGN §8), engine-free |
 | `tuning.ts` | `Tuning`: every number, per assist profile, as data (DESIGN §3.9) |
@@ -86,22 +87,34 @@ machine, the collisions and the tricks, and part ways in what a line does:
   on it: no carry, no moved pivot, no street steering, no hold to turn.
 - **The aim** is `StickAim`, with the same `StickSwing` in its head on a `ghost` of the car. Whatever
   is changed in `swing.ts` the aim knows of at once.
+- **A start** (`start` in `reach.ts`: slower than `SWINGING` along the ground, and room ahead) is judged by how far it
+  gets the car along the way wanted; there is no arc to speak of yet.
+- **A turn** begins when the stick is more than `stickTurn` off the travel (`StickSwing.turns`; later for a slow car on a
+  line, and for a thumb that means the street the car is in, which it is only flying across askew). `handOverHand` lets
+  go of a line on the other side then, and `reachOn` reaches out at once, whether the thumb went over while an arm still
+  held or in mid-flight (`turnsInFlight`). An arm on the right side changes its grip when the next hold would be better
+  by `stickGrip`: while the thumb is over, `updateAim` has the aim swing the line that holds as well
+  (`StickAim.worthOf`), and leaves the difference to what it would reach for in `player.better`.
+- **A ring to go through** is `sim.setThrough(ring | null)`: the shell gives it the next ring of a course
+  (`ChallengeMode.through`) every frame. `swing.ts` takes the line through it for the middle of the street, `reach.ts`
+  counts swings that thread it (`aimThrough`), and `flight` in `player.ts` says whether the arm should wait.
 - **What counts as worth it** differs. `refresh` finds the marker's anchor, and only one with `WORTH` is offered;
   a press without a marker (`handNow`) asks again with `WORTH_PRESSED`, and gets whatever there is.
 - **Held**, `handOverHand` changes arms: `holdEnd` is where one lets go by itself (`armEnd`: sooner in a slow
   swing), `holdSweet` the stretch before it in which the player does better, or `sweetTime` seconds of it if that is
   more (`sweetFrom`, and the rope remembers what the light said), `holdFall` and `holdDrop` how fast the car falls
-  before the next arm goes out. An arm that let go by itself is only told a blink later (`LATE`), in
+  before the next arm goes out; at once if it is low and will still be low in a moment (`LOW_FLIGHT`, `LOW_SOON`: a car
+  climbing steeply is flying, however low it is). An arm that let go by itself is only told a blink later (`LATE`), in
   case the thumb was about to. `reachOn` begins again after everything that is not a swing: a press that
   found nothing, a wall, a landing (`holdRest` after it, and every landing has its own).
 - **In the air** `stickSteer` nudges (`airPush`, `airSpeed`). **A tap** is `pull`/`pullStep` (`zip*`).
-- **A wall** is `takeWall`, `rideWall` and `wallSteer` (`wall*`): a ramp that turns the speed and adds
-  none. The wheels are held to it at the distance `rideWall` measures, `feelAhead` lifts them over what
-  stands out (`LEDGES`, up to 2.2 m) before they get there, `rollRound` takes them round a bend with all
-  their speed, and `rampUp` up a wall that stands across the way. **Climbing** is `climbs`: HAND held and the
-  thumb at the wall. Then there is no end to it, only `climbPace` getting slower (`climbTire`, `climbSpeed`), a
-  press is a `heave`, and `mindCorners` keeps the car on the wall. The snapshot says so (`climbing`), and the
-  camera, the arms and the sound of the steps go by that.
+- **A wall** is `takeWall`, `rideWall` and `wallSteer` (`wall*`): a ramp that turns the speed the way the thumb
+  points on it (`wayOnWall`) and adds none. The wheels are held to it at the distance `rideWall` measures,
+  `feelAhead` lifts them over what stands out (`LEDGES`, up to 2.2 m) before they get there, `rollRound`
+  takes them round a bend with all their speed, and `rampUp` up a wall that stands across the way.
+  **Climbing** is `climbs`: HAND held and the thumb at the wall. Then there is no end to it, only `climbPace`
+  getting slower (`climbTire`, `climbSpeed`), a press is a `heave`, and `mindCorners` keeps the car on the
+  wall. The snapshot says so (`climbing`), and the camera, the arms and the sound of the steps go by that.
 - On the ground the car drives (`drive`, DESIGN §3.10).
 
 Its numbers stand together in `tuning.ts` ("The stick's swing"). `tests/sim/swing.test.ts` holds it to
@@ -136,6 +149,9 @@ pop; trees and furniture are passed through), trauma shake. It frames the hero, 
   low the arcs sweep, how long the arms hold, how many corners are taken; `--draw` draws the runs from
   above and from the side, `--record` keeps them for `tools/scripts/replay.mjs`, which films them in
   the game, `--tune key=value` tries a number.
+- `node tools/bots/thumb.mjs [starts,corners,houses,rings]`: the same thumb a hundred times over at what goes
+  wrong for a player and not for a bot. How many starts get going, how many corners are taken, houses
+  climbed and rings flown through; it takes `--tune` as well.
 
 ## The step (DESIGN §15.5 order)
 
