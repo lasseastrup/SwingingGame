@@ -720,8 +720,8 @@ export class PlanetWorld {
     c.space = space;
     c.close = altitude < 900 || isAway;
     c.still = this.still;
-    // How far into the view the hero is: what motion blur keeps still.
-    c.heroSize = this.hasFocus && (air > 0 || isAway) ? this.heroSize * u.uMetre.value : 0;
+    // How far into the view the hero is: what motion blur keeps still, over the air as well.
+    c.heroSize = this.hasFocus ? this.heroSize * u.uMetre.value : 0;
     c.subject = this.hasFocus ? Math.max(0, this.tmp.copy(this.focus).sub(eye).dot(f.ahead)) : 0;
     c.beams = !isAway && u.uOvercast.value < 0.9 && (this.night ? this.moonFade > 0.05 : sunHere > -0.02);
     const haze = chain.haze;
