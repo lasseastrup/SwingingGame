@@ -55,6 +55,8 @@ export class Places {
   constructor(
     readonly layout: CityLayout,
     readonly query: WorldQuery,
+    /** Lamp posts: they stand in front of people when somebody points a camera at them. */
+    readonly poles: readonly { readonly x: number; readonly z: number }[] = [],
   ) {}
 
   /** On the ground at chart (x, z), facing the chart direction (dx, dz): whatever the ground is there. */
@@ -66,6 +68,50 @@ export class Places {
     point.y *= g / r;
     point.z *= g / r;
     return { point, ahead: chartDirection(x, z, dx, dz), x, z };
+  }
+
+  /**
+   * From at least `height` metres above `from`, a place with an open view in the direction `dir` (unit):
+   * for looking at the sky. A little to one side if that does, higher up if it does not.
+   */
+  clearView(from: Vec3, dir: Vec3, height: number): Vec3 {
+    const r = Math.hypot(from.x, from.y, from.z);
+    const u = { x: from.x / r, y: from.y / r, z: from.z / r };
+    const side = { x: u.y * dir.z - u.z * dir.y, y: u.z * dir.x - u.x * dir.z, z: u.x * dir.y - u.y * dir.x };
+    const l = Math.hypot(side.x, side.y, side.z) || 1;
+    const p = { x: 0, y: 0, z: 0 };
+    for (const h of [0, 8, 18, 32, 50, 75, 110, 160]) {
+      for (const s of [0, -4, 4, -8, 8]) {
+        const k = (r + height + h) / r;
+        p.x = from.x * k + (side.x / l) * s;
+        p.y = from.y * k + (side.y / l) * s;
+        p.z = from.z * k + (side.z / l) * s;
+        if (this.sees(p, dir, 0)) return p;
+      }
+    }
+    return p;
+  }
+
+  /** Whether something as large as the Moon can be seen in the direction `dir` (unit) by eyes this far above `from` (m). */
+  sees(from: Vec3, dir: Vec3, eyes = 1.6): boolean {
+    const r = Math.hypot(from.x, from.y, from.z);
+    const u = { x: from.x / r, y: from.y / r, z: from.z / r };
+    const p = { x: from.x + u.x * eyes, y: from.y + u.y * eyes, z: from.z + u.z * eyes };
+    const side = { x: u.y * dir.z - u.z * dir.y, y: u.z * dir.x - u.x * dir.z, z: u.x * dir.y - u.y * dir.x };
+    const l = Math.hypot(side.x, side.y, side.z) || 1;
+    const d = { x: 0, y: 0, z: 0 };
+    // Not just the one ray: the thing in the sky has a size.
+    for (const [a, b] of [[0, 0], [0.09, 0], [-0.09, 0], [0, 0.07], [0, -0.05]]) {
+      d.x = dir.x + (side.x / l) * a + u.x * b;
+      d.y = dir.y + (side.y / l) * a + u.y * b;
+      d.z = dir.z + (side.z / l) * a + u.z * b;
+      const n = Math.hypot(d.x, d.y, d.z);
+      d.x /= n;
+      d.y /= n;
+      d.z /= n;
+      if (this.query.raycast(p, d, 900, this.hit)) return false;
+    }
+    return true;
   }
 
   /** On whatever floor there is just below a point (street, roof, quay), facing `ahead`. */
@@ -184,8 +230,23 @@ export class Places {
     return out;
   }
 
-  /** The best roof near a chart point: between two heights, no farther than `within`. Null when there is none. */
-  roof(near: Point2, o: { min: number; max: number; within?: number; atLeast?: number; district?: DistrictId; avoid?: readonly Point2[]; clear?: number }): RoofSpot | null {
+  /**
+   * The best roof near a chart point: between two heights, no farther than `within`, and with an open
+   * `view` that way, if any has one. Null when there is none at all.
+   */
+  roof(near: Point2, o: { min: number; max: number; within?: number; atLeast?: number; district?: DistrictId; avoid?: readonly Point2[]; clear?: number; view?: Vec3 }): RoofSpot | null {
+    if (o.view) {
+      const { view, ...rest } = o;
+      const taken: Point2[] = [...(o.avoid ?? [])];
+      // The nearest dozen, one by one: a sight line costs more than a distance.
+      for (let i = 0; i < 12; i++) {
+        const r = this.roof(near, { ...rest, avoid: taken, clear: 6 });
+        if (!r) break;
+        if (this.sees(r.point, view)) return r;
+        taken.push([r.x, r.z]);
+      }
+      return this.roof(near, rest);
+    }
     let best: RoofSpot | null = null;
     let bestD = o.within ?? Infinity;
     for (const r of this.roofs) {

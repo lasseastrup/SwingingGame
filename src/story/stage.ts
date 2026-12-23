@@ -21,6 +21,7 @@ import { addScaled, copy, cross, dist, len, normalize, projectOnPlane, scale, su
 import { around, over, smooth, StageCamera, type AroundOptions, type At, type OverOptions, type Shot } from './camera';
 import { Flows, type Flow, type Task } from './flow';
 import { Hero } from './hero';
+import { Lens } from './lens';
 import type { Elsewhere, StoryHost } from './host';
 import type { Piece, PieceKind } from './pieces';
 import type { Spot } from './places';
@@ -83,7 +84,9 @@ export class Production {
   private markerIds = 0;
 
   constructor(readonly host: StoryHost) {
-    this.camera = new StageCamera(host.query);
+    this.camera = new StageCamera(host.query, host.places.poles);
+    const lens = new Lens(host);
+    this.camera.onCut = (shot) => lens.clear(shot);
     this.speech = new Speech(host.voice, host.ui);
     this.hero = new Hero(host, () => this.fast);
   }
@@ -657,8 +660,8 @@ export class Stage {
   /** The stage is swept: nothing parked, standing or lying about within `radius`, for as long as this stage lasts. */
   sweep(at: Vec3, radius = 9): void {
     const { traffic, props } = this.host;
-    const cars = traffic.vacate?.(at, radius);
-    const things = props.vacate?.(at, radius);
+    const cars = traffic.vacate?.(at, at, radius);
+    const things = props.vacate?.(at, at, radius);
     this.own(() => {
       cars?.();
       things?.();

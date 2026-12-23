@@ -30,10 +30,10 @@ export function takeForNote(i: BandSound, n: Note): number {
   return takeFor(i, (lo + hi) / 2);
 }
 
-/** Playback rate that turns a take's root into `midi`. */
-export function rateFor(i: BandSound, take: number, midi: number): number {
+/** Playback rate that turns a take's root into `midi`, `cents` out of tune. */
+export function rateFor(i: BandSound, take: number, midi: number, cents = 0): number {
   const root = SPRITES.sounds[i]?.[3]?.[take];
-  return root === undefined ? 1 : Math.pow(2, (midi - root) / 12);
+  return root === undefined ? 1 : Math.pow(2, (midi - root + cents / 100) / 12);
 }
 
 /** Gain that makes a note of this strength as loud as the player is asked to be. Every take is levelled. */

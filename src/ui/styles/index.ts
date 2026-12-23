@@ -6,5 +6,7 @@ import story from './story.css?inline';
 import title from './title.css?inline';
 import menus from './menus.css?inline';
 import meta from './meta.css?inline';
+import map from './map.css?inline';
+import moments from './moments.css?inline';
 
-export const css = [FONT_CSS, base, hud, title, story, menus, meta].join('\n');
+export const css = [FONT_CSS, base, hud, title, story, menus, meta, map, moments].join('\n');

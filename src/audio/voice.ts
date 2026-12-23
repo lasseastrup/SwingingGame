@@ -12,7 +12,7 @@
 import type { VoiceChannel, VoiceHandle, VoicePlayer } from '../contracts/story';
 import { findLine } from '../story/script';
 import type { MixGraph } from './graph';
-import { volumeToGain } from './mix';
+import { SPEECH_DUCK, volumeToGain, type SpeechDuck } from './mix';
 import { SmoothParam, glide } from './params';
 import { offlineContextClass, type OfflineContextClass } from './synth/render';
 import { buildVoiceBus, type VoiceBus } from './voicebus';
@@ -123,6 +123,11 @@ export class SpeechPlayer implements VoicePlayer {
   private paused = false;
   private asleep = false;
 
+  /** For the audio system: a line has begun; everybody who was held may go on. */
+  onLine: ((id: string) => void) | null = null;
+  onRelease: (() => void) | null = null;
+  private duck: SpeechDuck = SPEECH_DUCK;
+
   private readonly live: Line[] = [];
   /** Decoded recordings, least recently used first (a Map keeps insertion order). */
   private readonly loaded = new Map<string, Loaded>();
@@ -198,6 +203,7 @@ export class SpeechPlayer implements VoicePlayer {
     const line = new Line(this, id, this.duration(id), channel, o.volume ?? 1, o.rate && o.rate > 0 ? o.rate : 1, bark);
     line.since = this.clock;
     this.live.push(line);
+    this.onLine?.(id);
     if (bark) this.thinBarks();
     this.wanted.delete(id);
     const have = this.touch(id);
@@ -234,10 +240,19 @@ export class SpeechPlayer implements VoicePlayer {
     this.tick();
     this.paused = on;
     this.holdSources(this.paused || this.asleep);
+    if (!on) this.onRelease?.();
   }
 
   // -------------------------------------------------------------------------------------------
   // For the audio system
+
+  /** How far everything else steps back for a voice from now on, for one that is speaking too. */
+  makeRoom(duck: SpeechDuck): void {
+    if (duck === this.duck) return;
+    this.duck = duck;
+    this.tick();
+    this.room();
+  }
 
   /** The whole system goes to sleep with the page. The context stops by itself: only the clock needs telling. */
   sleep(on: boolean): void {
@@ -457,7 +472,7 @@ export class SpeechPlayer implements VoicePlayer {
         if (l.channel === 'radio') radio = Math.max(radio, left);
       }
     }
-    if (until > 0) bus.speaking(now, now + until);
+    if (until > 0) bus.speaking(now, now + until, this.duck);
     else bus.silent(now);
     if (radio > 0) bus.radio(now, now + radio);
     else bus.radioOff(now);

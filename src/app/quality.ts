@@ -1,20 +1,24 @@
 /**
  * The graphics-quality setting at run time (DESIGN §12.4, §15.7): a fixed tier, or Auto, which
  * starts on the device's tier and lets `DynamicResolution` move the pixel ratio with the frame
- * time, dropping a tier when even the lowest ratio is too slow.
+ * time, dropping a tier when even the lowest ratio is too slow. On a desktop that has had plenty to
+ * spare for a while it climbs to Ultra (`Headroom`), and comes back down for good if that was too much.
  */
+import type * as THREE from 'three';
 import type { QualityLevel } from '../contracts/game';
-import { DynamicResolution, gameQuality, resolveQuality, stepTier, type GameQuality, type QualityTier } from '../render/quality';
+import { GpuTimer } from '../render/gpuTimer';
+import { DynamicResolution, Headroom, gameQuality, isMobileDevice, resolveQuality, stepTier, type GameQuality, type QualityTier } from '../render/quality';
 import { pixelRatioFor } from '../render/renderer';
 
 /** What Auto has done since the setting was last chosen (for the ?stats=1 overlay). */
 export interface AutoHistory {
   /** The tier Auto started on. */
   startTier: QualityTier;
-  /** Pixel-ratio steps down and up, and tiers dropped. */
+  /** Pixel-ratio steps down and up, tiers dropped, and climbs to Ultra. */
   down: number;
   up: number;
   tierDrops: number;
+  tierClimbs: number;
   /** The lowest pixel ratio it went to. */
   minPixelRatio: number;
 }
@@ -23,7 +27,10 @@ export class QualityControl {
   quality: GameQuality;
   level: QualityLevel;
   private dyn: DynamicResolution | null = null;
-  readonly auto: AutoHistory = { startTier: 'medium', down: 0, up: 0, tierDrops: 0, minPixelRatio: Infinity };
+  /** What Auto knows of the time to spare; null: it does not climb (phones, a fixed tier, once bitten). */
+  private headroom: Headroom | null = null;
+  private gpu: Pick<GpuTimer, 'tick' | 'ms' | 'samples'> | null = null;
+  readonly auto: AutoHistory = { startTier: 'medium', down: 0, up: 0, tierDrops: 0, tierClimbs: 0, minPixelRatio: Infinity };
 
   constructor(level: QualityLevel) {
     this.level = level;
@@ -33,6 +40,11 @@ export class QualityControl {
 
   get adaptive(): boolean {
     return this.dyn !== null;
+  }
+
+  /** Let the GPU's own clock have a say in how much there is to spare (or a stand-in's, in tests). */
+  measure(by: THREE.WebGLRenderer | Pick<GpuTimer, 'tick' | 'ms' | 'samples'>): void {
+    this.gpu = isMobileDevice() ? null : 'tick' in by ? by : GpuTimer.of(by);
   }
 
   /** The pixel-ratio range Auto moves in on this tier (equal ends when the setting is fixed). */
@@ -49,9 +61,10 @@ export class QualityControl {
     if (changed) this.quality = gameQuality(tier);
     const max = pixelRatioFor(this.quality);
     this.dyn = adaptive ? new DynamicResolution(Math.min(this.quality.minPixelRatio, max), max) : null;
+    this.headroom = adaptive && !isMobileDevice() ? new Headroom() : null;
     const a = this.auto;
     a.startTier = tier;
-    a.down = a.up = a.tierDrops = 0;
+    a.down = a.up = a.tierDrops = a.tierClimbs = 0;
     a.minPixelRatio = max;
     return changed;
   }
@@ -62,21 +75,41 @@ export class QualityControl {
   }
 
   /**
-   * Feed one frame's duration (s). 'resize': apply `pixelRatio`; 'tier': a lower tier is in
+   * Feed one frame's duration (s). 'resize': apply `pixelRatio`; 'tier': another tier is in
    * `quality` (and a new pixel ratio); null: nothing to do.
    */
   frame(dt: number): 'resize' | 'tier' | null {
     if (!this.dyn) return null;
     const before = this.dyn.pixelRatio;
     const r = this.dyn.update(dt);
+    if (this.quality.tier === 'ultra' && (r === 'tierDown' || this.dyn.pixelRatio < before)) {
+      // It was too much after all: back to High, as sharp as before, and no second try.
+      this.headroom = null;
+      return this.to('high', before, true);
+    }
     if (r === 'resize') this.noteResize(before);
-    if (r !== 'tierDown') return r;
-    const lower = stepTier(this.quality.tier, -1);
-    if (!lower) return null;
-    this.quality = gameQuality(lower);
+    if (r === 'tierDown') {
+      const lower = stepTier(this.quality.tier, -1);
+      return lower ? this.to(lower, before) : null;
+    }
+    if (this.quality.tier === 'high' && this.headroom) {
+      this.gpu?.tick();
+      if (this.headroom.update(dt, this.dyn.pixelRatio >= this.range.max - 1e-3, this.gpu)) {
+        this.auto.tierClimbs++;
+        return this.to('ultra', before, true);
+      }
+    }
+    return r;
+  }
+
+  /** Go on with another tier; `sharp`: at its highest pixel ratio. */
+  private to(tier: QualityTier, before: number, sharp = false): 'tier' {
+    const down = tier !== 'ultra';
+    this.quality = gameQuality(tier);
     const { min, max } = this.range;
-    this.dyn.setRange(min, max);
-    this.auto.tierDrops++;
+    if (sharp) this.dyn = new DynamicResolution(min, max);
+    else this.dyn!.setRange(min, max);
+    if (down) this.auto.tierDrops++;
     this.noteResize(before);
     return 'tier';
   }

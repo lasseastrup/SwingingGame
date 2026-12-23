@@ -109,6 +109,8 @@ export interface ClayOptions {
   occluder?: Clay;
   /** How far up the occlusion looks (m). */
   aoReach?: number;
+  /** Even out the normals so many times where they nearly agree, so that a line of light flows over the shape. */
+  flow?: number;
   /** Leave out triangles whose centre this rejects (surfaces nobody can see). */
   keep?: (x: number, y: number, z: number) => boolean;
 }
@@ -292,9 +294,40 @@ export function meshClay(f: Clay, o: ClayOptions): ClayMesh {
 
   const position = new Float32Array(pos);
   const normal = new Float32Array(nrm);
+  if (o.flow) flow(normal, idx, o.flow);
   const ao = occlusion(position, normal, o.occluder ?? f, o.aoReach ?? 0.4);
   smoothOver(ao, idx, 3);
   return { position, normal, ao, index: new Uint32Array(idx) };
+}
+
+/** Normals drawn towards their neighbours', but not round corners. */
+function flow(n: Float32Array, idx: readonly number[], rounds: number): void {
+  const sum = new Float32Array(n.length);
+  for (let r = 0; r < rounds; r++) {
+    sum.fill(0);
+    for (let t = 0; t < idx.length; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const a = idx[t + k] * 3;
+        const b = idx[t + ((k + 1) % 3)] * 3;
+        const d = n[a] * n[b] + n[a + 1] * n[b + 1] + n[a + 2] * n[b + 2];
+        const w = d > 0.5 ? d ** 6 : 0;
+        for (let i = 0; i < 3; i++) {
+          sum[a + i] += n[b + i] * w;
+          sum[b + i] += n[a + i] * w;
+        }
+      }
+    }
+    for (let i = 0; i < n.length; i += 3) {
+      // (Every edge has been counted from both of its triangles: half a dozen neighbours, a dozen shares.)
+      const x = n[i] * 4 + sum[i];
+      const y = n[i + 1] * 4 + sum[i + 1];
+      const z = n[i + 2] * 4 + sum[i + 2];
+      const l = Math.sqrt(x * x + y * y + z * z) || 1;
+      n[i] = x / l;
+      n[i + 1] = y / l;
+      n[i + 2] = z / l;
+    }
+  }
 }
 
 /** Even out a value over the mesh: each vertex halfway to its neighbours' mean, `rounds` times. */

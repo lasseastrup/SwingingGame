@@ -14,7 +14,7 @@ import { INK, LIMB, NODE, REST } from '../puppet/layout';
 import { P, nodePoint, nodes, pivotNode, setNode, stretchNode, writeNode } from '../puppet/rig';
 import { Shape, curve } from '../puppet/shape';
 import { GESTURES, drift } from '../puppet/acting';
-import { onHead } from './kit';
+import { attach, inHand, onHead, soft } from './kit';
 
 const { sin, cos, max, min, abs, PI, exp } = Math;
 
@@ -23,10 +23,6 @@ const HEAD_H = 1.12;
 const HAT_Y = (REST.headUp + 0.115) * HEAD_H;
 const HAT_Z = -0.012;
 
-const soft = (a: number, b: number, x: number) => {
-  const t = min(1, max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 /** Piecewise linear through a list of (x, y), smoothed at the joints by nobody. */
 const table = (t: readonly (readonly [number, number])[], x: number): number => {
   for (let i = 1; i < t.length; i++) if (x <= t[i][0]) return t[i - 1][1] + ((t[i][1] - t[i - 1][1]) * max(0, x - t[i - 1][0])) / (t[i][0] - t[i - 1][0]);
@@ -281,14 +277,13 @@ export function norm(o: ActorOptions): Style {
       }
       // The hat rises to the occasion.
       const up = hat.step(0.09 * max(0, h.pose[P.pop] - 0.3) + 0.03 * max(0, h.pose[P.browH] - 0.8), dt);
-      pivotNode(NODE.d, NODE.head, 0, HAT_Y, HAT_Z, 0, 0, 0);
-      setOnHead(NODE.d, 0, HAT_Y + max(-0.004, up), HAT_Z, -0.07 + up * 1.2, 0.02);
+      attach(NODE.d, NODE.head, 0, HAT_Y + max(-0.004, up), HAT_Z, 0, -0.07 + up * 1.2, 0.02);
       writeNode(out, r, NODE.d);
       // The clipboard lies in the left hand, its form to whoever it concerns.
-      onHand(NODE.f, NODE.handL, 0, 0.02, 0.042, -0.06, 0.05, 0, 1);
+      inHand(NODE.f, false, 0, 0.02, 0.042, 0, -0.06, 0.05);
       writeNode(out, r, NODE.f);
-      if (pl.gesture === 'write') onHand(NODE.g, NODE.handR, 0.03, 0.115, 0.045, 0.5, 2.4, 0.2, 1);
-      else setOnHead(NODE.g, -0.262, 0.31 * HEAD_H, 0.02, 1.25, -0.06);
+      if (pl.gesture === 'write') inHand(NODE.g, true, 0.03, 0.115, 0.045, 0.2, 0.5, 2.4);
+      else attach(NODE.g, NODE.head, -0.262, 0.31 * HEAD_H, 0.02, 0, 1.25, -0.06);
       writeNode(out, r, NODE.g);
       nodePoint(NODE.d, 0, 0.24, 0, at);
       pl.headAt.x = at.x;
@@ -296,22 +291,6 @@ export function norm(o: ActorOptions): Style {
       pl.headAt.z = at.z;
     },
   };
-}
-
-/** Put a node on the head: at a point of it, tipped back (−) or forward (+) and to the side. */
-function setOnHead(node: number, x: number, y: number, z: number, pitch: number, roll: number): void {
-  pivotNode(node, NODE.head, 0, 0, 0, 0, pitch, roll);
-  const o = node * 12, h = NODE.head * 12;
-  for (let i = 0; i < 3; i++) nodes[o + 3 + i * 4] = nodes[h + i * 4] * x + nodes[h + i * 4 + 1] * y + nodes[h + i * 4 + 2] * z + nodes[h + i * 4 + 3];
-}
-
-/** Put a node in a hand, in its own size whatever the hand's. */
-function onHand(node: number, hand: number, x: number, y: number, z: number, pitch: number, roll: number, yaw: number, k: number): void {
-  const h = hand * 12;
-  const size = Math.hypot(nodes[h], nodes[h + 4], nodes[h + 8]) || 1;
-  pivotNode(node, hand, 0, 0, 0, yaw, pitch, roll, k / size);
-  const o = node * 12;
-  for (let i = 0; i < 3; i++) nodes[o + 3 + i * 4] = nodes[h + i * 4] * x + nodes[h + i * 4 + 1] * y + nodes[h + i * 4 + 2] * z + nodes[h + i * 4 + 3];
 }
 
 /** The left arm with the clipboard on it. */

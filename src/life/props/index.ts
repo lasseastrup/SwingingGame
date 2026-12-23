@@ -20,6 +20,7 @@ import { mixSeed, mulberry32 } from '../../core/rng';
 import type { GameQuality, QualityTier } from '../../render/quality';
 import { GROUND_RADIUS, localToChart } from '../../world/chart';
 import { Atlas } from '../kit/atlas';
+import { KeptClear } from '../kit/clear';
 import { Decals, MARK } from '../kit/decals';
 import { Later } from '../kit/slices';
 import { LOOK, ToyBatch } from '../kit/toyBatch';
@@ -58,6 +59,8 @@ const GONE = 150;
 const MARKS = 46;
 const CELL = 8;
 const SPINNING = 8;
+/** Somebody who has looked already. */
+const UNSEEN = (): boolean => false;
 /** What one frame may tell the rest of the game. */
 const NEWS = 10;
 
@@ -278,7 +281,7 @@ export class CityProps implements PropSystem {
     for (let i = 0; i < n; i++) {
       const s = this.spots[i];
       const d = Math.sqrt((s.x - p.x) ** 2 + (s.y - p.y) ** 2 + (s.z - p.z) ** 2);
-      if (this.away[i] === DUE && (d > 105 || (d > 22 && !this.inSight(s.x, s.y, s.z))) && !this.isKept(s)) this.away[i] = HOME;
+      if (this.away[i] === DUE && (d > 105 || (d > 22 && !this.inSight(s.x, s.y, s.z))) && !(this.kept.any && this.kept.holds(s, UNSEEN))) this.away[i] = HOME;
       if (d < reach && this.away[i] === HOME) this.rings[(d / step) | 0]++;
     }
     let out = 0, sum = 0;
@@ -298,25 +301,19 @@ export class CityProps implements PropSystem {
   }
 
   /** Where nothing is put back for now. */
-  private readonly kept = new Set<{ x: number; y: number; z: number; r: number }>();
+  private readonly kept = new KeptClear();
 
-  vacate(center: Vec3, radius: number): () => void {
+  vacate(a: Vec3, b: Vec3, radius: number): () => void {
     if (!this.built) this.later.finish();
-    const zone = { x: center.x, y: center.y, z: center.z, r: radius };
-    this.kept.add(zone);
-    const n = this.around(center, radius);
-    for (let k = 0; k < n; k++) {
-      const i = this.found[k];
-      if (!this.isKept(this.spots[i])) continue;
+    const zone = this.kept.add(a, b, radius);
+    for (let i = 0; i < this.spots.length; i++) {
+      if (this.away[i] !== HOME || !zone.holds(this.spots[i])) continue;
+      // Put back like anything that was knocked over: once nobody is looking.
       this.away[i] = DUE;
       this.hide(i);
     }
-    return () => void this.kept.delete(zone);
-  }
-
-  private isKept(s: { x: number; y: number; z: number }): boolean {
-    for (const z of this.kept) if (Math.hypot(s.x - z.x, s.y - z.y, s.z - z.z) < z.r) return true;
-    return false;
+    for (const l of this.loose) if (l.on && !l.kept && zone.holds(l)) this.giveBack(l);
+    return () => this.kept.open(zone);
   }
 
   private show(i: number, slot: number): void {

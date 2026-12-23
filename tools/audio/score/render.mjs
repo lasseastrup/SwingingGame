@@ -50,13 +50,13 @@ function take(id, v) {
 }
 
 /** One note into `out`, read in straight lines like a browser does. */
-function sound(out, id, note, when, hold, lufs, times) {
+function sound(out, id, note, when, hold, lufs, times, cents = 0) {
   const pitched = !isDrum(id);
   const v = pitched ? takeForNote(id, note) : Math.floor(Math.random() * manifest.sounds[id][1].length);
   const s = take(id, v);
   const g = gainFor(id, v, lufs, note.vel);
-  const rate = pitched ? rateFor(id, v, note.midi) : 1;
-  const slurs = (note.to ?? []).map(([at, midi]) => [times(at) - times(note.at), rateFor(id, v, midi)]);
+  const rate = pitched ? rateFor(id, v, note.midi, cents) : 1;
+  const slurs = (note.to ?? []).map(([at, midi]) => [times(at) - times(note.at), rateFor(id, v, midi, cents)]);
   const rel = pitched ? releaseOf(id) : 9;
   const n = Math.round((pitched ? hold + rel * 2.4 : 9) * RATE);
   const o = Math.round(when * RATE);
@@ -94,7 +94,7 @@ function play(c, { solo = null, intensity = null, times = 1 } = {}) {
     for (let turn = 0; turn < times; turn++)
       for (const k of notes) {
         const when = turn * at(c.steps) + at(k.at) + (k.nth * (player.strum ?? 0)) / 1000;
-        sound(y, player.i, k, when, at(k.at + k.long) - at(k.at), player.lufs + (c.piece.gain ?? 0), at);
+        sound(y, player.i, k, when, at(k.at + k.long) - at(k.at), player.lufs + (c.piece.gain ?? 0), at, player.cents);
       }
     if (player.tone) {
       let a = 0;
@@ -123,20 +123,19 @@ function play(c, { solo = null, intensity = null, times = 1 } = {}) {
     }
     levels.push([name, player.i, notes.length, loudness(y), dbOf(top), y]);
   }
-  // Side to side, a dotted eighth apart.
+  // From side to side, a dotted eighth apart, a little darker each time.
   const d = Math.round(((60 / c.piece.bpm) * 0.75) * RATE);
   const el = new Float32Array(n);
   const er = new Float32Array(n);
+  const w = 1 - Math.exp((-2 * Math.PI * 3600) / RATE);
   let la = 0;
   let lb = 0;
-  for (let i = 0; i < n; i++) {
-    la += ((i >= d ? er[i - d] * 0.42 : 0) + eko[i] - la) * 0.4;
-    lb += ((i >= d ? el[i - d] : 0) - lb) * 0.4;
-    el[i] = la;
+  for (let i = d; i < n; i++) {
+    la += (eko[i - d] - la) * w;
+    el[i] = la + er[i - d] * 0.42;
+    lb += (el[i - d] - lb) * w;
     er[i] = lb;
-  }
-  for (let i = 0; i < n; i++) {
-    if (i >= d) L[i] += el[i - d];
+    L[i] += el[i];
     R[i] += er[i];
     send[i] += (el[i] + er[i]) * 0.15;
   }

@@ -10,6 +10,8 @@ import type { Hud } from '../hud';
 import type { Preferences } from '../storage';
 import { AlbumScreen } from './album';
 import { GarageScreen } from './garage';
+import { MapScreen } from './map';
+import { Moments, type Quiet } from './moments';
 
 export type MetaScreen = 'garage' | 'album' | 'map' | 'photo';
 
@@ -23,22 +25,42 @@ export interface MetaShell {
   cue(id: CueId, strength: number): void;
   tap(): void;
   reduced(): boolean;
+  /** Whether the menus are being used with keys or a pad, and pointing at what has the focus again. */
+  keys(): boolean;
+  point(): void;
+  /** Whether anything has the stage. */
+  quiet(): Quiet;
+  /** The top of the screen is wanted for a banner. */
+  banner(on: boolean): void;
 }
 
 export class MetaView implements MetaUI {
   private garageScreen: GarageScreen | null = null;
   private albumScreen: AlbumScreen | null = null;
+  private mapScreen: MapScreen | null = null;
+  readonly moments: Moments;
 
   constructor(
     private readonly hudView: Hud,
     private readonly shell: MetaShell,
-  ) {}
+  ) {
+    this.moments = new Moments(shell);
+  }
+
+  /** Every frame of play. */
+  update(dt: number): void {
+    if (this.moments.busy) this.moments.update(dt, this.shell.quiet());
+  }
 
   hud(view: HudMetaView): void {
     this.hudView.meta(view);
   }
-  fameUp(_view: FameView, _unlocked: readonly CosmeticItem[]): void {}
-  sticker(_s: StickerView): void {}
+  fameUp(view: FameView, unlocked: readonly CosmeticItem[]): void {
+    this.moments.fame(view, unlocked);
+  }
+  sticker(s: StickerView): void {
+    this.moments.sticker(s);
+  }
 
   garage(view: GarageView | null): void {
     if (!view) return this.shell.shut('garage');
@@ -62,12 +84,19 @@ export class MetaView implements MetaUI {
     this.shell.open('album', this.albumScreen.el);
     this.albumScreen.show(view);
   }
-  map(_view: MapView | null): void {}
+  map(view: MapView | null): void {
+    if (!view) return this.shell.shut('map');
+    const { cb } = this.shell;
+    this.mapScreen ??= new MapScreen({ cue: this.shell.cue, tap: this.shell.tap, reduced: this.shell.reduced, keys: this.shell.keys, point: this.shell.point, go: (pin) => cb.onMapGo?.(pin) });
+    // On the page first: it has to know how big its table is.
+    this.shell.open('map', this.mapScreen.el);
+    this.mapScreen.show(view);
+  }
   photo(_state: PhotoState | null): void {}
 
   /** A press on something with one of these screens' actions. */
   handle(action: string, el: HTMLElement): boolean {
-    return (this.garageScreen?.handle(action, el) || this.albumScreen?.handle(action, el)) ?? false;
+    return (this.garageScreen?.handle(action, el) || this.albumScreen?.handle(action, el) || this.mapScreen?.handle(action, el)) ?? false;
   }
 
   /** What has the keys on that screen, when it is not all of it. */
@@ -94,5 +123,6 @@ export class MetaView implements MetaUI {
   left(name: MetaScreen): void {
     if (name === 'garage') this.garageScreen?.leave();
     else if (name === 'album') this.albumScreen?.leave();
+    else if (name === 'map') this.mapScreen?.leave();
   }
 }

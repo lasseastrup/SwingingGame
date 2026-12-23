@@ -1,7 +1,7 @@
 /**
- * The game's WebGL renderer (DESIGN §15.4 step 1, §15.7). Antialiasing happens in PostFX's scene
- * target (MSAA per tier), so the canvas itself has none; tone mapping and the sRGB conversion
- * happen in PostFX's final pass, the only draw to the canvas.
+ * The game's WebGL renderer (DESIGN §15.4 step 1, §15.7). Antialiasing happens in the post chain's
+ * scene target (`post/PostChain.ts`: MSAA per tier), so the canvas itself has none; the film's curve and
+ * the sRGB conversion happen in its last pass, the only draw to the canvas.
  */
 import * as THREE from 'three';
 import type { GameQuality } from './quality';
