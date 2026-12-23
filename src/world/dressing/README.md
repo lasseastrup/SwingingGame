@@ -74,6 +74,13 @@ middle of it: STATUE TO FOLLOW, a cone and a pigeon. From `signs.fame(0.87)` the
 arms. The plinth is solid and one can stand on it; the statue on it is not. `CityDressing.statue` has the two meshes, and
 `signs.plinth` says where it is.
 
+## The Needle
+
+The tallest roof in town is dressed by hand (`needle.ts`), to be found from anywhere: lamps along its ledges and up its
+spire, strings of them down to the roof's corners, a red light on the tip. All of that is far dressing. For whoever has
+climbed up there are four remarks round the spire's plinth (`NEEDLE_WORDS` in `../signs/jokes.ts`) and two
+viewers. None of it is solid, so the roof stays as good for landing on as it was.
+
 ## Light
 
 Whoever builds a lamp says so: `d.light(x, y, z, colour, power)` hangs a light over the street, `power` 1 a little over
@@ -88,8 +95,8 @@ the lamp by day.
 ## Files
 
 `builder.ts` the shapes · `material.ts` the shader · `walls.ts` a building's walls, bays and shops as the facade shader
-draws them · `facades.ts` what hangs on them · `site.ts`, `ground.ts` how much room there is before a wall, whose shop
-window one is standing in front of, how far it is to the pavement · `gardens.ts` what lies between house and pavement ·
+draws them · `facades.ts` what hangs on them · `needle.ts` the Needle · `site.ts`, `ground.ts` how much room there is before a wall, whose shop
+window one is standing in front of, how far it is to the pavement · `gardens.ts` what lies between house and pavement, and the pots on the towers' terraces ·
 `roofs.ts`, `things.ts` rooftops · `yards.ts`, `squares.ts` squares · `beam.ts` the lighthouse's light ·
 `assemble.ts` all of it together · `index.ts`.
 

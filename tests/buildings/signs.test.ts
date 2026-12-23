@@ -6,7 +6,7 @@ import { ATLAS_UNITS, PAD, SIGN_ATLAS, rectOf, type Cell } from '../../src/world
 import { plainText } from '../../src/world/signs/board';
 import { Deck, SignDecks, shuffled } from '../../src/world/signs/deck';
 import { writable, writeLine } from '../../src/world/signs/font';
-import { ADVERTS, BLADES, FAME_ADVERTS, FAME_NEWS, FAME_POSTERS, MURALS, NEON, NEWS, PLAQUES, POSTERS, ROOF_LETTERS, SHOPS } from '../../src/world/signs/jokes';
+import { ADVERTS, BLADES, FAME_ADVERTS, FAME_NEWS, FAME_POSTERS, MURALS, NEEDLE_WORDS, NEON, NEWS, PLAQUES, POSTERS, ROOF_LETTERS, SHOPS } from '../../src/world/signs/jokes';
 import { allWritable } from '../../src/world/signs/paint';
 
 const repeated = (list: readonly string[]) => list.filter((s, i) => list.indexOf(s) !== i);
@@ -24,7 +24,7 @@ describe('what the signs say', () => {
     const heads = [...ADVERTS, ...FAME_ADVERTS].map((a) => `${a.head.join(' ')}|${a.small ?? ''}`);
     expect(repeated(heads)).toEqual([]);
     expect(repeated([...POSTERS, ...FAME_POSTERS].map((p) => p.lines.join(' ')))).toEqual([]);
-    for (const list of [NEON, ROOF_LETTERS, NEWS, FAME_NEWS, PLAQUES.map((p) => p.head)]) expect(repeated(list)).toEqual([]);
+    for (const list of [NEON, ROOF_LETTERS, NEEDLE_WORDS, NEWS, FAME_NEWS, PLAQUES.map((p) => p.head)]) expect(repeated(list)).toEqual([]);
   });
 
   it('is short', () => {
@@ -40,7 +40,7 @@ describe('what the signs say', () => {
 
   it('can be written in the city’s own letters', () => {
     expect(allWritable()).toEqual([]);
-    expect([...ROOF_LETTERS, ...NEWS, ...FAME_NEWS].filter((t) => !writable(t))).toEqual([]);
+    expect([...ROOF_LETTERS, ...NEEDLE_WORDS, ...NEWS, ...FAME_NEWS].filter((t) => !writable(t))).toEqual([]);
     // A headline may come with anything in it: what the screens cannot write, they leave out or put plainly.
     expect(writable(plainText('“Car” – élan, naïve… 100 % ☃'.toUpperCase()))).toBe(true);
   });
