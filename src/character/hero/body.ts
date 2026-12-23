@@ -194,7 +194,7 @@ function bumperBar(m: HeroMesh, s: number, y: number, S: number): void {
  * close, then whatever it takes for no triangle to go straight from the paint into the well, which
  * looks like a bite out of the wing.
  */
-function trueArches(m: ClayMesh, cell: number): void {
+function* trueArches(m: ClayMesh, cell: number): Slices<void> {
   const p = m.position;
   const n = p.length / 3;
   /** On the paint or in the well, and how far from the edge (cells); 0: on it, or none of its business. */
@@ -221,6 +221,7 @@ function trueArches(m: ClayMesh, cell: number): void {
     m.normal[v * 3 + 2] = at.nz;
     m.ao[v] = Math.max(m.ao[v], 0.8);
   };
+  let looked = 0;
   for (let v = 0; v < n; v++) {
     const s = Math.sign(p[v * 3 + 2]) || 1;
     const over = (Math.hypot(p[v * 3 + 1] - WHEEL_Y, p[v * 3 + 2] - s * CAR.wheelZ) - ARCH) / cell;
@@ -233,6 +234,8 @@ function trueArches(m: ClayMesh, cell: number): void {
       where[v] = over > 0.02 ? 1 : 2;
       off[v] = over > 0.02 ? over : deep;
     }
+    // (Looking for the edge takes a while: a rest after every so many that had to.)
+    if (++looked % 200 === 0) yield;
   }
   const idx = m.index;
   for (let t = 0; t < idx.length; t += 3) {
@@ -251,6 +254,7 @@ function* shellSlices(cell: number): Slices<ClayMesh> {
   shellMesh ??= new Map();
   let m = shellMesh.get(cell);
   if (!m) {
+    const fine = cell < 0.04;
     m = yield* claySlices(carClay, {
       min: [-0.8, 0.16, -1.34],
       max: [0.8, 1.46, 1.34],
@@ -258,9 +262,9 @@ function* shellSlices(cell: number): Slices<ClayMesh> {
       mirror: true,
       occluder: carBulk,
       aoReach: 0.42,
-      flow: cell < 0.04 ? 5 : 1,
+      ...(fine ? { finer: { off: 0.012, turn: 0.3, rounds: 2 }, sleek: { f: carSkin, wide: 0.02 } } : { flow: 1 }),
     });
-    trueArches(m, cell);
+    yield* trueArches(m, fine ? cell / 2 : cell);
     shellMesh.set(cell, m);
   }
   return m;
@@ -281,9 +285,12 @@ export const buildCar = (fine = false): HeroMesh => atOnce(carSlices(fine));
 
 /** `buildCar`, a few milliseconds at a time. */
 export function* carSlices(fine = false): Slices<HeroMesh> {
-  const m = new HeroMesh();
+  const m = new HeroMesh(fine);
   const S = fine ? 2 : 1;
-  m.clay(yield* shellSlices(fine ? 0.033 : 0.053), null, BONE.body, { kind: KIND.shell, color: 0xffffff, gloss: 0.9 });
+  const shell = yield* shellSlices(fine ? 0.033 : 0.053);
+  yield;
+  m.clay(shell, null, BONE.body, { kind: KIND.shell, color: 0xffffff, gloss: 0.9 });
+  yield;
 
   m.occluder = carBulk;
   m.aoReach = 0.16;
@@ -555,7 +562,8 @@ function aerial(m: HeroMesh, S: number): void {
     w.b = BONE.aerial0 + Math.min(2, k + 1);
     w.t = clamp01(u - 0.5 - k);
   };
-  m.tube(rod, r, 5, share, { ...chrome, gloss: 0.8 });
+  // (Satin: polished, a rod two pixels wide has a whole studio to reflect in them, and sparkles in dashes.)
+  m.tube(rod, r, 5, share, { ...chrome, gloss: 0.35 });
   // A cherry on top.
   m.stock(new THREE.SphereGeometry(0.03, 10 * S, 8 * S), BONE.aerial2, { kind: KIND.trim, gloss: 0.9 }, placed(0, 3 * L + 0.02, 0));
 }

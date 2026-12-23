@@ -107,10 +107,12 @@ vec3 heroEnv(vec3 d, float rough) {
   return c;
 }
 
-// The sun's mark on a surface this rough (a normalised lobe, so a sharp one is bright and small).
+// The sun's mark on a surface this rough (a normalised lobe, so a sharp one is bright and small), and no
+// sharper than the pixel can tell: a gutter two pixels wide would wear it as a row of dots. So would one
+// thinner than a pixel, on whose edge a quarter of a pixel is white already if the mark is that bright.
 vec3 heroSun(vec3 r, float rough) {
-  float p = mix(1500.0, 7.0, sqrt(rough));
-  return W.sun * min(pow(max(dot(r, W.toSun), 0.0), p) * (p + 2.0) * 0.5, 60.0);
+  float p = max(min(mix(1500.0, 7.0, sqrt(rough)), 3.0 / (gSpread * gSpread + 1e-6)), 4.0);
+  return W.sun * min(pow(max(dot(r, W.toSun), 0.0), p) * (p + 2.0) * 0.5, mix(60.0, 2.2, smoothstep(0.03, 0.3, gSpread)));
 }
 
 // n: the surface's normal in view space; sunE, skyE: the light a white card there would show.
@@ -119,7 +121,7 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   vec3 V = normalize((vec4(normalize(vViewPosition), 0.0) * viewMatrix).xyz);
   float nov = clamp(dot(N, V), 0.0, 1.0);
   vec3 R = reflect(-V, N);
-  gSpread = max(length(dFdx(R)), length(dFdy(R)));
+  gSpread = max(max(length(dFdx(R)), length(dFdy(R))), gBend);
   float graze = pow(1.0 - nov, 5.0);
   float ndl = max(dot(N, W.toSun), 0.0);
   const vec3 third = vec3(0.3333);
@@ -267,6 +269,9 @@ export function createHeroMaterial(uniforms: HeroUniforms, name = 'hero'): THREE
     W.ex = normalize(cross(ref, W.up));
     W.ez = cross(W.up, W.ex);
     outgoingLight = heroLight(normal, reflectedLight.directDiffuse, reflectedLight.indirectDiffuse);
+    // What the post chain darkens in corners is the fill's share of a pixel, and it takes that from here. It
+    // was measured on a white card: this is the paint's, and less of it, for clay has shaded its own corners.
+    reflectedLight.indirectDiffuse *= S.color * ((1.0 - S.metal) * S.ao * 0.4);
   }`;
     patchHero(shader, WORLD, compose);
     shader.vertexShader = shader.vertexShader.replace('varying vec3 vRest;', 'varying float vScale;\nvarying vec3 vRest;').replace('vRest = position;', 'vScale = scale;\n  vRest = position;');

@@ -5,6 +5,11 @@
  * only a car (`face.asleep`), and light sliding over it. Each angle is lit for itself, as they are on
  * a real one: a white box overhead for the shoulders, a box behind through haze for the outline,
  * strips where a line is wanted. Then the light flickers, and there is a studio round it.
+ *
+ * (Two angles exist in both worlds, `hero` and `door`: as the commercial has them until the lights have
+ * flickered, and on the set from then on. If the car's arms come out while it is still in the void, that is
+ * what wakes it, and what the camera's operator was not told about: the trailer goes from its last beauty
+ * shot straight to an arm out of the door.)
  */
 import * as THREE from 'three';
 import type { Slices } from '../character/clay';
@@ -151,7 +156,50 @@ const VOID: Record<string, Shot> = {
     fill: NIGHT,
     picture: { haze: 0.8 },
   },
+  door: {
+    eye: [5.3, 1.12, 3.9],
+    look: [0.95, 1.0, 0.75],
+    focus: [0.95, 0.95, 0.8],
+    fov: 27.5,
+    drift: [-0.07, 0.004, -0.06],
+    range: 2.6,
+    blur: 0.4,
+    steer: -0.2,
+    lamps: [
+      box({ at: [0.5, 3.4, 0.3], aim: [0.3, 0.4, 0.3], w: 2.6, h: 5.2, power: 12 }, 0.26),
+      card(5.2, 1.0, 4.6, 2.4, 1.4, 1.6),
+      box({ at: [4.6, 0.9, -1.8], aim: [0.4, 0.6, 0], w: 5.0, h: 0.3, power: 13, color: COOL }, 0.2),
+      // What nobody ordered: a light for a white glove, should there be one.
+      box({ at: [3.4, 2.9, 3.0], aim: [1.4, 1.0, 1.2], w: 1.1, h: 1.1, power: 9 }, 0.9),
+      horizon(-4.4, -3.2, 0.34, 0.9, 7),
+      null,
+    ],
+    fill: NIGHT,
+    picture: { haze: 0.7 },
+  },
 };
+
+/** A beauty shot from which an arm has just come out: the operator has flinched. Room for a wave, light on who waves. */
+const CAUGHT: Shot = {
+  ...VOID.hero,
+  eye: [4.35, 1.05, 6.05],
+  look: [0.42, 0.95, 0.2],
+  focus: [0.7, 0.9, 1.1],
+  fov: 25.5,
+  drift: [-0.05, 0.004, 0],
+  range: 4,
+  lamps: [
+    VOID.hero.lamps![0],
+    card(5.0, 1.0, 5.2, 2.6, 1.4, 3.2),
+    VOID.hero.lamps![2],
+    box({ at: [3.6, 3.1, 3.9], aim: [1.0, 1.1, 1.2], w: 1.3, h: 1.1, power: 10 }, 0.9),
+    VOID.hero.lamps![4],
+    null,
+  ],
+};
+
+/** The angles that are there in the void and on the set, each its own way. */
+const BOTH = ['hero', 'door'] as const;
 
 /** The room once the work lights are on: grey from overhead, a little back from the boards. */
 const WORK: Shot['fill'] = [0x767e8c, 0x505664, 0x2a241e, 1.05];
@@ -270,6 +318,7 @@ export class AdvertSet implements StageSet {
   private beam = -1;
   private beamEnds = -1;
   private fall = -1;
+  private stirred = -1;
   private revealed = false;
   private framing = '';
   private slide = 0;
@@ -297,7 +346,7 @@ export class AdvertSet implements StageSet {
 
   enter(): void {
     const { lot } = this;
-    this.sweep = this.lit = this.woken = this.beam = this.beamEnds = this.fall = -1;
+    this.sweep = this.lit = this.woken = this.beam = this.beamEnds = this.fall = this.stirred = -1;
     this.slide = this.tilt = 0;
     this.done.clear();
     lot.camera.chase.set(0, 0, 0);
@@ -332,17 +381,18 @@ export class AdvertSet implements StageSet {
     this.lot.floor.uReveal.value = on ? 1 : 0;
     this.scenery.mesh.visible = this.backdrop.mesh.visible = on;
     this.sky.mesh.visible = this.dust.points.visible = false;
-    Object.assign(this.shots, VOID, on ? ON_SET : { ...ON_SET, hero: VOID.hero });
+    Object.assign(this.shots, VOID, ON_SET);
+    if (!on) for (const name of BOTH) this.shots[name] = VOID[name];
   }
 
   onShot(name: string): void {
     const { lot } = this;
     this.framing = name;
     if (name === 'headlight') this.lit = 0;
-    else if (name === 'badge' || (name === 'hero' && !this.revealed)) this.lit = 99;
+    else if (name === 'badge' || (name in VOID && name in ON_SET && !this.revealed)) this.lit = 99;
     if (name !== 'silhouette') this.sweep = -1;
     // Called for before the lights have gone up: then up they go.
-    if (name in ON_SET && name !== 'hero' && !this.revealed) this.cue('lightsOn');
+    if (name in ON_SET && !(name in VOID) && !this.revealed) this.cue('lightsOn');
     // The beam has done what it came for once the camera looks elsewhere.
     if (this.beam >= 0 && this.beamEnds < 0 && name !== 'door' && name !== 'wide') this.beamEnds = 0;
     this.scenery.catLook = name === 'director' ? 0.5 : name === 'finale' ? -0.2 : 0.25;
@@ -376,7 +426,8 @@ export class AdvertSet implements StageSet {
       this.sweep += dt;
       this.hoop(this.sweep);
     }
-    if (this.lit >= 0) {
+    if (this.stirred >= 0 || (!this.revealed && (lot.directed?.arms ?? 0) > 0.5)) this.stir(dt);
+    else if (this.lit >= 0) {
       this.lit += dt;
       // A filament: it glows, thinks about it, and is on.
       const t = this.lit - 0.35;
@@ -390,7 +441,7 @@ export class AdvertSet implements StageSet {
     // Work lights hum: you only notice when it is quiet.
     if (this.revealed) level *= 1 + 0.012 * Math.sin(lot.time * 47) * Math.sin(lot.time * 3.1);
     for (let i = 0; i < LAMPS; i++) lot.dim[i] = level * dims;
-    if (this.framing === 'door') lot.dim[5] = this.beam >= 0 ? easeOut(this.beam - 0.4) : 0;
+    if (this.framing === 'door' && this.revealed) lot.dim[5] = this.beam >= 0 ? easeOut(this.beam - 0.4) : 0;
     lot.room = this.revealed ? (0.35 + 0.65 * level) * (0.2 + 0.8 * dims) : 1;
     if (this.fall >= 0) this.collapse(dt);
     if (this.revealed) {
@@ -407,14 +458,35 @@ export class AdvertSet implements StageSet {
     f();
   }
 
+  /** An arm, in the middle of a perfectly good commercial. Two lamps look to see whose it is. */
+  private stir(dt: number): void {
+    const { lot } = this;
+    const { face } = lot.hero;
+    this.stirred = Math.max(0, this.stirred) + dt;
+    const t = this.stirred;
+    this.lit = -1;
+    face.beams = Math.max(0, 1.2 - t * 7);
+    face.asleep = t < 0.14 ? 1 : Math.max(0, 1 - (t - 0.14) / 0.12);
+    if (t > 0.16) this.once('awake', () => face.startle());
+    if (t > 0.1 && !this.revealed) {
+      this.once('caught', () => {
+        lot.camera.shake += 0.7;
+        if (this.framing !== 'door') lot.camera.go(CAUGHT, 0.45, LOOK);
+      });
+    }
+  }
+
   /** The lights go up, and somebody is at home in there after all. */
   private wake(dt: number): void {
     const { face } = this.lot.hero;
     this.woken += dt;
     const t = this.woken;
-    face.beams = Math.max(0, 1.2 - t * 5);
-    face.asleep = t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.16);
-    if (t > 0.74) this.once('awake', () => face.startle());
+    // (Unless an arm of its own has had it out of bed before: then it only looks round.)
+    if (this.stirred < 0) {
+      face.beams = Math.max(0, 1.2 - t * 5);
+      face.asleep = t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.16);
+      if (t > 0.74) this.once('awake', () => face.startle());
+    }
     if (t > 1.15) this.once('awake2', () => face.startle());
   }
 
