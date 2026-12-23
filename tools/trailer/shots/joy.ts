@@ -364,7 +364,7 @@ export const PHONE: Record<string, FilmShot> = {
       if (!studio) return;
       const acting = k.play.acts.out;
       studio.enter('advert');
-      const set = (studio as unknown as { stage: { directs: boolean; lit: number; lot: { hero: { face: { asleep: number; beams: number } } } } }).stage;
+      const set = (studio as unknown as { stage: { directs: boolean } }).stage;
       set.directs = false;
       k.own(() => {
         set.directs = true;
@@ -373,10 +373,8 @@ export const PHONE: Record<string, FilmShot> = {
         k.host.wear(null);
         acting.arms = 1;
       });
-      studio.shot('hero');
-      // Its lights are off, and somebody is at home in there.
-      set.lit = -1;
-      set.lot.hero.face.beams = set.lot.hero.face.asleep = 0;
+      // The same black room; but somebody is at home in there now.
+      studio.shot('caught');
       acting.arms = 1;
       k.hero.feel('happy', 0);
       yield* until(END.phone + 6);
