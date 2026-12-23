@@ -229,8 +229,18 @@ function makeBuilding(lot: Lot, frame: LotFrame, r: Recipe, margin: number, rng:
     if (L >= 6 && clearOfDoor) details.push({ kind: 'escape', k: 1, edge, t });
   }
   b.details = details;
+  // Here and there a side wall without windows: what a mural needs (../signs/walls.ts). Its own dice, so nothing
+  // else about the building changes with it.
+  const wall = new Rng(mixSeed(lot.seed, 0x3a11));
+  if (r.groundHeight + (r.storeys - 1) * r.floorHeight >= 9 && r.storeys <= 14 && wall.chance(MURAL_WALLS[lot.district] ?? 0)) {
+    const sides = footprint.map((_, i) => i).filter((i) => i > 0 && edgeLength(footprint, i) >= 9 && !details.some((d) => d.edge === i));
+    if (sides.length) b.blank = [wall.pick(sides)];
+  }
   return b;
 }
+
+/** How many of a district's buildings leave a side wall blank. */
+const MURAL_WALLS: Partial<Record<Lot['district'], number>> = { midtown: 0.3, oldtown: 0.3, harbour: 0.4, residential: 0.12 };
 
 /** Index of the edge of `poly` running most nearly along edge `i` of `ref` (after an inset dropped edges). */
 function matchEdge(ref: readonly XZ[], i: number, poly: readonly XZ[]): number {

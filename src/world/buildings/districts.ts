@@ -30,16 +30,16 @@ export const DISTRICT_PALETTES: Record<BuiltDistrict, Partial<Record<PresetName,
       wall: ['#EFE4CE', '#E3CFA8', '#F3EADB', '#E7CDB6', '#D9C6A2'],
       trim: ['#B08D4F', '#C2A264', '#F1E8D4', '#A98852', '#8C6A44'],
       roof: ['#A39A8B', '#988F81', '#B5AB99'],
-      glass: ['#1F7F86', '#1F5F9C', '#2F8A6C', '#8A5238', '#2E4FA0', '#3C93A8', '#8E6B3A'],
+      glass: ['#3A8489', '#3F6E98', '#4B8A78', '#8A6450', '#4C6496', '#4F92A4', '#8C7450'],
     },
     concrete: {
       wall: ['#F2DFBE', '#EBCBA4', '#E3B79C', '#DDD3B4', '#F4E8D2'],
       trim: ['#B9945A', '#FBF5E8', '#C6A873', '#A9794F'],
       roof: ['#A39A8B', '#9A9183'],
-      glass: ['#2E7A8C', '#2F6696', '#3D8276'],
+      glass: ['#3E7C8B', '#446C8E', '#4B8278'],
     },
     brick: {
-      wall: ['#AC634C', '#3A7F7C', '#BE8068', '#8A4F42'],
+      wall: ['#AC6A58', '#6F9F98', '#C08E78', '#8E5A50'],
       trim: ['#F4E6C8', '#EED9B0', '#FBF3E2'],
       roof: ['#8F857A', '#857B70'],
       glass: ['#33708C', '#326488'],
@@ -62,12 +62,12 @@ export const DISTRICT_PALETTES: Record<BuiltDistrict, Partial<Record<PresetName,
       wall: ['#F0E4CE', '#DB957F', '#B9D3C8', '#E6CBA2'],
       trim: ['#6E4B3C', '#2F5A62', '#8A6B45', '#F4E9D2'],
       roof: ['#9A9287', '#A79D8E'],
-      glass: ['#25838A', '#2F72A6', '#35907C', '#99583E', '#3F5FA6'],
+      glass: ['#3F868C', '#4878A0', '#4C9082', '#966A56', '#5570A0'],
     },
     stucco: {
       wall: ['#E58F78', '#9FC29A', '#93BAD6', '#F1D3A0', '#C9A3C4'],
       trim: ['#FFF8EA', '#FBF0DC'],
-      roof: ['#9B9184', '#B06A50'],
+      roof: ['#9B9184', '#A98A78'],
       glass: ['#4A8298', '#40788E'],
     },
   },
@@ -75,13 +75,13 @@ export const DISTRICT_PALETTES: Record<BuiltDistrict, Partial<Record<PresetName,
     brick: {
       wall: ['#A65A46', '#B46C58', '#945242', '#C4866F', '#85493E', '#D9B596'],
       trim: ['#F7EBD5', '#FBF0DA', '#F1E2C6', '#FFF6E6'],
-      roof: ['#AE5233', '#9C4730', '#B9613F', '#87432F'],
+      roof: ['#A65C48', '#95503F', '#AF6B55', '#824A3D'],
       glass: ['#5C93A6', '#548A9E', '#659BAA'],
     },
     stucco: {
       wall: ['#F2AE94', '#F4D79C', '#F3EAD3', '#E58A76', '#A9D6B9', '#A5CCE8', '#E09BA2', '#F0C08F', '#C9B6E2'],
       trim: ['#FFF9EC', '#FBF1DD', '#FFFDF6', '#F4E8D2'],
-      roof: ['#B2552F', '#A24B2E', '#BE6540', '#AC5A3C', '#93452F'],
+      roof: ['#A85E48', '#9A5541', '#B4705A', '#A36350', '#8C4F40'],
       glass: ['#5C93A6', '#679FB0', '#548A9E'],
     },
   },
@@ -103,13 +103,13 @@ export const DISTRICT_PALETTES: Record<BuiltDistrict, Partial<Record<PresetName,
     brick: {
       wall: ['#B2675C', '#E8DACA', '#C48E84', '#9B5650', '#D6B9A6'],
       trim: ['#FFF7E8', '#FFFDF6', '#F6E9D0'],
-      roof: ['#4E6A84', '#A95840'],
+      roof: ['#4E6A84', '#A0604E'],
       glass: ['#5F97AB', '#69A1B2'],
     },
     stucco: {
       wall: ['#9CDABD', '#F4A9B0', '#98C8EA', '#F6DF9C', '#C6B1E6', '#F6BD98', '#FBF3E2', '#AFD694'],
       trim: ['#FFFDF6', '#FFFFFF', '#FFF6E4'],
-      roof: ['#4E6A84', '#AE5A40', '#7A5547'],
+      roof: ['#4E6A84', '#A2604C', '#7A5B50'],
       glass: ['#5F97AB', '#69A1B2'],
     },
     concrete: {
@@ -150,6 +150,8 @@ const MATERIALS: Record<BuiltDistrict, Partial<Record<PresetName, readonly WallM
   residential: { brick: ['brick'], stucco: ['siding', 'plaster', 'plaster'], concrete: ['plaster', 'siding'] },
 };
 
+const FLAT_ROOFS = ['#A69B8B', '#B3A28E', '#9B948A', '#AE9C8C'] as const;
+
 /**
  * How a building of a recipe looks beyond Storey's style: what its walls and roof are made of, how its windows are
  * divided, what is behind them (facade.ts). Its own random stream, so a look never moves a wall.
@@ -171,6 +173,8 @@ export function lookFor(district: BuiltDistrict, r: Recipe, rng: Rng): FacadeLoo
     : district === 'harbour' ? rng.pick<Roofing>(['seam', 'gravel'])
     : rng.pick<Roofing>(['gravel', 'gravel', 'pavers', 'green']);
   const masonry = material === 'brick' || material === 'stone' || material === 'plaster';
+  // Clay is for tiles: where the roof is flat, the district's roofs are paved or graveled in the city's greys.
+  if (!pitched && (district === 'oldtown' || district === 'residential')) r.style.roof = rng.pick(FLAT_ROOFS);
   return {
     material,
     roofing,

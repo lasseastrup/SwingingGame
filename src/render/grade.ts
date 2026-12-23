@@ -72,7 +72,7 @@ const KEYS: readonly GradeKey[] = [
   },
   {
     s: 0.2,
-    exposure: 1.34,
+    exposure: 1.3,
     lift: [0.006, 0.003, 0.008],
     gamma: [1.02, 1, 0.99],
     gain: [1.05, 1, 0.95],
@@ -98,7 +98,7 @@ const KEYS: readonly GradeKey[] = [
   },
   {
     s: 0.8,
-    exposure: 0.78,
+    exposure: 0.76,
     lift: [0.001, 0.002, 0.005],
     gamma: [1, 1, 1],
     gain: [1.015, 1, 0.985],

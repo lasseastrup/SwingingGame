@@ -42,6 +42,8 @@ export const KIND = {
   decal: 13,
   /** Food with a glaze: tint, soft gloss, light scattered inside. */
   soft: 14,
+  /** Glass over a headlight, on its bone: draws the eye again in its tint. Param: 0 left, 1 right; +2 magnifies. */
+  lens: 15,
 } as const;
 
 export interface Look {
@@ -300,6 +302,85 @@ export class HeroMesh {
     return this.add(p, n, idx, null, bone, look, o.matrix);
   }
 
+  /**
+   * A surface from a function of two numbers (0 … 1), `nu` × `nv` quads, its normals worked out from
+   * the function; `both` draws its back as well, for things as thin as paper. Front is where
+   * ∂u × ∂v points, or the other side with `flip`.
+   */
+  sheet(f: (u: number, v: number, out: THREE.Vector3) => void, nu: number, nv: number, bone: Bone, look: Look | LookAt, o: { both?: boolean; flip?: boolean; matrix?: THREE.Matrix4 } = {}): this {
+    const p: number[] = [];
+    const n: number[] = [];
+    const idx: number[] = [];
+    const flip = o.flip ? -1 : 1;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const du = new THREE.Vector3();
+    const dv = new THREE.Vector3();
+    const e = 1e-3;
+    for (let j = 0; j <= nv; j++) {
+      for (let i = 0; i <= nu; i++) {
+        const u = i / nu;
+        const v = j / nv;
+        f(Math.min(1, u + e), v, a);
+        f(Math.max(0, u - e), v, b);
+        du.subVectors(a, b);
+        f(u, Math.min(1, v + e), a);
+        f(u, Math.max(0, v - e), b);
+        dv.subVectors(a, b);
+        // (Where a side shrinks to a point the slope along it is nothing: look a little way in.)
+        if (du.lengthSq() < 1e-14) {
+          const w = v < 0.5 ? v + 0.02 : v - 0.02;
+          f(Math.min(1, u + e), w, a);
+          f(Math.max(0, u - e), w, b);
+          du.subVectors(a, b);
+        }
+        if (dv.lengthSq() < 1e-14) {
+          const w = u < 0.5 ? u + 0.02 : u - 0.02;
+          f(w, Math.min(1, v + e), a);
+          f(w, Math.max(0, v - e), b);
+          dv.subVectors(a, b);
+        }
+        du.cross(dv).normalize().multiplyScalar(flip);
+        f(u, v, a);
+        p.push(a.x, a.y, a.z);
+        n.push(du.x, du.y, du.z);
+      }
+    }
+    const w = nu + 1;
+    for (let j = 0; j < nv; j++) {
+      for (let i = 0; i < nu; i++) {
+        const k = j * w + i;
+        if (o.flip) idx.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
+        else idx.push(k, k + 1, k + w, k + 1, k + w + 1, k + w);
+      }
+    }
+    this.add(p, n, idx, null, bone, look, o.matrix);
+    if (o.both) {
+      const back: number[] = [];
+      for (let t = 0; t < idx.length; t += 3) back.push(idx[t], idx[t + 2], idx[t + 1]);
+      this.add(p, n.map((x) => -x), back, null, bone, look, o.matrix);
+    }
+    return this;
+  }
+
+  /**
+   * A drawing from the sheet (hero/decals.ts) on a flat panel `w` × `h`, facing +z with its top
+   * towards +y before `matrix` places it. The panel's colour, then the ink's.
+   */
+  decal(which: number, w: number, h: number, ground: number, bone: Bone, matrix: THREE.Matrix4, ink = 0x14131a): this {
+    const first = this.vertices;
+    const x = w / 2;
+    const y = h / 2;
+    this.add([-x, -y, 0, x, -y, 0, x, y, 0, -x, y, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2, 0, 2, 3], [1, 1, 1, 1], bone, { kind: KIND.decal, color: ground, param: which + (ink === 0xffffff ? 128 : 0) }, matrix);
+    // Where a pixel is on the drawing rides in the gloss and the metal, which lettering has no use for.
+    const uv = [0, 0, 255, 0, 255, 255, 0, 255];
+    for (let k = 0; k < 4; k++) {
+      this.mat[(first + k) * 4 + 1] = uv[k * 2];
+      this.mat[(first + k) * 4 + 2] = uv[k * 2 + 1];
+    }
+    return this;
+  }
+
   /** The other half: a copy of the vertices from `first` on, mirrored in x and given their twin bones. */
   mirrorFrom(first: number, firstIndex: number, twin: (bone: number) => number, param?: (kind: number, param: number) => number): this {
     const end = this.vertices;
@@ -346,6 +427,13 @@ export class HeroMesh {
     g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     return g;
   }
+}
+
+/** Between two sRGB colours. */
+export function mixHex(a: number, b: number, t: number): number {
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  const c = (s: number): number => Math.round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * k);
+  return (c(16) << 16) | (c(8) << 8) | c(0);
 }
 
 /** A profile cut into smooth strips at its corners, each point with its normal (radial, along). */

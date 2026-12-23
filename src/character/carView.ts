@@ -23,15 +23,19 @@ import { Actor } from './actor';
 import { type ArmOptions, CarArms } from './arms';
 import { CAR } from './carModel';
 import { CarPose, type CarPoseOptions } from './carPose';
+import { carriedLike, noLongerLike } from './carried';
 import { Dangle } from './dangle';
 import { Face } from './face';
 import { FrameState, isTeleport } from './frame';
 import { AERIAL } from './hero/body';
-import { isPuppet } from './hero/gloves';
+import { EYES } from './hero/eyewear';
+import { GLOVE_FINISH, handStyle } from './hero/gloves';
 import { heroMounts } from './hero/mounts';
 import { BONE, CarRig, riggedMesh } from './hero/rig';
 import { HeroUniforms, createHeroMaterial } from './hero/shader';
-import { bodyGeometry, dressGloves, dressPaint, handsGeometry, wheelsGeometry } from './hero/wardrobe';
+import { bodyGeometry, boxGeometry, dressGloves, dressPaint, emptyGeometry, eyesGeometry, handsGeometry, hatGeometry, loadGeometry, wheelsGeometry } from './hero/wardrobe';
+import { wheelSize } from './hero/wheels';
+import { Worn } from './worn';
 
 export interface CarOptions extends CarPoseOptions, ArmOptions {
   /** Seed for blinks and fidgets. */
@@ -63,7 +67,10 @@ export class CarView implements CharacterView, HeroPoints {
   readonly rig = new CarRig();
   readonly uniforms = new HeroUniforms();
   readonly material: THREE.Material;
-  readonly meshes: { body: THREE.SkinnedMesh; wheels: THREE.SkinnedMesh; hands: THREE.SkinnedMesh };
+  /** Every mesh there will ever be: what is not worn is only not visible. */
+  readonly meshes: Record<'body' | 'wheels' | 'hands' | 'hat' | 'eyes' | 'load' | 'box', THREE.SkinnedMesh>;
+  /** Hat, glasses, load and box, on springs of their own. */
+  readonly worn: Worn;
   /** What it wears now. */
   readonly loadout: Loadout = { ...DEFAULT_LOADOUT };
   private readonly fine: boolean;
@@ -71,6 +78,8 @@ export class CarView implements CharacterView, HeroPoints {
   private readonly plate = new Dangle(5.5, 0.12, 0.012, 0.3);
   private readonly lastPos = new THREE.Vector3();
   private acting: HeroActing | null = null;
+  private shownLoad = '';
+  private shownCount = 0;
   private dressed = false;
   private first = true;
 
@@ -83,6 +92,7 @@ export class CarView implements CharacterView, HeroPoints {
     this.arms = new CarArms(this.rig, this.uniforms);
     this.actor = new Actor(options.seed);
     this.face = new Face(this.rig, this.uniforms, options.seed);
+    this.worn = new Worn(this.rig);
     this.material = createHeroMaterial(this.uniforms);
     const mesh = (name: string, g: THREE.BufferGeometry): THREE.SkinnedMesh => {
       const o = riggedMesh(name, g, this.material, this.rig);
@@ -94,7 +104,14 @@ export class CarView implements CharacterView, HeroPoints {
       body: mesh('hero-body', bodyGeometry(this.fine)),
       wheels: mesh('hero-wheels', wheelsGeometry(wear.wheels, this.fine)),
       hands: mesh('hero-hands', handsGeometry(wear.gloves, this.fine)),
+      hat: mesh('hero-hat', emptyGeometry()),
+      eyes: mesh('hero-eyes', emptyGeometry()),
+      load: mesh('hero-load', emptyGeometry()),
+      box: mesh('hero-box', emptyGeometry()),
     };
+    const { hat, eyes, load, box } = this.meshes;
+    hat.visible = eyes.visible = load.visible = box.visible = false;
+    carriedLike(this);
     // A long arm's ring is thinner than a pixel: the shader has to know how wide one is.
     this.meshes.body.onBeforeRender = (renderer, _scene, camera) => {
       const fov = (camera as THREE.PerspectiveCamera).fov;
@@ -127,9 +144,30 @@ export class CarView implements CharacterView, HeroPoints {
     if (all || l.gloves !== now.gloves) {
       dressGloves(u, l.gloves);
       this.meshes.hands.geometry = handsGeometry(l.gloves, this.fine);
-      this.arms.puppet = this.actor.puppets = isPuppet(l.gloves);
+      const finish = GLOVE_FINISH[l.gloves] ?? GLOVE_FINISH.white;
+      this.arms.style = handStyle(l.gloves);
+      this.arms.girth = finish.girth ?? 1;
+      this.arms.yarn = finish.yarn === true;
+      this.actor.puppets = l.gloves === 'socks';
     }
-    if (all || l.wheels !== now.wheels) this.meshes.wheels.geometry = wheelsGeometry(l.wheels, this.fine);
+    if (all || l.wheels !== now.wheels) {
+      const size = wheelSize(l.wheels);
+      this.meshes.wheels.geometry = wheelsGeometry(l.wheels, this.fine);
+      this.pose.wheels(size.radius, size.out, size.lift);
+    }
+    if (all || l.hat !== now.hat) {
+      this.meshes.hat.geometry = hatGeometry(l.hat, this.fine);
+      this.worn.wearHat(l.hat);
+    }
+    if (all || l.eyes !== now.eyes) {
+      const form = EYES[l.eyes] ?? EYES.standard;
+      this.meshes.eyes.geometry = eyesGeometry(l.eyes, this.fine);
+      this.meshes.eyes.visible = form.build !== undefined;
+      this.worn.eyes = l.eyes;
+      this.face.lidBase = form.lid ?? 0;
+      this.face.artBase = form.art ?? 0;
+      this.face.posh = form.posh ? 1 : 0;
+    }
     Object.assign(now, l);
   }
 
@@ -142,6 +180,7 @@ export class CarView implements CharacterView, HeroPoints {
       this.actor.reset();
       this.aerial.reset();
       this.plate.reset();
+      this.worn.reset();
     }
     this.first = false;
     this.lastPos.copy(f.position);
@@ -153,6 +192,8 @@ export class CarView implements CharacterView, HeroPoints {
     this.bones(dt);
     this.face.update(f, pose, actor.wishes.face, actor.look, actor.hold, snap, dt);
     this.arms.update(f, pose, actor.wishes, this.acting, dt);
+    this.recoil();
+    this.wear(dt);
     this.rig.flush();
   }
 
@@ -171,11 +212,13 @@ export class CarView implements CharacterView, HeroPoints {
         this.face.startle();
         this.plate.kick(3, 1);
         this.aerial.kick(-4, 2);
+        this.worn.jolt(-0.8, 0.5, 1.1);
         break;
       case 'highFive':
       case 'slap':
       case 'vehicleHit':
         this.aerial.kick(0, 'hand' in e && e.hand === 'left' ? 3 : -3);
+        this.worn.jolt(0.2, 'hand' in e && e.hand === 'left' ? 0.9 : -0.9, 0.5);
         break;
       default:
         break;
@@ -204,6 +247,7 @@ export class CarView implements CharacterView, HeroPoints {
 
   dispose(): void {
     // (The geometries are everybody's: hero/wardrobe.ts keeps them.)
+    noLongerLike(this);
     this.material.dispose();
     this.rig.dispose();
     this.root.removeFromParent();
@@ -230,6 +274,36 @@ export class CarView implements CharacterView, HeroPoints {
 
   // -------------------------------------------------------------------------------------------
 
+  /** An arm bursting out of its window throws the car the other way. */
+  private recoil(): void {
+    const { popped } = this.arms;
+    if (!popped.left && !popped.right) return;
+    const side = (popped.left ? 1 : 0) - (popped.right ? 1 : 0);
+    this.pose.kick(-0.9, 0.9, 0, side * 2.6);
+    this.worn.jolt(0.2, -side * 1.6, 1.4);
+    this.aerial.kick(0, side * 5);
+    this.face.startle();
+  }
+
+  /** Hat, glasses, load and box: which of them are there, and where they have swung to. */
+  private wear(dt: number): void {
+    const { worn, meshes } = this;
+    worn.want(this.acting);
+    const id = worn.load;
+    meshes.load.visible = id !== null;
+    if (id && (this.shownLoad !== id || this.shownCount !== worn.count)) {
+      this.shownLoad = id;
+      this.shownCount = worn.count;
+      meshes.load.geometry = loadGeometry(id, worn.count, this.fine);
+    }
+    // (A hat gives way to what is put on the roof.)
+    meshes.hat.visible = worn.hat !== null && !(id !== null && worn.roof);
+    const boxed = this.acting?.disguise === true;
+    if (boxed && !meshes.box.visible) meshes.box.geometry = boxGeometry();
+    meshes.box.visible = boxed;
+    worn.update(this.frame, this.pose, this.arms, this.face.now, this.acting, dt);
+  }
+
   /** The body and everything screwed on to it. */
   private bones(dt: number): void {
     const { rig, pose } = this;
@@ -240,7 +314,7 @@ export class CarView implements CharacterView, HeroPoints {
     for (let i = 0; i < 4; i++) {
       const left = i % 2 === 0;
       const front = i < 2;
-      p.set(left ? CAR.wheelX : -CAR.wheelX, CAR.wheelRadius - pose.droop, front ? CAR.wheelZ : -CAR.wheelZ);
+      p.set(left ? pose.track : -pose.track, pose.wheelRadius - pose.droop, front ? CAR.wheelZ : -CAR.wheelZ);
       // Right wheels are the left wheel turned about: their hubs face out, and they spin backwards.
       q.setFromAxisAngle(AXIS_Y, (front ? pose.steerAngle : 0) + (left ? 0 : Math.PI));
       const spin = front ? pose.spinFront : pose.spinRear;

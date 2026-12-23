@@ -24,13 +24,16 @@ import type { Loadout } from '../contracts/cosmetics';
 import type { ControlScheme, GameEvent, Hand, InputFrame, Settings } from '../contracts/game';
 import type { HudMetaView } from '../contracts/meta';
 import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
+import { createCarried } from '../character';
 import { InputController } from '../input';
 import { CityLife, newLifeFocus } from '../life';
 import { Career, fameView } from '../meta/career';
+import { Finds, placeGloves, type LostGlove } from '../meta/finds';
 import { Play } from '../play';
+import { FlightView } from '../play/view';
 import { STORY, Story } from '../story';
 import type { Elsewhere, StoryHost, StudioSet } from '../story/host';
-import { NO_PIECES } from '../story/pieces';
+import { SetPieces } from '../story/sets';
 import { Places } from '../story/places';
 import { Robot } from '../story/robot';
 import { SilentVoice } from '../story/speech';
@@ -40,7 +43,11 @@ import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI,
 import { Bodies, LivingWorld } from '../world/bodies';
 import { Underfoot } from '../world/roundWorld';
 import type { CityContent } from '../world/content/types';
+import { ADVERTS, FAME_ADVERTS } from '../world/signs/jokes';
+import { Desk } from './desk';
 import { FramePacer } from './framePacer';
+import { Orbit } from './orbit';
+import { PhotoMode } from './photo';
 import { QualityControl } from './quality';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
@@ -113,11 +120,27 @@ export class GameApp {
   private playable: PlayableWorld | null = null;
   /** Traffic, people, loose things, the sky and the cast (VISION §6). */
   life: CityLife | null = null;
+  /** The story's stage furniture. */
+  sets: SetPieces | null = null;
   private readonly lifeFocus = newLifeFocus();
   /** The hands, the chain, what the car carries (VISION §5), and the story it is all in (§4). */
   playing: Play | null = null;
   story: Story | null = null;
   readonly career: Career;
+  /** The garage, the album, the map and the stickers. */
+  readonly desk: Desk;
+  /** Lost gloves and paper billboards. */
+  finds: Finds | null = null;
+  private gloves: readonly LostGlove[] = [];
+  /** What has been thrown and has not landed yet. */
+  private readonly flights = new FlightView((item) => createCarried(item));
+  /**
+   * The world is holding still round the car: on its stand in the garage, or while a picture is being
+   * composed. Over the menu or a pause, whichever it was.
+   */
+  private stand: Orbit | null = null;
+  private photo: PhotoMode | null = null;
+  private readonly about = { night: 0, rain: 0 };
   /** Somebody to play the story while its pictures are looked at (the harness). */
   private robot: Robot | null = null;
   /** What has happened and has not been told to everybody yet. */
@@ -219,16 +242,38 @@ export class GameApp {
       },
       onResetProgress: () => this.resetProgress(),
       onEvent: (e) => this.views.audio?.onEvent(e),
+      onBeep: () => this.beep(),
+      onGarageOpen: () => this.desk.openGarage(),
+      onGarageClose: () => this.desk.closeGarage(),
+      onPreview: (slot, id) => this.desk.preview(slot, id),
+      onEquip: (slot, id) => this.desk.equip(slot, id),
+      onBuy: (slot, id) => this.desk.buy(slot, id),
+      onAlbumOpen: () => this.desk.openAlbum(),
+      onAlbumClose: () => this.desk.closeAlbum(),
+      onMapOpen: () => this.desk.openMap(),
+      onMapClose: () => this.desk.closeMap(),
+      onMapGo: (pin) => this.desk.go(pin),
+      onPhotoOpen: () => this.openPhoto(),
+      onPhotoClose: () => this.closePhoto(),
+      onPhotoChange: (patch) => {
+        this.photo?.change(patch);
+        if (this.photo && this.views.character) this.views.character.root.visible = !this.photo.state.hideHero;
+        if (this.photo) this.seam.meta.photo(this.photo.state);
+      },
+      onPhotoMove: (dx, dy, pan, zoom) => this.photo?.move(dx, dy, pan, zoom),
+      onPhotoTake: () => this.takePhoto(),
     });
     this.seam = seamOf(this.ui);
     this.settings = { ...this.ui.settings.get(), ...this.overrides };
     this.career = new Career(this.ui.progress.get(), this.emit);
+    this.desk = this.openDesk();
     this.quality = new QualityControl(this.settings.quality);
     this.renderer = options.createRenderer(container, this.quality);
     // Frames count their draw calls and triangles over every pass (shadows, scene, post).
     this.renderer.info.autoReset = false;
     this.input = new InputController(container, { ignore: (t) => this.ui.isUiTarget(t) });
     this.views = options.createViews(this.settings);
+    this.dress();
 
     this.installHooks();
     // The view follows the container's size however it learns of a change: the container's own
@@ -323,6 +368,8 @@ export class GameApp {
       emit: this.emit,
     });
     for (const r of this.life.roots) world.dynamicGroup.add(r);
+    this.sets ??= new SetPieces({ atlas: this.quality.quality.tier === 'low' || this.quality.quality.tier === 'medium' ? 1024 : 2048 });
+    world.dynamicGroup.add(this.sets.group, this.flights.root);
     this.openCity(world, playable, bodies);
     const { character, effects } = this.views;
     if (character) world.dynamicGroup.add(character.root);
@@ -358,6 +405,9 @@ export class GameApp {
   private async newPlanet(seed: number): Promise<void> {
     if (seed === this.seed && this.world) return;
     this.seed = seed;
+    this.career.count('planets');
+    this.stand = null;
+    this.closePhoto();
     this.wantPlay = false;
     this.ui.menu.setContinue(false);
     const old = this.world;
@@ -367,8 +417,13 @@ export class GameApp {
     this.hooks.playable = false;
     this.views.character?.root.removeFromParent();
     this.views.effects?.root.removeFromParent();
+    this.sets?.group.removeFromParent();
+    this.flights.root.removeFromParent();
     this.story?.abort();
     this.story = null;
+    this.finds?.dispose();
+    this.finds = null;
+    this.gloves = [];
     this.playing = null;
     this.life?.dispose();
     this.life = null;
@@ -406,7 +461,7 @@ export class GameApp {
       props: life.props,
       sky: life.sky,
       cast: life.cast,
-      pieces: NO_PIECES,
+      pieces: this.sets!,
       look: world.look,
       ui: this.seam.story,
       voice: audio?.voice ?? new SilentVoice(),
@@ -448,9 +503,50 @@ export class GameApp {
       },
     };
     this.story = new Story(host, STORY, {
-      mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => ({ name: i.name, slot: i.slot })),
-      save: () => ui.progress.save(),
+      mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => {
+        // The gloves somebody knitted are worn home. Everything else waits in the garage.
+        if (m === STORY.missions[STORY.missions.length - 1] && i.slot === 'gloves') this.career.wearIfPlain(i);
+        return { name: i.name, slot: i.slot };
+      }),
+      save: () => {
+        this.dress();
+        ui.progress.save();
+      },
+      news: (photo, headline) => world.signs?.photo(photo, headline),
+      credits: () => void this.career.count('credits'),
     });
+    this.gloves = placeGloves(host.places, playable.content.seed);
+    this.hide();
+  }
+
+  /** The city's lost property and its billboards, less what has been found on this planet. */
+  private hide(): void {
+    const { playing: play, sets, content, world } = this;
+    const { effects } = this.views;
+    if (!play || !sets || !world) return;
+    this.finds?.dispose();
+    const p = this.career.progress;
+    const seed = String(content?.seed ?? this.seed);
+    this.finds = new Finds(
+      {
+        pieces: sets,
+        things: play.hands.things,
+        boards: () => world.signs ?? null,
+        paper: (b) => new THREE.Color((this.career.level / 8 >= b.fame ? FAME_ADVERTS : ADVERTS)[b.advert]?.back ?? '#ece6d8').getHex(),
+        emit: this.emit,
+        burst: (kind, at, direction, scale) => effects?.burst?.(kind, at, direction ?? at, scale),
+        say: (text) => this.caption(text),
+      },
+      this.gloves,
+      { gloves: (p.gloves[seed] ??= []), billboards: (p.billboards[seed] ??= []) },
+    );
+  }
+
+  /** Small letters along the bottom, for as long as it takes to read them. */
+  private captionLeft = 0;
+  private caption(text: string): void {
+    this.seam.story.finePrint(text);
+    this.captionLeft = 2 + text.length * 0.045;
   }
 
   /** What is under the wheels: the city, or wherever the story has taken the car. */
@@ -472,9 +568,9 @@ export class GameApp {
   /** What the story has the car wear, over what the player chose. */
   private outfit: Partial<Loadout> | null = null;
 
-  /** The car's looks and sounds, as chosen in the garage and overruled by the story. */
-  dress(): void {
-    const l: Loadout = { ...this.career.progress.loadout, ...this.outfit };
+  /** The car's looks and sounds, as chosen in the garage and overruled by the story; `trying` is only being tried on. */
+  dress(trying: Partial<Loadout> | null = null): void {
+    const l: Loadout = { ...this.career.progress.loadout, ...this.outfit, ...trying };
     this.views.character?.applyLoadout?.(l);
     this.views.effects?.applyLoadout?.(l);
     this.views.audio?.applyLoadout?.(l);
@@ -516,6 +612,7 @@ export class GameApp {
     const from = this.state;
     this.state = state;
     this.stateTime = 0;
+    if (state !== 'pause' && state !== 'menu') this.stand = null;
     const audio = this.views.audio;
     switch (state) {
       case 'loading':
@@ -672,6 +769,8 @@ export class GameApp {
     // The story begins again with the rest, from the next Play.
     this.story?.abort();
     this.career.progress = this.ui.progress.get();
+    this.dress();
+    this.hide();
     if (this.story) Object.assign(this.story.host, { progress: this.ui.progress.get().story });
     this.freeSwing = createFreeSwing(content, this.ui.progress.get(), { spawn: playable.spawn });
     if (running) {
@@ -772,7 +871,11 @@ export class GameApp {
     let t1 = t0;
     let t2 = t0;
 
-    if (this.state === 'menu' || this.state === 'loading' || !sim) {
+    if (sim && (this.stand || this.photo) && (this.state === 'menu' || this.state === 'pause')) {
+      this.input.poll();
+      this.holdStill(sim, world, dt);
+      t1 = t2 = performance.now();
+    } else if (this.state === 'menu' || this.state === 'loading' || !sim) {
       this.input.poll(); // presses on the menu's backdrop are not moves
       world.orbitPose(this.time, this.measureOrbitFrame(dt), this.pose);
       world.applyCamera(this.camera, this.pose, 'orbit');
@@ -813,6 +916,8 @@ export class GameApp {
       world.applyCamera(this.camera, this.pose, 'street');
       this.poseEffects(sim, vdt, sim.alpha);
       this.story?.present();
+      if (this.playing) this.flights.update(this.playing.throws);
+      this.sets?.update(dt);
       t2 = performance.now();
       world.update(dt, this.camera, this.pose, sim.current.position);
     } else {
@@ -867,10 +972,21 @@ export class GameApp {
     this.runMode(sim, gdt);
     play?.update(gdt);
     this.drain();
-    if (told && this.state === 'play') story.update(dt, gdt, { night: this.lifeFocus.night, rain: world.look.rain });
-    career.update(sim.current);
+    this.about.night = this.lifeFocus.night;
+    this.about.rain = world.look.rain;
+    if (told && this.state === 'play') story.update(dt, gdt, this.about);
+    // Nothing is lost or found on the Moon, nor while somebody is talking.
+    if (!this.staged && !this.underfoot?.away) this.finds?.update(gdt, sim.current);
+    career.update(sim.current, gdt, this.about);
+    if (this.freeSwing) career.best('laps', this.freeSwing.stats.laps);
+    this.desk.update(dt);
     this.drain();
+    if (this.captionLeft > 0 && (this.captionLeft -= dt) <= 0) this.seam.story.finePrint(null);
     for (const r of career.raised.splice(0)) this.seam.meta.fameUp(r.fame, r.unlocked);
+    if (this.fameShown !== career.level && world.signs) {
+      this.fameShown = career.level;
+      world.signs.fame(career.level / 8);
+    }
     // Fans trickle in all the time; the phone's storage hears about it now and then.
     this.saveIn -= dt;
     if (career.dirty && this.saveIn <= 0) {
@@ -879,6 +995,143 @@ export class GameApp {
       this.ui.progress.save();
     }
     return gdt;
+  }
+
+  /** The fame level the city's adverts are at. */
+  private fameShown = -1;
+
+  /**
+   * The car on its stand, or a picture being composed: the car breathes and poses, the camera goes
+   * round it, and nothing else moves.
+   */
+  private holdStill(sim: SimRuntime, world: WorldRuntime, dt: number): void {
+    this.playing?.acts.update(dt);
+    this.poseHero(sim, dt, sim.alpha);
+    if (this.photo) this.photo.pose(sim.current, this.pose);
+    else if (this.stand) {
+      this.stand.yaw += dt * 0.22;
+      this.stand.pose(sim.current, this.pose);
+    }
+    world.applyCamera(this.camera, this.pose, 'street');
+    this.poseEffects(sim, 0, sim.alpha);
+    world.update(this.photo ? 0 : dt, this.camera, this.pose, sim.current.position);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The garage's stand, photographs, the map's journeys (desk.ts)
+
+  private openDesk(): Desk {
+    const app = this;
+    return new Desk({
+      get meta() {
+        return app.seam.meta;
+      },
+      career: this.career,
+      save: () => this.ui.progress.save(),
+      emit: (e) => {
+        this.emit(e);
+        // Over the menu nobody else empties the queue.
+        if (this.state !== 'play') this.drain();
+      },
+      dress: (trying) => this.dress(trying),
+      showroom: (on) => {
+        this.stand = on && this.sim ? new Orbit(this.playable?.query ?? null, { near: 5, far: 9 }) : null;
+        if (this.stand) Object.assign(this.stand, { yaw: 0.7, pitch: 0.17, distance: 6.6, panY: 0.45, fov: 42, shift: 0.2 });
+        if (this.state === 'menu') this.showPlayViews(on);
+      },
+      get missions() {
+        return app.story?.missions ?? [];
+      },
+      get nextMission() {
+        return app.story?.next ?? null;
+      },
+      get places() {
+        return app.story?.host.places ?? null;
+      },
+      get layout() {
+        return app.playable?.layout ?? null;
+      },
+      get content() {
+        return app.content;
+      },
+      get challenges() {
+        return app.content ? challengesFor(app.content) : [];
+      },
+      get gloves() {
+        return app.gloves;
+      },
+      get seed() {
+        return app.content?.seed ?? app.seed;
+      },
+      get hero() {
+        return app.sim?.current ?? null;
+      },
+      mission: (id) => {
+        const { story, sim } = this;
+        const m = story?.missions.find((x) => x.id === id);
+        if (!story || !sim || !m) return;
+        if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
+        // The dive from the menu comes down where it begins.
+        if (this.state === 'menu') {
+          const s = m.where(story.host.places);
+          sim.teleport(story.host.places.stand(s), s.ahead);
+        }
+        story.start(id);
+        this.setOff();
+      },
+      course: (id) => {
+        if (this.state !== 'menu') this.ui.show('play');
+        this.startChallenge(id);
+      },
+      travel: (spot) => {
+        const { story, sim } = this;
+        if (!story || !sim) return;
+        story.abort();
+        if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
+        sim.teleport(story.host.places.stand(spot), spot.ahead);
+        this.playing?.reset();
+        this.setOff();
+      },
+    });
+  }
+
+  /** Off the map: a dive from the menu, or straight on from a pause. */
+  private setOff(): void {
+    void this.views.audio?.unlock();
+    if (this.state === 'menu') return this.startDive();
+    this.input.poll();
+    this.ui.show('play');
+    this.enter('play');
+  }
+
+  private beep(): void {
+    this.views.audio?.horn?.();
+    this.career.count('horns');
+  }
+
+  private openPhoto(): void {
+    const { sim, world, playing, playable } = this;
+    if (!sim || !world || !playing || !playable || this.photo) return;
+    this.photo = new PhotoMode(world, playing.acts, playable.query, sim.current, this.state === 'menu' ? sim.cameraPose(this.chase) : this.pose, this.settings.timeOfDay);
+    if (this.state === 'menu') this.showPlayViews(true);
+    this.seam.meta.photo(this.photo.state);
+  }
+
+  private closePhoto(): void {
+    if (!this.photo) return;
+    this.photo.close();
+    this.photo = null;
+    if (this.views.character) this.views.character.root.visible = true;
+    if (this.state === 'menu') this.showPlayViews(false);
+    this.seam.meta.photo(null);
+  }
+
+  private takePhoto(): Promise<Blob | null> {
+    const { photo, sim } = this;
+    if (!photo || !sim) return Promise.resolve(null);
+    this.career.count('photos');
+    if (photo.selfie(sim.current, this.pose)) this.career.count('selfies');
+    return photo.take(null, { title: 'CAR WITH ARMS?', line: this.story?.next?.front.headline ?? 'CAR SEEN AGAIN', date: 'TODAY' });
   }
 
   /** The harness's stand-in player, if there is one. */
@@ -952,6 +1205,10 @@ export class GameApp {
       this.playing?.onEvent(e);
       this.career.onEvent(e);
       if (this.story?.running) this.story.onEvent(e);
+      // A slap at nothing at all, on the road, is the horn.
+      if (e.type === 'slap' && e.hit === 'air' && this.sim?.current.supported) this.beep();
+      // What a medal or one more glove was waiting for.
+      if (e.type === 'collect' && e.kind === 'glove') this.career.recount();
       if (e.type === 'nearMiss') this.wallProximity = Math.max(this.wallProximity, 1 - e.distance / 2);
       if (this.eventLog.length < 4000) this.eventLog.push(e);
     }
@@ -976,6 +1233,7 @@ export class GameApp {
         if (collectSpark(this.ui.progress.get(), this.content.seed, e.id)) this.ui.progress.save();
       } else if (e.type === 'challengeEnd') {
         this.ui.results.finish(e.id, e.time);
+        this.career.recount();
         this.enter('results');
       }
     }

@@ -79,6 +79,8 @@ export { createCarView, CarView, type CarOptions } from './carView';
 export { CarPose, DEFAULT_BODY_RADIUS, DEFAULT_CAR_STAND_HEIGHT, type CarPoseOptions } from './carPose';
 export { CAR, CAR_COLORS } from './carModel';
 export { ARM_COLORS, CarArms } from './arms';
+export { createCarried } from './carried';
+export { newHeroActing } from './acting';
 export { createCharacterView, HeroView, type CharacterOptions } from './view';
 export { DEFAULT_STAND_HEIGHT, PoseSolver, type PoseOptions } from './pose';
 export { HERO_COLORS } from './model';

@@ -106,12 +106,12 @@ function hinge(r: Quaternion, at: Vector3, left: boolean): Matrix4 {
 
 /**
  * Write a hand's ten bones. `palm` is the palm's frame (to the car's), its scale included; `joints`
- * the shape. `cuff` leans the cuff on the wrist (rad).
+ * the shape. `cuff` turns the cuff on the wrist (null: straight on).
  */
-export function writeHand(rig: CarRig, left: boolean, palm: Matrix4, joints: ArrayLike<number>, cuff = 0): void {
+export function writeHand(rig: CarRig, left: boolean, palm: Matrix4, joints: ArrayLike<number>, cuff: Quaternion | null = null): void {
   const b = handBone(left);
   rig.set(b + HAND.palm, palm);
-  rig.set(b + HAND.cuff, cuff === 0 ? palm : link.multiplyMatrices(palm, local.makeRotationX(cuff)));
+  rig.set(b + HAND.cuff, cuff === null ? palm : link.multiplyMatrices(palm, local.makeRotationFromQuaternion(cuff)));
   for (let k = 0; k < 3; k++) {
     const f = FINGERS[k];
     const o = k * 3;

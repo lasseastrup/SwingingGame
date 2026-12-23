@@ -66,16 +66,21 @@ export class Hud {
     this.el = h(
       'div',
       { class: 'hud no-meta' },
-      this.edge,
-      this.waypoints.el,
-      this.modePins.el,
-      h('div', { class: 'hud__left' }, this.pauseButton, this.objective.el),
-      this.cluster.el,
-      this.chain.el,
-      this.fives.el,
+      // Everything that leaves when the stage is somebody else's. What a scene asks for stays.
+      h(
+        'div',
+        { class: 'hud__stage' },
+        this.edge,
+        this.waypoints.el,
+        this.modePins.el,
+        h('div', { class: 'hud__left' }, this.pauseButton, this.objective.el),
+        this.cluster.el,
+        this.chain.el,
+        this.fives.el,
+        h('div', { class: 'hud__debris' }, this.chain.debris),
+      ),
       this.controls.el,
       this.prompt.el,
-      h('div', { class: 'hud__debris' }, this.chain.debris),
     );
     this.controls.set('stick');
     this.onDevice('touch');

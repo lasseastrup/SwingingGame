@@ -99,6 +99,8 @@ export const LOOK = {
   cuts: 25,
   /** Sign: atlas column, row; how far up its node the middle of the card is (m). */
   sign: 26,
+  /** Gap between the front teeth 0–1; how much of a slit the pupils are 0–1; brows: thickness, how dark. */
+  odd: 27,
 } as const;
 
 /** Prints, painted by the fragment shader in the puppet's own clothes space. */
@@ -119,6 +121,8 @@ export const PRINT = {
   apron: 13,
   yoke: 14,
   sash: 15,
+  /** A cow's patches; its scale is where in the pattern this cow is. */
+  patches: 16,
 } as const;
 
 /** What a vertex is (aPart.x): how the shader places it. */

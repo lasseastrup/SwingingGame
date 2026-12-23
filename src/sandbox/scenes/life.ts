@@ -1,7 +1,7 @@
 /**
  * `?scene=life`: the toys of the living city on a stage, in the planet's own light.
  *
- *   &show=vehicles|props|sky    which ones (default vehicles)
+ *   &show=vehicles|props    which ones (default vehicles)
  *   &tod=golden|day|night|morning   (default golden)
  *   &quality=low|medium|high|ultra
  *
@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
 import type { TimeOfDay } from '../../contracts/game';
-import type { VehicleKind } from '../../contracts/life';
+import type { PropKind, VehicleKind } from '../../contracts/life';
 import { CITY_LONGITUDE, GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../world/chart';
 import { PlanetWorld } from '../../world/planet/PlanetWorld';
 import { gameQuality, type QualityTier } from '../../render/quality';
@@ -22,6 +22,10 @@ import { pixelRatioFor } from '../../render/renderer';
 import { Atlas } from '../../life/kit/atlas';
 import { LOOK, ToyBatch } from '../../life/kit/toyBatch';
 import { toyShared } from '../../life/kit/toyMaterial';
+import { paintPropsAtlas } from '../../life/props/art';
+import { dress } from '../../life/props/dress';
+import { BITS, bitGeometry, propGeometry, versionsOf as propVersions, type BitKind } from '../../life/props/models';
+import { PROP, PROPS } from '../../life/props/specs';
 import { WEAR, paintTrafficAtlas } from '../../life/traffic/art';
 import { armsGeometry, vehicleGeometry, versionsOf } from '../../life/traffic/models/index';
 import { SPECS } from '../../life/traffic/specs';
@@ -40,14 +44,23 @@ export default async function life(ctx: SandboxContext): Promise<void> {
   world.setTimeOfDay((params.get('tod') ?? 'golden') as TimeOfDay, CITY_LONGITUDE);
 
   world.gameGroup.add(stage());
-  const atlas = new Atlas(quality.tier === 'low' || quality.tier === 'medium' ? 1024 : 2048, 'traffic');
-  for (const _ of paintTrafficAtlas(atlas)) void _;
+  const show = params.get('show') ?? 'vehicles';
+  const atlas = new Atlas(quality.tier === 'low' || quality.tier === 'medium' ? 1024 : 2048, show);
+  for (const _ of show === 'props' ? paintPropsAtlas(atlas) : paintTrafficAtlas(atlas)) void _;
   atlas.done();
   const batch = new ToyBatch('life-stage', { instances: 128, vertices: 200000, indices: 800000, atlas: atlas.texture, ground: GROUND_RADIUS - 2 });
   const shapes = new Map<string, number>();
   const triangles: Record<string, number[]> = {};
   const t0 = performance.now();
-  for (const s of SPECS) {
+  if (show === 'props') {
+    const add = (name: string, make: (d: number) => THREE.BufferGeometry): void => {
+      const versions = [0, 1, 2].map(make);
+      triangles[name] = versions.map((g) => g.index!.count / 3);
+      shapes.set(name, batch.addShape(versions));
+    };
+    for (const s of PROPS) for (let v = 0; v < propVersions(s.kind); v++) add(`${s.kind}:${v}`, (d) => propGeometry(s.kind, d, v));
+    for (const b of [...BITS, 'foam'] as (BitKind | 'foam')[]) add(`${b}:9`, (d) => bitGeometry(b, d));
+  } else for (const s of SPECS) {
     for (let v = 0; v < versionsOf(s.kind); v++) {
       const versions = [0, 1, 2].map((d) => vehicleGeometry(s.kind, d, v));
       triangles[`${s.kind}:${v}`] = versions.map((g) => g.index!.count / 3);
@@ -88,6 +101,13 @@ export default async function life(ctx: SandboxContext): Promise<void> {
       const k = i * LOOK.size;
       c.set(paints[(i + paints.indexOf(paintHex)) % paints.length] ?? paintHex);
       if (shown.length === 1) c.set(paintHex);
+      if (show === 'props') {
+        const [kind, version] = s.kind.split(':');
+        if (version !== '9') dress(batch.look, k, PROP[kind as PropKind], Number(version ?? 0), i + skin);
+        else batch.look[k + LOOK.livery] = batch.look[k + LOOK.plate] = -1;
+        batch.look[k + LOOK.beacon] = lamps;
+        return;
+      }
       batch.look[k + LOOK.paint] = c.r;
       batch.look[k + LOOK.paint + 1] = c.g;
       batch.look[k + LOOK.paint + 2] = c.b;
@@ -120,7 +140,7 @@ export default async function life(ctx: SandboxContext): Promise<void> {
   const look = (kind: string, yaw = 35, distance = 7, height = 1.6, view = 35): void => {
     shown = [{ kind, x: 0, z: 0, yaw: 0 }];
     const a = (yaw * Math.PI) / 180;
-    const mid = SPECS.find((s) => s.kind === kindOf(kind))!.height * 0.45;
+    const mid = show === 'props' ? 0.42 : SPECS.find((s) => s.kind === kindOf(kind))!.height * 0.45;
     fov = view;
     camera(Math.sin(a) * distance, height, Math.cos(a) * distance, 0, mid, 0);
     place();
@@ -131,7 +151,8 @@ export default async function life(ctx: SandboxContext): Promise<void> {
     camera(0, height, distance, 0, 0.7, 0);
     place();
   };
-  row(['hatchback', 'sedan', 'taxi', 'dnv', 'limo']);
+  if (show === 'props') row(['bin', 'hydrant', 'gnome', 'flamingo', 'duck'], 1, 5, 1.4, 0.5);
+  else row(['hatchback', 'sedan', 'taxi', 'dnv', 'limo']);
 
   world.setShadowFocus(chartToLocal(HOME.x, 1, HOME.z, new THREE.Vector3()));
   const v = new THREE.Vector3();

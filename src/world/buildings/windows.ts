@@ -7,8 +7,8 @@
  * its storey's occupancy, and where the sun has set it is lit when that value is under the share of windows lit
  * there, which grows from none at dusk to about a quarter at full night: the terminator sweeps across the city
  * with the lights coming on behind it. The same value picks the window's tint (warm, pale or, rarely, cool)
- * and brightness; a few bright ones clear the bloom threshold on the tiers that have bloom (luminance 2.2, before
- * the night's exposure boost, so the rest stay well under it), while they are small on screen.
+ * and brightness; a few bright ones glow well over a white wall (which is where the bloom begins), while they are
+ * small on screen.
  *
  * **Naming a window.** By its building, its footprint edge, the first storey of its facade run (a run of storeys
  * with one height, as Storey's massing splits them), its storey in the run and its bay along the edge. Each facade
@@ -104,23 +104,22 @@ float windowShare(float night) {
 float windowDusk(float share) {
   return 0.4 + 0.6 * min(share / 0.24, 1.0);
 }
-// One window's light (linear, before tone mapping and the night's exposure boost), from its light value v and
-// its size on screen px (the root of its area in pixels): on while v is under the share, with a tint (warm
-// lamplight, paler, or a few cool screens) and a brightness from further digits of v. Most stay well under the
-// bloom threshold (luminance 2.2, before exposure); one in sixteen is a bright one, and the pale and cool among
-// those bloom a little while under about 25 pixels across: a far light's glint, not a haze round a window close
-// by. The share also dims them: the first lights at dusk are faint against the afterglow.
+// One window's light (linear, before exposure: ordinary ones 0.6 to 1.8), from its light value v and its size on
+// screen px (the root of its area in pixels): on while v is under the share, with a tint (warm lamplight, paler,
+// or a few cool screens) and a brightness from further digits of v. One in sixteen is a bright one while under
+// about 25 pixels across: a far light's glint, not a haze round a window close by. The share also dims them: the
+// first lights at dusk are faint against the afterglow.
 vec3 windowLight(float v, float share, float px) {
   float on = smoothstep(v - 0.02, v + 0.02, share);
   float t = fract(v * 61.803);
   float b = fract(v * 113.27 + 0.37);
   vec3 tint = t < 0.55 ? vec3(1.0, 0.58, 0.26) : (t < 0.88 ? vec3(1.0, 0.78, 0.5) : vec3(0.6, 0.76, 1.0));
-  float bright = 0.45 + 0.9 * b * b + (b > 0.94 ? 2.0 * (1.0 - smoothstep(14.0, 40.0, px)) : 0.0);
+  float bright = 0.62 + 1.15 * b * b + (b > 0.94 ? 2.4 * (1.0 - smoothstep(14.0, 40.0, px)) : 0.0);
   return tint * (bright * on * windowDusk(share));
 }
 // The mean light of windows, lit or not, when a share of them is lit: what windows too small to tell apart add
-// up to (the mean tint times the mean brightness, 0.87, the bright ones' full share included).
+// up to (the mean tint times the mean brightness, 1.15, the bright ones' full share included).
 vec3 windowMean(float share) {
-  return vec3(0.828, 0.581, 0.372) * (share * windowDusk(share));
+  return vec3(1.094, 0.768, 0.492) * (share * windowDusk(share));
 }
 `;

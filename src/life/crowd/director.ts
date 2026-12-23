@@ -19,17 +19,28 @@ import { alongPath, newStreetPoint } from './network';
 interface Slot {
   on: boolean;
   street: number;
+  /** Which side of the hero's way it is on: +1 left of the street, −1 right. */
   side: number;
   /** Distance along the street's centreline. */
   u: number;
+  /** Where the kerb is, and the way from it out into the road (unit). */
   x: number;
   z: number;
+  outX: number;
+  outZ: number;
+  /** How far left of the middle of the street the kerb is (m), and how far out from it they stand. */
+  kerb: number;
+  out: number;
   /** The heading that faces the road square on. */
   road: number;
+  /** Something is coming: back to the kerb for this long (s). */
+  back: number;
   who: Citizen | null;
 }
 
 const { min, max, abs, sign, hypot } = Math;
+/** The Ring's planted median: half its width where one can still stand (m). */
+const MEDIAN = 1.36;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 export class HandDirector {
@@ -41,6 +52,9 @@ export class HandDirector {
   private planned = 0;
   private side = 1;
   private left = 0;
+  /** This run is on both sides at once: arms out like an aeroplane. */
+  private gate = false;
+  private turn = 0;
   private doubt = 0;
   private parked = 0;
   private open = 0;
@@ -49,7 +63,7 @@ export class HandDirector {
   private readonly here = newStreetPoint();
 
   constructor(private readonly crowd: Crowd) {
-    for (let i = 0; i < 28; i++) this.slots.push({ on: false, street: 0, side: 1, u: 0, x: 0, z: 0, road: 0, who: null });
+    for (let i = 0; i < 36; i++) this.slots.push({ on: false, street: 0, side: 1, u: 0, x: 0, z: 0, outX: 0, outZ: 0, kerb: 0, out: 0, road: 0, back: 0, who: null });
   }
 
   /** Forget everything (the hero was put somewhere else). */
@@ -81,7 +95,8 @@ export class HandDirector {
     } else if (this.street >= 0 && (this.doubt += dt) > 1.4) this.leave();
 
     if (this.street >= 0) this.plan();
-    for (const s of this.slots) if (s.on) this.tend(s);
+    for (const s of this.slots) if (s.on) this.tend(s, dt);
+    this.watchTraffic(dt);
     if (v < 3.5 && hero.altitude < 4) this.around(dt);
     else if (this.street < 0 && hero.altitude < 14) this.inTheOpen(dt);
   }
@@ -96,6 +111,7 @@ export class HandDirector {
     // The first hands go up near enough to be seen going up, far enough to be steered for.
     this.planned = this.u + dir * max(13, this.crowd.hero.run * 1.15);
     this.side = this.nearSide();
+    this.gate = false;
     this.left = this.runLength();
   }
 
@@ -112,13 +128,13 @@ export class HandDirector {
 
   private runLength(): number {
     const { hero, rng } = this.crowd;
-    return rng.int(2, 3) + Math.round(hero.fame * rng.range(1, 3.4));
+    return rng.int(2, 4) + Math.round(hero.fame * rng.range(1.5, 4.4));
   }
 
   /** Metres to the next hand of a run. */
   private step(): number {
     const { hero } = this.crowd;
-    return min(24, max(6.5, max(9, hero.run) * lerp(0.95, 0.5, min(1, hero.fame * 1.15))));
+    return min(20, max(6, max(9, hero.run) * lerp(0.8, 0.44, min(1, hero.fame * 1.15))));
   }
 
   private plan(): void {
@@ -139,21 +155,49 @@ export class HandDirector {
       if (this.left <= 0) {
         // Across the road, with time to get there; on a wide one it is worth staying a while.
         const wide = streets.half[this.street] > 6;
-        this.side = wide && rng.chance(0.55) ? this.nearSide() : -this.side;
+        this.side = wide && rng.chance(0.4) ? this.nearSide() : -this.side;
+        if (this.far(this.side)) this.side = -this.side;
+        this.gate = rng.chance(0.1 + 0.5 * hero.fame);
         this.left = this.runLength();
-        this.planned += this.dir * (max(11, hero.run * (wide ? 1.25 : 0.95)) + lerp(26, 4, min(1, hero.fame * 1.3)) * rng.range(0.6, 1.2));
+        this.planned += this.dir * (max(9, hero.run * (wide ? 1.1 : 0.85)) + lerp(15, 0, min(1, hero.fame * 1.3)) * rng.range(0.6, 1.2));
         continue;
       }
       if (!closed && (this.planned < 4 || this.planned > L - 4)) return;
-      if (this.place(this.planned)) {
+      const met = this.place(this.planned, this.side);
+      if ((this.gate && !this.far(-this.side) && this.place(this.planned, -this.side)) || met) {
         this.left--;
         this.planned += this.dir * this.step() * rng.range(0.88, 1.14);
       } else this.planned += this.dir * 2.5;
     }
   }
 
-  /** Put a hand at distance `u` along the street on the current side, if there is a kerb there and somebody to stand on it. */
-  private place(u: number): boolean {
+  /**
+   * How far off the kerb somebody stands for a car that passes `gap` metres from it: people come out
+   * to meet it, as they do on a mountain stage of a cycle race, and the further the better they know it.
+   */
+  private outFor(gap: number): number {
+    const { fame } = this.crowd.hero;
+    return max(0, min(lerp(1.6, 3.4, fame), gap - lerp(4.2, 3.4, fame)));
+  }
+
+  /** How far left of the middle of the street the kerb on a side of the hero's way is. */
+  private kerbOf(side: number): number {
+    const { streets } = this.crowd.net;
+    const i = this.street;
+    const mine = this.offset >= 0 ? 1 : -1;
+    // The middle of the Ring is planted: the other side of the carriageway is the edge of that.
+    if (streets.lines[i].kind === 'boulevard' && side !== mine) return mine * MEDIAN;
+    return side * (streets.half[i] + CURB_WIDTH + 0.26);
+  }
+
+  /** A hand on this side would be out of reach however hard one steered for it. */
+  private far(side: number): boolean {
+    const gap = abs(this.offset - this.kerbOf(side));
+    return gap - this.outFor(gap) > 7.4;
+  }
+
+  /** Put a hand at distance `u` along the street on one side, if there is a kerb there and somebody to stand on it. */
+  private place(u: number, side: number): boolean {
     const { net, hero, rng } = this.crowd;
     const { streets } = net;
     const slot = this.slots.find(free);
@@ -161,42 +205,79 @@ export class HandDirector {
     const i = this.street;
     const L = streets.length[i];
     const at = streets.lines[i].closed ? ((u % L) + L) % L : u;
-    let footway = false;
-    for (const p of net.footways[i][this.side > 0 ? 0 : 1]) {
-      if (alongPath(net.paths[p], at) >= 1.5 && alongPath(net.paths[p], at) <= net.paths[p].length - 1.5) {
-        footway = true;
-        break;
+    const kerb = this.kerbOf(side);
+    const median = abs(kerb) < 2;
+    if (!median) {
+      let footway = false;
+      for (const p of net.footways[i][side > 0 ? 0 : 1]) {
+        const s = alongPath(net.paths[p], at);
+        if (s >= 1.5 && s <= net.paths[p].length - 1.5) {
+          footway = true;
+          break;
+        }
       }
+      if (!footway) return false;
     }
-    if (!footway || !streets.point(i, at, this.side * (streets.half[i] + CURB_WIDTH + 0.28), this.at)) return false;
+    // Out into the road: right of the street from its left side, and the other way about.
+    const outward = median ? Math.sign(kerb) : -side;
+    if (!streets.point(i, at, kerb, this.at)) return false;
     const { x, z, dx, dz } = this.at;
+    // The last metres before a junction belong to the crossing.
+    if (median && streets.clearance(x, z, i) < 3) return false;
     if (this.crowd.blocked(x, z, 0.3)) return false;
     // Somebody is there already.
     for (const s of this.slots) if (s.on && hypot(s.x - x, s.z - z) < 3) return false;
-    // From the kerb to the middle of the road: right of the street on its left side, and the other way about.
-    const road = Math.atan2(-this.side * dz, this.side * dx);
-    const c = this.recruit(x, z, road, hypot(x - hero.x, z - hero.z));
+    const outX = dz * outward, outZ = -dx * outward;
+    const road = Math.atan2(outX, outZ);
+    // As far out as there is time to walk before the car is near.
+    const time = ((u - this.u) * this.dir) / max(4, hero.run) - 1.1;
+    const out = median ? 0 : min(this.outFor(abs(this.offset - kerb)), max(0, time) * 3);
+    const c = this.recruit(x, z, outX, outZ, out, hypot(x - hero.x, z - hero.z));
     if (!c) return false;
     slot.on = true;
     slot.street = i;
-    slot.side = this.side;
+    slot.side = side;
     slot.u = at;
     slot.x = x;
     slot.z = z;
+    slot.outX = outX;
+    slot.outZ = outZ;
+    slot.kerb = kerb;
     slot.road = road;
+    slot.back = 0;
     slot.who = c;
+    slot.out = out;
     c.slot = this.slots.indexOf(slot);
-    c.goalX = x;
-    c.goalZ = z;
-    c.goalY = 0.15;
+    this.stand(slot, c);
     c.hurry = 3.6 + 0.8 * c.person.bounce;
     c.facing = road;
-    if (c.big === 'crate') c.goalY += CRATE;
     c.begin(DO.offer, 'highFive');
     // The hand on the side of the road, held out where the car will come past.
     c.cue.right = this.handFor(c, road, this.dir * dx, this.dir * dz);
     c.cue.t = rng.range(0, 0.3);
     return true;
+  }
+
+  /** Tell a place's citizen where exactly it is. */
+  private stand(s: Slot, c: Citizen): void {
+    const out = s.back > 0 ? 0 : s.out;
+    c.goalX = s.x + s.outX * out;
+    c.goalZ = s.z + s.outZ * out;
+    c.goalY = (out > 0.45 ? 0 : 0.15) + (c.big === 'crate' ? CRATE : 0);
+  }
+
+  /** The heading a place faces, for whoever stands on it. */
+  roadOf(slot: number): number {
+    return this.slots[slot].road;
+  }
+
+  /** Whoever stands out in the road steps back when something else comes along it: one place a frame. */
+  private watchTraffic(dt: number): void {
+    for (const s of this.slots) if (s.back > 0) s.back -= dt;
+    this.turn = (this.turn + 1) % this.slots.length;
+    const s = this.slots[this.turn];
+    if (!s.on || !s.who || s.out < 0.5) return;
+    if (this.crowd.oncoming(s.x + s.outX * s.out, s.z + s.outZ * s.out)) s.back = 1.4;
   }
 
   /** True for the right hand: the one further down the road, unless it is full. */
@@ -205,15 +286,15 @@ export class HandDirector {
     return this.crowd.freeHand(c, left < 0);
   }
 
-  /** Somebody for a place at the kerb: a passer-by, or somebody nobody is looking at. */
-  private recruit(x: number, z: number, road: number, far: number): Citizen | null {
+  /** Somebody for a place at the kerb, or `out` metres off it: a passer-by, or somebody nobody is looking at. */
+  private recruit(x: number, z: number, outX: number, outZ: number, out: number, far: number): Citizen | null {
     const { crowd } = this;
     let best: Citizen | null = null;
     let score = Infinity;
     for (const c of crowd.people) {
-      if (!c.on || !crowd.idle(c) || crowd.busyHands(c) || c.dog >= 0 || c.big === 'pram' || c.big === 'rollator' || c.big === 'guitar') continue;
+      if (!c.on || !(crowd.idle(c) || crowd.keen(c)) || crowd.busyHands(c) || c.dog >= 0 || c.big === 'pram' || c.big === 'rollator' || c.big === 'guitar') continue;
       const d = hypot(c.x - x, c.z - z);
-      if (d > 7.5) continue;
+      if (d > 8) continue;
       // The tall and the bold first: little ones need something to stand on.
       const s = d + (c.palmHeight < 1.32 ? 5 : 0) - 2 * c.person.bold;
       if (s < score) {
@@ -221,7 +302,7 @@ export class HandDirector {
         best = c;
       }
     }
-    if (best && best.palmHeight >= 1.24) {
+    if (best && best.palmHeight >= 1.3) {
       crowd.leaveCompany(best);
       return best;
     }
@@ -230,20 +311,19 @@ export class HandDirector {
     if (seen && far < 30) return null;
     const c = crowd.draft(this.crowd.rng.chance(0.3));
     if (!c) return null;
-    // From the back of the pavement, three steps from the kerb.
-    const back = seen ? 0 : 2.4;
-    crowd.put(c, x - Math.sin(road) * back, z - Math.cos(road) * back, road, 0.15, seen);
-    if (c.palmHeight < 1.32) {
+    // From the back of the pavement, three steps from the kerb; those who need a box stand on it already.
+    const small = c.palmHeight < 1.36;
+    const from = small ? out : seen ? 0 : -2.4;
+    crowd.put(c, x + outX * from, z + outZ * from, Math.atan2(outX, outZ), from > 0.45 ? 0 : 0.15, seen);
+    if (small) {
       c.big = 'crate';
-      c.x = x;
-      c.z = z;
-      c.y = 0.15 + CRATE;
+      c.y += CRATE;
     }
     return c;
   }
 
   /** Keep a place's citizen turned to the car, and let them down gently once it is past. */
-  private tend(s: Slot): void {
+  private tend(s: Slot, dt: number): void {
     const c = s.who;
     const { hero, net } = this.crowd;
     if (!c || c.do !== DO.offer || c.slot < 0 || this.slots[c.slot] !== s) {
@@ -256,6 +336,12 @@ export class HandDirector {
       const L = net.streets.length[s.street];
       ahead = ((ahead + L / 2) % L + L) % L - L / 2;
     }
+    if (this.street === s.street && ahead > max(9, hero.run * 1.05) && c.big !== 'crate' && !onMedian(s)) {
+      // While there is time they come out as far as the car's line asks for; then they stand still and wait.
+      const want = this.outFor(abs(this.offset - s.kerb));
+      s.out += max(-1.6 * dt, min(1.6 * dt, want - s.out));
+    }
+    this.stand(s, c);
     if (this.street === s.street && ahead < -1.1) {
       // Past it, and nobody took the hand.
       this.release(s, false);
@@ -358,3 +444,4 @@ export class HandDirector {
 }
 
 const free = (s: Slot): boolean => !s.on;
+const onMedian = (s: Slot): boolean => abs(s.kerb) < 2;
