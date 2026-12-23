@@ -67,6 +67,8 @@ const GRAVITY = 13;
 const NEAR = 17;
 const FIGURE = 42;
 const SHADOW = 46;
+/** So many people right here (those further off count for less) are as many as a murmur is made of. */
+const PAVEMENT_FULL = 20;
 
 /** The radius of a circle that holds as many as there is room for: a little smaller while there are more, a little wider while there are fewer. */
 const breathe = (r: number, n: number, room: number, least: number, most: number): number =>
@@ -713,6 +715,16 @@ export class Crowd implements CrowdSystem {
     return false;
   }
 
+  /** (Whoever is near counts for more: a murmur comes from round the corner, not from the end of the street.) */
+  busy(center: Vec3, radius: number): number {
+    if (this.setup) return 0;
+    localToChart(center.x, center.y, center.z, this.a);
+    const { x, z } = this.a;
+    let n = 0;
+    for (const c of this.people) if (c.on) n += max(0, 1 - hypot(c.x - x, c.z - z) / radius);
+    return min(1, n / PAVEMENT_FULL);
+  }
+
   react(center: Vec3, radius: number, mood: CrowdMood, seconds: number): void {
     if (this.setup) return;
     localToChart(center.x, center.y, center.z, this.a);
@@ -771,6 +783,8 @@ export class Crowd implements CrowdSystem {
   /** People see the car coming, and do what people do. A few are asked each frame. */
   private notice(): void {
     const { people, hero: h, rng } = this;
+    // Nobody can tell from down here what that dot is.
+    if (h.altitude > 90) return;
     const n = people.length;
     const asked = max(6, n >> 4);
     const range = 24 + min(30, h.speed) * 0.7 + (h.altitude > 6 ? 14 : 0);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type InstancedBufferGeometry, PerspectiveCamera, Vector3 } from 'three';
+import { type InstancedBufferGeometry, PerspectiveCamera, Vector3, type Vector4 } from 'three';
 import { DEFAULT_LOADOUT, type TrailId } from '../../src/contracts/cosmetics';
 import { type GameEvent, copyPlayerSnapshot, newPlayerSnapshot } from '../../src/contracts/game';
 import type { PropKind } from '../../src/contracts/life';
@@ -236,6 +236,33 @@ describe('marks on the ground', () => {
     go(17);
     // (Never drawn yet, it keeps one empty piece to be drawn with.)
     expect(fx.marks.mesh.geometry.drawRange.count).toBeLessThanOrEqual(6);
+  });
+
+  it('are the shade under the car as well, for as long as it stands on something', () => {
+    const { fx, go } = set();
+    const { mesh, material } = fx.marks;
+    const shade = material.uniforms.uShade.value as Vector4;
+    const pos = mesh.geometry.getAttribute('position').array as Float32Array;
+    const middle = () => {
+      const m = new Vector3();
+      for (let i = 0; i < 4; i++) m.add(new Vector3().fromArray(pos, i * 3));
+      return m.divideScalar(4);
+    };
+    go(0.5, 10);
+    expect(shade.x).toBeGreaterThan(0.95);
+    expect(shade.y).toBeLessThan(0.03);
+    // Four corners on the ground, and the car over the middle of them.
+    for (let i = 0; i < 4; i++) expect(Math.abs(Math.hypot(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]) - 700), `corner ${i}`).toBeLessThan(0.05);
+    expect(new Vector3().fromArray(pos, 0).distanceTo(new Vector3().fromArray(pos, 9)) / 2).toBeCloseTo(Math.hypot(1.15, 1.85), 2);
+    expect(middle().distanceTo(fx.frame.position)).toBeLessThan(1);
+    // In the air there is none, and nothing is drawn for it.
+    go(0.4, 10, (s) => {
+      s.mode = 'airborne';
+      s.supported = false;
+      s.contactNormal = { x: 0, y: 0, z: 0 };
+    });
+    expect(shade.x).toBe(0);
+    expect(mesh.geometry.drawRange.count).toBeLessThanOrEqual(6);
   });
 
   it('never run out of road', () => {

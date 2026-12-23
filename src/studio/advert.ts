@@ -9,7 +9,7 @@
  * (Two angles exist in both worlds, `hero` and `door`: as the commercial has them until the lights have
  * flickered, and on the set from then on. If the car's arms come out while it is still in the void, that is
  * what wakes it, and what the camera's operator was not told about: the trailer goes from its last beauty
- * shot straight to an arm out of the door.)
+ * shot straight to an arm out of the door. `caught` is the void with a car in it that is awake already.)
  */
 import * as THREE from 'three';
 import type { Slices } from '../character/clay';
@@ -190,12 +190,24 @@ const CAUGHT: Shot = {
   range: 4,
   lamps: [
     VOID.hero.lamps![0],
-    card(5.0, 1.0, 5.2, 2.6, 1.4, 3.2),
+    card(5.0, 1.2, 5.6, 2.8, 1.8, 5.4),
     VOID.hero.lamps![2],
     box({ at: [3.6, 3.1, 3.9], aim: [1.0, 1.1, 1.2], w: 1.3, h: 1.1, power: 10 }, 0.9),
     VOID.hero.lamps![4],
     null,
   ],
+};
+
+/**
+ * The same black room some other day, and it was never asleep: for a talk with somebody who is not there.
+ * Nearer, with light in its eyes, room over either door for a hand, and a line's worth of floor below.
+ */
+const AWAKE: Shot = {
+  ...CAUGHT,
+  look: [0.16, 0.87, 0.2],
+  fov: 20.4,
+  drift: [-0.03, 0.003, 0],
+  lamps: [CAUGHT.lamps![0], { ...card(5.0, 1.2, 5.6, 2.8, 1.8, 6), spill: 0.62 }, ...CAUGHT.lamps!.slice(2)],
 };
 
 /** The angles that are there in the void and on the set, each its own way. */
@@ -303,7 +315,7 @@ const STUTTER: readonly (readonly [number, number])[] = [[0, 0.1], [0.07, 1.25],
 
 export class AdvertSet implements StageSet {
   readonly root = new THREE.Group();
-  readonly shots: Record<string, Shot> = { ...VOID };
+  readonly shots: Record<string, Shot> = { ...VOID, caught: AWAKE };
   readonly exposure = LOOK;
   readonly directs = false;
   readonly scenery: Scenery;
@@ -390,6 +402,7 @@ export class AdvertSet implements StageSet {
     this.framing = name;
     if (name === 'headlight') this.lit = 0;
     else if (name === 'badge' || (name in VOID && name in ON_SET && !this.revealed)) this.lit = 99;
+    else if (name === 'caught') this.rouse();
     if (name !== 'silhouette') this.sweep = -1;
     // Called for before the lights have gone up: then up they go.
     if (name in ON_SET && !(name in VOID) && !this.revealed) this.cue('lightsOn');
@@ -456,6 +469,15 @@ export class AdvertSet implements StageSet {
     if (this.done.has(what)) return;
     this.done.add(what);
     f();
+  }
+
+  /** Awake, and has been for some time: no start, and nobody behind the camera to give one. */
+  private rouse(): void {
+    const { face } = this.lot.hero;
+    this.stirred = 60;
+    this.done.add('awake').add('caught');
+    this.lit = -1;
+    face.asleep = face.beams = 0;
   }
 
   /** An arm, in the middle of a perfectly good commercial. Two lamps look to see whose it is. */
