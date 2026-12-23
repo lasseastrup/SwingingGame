@@ -305,12 +305,13 @@ export class HeroMesh {
   /**
    * A surface from a function of two numbers (0 … 1), `nu` × `nv` quads, its normals worked out from
    * the function; `both` draws its back as well, for things as thin as paper. Front is where
-   * ∂u × ∂v points.
+   * ∂u × ∂v points, or the other side with `flip`.
    */
-  sheet(f: (u: number, v: number, out: THREE.Vector3) => void, nu: number, nv: number, bone: Bone, look: Look | LookAt, o: { both?: boolean; matrix?: THREE.Matrix4 } = {}): this {
+  sheet(f: (u: number, v: number, out: THREE.Vector3) => void, nu: number, nv: number, bone: Bone, look: Look | LookAt, o: { both?: boolean; flip?: boolean; matrix?: THREE.Matrix4 } = {}): this {
     const p: number[] = [];
     const n: number[] = [];
     const idx: number[] = [];
+    const flip = o.flip ? -1 : 1;
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
     const du = new THREE.Vector3();
@@ -339,7 +340,7 @@ export class HeroMesh {
           f(w, Math.max(0, v - e), b);
           dv.subVectors(a, b);
         }
-        du.cross(dv).normalize();
+        du.cross(dv).normalize().multiplyScalar(flip);
         f(u, v, a);
         p.push(a.x, a.y, a.z);
         n.push(du.x, du.y, du.z);
@@ -349,7 +350,8 @@ export class HeroMesh {
     for (let j = 0; j < nv; j++) {
       for (let i = 0; i < nu; i++) {
         const k = j * w + i;
-        idx.push(k, k + 1, k + w, k + 1, k + w + 1, k + w);
+        if (o.flip) idx.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
+        else idx.push(k, k + 1, k + w, k + 1, k + w + 1, k + w);
       }
     }
     this.add(p, n, idx, null, bone, look, o.matrix);
