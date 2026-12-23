@@ -11,6 +11,8 @@
  * network it is baked from is not part of the city's layout.
  */
 import type { CityLayout, Point2, StreetLine } from '../../contracts/city';
+import type { RayHit, WorldQuery } from '../../contracts/world';
+import { chartToLocal } from '../../world/chart';
 import { CURB_WIDTH, ROAD_CLASSES } from '../../world/layout/params';
 
 export const PATH = { footway: 0, crossing: 1, park: 2 } as const;
@@ -236,6 +238,69 @@ export interface WalkNetwork {
   streets: Streets;
   /** Places to put somebody: path and distance along it, by grid cell (see `near`). */
   spots: SpotGrid;
+}
+
+/** A stretch of the planted strip down the middle of a boulevard, by the distance along it (m); on a loop it may run past the seam. */
+export interface Strip {
+  from: number;
+  to: number;
+}
+
+/** How far apart two trees of one strip can stand, how far it goes on past the last, and past the only one of a short strip (m). */
+const TREES_APART = 20.3;
+const PAST_THE_LAST = 2.4;
+const PAST_THE_ONLY = 1.5;
+
+/**
+ * Where the planted strip down the middle of a boulevard really is.
+ *
+ * It stops short of every junction and bend, how far only the roads generator knows, and beyond its end the
+ * middle of the street is nothing but that. It has a tree 3 m from either end, though, and others in between,
+ * and rays down the middle of the street find those.
+ */
+export function plantedStrips(streets: Streets, street: number, query: Pick<WorldQuery, 'raycast'>, hit: RayHit): Strip[] {
+  const { points, closed } = streets.lines[street];
+  const us = streets.u[street];
+  const L = streets.length[street];
+  const a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 };
+  const trees: number[] = [];
+  for (let k = 0; k + 1 < us.length; k++) {
+    const p = points[k], q = points[(k + 1) % points.length];
+    const long = us[k + 1] - us[k];
+    // Half a metre over the end: a trunk that stands on the next point is met before it.
+    const over = long + 0.5;
+    for (let t = 0; t < long; ) {
+      chartToLocal(p[0] + ((q[0] - p[0]) * t) / long, 1, p[1] + ((q[1] - p[1]) * t) / long, a);
+      chartToLocal(p[0] + ((q[0] - p[0]) * over) / long, 1, p[1] + ((q[1] - p[1]) * over) / long, b);
+      const d = Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2 + (b.z - a.z) ** 2);
+      b.x = (b.x - a.x) / d;
+      b.y = (b.y - a.y) / d;
+      b.z = (b.z - a.z) / d;
+      if (!query.raycast(a, b, d, hit)) break;
+      t += ((over - t) * hit.distance) / d;
+      const u = us[k] + t + 0.2;
+      if (hit.surface === 'tree' && !(u - trees[trees.length - 1] < 1.5)) trees.push(u);
+      t += 0.9;
+    }
+  }
+  // On a loop begin behind the widest gap, which no strip goes across.
+  let first = 0;
+  for (let k = 1; closed && k < trees.length; k++) {
+    if (trees[k] - trees[k - 1] > trees[first] - (first > 0 ? trees[first - 1] : trees[trees.length - 1] - L)) first = k;
+  }
+  const strips: Strip[] = [];
+  let from = 0, last = 0, count = 0;
+  for (let k = 0; k <= trees.length; k++) {
+    const u = k < trees.length ? trees[(first + k) % trees.length] + (first + k >= trees.length ? L : 0) : Infinity;
+    if (count > 0 && u - last > TREES_APART) {
+      const more = count > 1 ? PAST_THE_LAST : PAST_THE_ONLY;
+      strips.push({ from: from - more, to: last + more });
+      count = 0;
+    }
+    if (count++ === 0) from = u;
+    last = u;
+  }
+  return strips;
 }
 
 /** Points along the footways and paths every few metres, in a grid, for finding places near one. */

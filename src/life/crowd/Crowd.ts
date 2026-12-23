@@ -28,7 +28,7 @@ import { CRATE, DO, Citizen, newHero, perform, stand, standAt, wear, wrap, type 
 import { HandDirector } from './director';
 import { DogPack } from './dogs';
 import { Gathering } from './gathering';
-import { PATH, inPolygon, networkSteps, pathPoint, type PathPoint, type WalkNetwork } from './network';
+import { PATH, inPolygon, networkSteps, pathPoint, plantedStrips, type PathPoint, type WalkNetwork } from './network';
 import { makePerson } from './people';
 import { CrowdRenderer } from './render';
 import { signAtlas } from './signs';
@@ -159,7 +159,12 @@ export class Crowd implements CrowdSystem {
   }
 
   private *steps(network: boolean): Generator<void, void> {
-    if (network) this.net = yield* networkSteps(this.ctx.layout);
+    if (network) {
+      const net = (this.net = yield* networkSteps(this.ctx.layout));
+      yield;
+      this.director.strips = net.streets.lines.map((l, i) => (l.kind === 'boulevard' ? plantedStrips(net.streets, i, this.ctx.query, this.hit) : []));
+      yield;
+    }
     const n = this.tier.people + this.tier.reserve;
     const rows = n + this.tier.dogs;
     this.rows = { data: this.render.pose.data, pose: new Float32Array(POSE_SIZE * rows), vel: new Float32Array(POSE_SIZE * rows) };
@@ -1053,8 +1058,10 @@ export class Crowd implements CrowdSystem {
       }
     }
     if (c.soon > 0 && (c.soon -= dt) <= 0) {
-      if (c.soonFor <= 0) c.play('idle');
-      else if (this.idle(c) || c.do === DO.react || c.do === DO.missed) this.excite(c, c.soonPlay, c.soonFor);
+      // The end of a wave in passing, unless they have been called to the kerb since: that hand stays up.
+      if (c.soonFor <= 0) {
+        if (c.do === DO.walk) c.play('idle');
+      } else if (this.idle(c) || c.do === DO.react || c.do === DO.missed) this.excite(c, c.soonPlay, c.soonFor);
     }
     if (c.wantHeed > 0 && !c.fixed) this.eye(c);
     let hurry = c.hurry;
