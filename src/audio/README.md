@@ -176,7 +176,9 @@ follows the same path at any frame rate.
 
 The street and the car are louder or softer in each (`SCENES`, `system.ts`); the music is the business
 of a director (`score/soundtrack.ts`, whose table `PLAN` this is). `cut` is at once; `beat` and `bar` are
-the next one of whatever is playing, but never more than 2.3 s away.
+the next one of whatever is playing, a fifth of a second to 2.3 s away. Until then it can be taken back:
+ask for what is still on, and it goes on as if nothing had been said. (One scene of the story often
+follows another with the street's music between them for a frame or two.)
 
 | Scene | Music | Comes in | Ends |
 | --- | --- | --- | --- |
