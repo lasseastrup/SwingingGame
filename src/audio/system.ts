@@ -716,7 +716,7 @@ class AudioSystemImpl implements GameAudio {
         else this.ringChord(c.value, now);
         return;
       case 'foley':
-        this.foley?.play(c.foley, now, c.gainDb, c.pan, c.position, c.rate, c.delay, c.take);
+        this.foley?.play(c.foley, now, c.gainDb, c.pan, c.position, c.rate, c.delay, c.take, c.clear);
         return;
       case 'honk':
         this.foley?.honk(c.value, this.chordAt(now + c.delay), now, c.gainDb, c.position, c.delay);
@@ -729,8 +729,9 @@ class AudioSystemImpl implements GameAudio {
         return;
       case 'hush':
         if (!this.graph) return;
-        duck(this.graph.musicDuck.gain, now, dbToGain(c.value), c.hold, 0.03, 1.6);
-        duck(this.graph.worldHush.gain, now, dbToGain(c.value), c.hold, 0.03, 1.6);
+        // The longer the silence, the slower the world comes back.
+        duck(this.graph.musicDuck.gain, now, dbToGain(c.value), c.hold, 0.03, c.hold * 1.4);
+        duck(this.graph.worldHush.gain, now, dbToGain(c.value), c.hold, 0.03, c.hold * 1.4);
         return;
       case 'gust':
         this.amb?.gust(c.value, now);
