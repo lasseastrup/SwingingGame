@@ -12,12 +12,15 @@ import { FACE, relief, reliefShade } from '../../moonShape';
 const { sqrt, hypot, abs, max, min, floor, exp, sin, cos, PI } = Math;
 
 /**
- * How far a triangle whose corners are on the ground may be under or over it elsewhere (radii): 8 cm on
+ * How far a triangle whose corners are on the ground may be under or over it elsewhere (radii): 6 cm on
  * the Moon of the story. Then the corners give way, and the difference is shared out: half of that.
  */
-const TOLERANCE = 0.08 / 60;
-/** The longest edge (radii). */
-const LONGEST = 0.12;
+const TOLERANCE = 0.06 / 60;
+/**
+ * The longest edge (radii): 3 m. Whoever drives there has the horizon 15 m ahead, and sees every
+ * corner in it. (40 000 triangles, then: it is all there is to draw up there.)
+ */
+const LONGEST = 0.05;
 
 /** Dust, seen from near by: rgb slope along u, slope along v, how light it is. */
 export const DUST_SIZE = 256;

@@ -43,6 +43,7 @@ export function moonFace(dust: IUniform<Texture | null>): MoonFace {
 }
 
 const f = (x: number) => (Number.isInteger(x) ? `${x}.0` : `${x}`);
+const CHEEK_Z = Math.sqrt(1 - FACE.cheek[0] ** 2 - FACE.cheek[1] ** 2);
 const EYE = `vec2(${f(FACE.eye[0])}, ${f(FACE.eye[1])})`;
 /** An eyeball under the ground, half width and height. */
 const BALL = 'vec2(0.19, 0.25)';
@@ -114,6 +115,9 @@ Moon moonSkin(vec3 d) {
   vec3 w = pow(abs(d), vec3(5.0));
   w /= w.x + w.y + w.z;
   vec4 broadly = moonDust(d * 1.9, w), dust = moonDust(d * 6.3 + 0.2, w), grain = moonDust(d * 24.0 + 0.5, w);
+  // From far off it is a ball, not a heap of small things.
+  broadly *= mix(1.0, 0.4, smoothstep(0.0035, 0.012, px));
+  dust *= mix(1.0, 0.26, smoothstep(0.0006, 0.0034, px));
   float front = smoothstep(-0.1, 0.45, d.z);
   float shore = 0.0, ragged = 0.5;
   #ifdef SUN_SHADOWS
@@ -138,16 +142,18 @@ Moon moonSkin(vec3 d) {
   if (d.z > 0.15) {
     float soft = max(px * 1.2, 0.0025);
     float happy = uMood.y;
-    // The nose: a button, light on top and with a shade under it.
+    // The nose: a button, light on top, with a shade under it and somewhat pink, as noses are up there.
     float r = length(p);
-    float away = (length(p + vec2(0.0, 0.02)) - 0.125) / 0.045;
-    light *= 1.0 - 0.15 * exp(-away * away) * smoothstep(0.05, -0.1, p.y);
-    light *= 1.0 + 0.08 * exp(-dot(p + vec2(0.02, -0.05), p + vec2(0.02, -0.05)) * 280.0);
+    float away = (length(p + vec2(0.0, 0.022)) - 0.128) / 0.042;
+    light *= 1.0 - 0.24 * exp(-away * away) * smoothstep(0.06, -0.11, p.y);
+    light *= 1.0 + 0.1 * exp(-dot(p + vec2(0.025, -0.05), p + vec2(0.025, -0.05)) * 260.0);
+    col *= mix(vec3(1.0), vec3(1.04, 0.84, 0.81), 0.55 * uMood.x * (1.0 - smoothstep(0.05, 0.15, r)));
 
     // ---- Eyes. Shut they are a line that hangs a little; the upper lid comes down to it, and the lower one the last bit up.
     float open = eye.x;
+    // (A lid is drawn over something round: heavy as it is, its edge is a bow until it is as good as down.)
     float shut = -0.07 + 2.2 * e.x * e.x;
-    float upper = mix(shut, 0.25 - 1.2 * e.x * e.x, open);
+    float upper = mix(-0.07, 0.25, open) + mix(2.2, -1.3, smoothstep(0.0, 0.5, open)) * e.x * e.x;
     float lower = mix(-0.26, shut, 1.0 - smoothstep(0.0, 0.34, open));
     // A smile pushes the lower ones up until there is only a bow left.
     float bow = 0.045 - 2.6 * e.x * e.x;
@@ -155,7 +161,7 @@ Moon moonSkin(vec3 d) {
     upper = mix(upper, min(upper, bow + 0.028), happy);
     float oval = length(e / vec2(${f(FACE.eye[2])}, ${f(FACE.eye[3])}));
     float inside = under(oval, 1.0, soft * 7.0);
-    float hole = inside * under(e.y, upper, soft) * under(lower, e.y, soft);
+    float hole = inside * under(e.y, upper, soft) * under(lower, e.y, soft) * smoothstep(0.01, 0.09, open);
     float hood = under(length(e / vec2(0.172, 0.228)), 1.0, soft * 9.0 + 0.012);
     // The lids: paler, and round, for there is something under them.
     float over = length(e / vec2(0.172, 0.228));
@@ -169,7 +175,8 @@ Moon moonSkin(vec3 d) {
     float pupil = under(pr, 1.0, soft * 7.0 / size);
     vec3 white = vec3(0.98, 0.96, 0.92) * (1.0 - 0.4 * smoothstep(0.09, 0.0, upper - e.y)) * (1.0 - 0.3 * smoothstep(0.5, 1.0, oval));
     vec3 deep = mix(vec3(0.014, 0.014, 0.034), vec3(0.055, 0.08, 0.21), 0.8 * smoothstep(0.2, 1.0, pr) * smoothstep(0.02, -0.17 * size, g.y));
-    vec3 ball = mix(white, deep, pupil);
+    // (Of eyes that are shut with joy nothing is left to see but the bow.)
+    vec3 ball = mix(mix(white, deep, pupil), vec3(0.035, 0.03, 0.055), smoothstep(0.5, 0.85, happy));
     // A cut of light up and to the left, a small one below; more of it when something moves it.
     float tears = uMood.z;
     float glint = under(length((g + vec2(0.045, -0.075) * size) * vec2(1.0, 0.85)) / (1.0 + 0.18 * tears), 0.056 * size, soft);
@@ -192,9 +199,11 @@ Moon moonSkin(vec3 d) {
     float brow = under(abs(b.y + (side > 0.0 ? uBrows.y : uBrows.w) * b.x + 0.9 * b.x * b.x) + 0.35 * max(abs(b.x) - 0.09, 0.0), 0.021, soft * 1.4);
     col *= 1.0 - 0.47 * brow * facing;
 
-    // ---- Cheeks.
-    vec2 k = vec2(abs(p.x) - ${f(FACE.cheek[0])}, p.y - ${f(FACE.cheek[1])} - 0.03 * happy);
-    col *= mix(vec3(1.0), vec3(1.05, 0.62, 0.6), min(1.0, 0.75 * uMood.x * exp(-dot(k, k) * 42.0)) * facing);
+    // ---- Cheeks, round where they are and not only from in front.
+    vec3 k = vec3(abs(d.x), d.yz) - normalize(vec3(${f(FACE.cheek[0])}, ${f(FACE.cheek[1])} + 0.03 * happy, ${f(CHEEK_Z)}));
+    float blush = min(1.0, 0.8 * uMood.x * exp(-dot(k, k) * 38.0)) * facing;
+    col *= mix(vec3(1.0), vec3(1.05, 0.62, 0.6), blush);
+    light = mix(light, 1.0, 0.8 * blush);
 
     // ---- A small mouth that is not sure about this.
     float wide = uMouth.y * (1.0 - 0.6 * uMouth.w), gape = uMouth.z;
@@ -206,8 +215,11 @@ Moon moonSkin(vec3 d) {
     float mouth = under(o.y, top, soft) * under(bottom, o.y, soft) * under(abs(o.x), wide, soft) * min(1.0, gape * 40.0);
     float tongue = under(length(vec2(o.x / (wide * 0.62), (o.y - middle + 0.72 * gape) / (0.42 * gape + 0.001))), 1.0, soft * 12.0) * smoothstep(0.02, 0.06, gape);
     col = mix(col, mix(vec3(0.17, 0.05, 0.075), vec3(0.85, 0.36, 0.36), tongue), mouth * facing);
-    float lip = under(min(abs(o.y - top), abs(o.y - bottom)), 0.017, soft) * under(abs(o.x), wide, 0.011);
-    lip = max(lip, 0.8 * under(length(vec2(abs(o.x) - wide, o.y - uMouth.x * wide * wide)), 0.021, soft));
+    float lip = under(min(abs(o.y - top), abs(o.y - bottom)), 0.017, soft) * step(abs(o.x), wide);
+    // The corners, a little deeper than the rest of it.
+    float corner = length(vec2(abs(o.x) - wide, o.y - uMouth.x * wide * wide));
+    lip = max(lip, under(corner, 0.018, soft));
+    light *= 1.0 - 0.13 * exp(-corner * corner * 900.0);
     col = mix(col, vec3(0.05, 0.035, 0.06), lip * 0.88 * facing);
     plain *= 1.0 - max(mouth, lip) * facing;
     light = mix(light, 1.0, max(mouth, lip) * facing);
@@ -250,6 +262,13 @@ const FRAGMENT_OUT = /* glsl */ `
     float full = max(uSunColor.r, 0.001);
     vec3 level = light / full;
     light *= mix(1.0, pow(clamp(dot(level, vec3(0.3333)), 0.02, 1.0), -0.22), 0.8);
+    // But this one is a toy as well, and round: seen whole, it darkens a little towards its edge.
+    {
+      vec3 V = cameraPosition - vLitWorldPos;
+      float far = length(V);
+      float rim = 1.0 - max(dot(normalize((vec4(normal, 0.0) * viewMatrix).xyz), V / far), 0.0);
+      light *= 1.0 - 0.34 * rim * rim * rim * smoothstep(40.0, 110.0, far / uMetre);
+    }
     // Once it has a face, it turns enough of it to the light to be seen (render/sky/moon.ts).
     vec3 least = vec3(1.0, 0.97, 0.9) * (full * (0.5 + 0.3 * d.y));
     light = mix(light, max(light, least), 0.85 * smoothstep(0.0, 0.5, d.z));

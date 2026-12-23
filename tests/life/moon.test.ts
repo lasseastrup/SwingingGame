@@ -110,7 +110,8 @@ describe('the mesh', () => {
   });
 
   it('is within its budget, and made in small steps', () => {
-    expect(index.length / 3).toBeLessThan(20_000);
+    // (While it is there, nothing of the city is drawn: that has 250 000.)
+    expect(index.length / 3).toBeLessThan(45_000);
     expect(longest).toBeLessThan(60);
     process.stdout.write(`moon: ${ground.length / 3} triangles of ground, ${(index.length - ground.length) / 3} of stones, ${p.length / 3} corners, longest step ${longest.toFixed(1)} ms\n`);
   });

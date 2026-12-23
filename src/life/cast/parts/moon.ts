@@ -21,7 +21,7 @@ import { LIMB, NODE, POSE_TEXELS, T_HANDS } from '../puppet/layout';
 import { writeLook } from '../puppet/look';
 import { nodePoint, writeHose, writeMisc, writeNode, writeRoot } from '../puppet/rig';
 import type { Troupe } from '../troupe';
-import { GLOVE, HOSE, MOON_ARMS, MOON_ZS, PALM, aimNode, moonLook } from './moon/arms';
+import { GLOVE, HOSE, MOON_ARMS, MOON_ZS, PALM, ROOT, aimNode, moonLook } from './moon/arms';
 import { moonDust, moonGround } from './moon/ground';
 import { moonFace, moonSkin, type MoonFace } from './moon/skin';
 
@@ -125,7 +125,7 @@ const FEATURES = Object.keys(PACE) as Feature[];
 type Face = Record<Feature, number>;
 
 const REST: Face = {
-  openL: 0.93, openR: 0.93, size: 1, highL: 0, tiltL: 0.3, highR: 0, tiltR: 0.3, curve: 1.8, wide: 0.14, gape: 0, round: 0,
+  openL: 0.8, openR: 0.8, size: 1, highL: 0, tiltL: 0.3, highR: 0, tiltR: 0.3, curve: 1.8, wide: 0.14, gape: 0, round: 0,
   blush: 1, happy: 0, tears: 0, lop: 0, lookX: 0, lookY: 0, away: 0,
 };
 
@@ -249,9 +249,9 @@ class Arm {
     aimNode(node, x * s, y, z, w[3] * s, w[4], w[5], w[6] * s, w[7], w[8], GLOVE * g);
     writeNode(out, row, node);
     const l = 0.36 * g / max(1e-6, hypot(w[6], w[7], w[8]));
-    q[0] = SHOULDER[0] * 0.985 * s;
-    q[1] = SHOULDER[1] * 0.985;
-    q[2] = SHOULDER[2] * 0.985;
+    q[0] = SHOULDER[0] * ROOT * s;
+    q[1] = SHOULDER[1] * ROOT;
+    q[2] = SHOULDER[2] * ROOT;
     q[3] = (SHOULDER[0] + w[9] * g) * s;
     q[4] = SHOULDER[1] + w[10] * g;
     q[5] = SHOULDER[2] + w[11] * g;
@@ -563,7 +563,7 @@ export class Moon implements Part {
     this.left.write(out, row);
     this.right.write(out, row);
     this.snore(out, clock);
-    writeMisc(out, row, 0.35, 0.03, 0, 0);
+    writeMisc(out, row, 0.12, 0.02, 0, 0);
     if (this.right.grown > 0.02) nodePoint(NODE.handR, PALM[0], PALM[1], PALM[2], p.palmAt);
     else {
       p.palmAt.x = s.x - s.lx * k;
@@ -657,12 +657,13 @@ function coy(m: Moon, c: number, every: number, x: number, y: number): number {
 const GESTURES: Partial<Record<ActorGesture, Play>> = {
   idle(m, _t, c) {
     const on = coy(m, c, 9.5, 0.62, -0.4);
-    m.lids(0.93 - 0.24 * on);
+    // Heavy, and lifted for company.
+    m.lids(mix(0.74, 0.86, m.heed) - 0.2 * on);
     m.feel(1.1 + 0.4 * on);
   },
   talk(m, t, c) {
     const on = coy(m, c, 6.5, 0.5, 0.45);
-    m.lids(0.94);
+    m.lids(0.84);
     m.brows(0.008 + 0.018 * on, 0.34 + 0.1 * sin(c * 0.9));
     m.mouth(2.1, 0.135);
     m.feel(1.15);

@@ -65,6 +65,8 @@ const KEEP: readonly (readonly [number, number, number])[] = [
   [0.335, 0.2, 0.17],
   [-0.335, 0.2, 0.17],
   [0, -0.33, 0.15],
+  [0.56, -0.155, 0.17],
+  [-0.56, -0.155, 0.17],
 ];
 
 /** The craters of the sky's `moonCraters(n, 2.3, 0.62)`: the largest of any that overlap. */
@@ -98,8 +100,8 @@ function craters(): Crater[] {
     // (Those before it are larger. On the outer slope of another it would be too steep.)
     if (out.some((o) => hypot(c.x - o.x, c.y - o.y, c.z - o.z) < 1.25 * o.r + 0.9 * c.r)) continue;
     c.deep = min(0.115 * c.r, 0.025);
-    // On the face they are as faint as on the dome.
-    if (c.z > 0.4) c.deep *= 0.7;
+    // On the face they are as faint as on the dome, and what is at the edge of it leaves that round.
+    if (c.z > 0) c.deep *= c.z > 0.4 ? 0.7 : 0.55;
     out.push(c);
   }
   return out;
@@ -173,9 +175,9 @@ const rise = (q: number) => (q < 1 ? (1 - q) * (1 - q) : 0);
 
 /** The relief in the picture's frame: x to the right of whoever looks at the face. */
 export function relief(x: number, y: number, z: number): number {
-  // Hills as broad as a street is long, away from the face.
+  // Hills as broad as a street is long, away from the face; so gentle that its outline stays round.
   const calm = 1 - 0.75 * smooth((z - 0.35) / 0.4);
-  let h = 0.0085 * calm * (sin(4.1 * x + 1.1) * sin(3.7 * y + 0.4) + sin(4.6 * z + 2.2) * sin(3.9 * x + 2.9));
+  let h = 0.0062 * calm * (sin(3.3 * x + 1.1) * sin(3.1 * y + 0.4) + sin(3.5 * z + 2.2) * sin(3.2 * x + 2.9));
   const near = tileAt(x, y, z);
   for (let n = 0; n < near.length; n++) {
     const i = near[n] * 6;
@@ -222,7 +224,7 @@ export function reliefShade(x: number, y: number, z: number): number {
     const c = x * PACKED[i] + y * PACKED[i + 1] + z * PACKED[i + 2];
     if (c <= PACKED[i + 3]) continue;
     const t = sqrt(max0(2 * (1 - c) * PACKED[i + 4]));
-    k += t < 1 ? -0.13 + 0.25 * smooth((t - 0.72) / 0.3) : 0.12 * (1 - smooth((t - 1) / (SKIRT - 1)));
+    k += (t < 1 ? -0.13 + 0.25 * smooth((t - 0.72) / 0.3) : 0.12 * (1 - smooth((t - 1) / (SKIRT - 1)))) * (PACKED[i + 2] > 0 ? 0.75 : 1);
   }
   return k;
 }
