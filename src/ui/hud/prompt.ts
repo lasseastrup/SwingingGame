@@ -37,6 +37,7 @@ export class PromptBubble {
   private readonly demo = h('div', { class: 'hq__demo' });
   private view: PromptView | null = null;
   private key = '';
+  private at = 'middle';
   private device: InputDevice = 'touch';
   private reduced = false;
 
@@ -60,6 +61,11 @@ export class PromptBubble {
     return this.view;
   }
 
+  /** At the bottom in the middle, under the car: where it stands when it is not about a button on the glass. */
+  get inMiddle(): boolean {
+    return this.view !== null && this.at === 'middle';
+  }
+
   /** True when this is another hint than before: the same one may be given on every frame. */
   set(p: PromptView | null): boolean {
     const key = p ? `${p.button ?? ''}|${p.action ?? ''}|${p.text}` : '';
@@ -75,13 +81,14 @@ export class PromptBubble {
 
   private draw(): void {
     const p = this.view!;
-    this.el.dataset.at = this.device !== 'touch' || !p.button ? 'middle' : p.button === 'stick' ? 'stick' : p.button;
+    this.at = this.device !== 'touch' || !p.button ? 'middle' : p.button;
+    this.el.dataset.at = this.at;
     this.demo.dataset.action = p.action ?? 'none';
     this.demo.dataset.button = p.button ?? 'none';
     this.demo.hidden = !p.action || !p.button || p.button === 'stick';
     const names = this.device === 'touch' ? null : KEY_NAMES[this.device];
     // Beside SLAP it has to stay clear of HAND, which is as likely to be what the thumb is on.
-    const text = this.el.dataset.at === 'slap' ? twoLines(p.text, 18) : p.text;
+    const text = this.at === 'slap' ? twoLines(p.text, 18) : p.text;
     this.words.replaceChildren(
       ...promptParts(text).map((w) =>
         w.control ? h('span', { class: names ? 'key key--in' : `hq__word hq__word--${w.control}` }, names ? names[w.control] : w.text) : document.createTextNode(w.text),

@@ -55,6 +55,28 @@ export function controlsLayout(width: number, height: number, insets: Insets): C
   };
 }
 
+/** Two pins nearer to each other than this would print their distances over one another (rem). */
+const CROWD = { x: 6.4, y: 2.6 };
+/** One that has given way goes on doing so until it is clearly the nearer of the two (m), or they would take turns. */
+const MANNERS = 6;
+
+/**
+ * Which of `n` pins give way: of two that stand on each other's toes, whichever is about the thing
+ * further off says nothing more and stands behind. `gives` is what they did a frame ago, and what they
+ * do now.
+ */
+export function giveWay(n: number, x: ArrayLike<number>, y: ArrayLike<number>, away: ArrayLike<number>, rem: number, gives: Uint8Array): void {
+  // Bit 1 is the new answer, so that every pair is judged by the old one.
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < i; j++) {
+      if (Math.abs(x[i] - x[j]) >= CROWD.x * rem || Math.abs(y[i] - y[j]) >= CROWD.y * rem) continue;
+      const further = away[i] + (gives[i] & 1) * MANNERS - away[j] - (gives[j] & 1) * MANNERS;
+      gives[further >= 0 ? i : j] |= 2;
+    }
+  }
+  for (let i = 0; i < n; i++) gives[i] >>= 1;
+}
+
 /** Which button a touch means: the nearer one, so a thumb that misses the drawing still hits it. */
 export function buttonAt(l: ControlsLayout, x: number, y: number): 'hand' | 'slap' {
   const d = (s: Spot) => (x - s.x) ** 2 + (y - s.y) ** 2;
