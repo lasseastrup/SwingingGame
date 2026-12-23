@@ -297,6 +297,9 @@ float ppGlow = 0.0;
     } else if (vTag.z == 4) {
       float x = vRest.x * vRest.y / (0.0628 * vTone.z);
       c = mix(vInkA, vInkB, 0.25 + 0.5 * ppBand(x, fwidth(x)));
+    } else if (vTag.z == 5 && vTone.z > 1.5) {
+      vec2 g = vec2(vRest.x * vRest.y / 0.0785, 0.0);
+      c *= mix(vec3(1.0), vec3(0.62, 0.5, 0.5), 0.25 + 0.5 * ppBand(g.x, fwidth(g.x)));
     }
   } else if (mode == ${MODE.bare}) {
     // Socks.

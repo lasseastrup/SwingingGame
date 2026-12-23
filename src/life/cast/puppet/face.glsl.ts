@@ -38,6 +38,9 @@ void ppEye(inout vec3 col, vec2 p, float s, float aa, vec4 eyes, vec4 f0, vec4 f
   // The upper lid's edge, a flat curve that comes down; the lower lid pushes up in the middle.
   float k = p.x / ball.x;
   float upper = mix(ball.y * 1.08, -ball.y * 0.32, closed) - ball.y * 0.22 * k * k * (1.0 - closed) + ball.y * 0.28 * k * k * closed;
+  // Lids take the brows' side: down at the outer ends when tender, at the inner ones when cross.
+  float tilt = clamp(f1.y, -1.0, 1.0);
+  upper -= ball.y * 0.34 * tilt * k * s * (1.0 - closed) * smoothstep(0.05, 0.4, closed + 0.35 * max(0.0, -tilt));
   float lower = mix(-ball.y * 1.15, ball.y * 0.34, clamp(f0.w, 0.0, 1.0)) - ball.y * 0.5 * k * k * clamp(f0.w, 0.0, 1.0);
   float open = ppFill(p.y - upper, aa) * ppFill(lower - p.y, aa);
   float inBall = ppFill(dBall, aa);
@@ -207,7 +210,8 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     float s = 0.0628 * k;
     n = 0.5 * ppBand(u / s, px / s) + 0.5 * ppBand(v / s, px / s);
   } else if (id == 5) {
-    // Dungarees: a bib and straps over the shirt.
+    // Dungarees: a bib and straps over the shirt (which is a checked one when the scale says so).
+    if (k > 1.5) a *= mix(vec3(1.0), vec3(0.62, 0.5, 0.5), 0.5 * ppBand(u / 0.0785, px / 0.0785) + 0.5 * ppBand(v / 0.0785, px / 0.0785));
     float front = step(0.0, r.z);
     float bib = ppFill(max(abs(u) - 0.092 - 0.25 * max(0.0, 0.72 - v), v - 0.815), px * 1.4) * front;
     float strap = ppFill(abs(abs(u) - mix(0.075, 0.062, front)) - 0.0185, px * 1.4) * step(0.70, v);

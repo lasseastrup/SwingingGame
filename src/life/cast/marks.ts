@@ -101,6 +101,10 @@ export class Badge implements Mark {
     if (!who.visible) return;
     const t = this.t;
     who.head(at);
+    const over = who.part.over ?? 0;
+    at.x += who.stand.ux * over;
+    at.y += who.stand.uy * over;
+    at.z += who.stand.uz * over;
     // Out with a spring, in with a hop.
     const pop = 1 - exp(-t * 9) * cos(t * 17);
     const gone = this.going < 0 ? 0 : this.going / 0.32;
