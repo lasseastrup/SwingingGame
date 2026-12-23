@@ -413,7 +413,8 @@ Light lightAt(vec3 p, vec3 n, float shadow) {
   // Deep in a street the sky is a strip, and what is missing comes back off the walls, warmer.
   vec3 shade = skyShade(n, up, mu, s);
   l.fill = shade * (0.34 + 0.66 * l.open) + sun * (1.0 - l.open) * (0.5 + 0.5 * max(mu, 0.0)) * vec3(0.12, 0.118, 0.11);
-  if (uCityOn.x > 0.0) {
+  // (By day nobody looks the lamps up.)
+  if (lampsOn(up) > 0.0) {
     l.fill += cityGlow(map, n, up, metres);
     if (metres > 3.0) l.fill += roofGlow(n, up, metres);
   }

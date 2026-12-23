@@ -74,7 +74,7 @@ import { gameQuality, type GameQuality } from '../../render/quality';
 import { SunShadows, type ShadowFrame, type ShadowSettings } from '../../render/shadows';
 import { bakeSky, type SkyTables } from '../../render/sky/bake';
 import { CLOUD_BASE, CLOUD_BASE_FAR, CLOUD_DEPTH, CLOUD_DEPTH_FAR } from '../../render/sky/clouds';
-import { MoonRig } from '../../render/sky/moonRig';
+import { MoonRig, wayForMoon } from '../../render/sky/moonRig';
 import { skyTextures, type SkyTextures } from '../../render/sky/textures';
 import { SunClock, moonDirection, sunDirection, sunTurn } from '../../render/sunClock';
 import { effectiveHeightScale, type PlanetParams } from '../../vendor/tinyplanet/planet/params';
@@ -199,6 +199,8 @@ export class PlanetWorld {
    * wherever the camera looks from. 0 when what `update` is told to focus on is not the hero.
    */
   heroSize = 0.95;
+  /** Whether what `update` is told to focus on stands in the shade: by day the eye opens for it. */
+  shaded = false;
   /** The next picture is a photograph: sharp, whatever moves. */
   still = false;
   /** The sky dome and the passes after the scene (made with the first renderer it draws with). */
@@ -720,6 +722,8 @@ export class PlanetWorld {
       const most = 0.55 - 0.43 * smooth(0.25, 0.7, sunHere);
       const day = smooth(-0.08, 0.06, sunHere);
       want = 1 + most * (1 - 1 / Math.sqrt(1 + over * over)) * day;
+      // Whoever the picture is about is what it is exposed for, though the street behind them lies in the sun.
+      if (this.shaded && this.hasFocus) want *= 1 + 0.2 * smooth(0.2, 0.55, sunHere);
       // And under a closed sky, though a rainy day should still look like one.
       want *= 1 + 0.3 * this.view.uniforms.uOvercast.value * day;
     }
@@ -787,14 +791,7 @@ export class PlanetWorld {
     d.uMoonRight.value.copy(this.moonRig.right);
     d.uMoonUp.value.copy(this.moonRig.up);
     d.uMoon.value.set(Math.sin(this.moonRig.radius), g.moonFace, g.moonEyes, g.moonArms);
-    // Nothing stands before a face, nor before somebody who waves; from space the clouds are the planet's.
-    const R = this.moonRig.radius;
-    d.uMoonWay.value.set(
-      Math.max(smooth(0.2, 0.9, g.moonFace), g.moonArms) * air,
-      R + Math.min(0.5 * R, 0.14),
-      R + Math.min(1.6 * R, 0.36),
-      1 - 0.28 * g.moonArms,
-    );
+    wayForMoon(this.moonRig.radius, g.moonFace, g.moonArms, air, d.uMoonWay.value);
   }
 
   /** Who casts the shadows, and how bright the Moon is. */
