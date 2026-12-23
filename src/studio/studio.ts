@@ -1,0 +1,360 @@
+/**
+ * The studio: sets of its own, drawn instead of the world, with the same car on them.
+ *
+ *   studio.enter('advert')        the commercial that opens the game; 'garage' for trying things on
+ *   studio.shot('wheel')          a cut; shot('wide', 0.9) moves there
+ *   studio.cue('sweep')           something happens
+ *   studio.set('haze', 0.4, 2)    a dial, turned over so many seconds
+ *   studio.leave()                the car goes home
+ *
+ * While `active`, the app does this instead of posing the car and drawing the world:
+ *
+ *   hero.act(acting)              the story's directions, as in the city (the garage directs itself)
+ *   studio.update(dt)             moves the set, the camera and the car
+ *   studio.render(renderer)       draws them to the canvas
+ *
+ * `enter` borrows the car: its root moves into the studio's scene, its meshes take the studio's
+ * material (the same surface under other lights: surface.ts), and it stands on a snapshot of the
+ * studio's own. `leave` puts all of it back; the car's springs start afresh by themselves, since to
+ * them it is a teleport.
+ */
+import * as THREE from 'three';
+import type { CarView } from '../character/carView';
+import { newHeroActing } from '../character/acting';
+import { CAR } from '../character/carModel';
+import { type PlayerSnapshot, copyPlayerSnapshot, newPlayerSnapshot } from '../contracts/game';
+import type { FaceMood, HeroActing, HeroGesture } from '../contracts/story';
+import { HeroUniforms } from '../character/hero/shader';
+import { dressGloves, dressPaint } from '../character/hero/wardrobe';
+import { AdvertSet } from './advert';
+import { Floor } from './floor';
+import { LAMPS, StudioLight } from './light';
+import { Picture } from './picture';
+import type { Backlot, StageSet, Stance } from './set';
+import { CameraRig, Dial } from './shots';
+import { studioMaterial } from './surface';
+
+export type SetName = 'advert' | 'garage';
+
+export interface StudioOptions {
+  /** The most pixels a frame is drawn with (default 2.3 million: a phone's screen at twice its points). */
+  maxPixels?: number;
+  /** Multisamples (default 4). */
+  samples?: number;
+  /** The floor's reflection, against the picture's size (default 0.5; 0: softboxes only). */
+  mirror?: number;
+}
+
+export class Studio implements Backlot {
+  /** The set on stage, or null while the world is. */
+  current: SetName | null = null;
+  readonly light = new StudioLight();
+  readonly world = new THREE.Scene();
+  readonly platform = new THREE.Group();
+  readonly floor: Floor;
+  readonly picture: Picture;
+  readonly camera: CameraRig;
+  readonly dim = new Float32Array(LAMPS).fill(1);
+  room = 1;
+  readonly stance: Stance = { at: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, throttle: 0, steer: 0, air: 0, fall: 0 };
+  readonly material: THREE.Material;
+  readonly acting: HeroActing = newHeroActing();
+  time = 0;
+  private readonly heroMaterial: THREE.Material;
+  private readonly heroOnSet = { value: new THREE.Vector4(0, 0, 0, 0) };
+  private readonly dials = new Map<string, Dial>();
+  private readonly sets: Partial<Record<SetName, StageSet>> = {};
+  private stage: StageSet | null = null;
+  private readonly prev: PlayerSnapshot = newPlayerSnapshot();
+  private readonly next: PlayerSnapshot = newPlayerSnapshot();
+  private home: THREE.Object3D | null = null;
+  private readonly homeMatrix = new THREE.Matrix4();
+  private gestureLeft = 0;
+  private moodLeft = 0;
+  private clock = 0;
+  private upscale = 1;
+  private readonly maxPixels: number;
+  private readonly mirror: number;
+
+  constructor(renderer: THREE.WebGLRenderer, readonly hero: CarView, options: StudioOptions = {}) {
+    this.maxPixels = options.maxPixels ?? 2.3e6;
+    this.mirror = options.mirror ?? 0.5;
+    this.floor = new Floor(this.light);
+    this.picture = new Picture(renderer, this.light, options.samples ?? 4);
+    this.camera = new CameraRig(this.picture.now);
+    this.heroMaterial = studioMaterial(hero.uniforms, this.light, this.heroOnSet, 'studio-hero');
+    // What the set is painted with: its own copy of the car's paint box.
+    const props = new HeroUniforms();
+    dressPaint(props, 'classic');
+    dressGloves(props, 'white');
+    this.setUniforms = props;
+    this.material = studioMaterial(props, this.light, { value: new THREE.Vector4(1, 0, 0, 0) }, 'studio-set');
+    this.world.name = 'studio';
+    this.world.background = null;
+    this.platform.add(this.floor.mesh);
+    this.world.add(this.platform);
+    const size = renderer.getSize(new THREE.Vector2());
+    this.resize(size.x, size.y, renderer.getPixelRatio());
+  }
+
+  /** What paints the set's own trim, glass and gloves. */
+  readonly setUniforms: HeroUniforms;
+
+  get active(): boolean {
+    return this.current !== null;
+  }
+
+  // --- StudioSet (story/host.ts) ------------------------------------------------------------------
+
+  enter(set: SetName): void {
+    if (this.current === set) return;
+    if (this.current) this.leave();
+    this.current = set;
+    this.time = 0;
+    this.gestureLeft = this.moodLeft = 0;
+    Object.assign(this.acting, newHeroActing());
+    this.dials.clear();
+    this.dim.fill(1);
+    this.room = 1;
+    Object.assign(this.stance, { yaw: 0, speed: 0, throttle: 0, steer: 0, air: 0, fall: 0 });
+    Object.assign(this.stance.at, { x: 0, y: 0, z: 0 });
+    this.platform.position.set(0, 0, 0);
+    this.platform.quaternion.identity();
+    const stage = (this.stage = this.sets[set] ??= this.build(set));
+    this.platform.add(stage.root);
+    this.borrow();
+    stage.enter();
+    this.shot(Object.keys(stage.shots)[0]);
+  }
+
+  leave(): void {
+    if (!this.current) return;
+    this.stage?.leave();
+    this.stage?.root.removeFromParent();
+    this.stage = null;
+    this.current = null;
+    this.giveBack();
+  }
+
+  /** To one of the set's framings: at once, or over `seconds`. */
+  shot(name: string, seconds = 0): void {
+    const shot = this.stage?.shots[name];
+    if (!this.stage || !shot) {
+      console.warn(`studio: no shot called ${name}`);
+      return;
+    }
+    this.camera.go(shot, seconds, this.stage.exposure);
+    this.stage.onShot?.(name, seconds);
+  }
+
+  set(param: string, value: number, seconds = 0): void {
+    this.dial(param).set(value, seconds);
+  }
+
+  cue(name: string): void {
+    this.stage?.cue(name);
+  }
+
+  // --- For the app --------------------------------------------------------------------------------
+
+  /** @param pixelRatio the screen's; the studio draws with fewer pixels where that would be too many. */
+  resize(width: number, height: number, pixelRatio: number): void {
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    const ratio = Math.min(pixelRatio, Math.sqrt(this.maxPixels / (w * h)));
+    this.upscale = pixelRatio / ratio;
+    const pw = Math.max(1, Math.round(w * ratio));
+    const ph = Math.max(1, Math.round(h * ratio));
+    this.picture.resize(pw, ph);
+    this.floor.resize(pw, ph, this.mirror > 0 ? this.mirror : 0.05);
+    this.camera.aspect = w / h;
+  }
+
+  update(dt: number): void {
+    const { stage, hero } = this;
+    if (!stage) return;
+    dt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0;
+    this.time += dt;
+    this.clock += dt;
+    for (const d of this.dials.values()) d.step(dt);
+    this.camera.shift.set(this.dial('shiftX').value, this.dial('shiftY').value);
+    this.stance.steer = this.camera.steer;
+    stage.update(dt);
+    if (stage.directs) this.direct(dt);
+    this.stand(dt);
+    this.platform.updateMatrixWorld(true);
+    hero.update(this.prev, this.next, 1, dt);
+    hero.chassis.updateWorldMatrix(true, false);
+    this.light.uCarInverse.value.copy(hero.chassis.matrixWorld).invert();
+    this.light.uSetTime.value = this.clock % 3600;
+    this.headlights();
+    this.camera.update(dt);
+    this.camera.light.write(this.light, this.dim, this.room);
+  }
+
+  /** The set, to the canvas (or to a target of somebody's own). */
+  render(renderer: THREE.WebGLRenderer, to: THREE.WebGLRenderTarget | null = null): void {
+    if (!this.stage) return;
+    const auto = renderer.autoClear;
+    const alpha = renderer.getClearAlpha();
+    const color = renderer.getClearColor(before);
+    renderer.setClearColor(0x000000, 1);
+    renderer.autoClear = false;
+    const camera = this.camera.camera;
+    this.floor.reflect(renderer, this.world, camera, this.mirror > 0 && this.floor.mesh.visible);
+    this.picture.render(renderer, this.world, camera, this.clock, this.upscale, to);
+    renderer.autoClear = auto;
+    renderer.setClearColor(color, alpha);
+  }
+
+  /**
+   * Build and compile a set ahead of time, so that entering it is a cut and not a wait. Give it a
+   * moment when nobody is looking (a loading screen): it builds the set's meshes on the spot.
+   */
+  precompile(renderer: THREE.WebGLRenderer, sets: readonly SetName[] = ['advert']): void {
+    if (this.current) return;
+    for (const name of sets) {
+      this.enter(name);
+      this.update(0);
+      const target = renderer.getRenderTarget();
+      renderer.setRenderTarget(this.picture.scene);
+      renderer.compile(this.world, this.camera.camera);
+      renderer.setRenderTarget(target);
+      this.leave();
+    }
+    this.picture.compile(renderer);
+  }
+
+  dispose(): void {
+    this.leave();
+    for (const s of Object.values(this.sets)) s.dispose();
+    this.floor.dispose();
+    this.picture.dispose();
+    this.heroMaterial.dispose();
+    this.material.dispose();
+  }
+
+  // --- For the sets -------------------------------------------------------------------------------
+
+  dial(name: string, value = 0): Dial {
+    let d = this.dials.get(name);
+    if (!d) {
+      d = new Dial(value);
+      this.dials.set(name, d);
+    }
+    return d;
+  }
+
+  act(gesture: HeroGesture | null, seconds: number, mood?: FaceMood, moodSeconds = seconds): void {
+    const a = this.acting;
+    a.gesture = gesture;
+    a.gestureTime = 0;
+    a.gestureLength = seconds;
+    this.gestureLeft = seconds;
+    if (mood) {
+      a.mood = mood;
+      this.moodLeft = moodSeconds;
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------------
+
+  private build(name: SetName): StageSet {
+    return name === 'advert' ? new AdvertSet(this) : new AdvertSet(this);
+  }
+
+  /** The garage tells the car what to do itself. */
+  private direct(dt: number): void {
+    const a = this.acting;
+    if (a.gesture) {
+      a.gestureTime += dt;
+      this.gestureLeft -= dt;
+      if (this.gestureLeft <= 0) a.gesture = null;
+    }
+    if (a.mood !== 'neutral') {
+      this.moodLeft -= dt;
+      if (this.moodLeft <= 0) a.mood = 'neutral';
+    }
+    this.hero.act(a);
+  }
+
+  /** What the car's own lamps throw on the set. */
+  private headlights(): void {
+    const { hero, light } = this;
+    const glow = hero.uniforms.uEyeArt.value.z;
+    light.uHeadLight.value.setRGB(1, 0.86, 0.62).multiplyScalar(2.6 * glow);
+    if (!(glow > 0)) return;
+    const body = headM.multiplyMatrices(hero.chassis.matrixWorld, hero.pose.bodyLocal);
+    for (let k = 0; k < 2; k++) light.uHeadAt.value[k].set(k === 0 ? CAR.eye.x : -CAR.eye.x, CAR.eye.y, CAR.eye.z + 0.05).applyMatrix4(body);
+    light.uHeadDir.value.set(0, -0.1, 1).transformDirection(body);
+  }
+
+  private borrow(): void {
+    const { hero } = this;
+    this.home = hero.root.parent;
+    hero.root.updateMatrix();
+    this.homeMatrix.copy(hero.root.matrix);
+    hero.root.position.set(0, 0, 0);
+    hero.root.quaternion.identity();
+    hero.root.scale.set(1, 1, 1);
+    this.platform.add(hero.root);
+    for (const m of Object.values(hero.meshes)) m.material = this.heroMaterial;
+    hero.closeup(true);
+    this.stand(0);
+    copyPlayerSnapshot(this.next, this.prev);
+    hero.onEvent({ type: 'respawned' } as Parameters<CarView['onEvent']>[0]);
+  }
+
+  private giveBack(): void {
+    const { hero } = this;
+    for (const m of Object.values(hero.meshes)) m.material = hero.material;
+    hero.closeup(false);
+    this.homeMatrix.decompose(hero.root.position, hero.root.quaternion, hero.root.scale);
+    if (this.home) this.home.add(hero.root);
+    else hero.root.removeFromParent();
+    this.home = null;
+    hero.face.asleep = 0;
+    hero.face.beams = 0;
+    hero.onEvent({ type: 'respawned' } as Parameters<CarView['onEvent']>[0]);
+  }
+
+  /** The simulation the car thinks it is in. */
+  private stand(dt: number): void {
+    const s = this.next;
+    const { at, yaw, speed, throttle, steer, air, fall } = this.stance;
+    copyPlayerSnapshot(s, this.prev);
+    s.time += dt;
+    s.modeTime += dt;
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    s.supported = air <= 0;
+    const mode = air > 0 ? 'airborne' : 'running';
+    if (s.mode !== mode) s.modeTime = 0;
+    s.mode = mode;
+    s.position.x = at.x;
+    s.position.y = at.y + air + this.hero.standHeight;
+    s.position.z = at.z;
+    s.velocity.x = sin * speed;
+    s.velocity.y = -fall;
+    s.velocity.z = cos * speed;
+    s.up.x = s.up.z = 0;
+    s.up.y = 1;
+    s.contactNormal.x = s.contactNormal.z = 0;
+    s.contactNormal.y = air > 0 ? 0 : 1;
+    s.heading.x = sin;
+    s.heading.y = 0;
+    s.heading.z = cos;
+    s.speed = Math.hypot(speed, fall);
+    s.throttle = throttle;
+    s.steer = steer;
+    s.altitude = air;
+  }
+}
+
+const before = new THREE.Color();
+const headM = new THREE.Matrix4();
+
+/** The studio, with this car on call. `renderer` is only asked what it can do and how big it is. */
+export function createStudio(renderer: THREE.WebGLRenderer, hero: CarView, options?: StudioOptions): Studio {
+  return new Studio(renderer, hero, options);
+}
