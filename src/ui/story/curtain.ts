@@ -50,8 +50,8 @@ export class Curtain {
     return line ? this.fineEl.offsetHeight : 0;
   }
 
+  /** Open again. */
   clear(): void {
     this.fade(0, 0);
-    this.finePrint(null);
   }
 }

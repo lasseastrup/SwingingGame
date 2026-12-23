@@ -4,7 +4,7 @@
  * closes it with null; each is built the first time it is wanted.
  */
 import type { CosmeticItem } from '../../contracts/cosmetics';
-import type { AlbumView, FameView, GarageView, HudMetaView, MapView, MetaCallbacks, MetaUI, PhotoState, StickerView } from '../../contracts/meta';
+import type { AlbumView, FameView, GarageView, HudMetaView, MapView, MetaCallbacks, MetaUI, PhotoInfo, PhotoState, StickerView } from '../../contracts/meta';
 import type { CueId } from '../../contracts/game';
 import type { Hud } from '../hud';
 import type { Preferences } from '../storage';
@@ -13,7 +13,6 @@ import { GarageScreen } from './garage';
 import { MapScreen } from './map';
 import { Moments, type Quiet } from './moments';
 import { PhotoScreen } from './photo';
-import type { PhotoInfo } from '../photo/frames';
 
 export type MetaScreen = 'garage' | 'album' | 'map' | 'photo';
 
@@ -55,7 +54,7 @@ export class MetaView implements MetaUI {
     private readonly hudView: Hud,
     private readonly shell: MetaShell,
   ) {
-    this.moments = new Moments(shell);
+    this.moments = new Moments({ cue: shell.cue, reduced: shell.reduced, banner: shell.banner, room: (box) => hudView.setCard(box) });
   }
 
   /** Every frame of play. */

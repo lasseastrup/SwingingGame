@@ -49,7 +49,8 @@ const CROWD: Record<QualityTier, { moving: number; parked: number; bodies: numbe
 const MOVING_MAX = 72;
 const PARKED_MAX = 160;
 const BOATS_MAX = 5;
-const HIRED_MAX = 12;
+/** The stair of things on the way to the Moon is thirteen vehicles, and the last of them is the one that counts. */
+const HIRED_MAX = 16;
 const VEHICLES = MOVING_MAX + PARKED_MAX + BOATS_MAX + HIRED_MAX;
 const ARMS = 40;
 const BODIES_MAX = 34;

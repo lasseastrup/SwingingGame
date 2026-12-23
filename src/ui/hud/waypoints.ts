@@ -40,6 +40,8 @@ const FACES: Record<WaypointView['kind'], () => string> = {
   glove: () => pin('#ff9ec4', `<g transform="translate(8 7) scale(.44)">${placed(glove('point', { ink: 6 }), { turn: 28 })}</g>`),
 };
 
+const within = (b: Box | null, x: number, y: number): boolean => b !== null && x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1;
+
 class Pin {
   readonly el: HTMLElement;
   private readonly face: HTMLElement;
@@ -127,8 +129,9 @@ export class Waypoints {
   private readonly place = newArrowPlacement();
   private zones: ArrowZones | null = null;
   private rem = 10;
-  /** What a hint covers, grown by a pin's own size. */
+  /** What a hint covers, and the card that brings a sticker, each grown by a pin's own size. */
   private cover: Box | null = null;
+  private card: Box | null = null;
   /** This frame's pins, where they stand, how far they have to point, and which give way to another. */
   private readonly row: Pin[] = [];
   private readonly x = new Float32Array(MAX);
@@ -147,9 +150,9 @@ export class Waypoints {
     this.cover = b;
   }
 
-  private covered(x: number, y: number): boolean {
-    const c = this.cover;
-    return c !== null && x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1;
+  /** And under a sticker's card, if they stand over their own places: those at the edge go round it. */
+  setCard(b: Box | null): void {
+    this.card = b;
   }
 
   /** Every frame: a pin keeps its waypoint for as long as the waypoint is there. */
@@ -183,7 +186,7 @@ export class Waypoints {
       if (edge) placeAngle(w.angle, this.zones!, this.place);
       const x = (this.x[i] = edge ? this.place.x : w.x);
       const y = (this.y[i] = edge ? this.place.y : w.y);
-      const under = this.covered(x, edge ? y : y - RAISED);
+      const under = within(this.cover, x, edge ? y : y - RAISED) || (!edge && within(this.card, x, y - RAISED));
       this.under[i] = under ? 1 : 0;
       // One that has gone out has nothing to say to its neighbours.
       this.away[i] = under ? 1e9 : w.distance;

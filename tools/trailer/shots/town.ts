@@ -153,7 +153,7 @@ export const TOWN: Record<string, FilmShot> = {
       const HIT = BEAT - 2;
       const meet = beside(at.point, at.ahead, 2.5, 1.45, 0.95, v3());
       const lens = beside(at.point, at.ahead, 8.4, 1.45, -0.55, v3());
-      const glass = beside(lens, at.ahead, -0.62, -0.02, 0, v3());
+      const glass = beside(lens, at.ahead, -1.02, -0.04, 0, v3());
       const p = v3();
       k.each(() => {
         const f = now();
@@ -167,7 +167,7 @@ export const TOWN: Record<string, FilmShot> = {
           const u = Math.min(1, (f - HIT) / 13);
           lerpV(p, meet, glass, u);
           addScaled(p, p, upAt(p), 1.1 * u * (1 - u));
-          clamp.turn((1 - u) * 7.4, 0, (1 - u) * 5.2);
+          clamp.turn((1 - u) * 7.4, Math.PI / 2, (1 - u) * 5.2);
         }
         clamp.place(p, at.ahead);
         clamp.visible = f > -3;
@@ -209,7 +209,7 @@ export const TOWN: Record<string, FilmShot> = {
     frames: HALF + SPARE,
     *play(k) {
       const m = k.places.spot(180, -120, -0.5, 0.86, 46);
-      light(k, m, 16.2);
+      light(k, m, 9.6);
       const body = k.body('cow', { x: 0.75, y: 0.85, z: 1.35 });
       const cow = k.actor('cow', m, { seed: 4 });
       cow.play('float');
@@ -261,7 +261,7 @@ export const TOWN: Record<string, FilmShot> = {
         k.play.acts.out.disguise = false;
         k.play.acts.out.arms = 1;
       });
-      const c = cruise(k, [-260, 122], { from: 20, speed: 4.6, length: 80, right: -1.2 });
+      const c = cruise(k, [-260, 122], { from: 21.6, speed: 3.3, length: 80, right: -1.2 });
       const mid = c.side(26.4, -1.2);
       empty(k, mid.point, 24);
       k.hero.feel('neutral', 9);
