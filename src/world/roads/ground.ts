@@ -346,6 +346,15 @@ export const GROUND_FRAGMENT = {
       vec3 gBack = normalize((vec4(reflect(-gEye, normal), 0.0) * viewMatrix).xyz);
       gBack = normalize(gBack + gUp * max(0.0, 0.04 - dot(gBack, gUp)));
       totalEmissiveRadiance += skyRadiance(gBack, gUp, 0.0) * (gLow * mix(0.08, 0.42, gNight) + 0.2 * gNight);
+      // And the lamps, shops and signs ahead, drawn out towards whoever looks: their light is on the map (render/
+      // cityGlow.ts) where a sightline that bounces here comes past them, lamps up on their poles, windows lower down.
+      if (uCityOn.x > 0.0 && gNight > 0.0) {
+        float gRise = max(dot(gBack, gUp), 0.07);
+        vec3 gWay = (gBack - gUp * gRise) * (uMetre / gRise);
+        vec3 gHigh = textureLod(uCityMap, cityUv(normalize(vLitWorldPos + gWay * 5.0 - uPlanetCenter)), 0.0).rgb;
+        vec3 gNear = textureLod(uCityMap, cityUv(normalize(vLitWorldPos + gWay * 1.8 - uPlanetCenter)), 0.0).rgb;
+        totalEmissiveRadiance += (gHigh * gHigh + gNear * gNear) * (lampsOn(gUp) * (0.035 + 0.30 * sqrt(gLow)));
+      }
     }
     totalEmissiveRadiance += diffuseColor.rgb * gLamp * (vShade.x * vShade.x * 0.45 * gNight);
   #endif

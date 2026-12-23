@@ -15,7 +15,8 @@
  * - `sunShadowMap(p, n)`: how much of the key light reaches a surface, 0…1;
  * - `groundUp(p)`: straight up at a point, on the planet or on the other world the story is visiting
  *   (use it rather than the way from `uPlanetCenter`, which is wrong on the Moon);
- * - `cityGlow(texture(uCityMap, cityUv(up)), n, up, metres)`: the lamps' light round about, by night.
+ * - `cityGlow(texture(uCityMap, cityUv(up)), n, up, metres)`: the lamps' light round about, by night;
+ * - `roofGlow(n, up, metres)`: that of the lamps on the roofs, for what is up there.
  *
  * Light is relative to the sun's own on a white wall facing it (about 2, `uSunColor`). What glows, before
  * exposure: ordinary lit windows 1–2, neon and screens 3–6, headlights 4–8.
@@ -29,6 +30,8 @@ import { shadowUniforms, type ShadowUniforms } from '../shadows';
 export const CITY_MAP_HALF = 640;
 /** Heights in the map's alpha channel: 1 is this many metres. */
 export const CITY_MAP_HEIGHT = 128;
+/** The same in the map of the roofs' own light (`uRoofMap`). */
+export const ROOF_MAP_HEIGHT = 200;
 
 /** Everything LIGHT_GLSL reads. One set for the whole world: programs are compiled against its objects. */
 export type LightUniforms = ShadowUniforms & {
@@ -53,6 +56,7 @@ export type LightUniforms = ShadowUniforms & {
   uCloudGap: THREE.IUniform<THREE.Vector4>;
   uMoonGap: THREE.IUniform<THREE.Vector4>;
   uCityMap: THREE.IUniform<THREE.Texture | null>;
+  uRoofMap: THREE.IUniform<THREE.Texture | null>;
   uCityOn: THREE.IUniform<THREE.Vector2>;
   uAway: THREE.IUniform<THREE.Vector4>;
 };
@@ -80,6 +84,7 @@ export function lightUniforms(): LightUniforms {
     uCloudGap: { value: new THREE.Vector4(0, 1, 0, 0) },
     uMoonGap: { value: new THREE.Vector4(0, 1, 0, 0) },
     uCityMap: { value: null },
+    uRoofMap: { value: null },
     uCityOn: { value: new THREE.Vector2() },
     uAway: { value: new THREE.Vector4(0, 0, 0, 0) },
     ...shadowUniforms(),
@@ -122,6 +127,7 @@ uniform vec4 uMoonGap;
 // Chart-space map of the city: rgb the lamps' glow on the ground (square-rooted), a the height of
 // the roofs round about. On: x the lamps' brightness, y the map itself.
 uniform sampler2D uCityMap;
+uniform sampler2D uRoofMap;
 uniform vec2 uCityOn;
 
 // Another small world, while the story is visiting one (WorldRuntime.visit): its middle, and how far
@@ -347,6 +353,13 @@ vec3 cityGlow(vec4 map, vec3 n, vec3 up, float metres) {
   float fall = exp(-max(metres, 0.0) * 0.085);
   return map.rgb * map.rgb * (lampsOn(up) * fall * (0.72 + 0.28 * dot(n, up)));
 }
+// The light of what shines on the roofs, on a surface up there: nothing under the floor it lies on, less the higher over it.
+vec3 roofGlow(vec3 n, vec3 up, float metres) {
+  vec4 map = textureLod(uRoofMap, cityUv(up), 0.0);
+  float over = metres - map.a * ${f(ROOF_MAP_HEIGHT)};
+  float fall = smoothstep(-1.8, -0.8, over) * exp(-max(over, 0.0) * 0.17);
+  return map.rgb * map.rgb * (lampsOn(up) * fall * (0.72 + 0.28 * dot(n, up)));
+}
 // How much of the sky a point sees between the buildings: 1 on the roofs, a third in a narrow street.
 float skyOpen(vec4 map, float metres) {
   float over = max(map.a * ${f(CITY_MAP_HEIGHT)} - metres, 0.0) * 0.042;
@@ -400,7 +413,10 @@ Light lightAt(vec3 p, vec3 n, float shadow) {
   // Deep in a street the sky is a strip, and what is missing comes back off the walls, warmer.
   vec3 shade = skyShade(n, up, mu, s);
   l.fill = shade * (0.34 + 0.66 * l.open) + sun * (1.0 - l.open) * (0.5 + 0.5 * max(mu, 0.0)) * vec3(0.12, 0.118, 0.11);
-  if (uCityOn.x > 0.0) l.fill += cityGlow(map, n, up, metres);
+  if (uCityOn.x > 0.0) {
+    l.fill += cityGlow(map, n, up, metres);
+    if (metres > 3.0) l.fill += roofGlow(n, up, metres);
+  }
   return l;
 }
 // Diffuse light on the surface.

@@ -1,6 +1,7 @@
 /** What stands on the city's walls and roofs and round its houses: the rules of its plan, and of its geometry. */
 import { describe, expect, it, vi } from 'vitest';
 import type { Vec3 } from '../../src/contracts/world';
+import { ROOF_MAP_HEIGHT } from '../../src/render/shaders/light';
 import { GROUND_RADIUS, localToChart } from '../../src/world/chart';
 import { planLot, type SpireSpec } from '../../src/world/buildings/lot';
 import { apply, placementOf } from '../../src/world/buildings/massing';
@@ -300,16 +301,23 @@ describe('the city dressed', () => {
   });
 
   it('lights its streets: shop windows, neon in its colours, strings of bulbs, and a lamp for ships', () => {
-    const g = data.glows, n = g.length / 6;
+    const g = data.glows, n = g.length / 7;
     // One a shop window, door, string of bulbs, neon and screen: the light map takes each once (a hundred texels).
     expect(n).toBeGreaterThan(1000);
     expect(n).toBeLessThan(6000);
-    let coloured = 0;
+    let coloured = 0, onRoofs = 0;
     for (let i = 0; i < n; i++) {
-      const [x, z, h, r, gr, b] = g.slice(i * 6, i * 6 + 6);
+      const [x, z, h, r, gr, b, floor] = g.slice(i * 7, i * 7 + 7);
       expect(Math.hypot(x, z)).toBeLessThan(620);
       expect(h).toBeGreaterThan(0.5);
       expect(h).toBeLessThan(14);
+      if (floor) {
+        // Over a roof, not over the street.
+        expect(floor).toBeGreaterThan(2.5);
+        expect(floor).toBeLessThan(ROOF_MAP_HEIGHT);
+        expect(h).toBeLessThan(5);
+        onRoofs++;
+      }
       for (const c of [r, gr, b]) {
         expect(c).toBeGreaterThanOrEqual(0);
         expect(c).toBeLessThan(1);
@@ -319,6 +327,7 @@ describe('the city dressed', () => {
     }
     // Neon and screens are why a street at night is not all one colour.
     expect(coloured).toBeGreaterThan(20);
+    expect(onRoofs).toBeGreaterThan(300);
     const house = furniture.squares.find((q) => q.kind === 'lighthouse')!;
     const p = localToChart(data.beam!.at[0], data.beam!.at[1], data.beam!.at[2], { x: 0, y: 0, z: 0 });
     expect(Math.hypot(p.x - house.x, p.z - house.z)).toBeLessThan(0.01);
