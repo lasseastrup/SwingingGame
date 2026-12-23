@@ -802,8 +802,8 @@ and update, player collision at most 0.3 ms a step (`node tools/bots/bench.mjs`)
 | What | Where | Checks |
 | --- | --- | --- |
 | Unit and property tests | `tests/`, one folder per part, in Node | chart round trips; energy never rises with the assists off; a line never exceeds its length and stretch; the same input gives the same run; no input leaves the car stuck; no lot on a road; the building generator's golden files |
-| The story without a screen | `tests/story/` | every mission played to its end by the robot, skipped through, and left in the middle, with nothing left behind, on more than one planet; every street moment met, passed by and interrupted; every line's length and spelling |
-| City life | `tests/life/` | ten minutes of traffic without a crash or a jam, no garbage made |
+| The story without a screen | `tests/story/` | on planet 5150: every mission played to its end by the robot, skipped through, and left in the middle, with nothing left behind; every street moment met, passed by and interrupted (and a place for it found on two more planets); every line short enough for one breath, and read as it is written |
+| City life | `tests/life/` | ten minutes of traffic without a crash or a jam; people on the pavement, hands where a glove passes; no garbage made |
 | Sound | `tests/audio/` | levels, keys, timing; every line recorded as it is written |
 | Bots | `tools/bots/`, `tools/scripts/realbots.mjs`, `tools/modes/play.mjs` | speed, time on the ground, corners, every course |
 | The real game in a browser | `tools/shoot.mjs` with `tools/scripts/*.mjs` | headless Chromium with software WebGL: screenshots, console errors, a mission at a time (`story.mjs`), the flow through the menus (`flow.mjs`) |
@@ -894,8 +894,8 @@ kinds of planet from the generator, bridges across the harbour.
 
 ## 19. The story and how a script runs
 
-Everything under `src/story/`. A mission is written once, in the words a script would use, and plays on every planet, in
-the game and in a Node test.
+Everything under `src/story/`. A mission is written once, in the words a script would use, for whatever city it finds
+itself in, and plays in the game as in a Node test.
 
 ### 19.1 The campaign
 
@@ -992,7 +992,7 @@ MISSION=pizza DONE=arms EVERY=3 FOR=120 node tools/shoot.mjs game --size 1280x64
    `missions/index.ts`.
 2. Its lines in `script.ts`; until they are recorded they are silent and take their time.
 3. New furniture in `sets/`, a new kind of thing to the contracts first.
-4. `npx vitest run tests/story`: played, skipped, left in the middle, on several planets.
+4. `npx vitest run tests/story`: played, skipped, left in the middle.
 5. Look at it with the command above, at 844 × 390 and 1280 × 640, then play it.
 
 ## 20. The missions
