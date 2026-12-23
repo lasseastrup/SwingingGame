@@ -240,6 +240,34 @@ describe('The crowd', () => {
     expect(film()).toEqual(film());
   });
 
+  it('is drawn in six draws, and the more people there are the simpler most of them', () => {
+    const { crowd } = town();
+    const d = new Drive(ring, 14, 1, 5);
+    open(crowd, d);
+    let draws = 0;
+    crowd.root.traverse((o) => void (draws += (o as { isMesh?: boolean }).isMesh ? 1 : 0));
+    expect(draws).toBeLessThanOrEqual(6);
+    const drawn = (seconds: number): number => {
+      const all: number[] = [];
+      run(crowd, d, seconds, () => all.push(crowd.stats().triangles));
+      return all.sort((a, b) => a - b)[Math.floor(all.length / 2)];
+    };
+    run(crowd, d, 3);
+    const street = drawn(16);
+    // (There are no walls here, so everybody on both sides of the road is in the picture at once.)
+    expect(street).toBeLessThan(160_000);
+    // Everybody the town has, all round the car at once: before there were figures and a limit to the shadows this was half a million.
+    for (let k = 0; k < 6; k++) crowd.gather({ center: { ...d.focus.position }, count: 46, radius: 8 + 2 * k, inner: 5 + 2 * k, focus: d.focus.position, mood: 'watch' });
+    d.focus.velocity = { x: 0, y: 0, z: 0 };
+    const square: number[] = [];
+    for (let i = 0; i < 300; i++) {
+      crowd.update(DT, d.focus);
+      if (i > 120) square.push(crowd.stats().triangles);
+    }
+    process.stdout.write(`crowd: ${(street / 1000).toFixed(0)}k triangles in a street, ${(Math.max(...square) / 1000).toFixed(0)}k in a full square\n`);
+    expect(Math.max(...square)).toBeLessThan(290_000);
+  });
+
   it('makes no rubbish once it is running', () => {
     // On bare ground: what a ray through the city's trees costs is not the crowd's to answer for.
     const crowd = new Crowd(lifeContext('high').ctx);
