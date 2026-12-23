@@ -91,20 +91,15 @@ function body(b: PuppetGeometryBuilder, near: boolean): void {
   for (const x of [-1, 1]) {
     t.ink(INK.light, 0.95).blob({ at: [x * 0.375, 0.158, 1.455], r: [0.036, 0.108, 0.05], rot: [0, x * 0.2, 0], rings: near ? 9 : 4, e: 2.4 });
   }
-  if (near) {
-    // The mascot on the bonnet: one leg, kicking.
-    t.ink(INK.light, 0.95).tube(curve([[0, 0.505, 1.02], [0, 0.575, 1.045], [0, 0.605, 1.1], [0, 0.6, 1.17], [0, 0.625, 1.235]], 2), [0.03, 0.026, 0.023, 0.021, 0.019, 0.016, 0.014, 0.012, 0.011], { cap: 2 });
-    t.blob({ at: [0, 0.645, 1.247], r: [0.014, 0.034, 0.015], rot: [-0.25, 0, 0], rings: 6 });
-  }
   t.ink(INK.light, 0.95).tube([[-0.5, 0.2, -1.36], [0, 0.2, -1.44], [0.5, 0.2, -1.36]], 0.04, { cap: near ? 2 : 1 });
   b.shape(t, near ? 18 : 7);
 
   // Headlights: seldom seen, and then with their guard down.
   const e = new Shape(1).on(NODE.chest);
   for (const x of [-1, 1]) {
-    if (near) e.ink(INK.sole, 0.9).torus([x * EYE[0], EYE[1], EYE[2] + 0.03], 0.142, 0.019, { axis: [x * 0.16, 0.06, 1], steps: 20 });
+    if (near) e.ink(INK.light, 0.9).torus([x * EYE[0], EYE[1], EYE[2] - 0.035], 0.152, 0.02, { axis: [x * 0.16, 0.06, 1], steps: 20 });
     e.ink(INK.hat, 0.95).blob({ at: [x * EYE[0], EYE[1], EYE[2]], r: [0.138, 0.13, 0.115], rot: [-0.05, x * 0.16, 0], rings: near ? 13 : 5 });
-    e.on(NODE.c).ink(INK.top, 0.95).blob({ at: [x * EYE[0], 0, 0], r: [0.146, 0.139, 0.124], rings: near ? 7 : 4, from: 0.02 });
+    e.on(NODE.c).ink(INK.top, 0.95).blob({ at: [x * EYE[0], 0, 0], r: [0.158, 0.15, 0.136], rings: near ? 8 : 4, from: 0.02 });
     e.on(NODE.b).ink(INK.line, 0.95).blob({ at: [x * EYE[0], 0, 0.095], r: [0.062, 0.071, 0.034], rings: near ? 8 : 4 });
     if (near) e.ink(INK.hat, 0.95).blob({ at: [x * EYE[0] + 0.024, 0.03, 0.124], r: [0.019, 0.022, 0.01], rings: 5 });
     e.on(NODE.chest);
@@ -265,7 +260,7 @@ function lounge(p: Float32Array, c: Cue, every = 4.4): void {
   const land = k < 0.16 ? sin((k / 0.16) * PI) : 0;
   p[P.hipY] -= 0.07 * land;
   p[P.hipPitch] += 0.05 * land;
-  p[P.extraB] = k > 0.12 && k < 0.24 ? 1.3 : 0;
+  p[P.extraB] = k > 0.12 && k < 0.24 ? 0.95 : 0;
   p[P.browH] += 0.35 * (k > 0.3 && k < 0.42 ? sin(((k - 0.3) / 0.12) * PI) : 0);
 }
 
@@ -772,7 +767,7 @@ export class Strider implements Part {
       hose[i * 3 + 1] = a.y;
       hose[i * 3 + 2] = a.z;
     };
-    const base = 0.548 + up + lift;
+    const base = 0.536 + up + lift;
     put(0, 0.1, base + slant, 1.425);
     put(1, 0.23, base + 0.052, 1.415);
     put(2, 0.4, base + 0.05, 1.385);
