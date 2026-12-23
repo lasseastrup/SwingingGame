@@ -266,7 +266,8 @@
 .ts__close svg { width: 2rem; height: 2rem; }
 
 /* ---------------------------------------------------------------- Loading: an arm reaches for the button */
-.ld { position: absolute; inset: 0; z-index: 70; overflow: hidden; visibility: hidden; opacity: 0; pointer-events: none; background: #05060d; transition: opacity .45s linear, visibility 0s .45s; }
+/* `--f` is said here too: without it the arm would start stretched out, and pull itself in. */
+.ld { --f: 0; position: absolute; inset: 0; z-index: 70; overflow: hidden; visibility: hidden; opacity: 0; pointer-events: none; background: #05060d; transition: opacity .45s linear, visibility 0s .45s; }
 .ld.is-open { visibility: visible; opacity: 1; pointer-events: auto; transition: none; }
 .ld__sweep { position: absolute; top: -30%; bottom: -30%; left: 0; width: 46%; will-change: transform; background: linear-gradient(90deg, rgba(150, 172, 255, 0), rgba(150, 172, 255, .02) 14%, rgba(158, 180, 255, .07) 32%, rgba(190, 206, 255, .13) 46%, rgba(205, 218, 255, .14) 54%, rgba(200, 214, 255, .1) 66%, rgba(190, 206, 255, .03) 86%, rgba(190, 206, 255, 0)); transform: translateX(-110%) skewX(-18deg); animation: ld-sweep 6.5s ease-in-out infinite; }
 @keyframes ld-sweep { to { transform: translateX(330%) skewX(-18deg); } }
