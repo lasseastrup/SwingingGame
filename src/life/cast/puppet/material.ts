@@ -335,7 +335,7 @@ float ppGlow = 0.0;
     st.y += abs(fract(st.x) - 0.5) * 1.1;
     float w = max(fwidth(st.x), fwidth(st.y));
     c *= 1.0 - 0.34 * smoothstep(0.55, 0.15, w) * (1.0 - smoothstep(0.0, 0.3, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
-  } else if (mode == ${MODE.cotton}) c *= ppCotton(vTag.z, vRest);
+  } else if (mode == ${MODE.cotton}) c *= ppCotton(vTag.z, vRest, length(vViewPosition) * length(dFdx(vRest)) / max(1e-9, length(dFdx(vViewPosition))));
   diffuseColor.rgb = c * vTone.y;
 }`;
 

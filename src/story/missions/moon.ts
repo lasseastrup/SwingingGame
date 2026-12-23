@@ -828,14 +828,15 @@ function* highBumper(k: Stage, luna: Luna, moon: Actor): Flow {
       k.camera.cut(luna.shot({ distance: 236, distanceTo: 226, yaw: aside * 9, yawTo: aside * 6, pitch: 2, fov: 46, look: MOON * 0.1 }));
       yield* k.until(() => flown > 0.3, 6);
       // Face to face with it, and over it the largest hand there is. (All that white is as bright as day.)
-      k.look({ exposure: 0.5, snap: true });
+      k.look({ exposure: 0.66, snap: true });
       k.camera.cut((_t, out) => {
         const e = smooth((flown - 0.3) / 0.7);
         addScaled(out.position, p, way, -2.6 + 0.6 * e);
         addScaled(out.position, out.position, luna.f, 9.5 - 2.6 * e);
-        addScaled(out.target, p, way, 5.2 - 1.6 * e);
+        // (The bars take a tenth of the picture at the top and at the bottom: the car is well above theirs.)
+        addScaled(out.target, p, way, 3 - 0.8 * e);
         copy(out.up, way);
-        out.fov = 60;
+        out.fov = 62;
       });
       yield* k.until(() => flown >= 1, 8);
       hit = true;
@@ -861,7 +862,8 @@ function* highBumper(k: Stage, luna: Luna, moon: Actor): Flow {
         out.fov = 62;
       });
       yield* k.wait(0.05);
-      k.fork(k.turn('exposure', 0.85, 0.3));
+      // The eye closes to what this much white leaves of it: only then is there cloth to be seen in it.
+      k.fork(k.turn('exposure', 0.44, 0.34));
       k.fork(k.turn('bloom', 0.5, 0.4));
       yield* k.wait(1);
       // It has waited four and a half billion years for that, and there is room for fireworks.

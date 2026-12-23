@@ -313,7 +313,8 @@ float ppFold(vec2 p, vec3 c, float t, float from, float to) {
   float w = 0.0009 + 0.7 * fwidth(p.x) + 0.7 * fwidth(p.y);
   return on * (0.30 * exp(-d * d / (w * w)) * (0.0009 / w) + 0.12 * exp(-d * d / 0.00002));
 }
-float ppCotton(int piece, vec3 r) {
+/** \`away\`: how far off it is seen from, in the hand's own units (a fifth of one is the length of it). */
+float ppCotton(int piece, vec3 r, float away) {
   const vec2 CELL = vec2(0.0021, 0.0018);
   float dark;
   if (piece == 0) {
@@ -321,7 +322,8 @@ float ppCotton(int piece, vec3 r) {
     float edge = smoothstep(0.62, 0.8, abs(r.x) / (abs(r.x) + 1.3 * abs(r.z)));
     dark = mix(ppStitches(vec2(r.x, r.y) / CELL), ppStitches(vec2(r.z, r.y) / CELL), edge);
   } else dark = ppStitches(vec2(abs(atan(r.x, r.z)) * (piece == 1 ? 0.0275 : 0.07), r.y) / CELL);
-  float k = 1.0 - 0.17 * dark;
+  // Seen from beside it, it fills half the view: the eye would close to it, and find the cloth in it.
+  float k = (1.0 - 0.17 * dark) * mix(0.7, 1.0, smoothstep(0.25, 0.9, away));
   if (piece == 2) return k;
   // Two halves of cloth, sewn together all the way round.
   float w = fwidth(r.z);
