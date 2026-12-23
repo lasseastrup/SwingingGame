@@ -4,40 +4,40 @@
   "assist": "standard",
   "courses": {
     "rings-avenue": {
-      "hands": 10.7,
-      "stick": 12.49
+      "hands": 12.61,
+      "stick": 10.31
     },
     "flow-level3": {
       "hands": 9.28,
-      "stick": 14.65
+      "stick": 12.4
     },
     "rings-corners": {
-      "hands": 18.04,
-      "stick": 15.21
+      "hands": 17.48,
+      "stick": 14.49
     },
     "rings-oldtown": {
-      "hands": 12.97,
-      "stick": 20.48
+      "hands": 11.98,
+      "stick": 13.42
     },
     "flow-perfect10": {
       "hands": 16.42,
-      "stick": 25.09
+      "stick": 25.67
     },
     "rings-slalom": {
-      "hands": 17.23,
-      "stick": 26.28
+      "hands": 18.32,
+      "stick": 21.56
     },
     "summit": {
-      "stick": 15.07,
+      "stick": 17.52,
       "hands": 30.64
     },
     "rings-ring": {
-      "hands": 28.66,
-      "stick": 20.13
+      "hands": 26,
+      "stick": 21.46
     },
     "circuit": {
       "hands": 42.58,
-      "stick": 32.55
+      "stick": 32.21
     }
   }
 }
