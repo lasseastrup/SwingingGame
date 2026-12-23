@@ -7,6 +7,7 @@
  *
  * Decoding happens off the main thread; taking a piece's takes out of a pack costs a millisecond or two.
  */
+import { crisp } from '../crisp';
 import { SPRITES, SPRITE_RATE, findClick } from '../sprites';
 import { offlineContextClass, type OfflineContextClass } from '../synth/render';
 import { takeForNote } from './sampler';
@@ -169,7 +170,7 @@ export class Rack {
     for (const [i, v] of want) {
       const [start, length] = SPRITES.sounds[i][1][v];
       const b = desk.createBuffer(1, length, SPRITE_RATE);
-      b.getChannelData(0).set(x.subarray(start + shift, start + shift + length));
+      crisp(x, start + shift, length, b.getChannelData(0));
       this.takes.set(keyOf(i, v), { buffer: b, used: this.tick });
     }
     return true;

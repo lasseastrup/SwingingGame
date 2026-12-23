@@ -208,6 +208,8 @@ export interface TitleCard {
   finePrint?: string;
   /** Seconds on screen, slam and exit included. */
   seconds: number;
+  /** Seconds from one word to the next when a band plays them in: "CAR", "WITH", and the slam on the third beat. */
+  beat?: number;
   /** The ending: the question mark drops off the word this many seconds in. */
   dropQuestion?: number;
   colour?: 'coral' | 'teal' | 'mustard' | 'sky' | 'pink' | 'night';

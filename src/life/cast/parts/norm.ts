@@ -266,7 +266,8 @@ export function norm(o: ActorOptions): Style {
         const sway = wild * 0.16 * sin(t * 1.4);
         setNode(NODE.b, l * 0.4, 0.02 * wild, f * 0.4, 0, sway, sway * 0.6);
         writeNode(out, r, NODE.b);
-        for (const [node, z] of [[NODE.c, 0.135], [NODE.e, -0.135]] as const) {
+        for (let z = -0.135; z < 0.2; z += 0.27) {
+          const node = z > 0 ? NODE.c : NODE.e;
           pivotNode(node, NODE.b, 0, 0, 0, 0, wheels * (z > 0 ? 1 : 1.13), 0);
           const o = node * 12, q = NODE.b * 12;
           nodes[o + 3] = nodes[q + 1] * 0.066 + nodes[q + 2] * z + nodes[q + 3];

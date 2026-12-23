@@ -112,7 +112,14 @@ void main() {
   float least = (3.5 + 110.0 / uShell.w) * uMetre;
   float dt = clamp(t0 * 0.006, least, 1.8 * least);
   float jitter = tileNoise(gl_FragCoord.xy);
-  ebb = moonWay(dir) * (1.5 + 1.6 * uOvercast);
+  // A closed ceiling has no shapes to leave: round the Moon's face it wears thin, unevenly.
+  float worn = 0.0;
+  if (uMoonWay.x > 0.0) {
+    vec3 at = uOvercast > 0.0 ? normalize(dir + (textureLod(uNoise, dir * 0.8 + uCloudDrift, 0.0).rgb - 0.5) * (0.35 * uMoonWay.z * uOvercast)) : dir;
+    float way = moonWay(at);
+    ebb = way * 1.5 * (1.0 - uOvercast);
+    worn = 0.95 * way * uOvercast;
+  }
 
   // The key light and the sky as the clouds there have them (once: they change slowly along a ray).
   vec3 mid = q + dir * (t0 + 0.35 * span);
@@ -213,7 +220,7 @@ void main() {
     sum = mix(sum, air * weight, veil);
   }
   // A star is so bright that it would shine through a cloud's last wisps: what little is let through is not.
-  float open = max(light - 0.12, 0.0) / 0.88;
+  float open = mix(max(light - 0.12, 0.0) / 0.88, 1.0, worn);
   gl_FragColor = vec4(sum * ((1.0 - open) / max(1.0 - light, 1e-3)), open);
 }
 `;

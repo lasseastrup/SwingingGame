@@ -53,7 +53,7 @@ const VOICES = [
   ['announcer', 'title.cow'],
   ['radio', 'pizzaRadio.leaning'],
   ['world', 'pizza.you'],
-  ['off', 'arms.what'],
+  ['off', 'advert.hand1'],
 ];
 
 /** The single sounds: what the game says when they happen. */

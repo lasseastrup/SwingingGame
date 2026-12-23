@@ -13,8 +13,9 @@ import { INK, NODE } from './puppet/layout';
 import { PuppetGeometryBuilder } from './puppet/geometry';
 import { newStand, setNode, stretchNode, writeMisc, writeNode, writeRoot } from './puppet/rig';
 import { Shape, curve, type V3 } from './puppet/shape';
+import { hypot } from './puppet/hypot';
 
-const { sin, cos, max, min, exp, hypot, PI } = Math;
+const { sin, cos, max, min, exp, PI } = Math;
 
 const HOOK: V3[] = [[-0.25, 0.79, 0], [-0.17, 0.98, 0], [0.03, 1.03, 0], [0.22, 0.92, 0], [0.22, 0.72, 0], [0.08, 0.58, 0], [0.0, 0.47, 0], [0.0, 0.36, 0]];
 const TICK: V3[] = [[-0.3, 0.52, 0], [-0.09, 0.27, 0], [0.34, 0.86, 0]];

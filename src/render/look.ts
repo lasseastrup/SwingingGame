@@ -1,7 +1,8 @@
 /**
  * The look the renderer draws with: `LookState` (contracts/look.ts), which anyone may write at any
  * time, followed smoothly. Weather rolls in, a focus pull takes a breath, a blink is quick; only
- * `snap` (a cut) takes everything at once.
+ * `snap` (a cut) takes everything at once. A camera that jumps takes its lens along: the next shot begins
+ * in focus and as it is graded, while the rain and the hour go on as they were.
  *
  * Plain numbers, no three.js: the glides are tested in Node.
  */
@@ -34,6 +35,8 @@ const GLIDE = {
 
 export type LookField = keyof typeof GLIDE;
 const FIELDS = Object.keys(GLIDE) as LookField[];
+/** What belongs to the camera, and not to the world in front of it. */
+const LENS: ReadonlySet<LookField> = new Set<LookField>(['exposure', 'saturation', 'contrast', 'warmth', 'vignette', 'grain', 'motionBlur', 'bloom', 'blur', 'focus', 'focusRange']);
 
 /** How fast a colour-fringe pulse dies away (1/s). */
 const FRINGE_DECAY = 5.5;
@@ -74,8 +77,8 @@ export class LookGlide {
   cut = true;
   private started = false;
 
-  /** Follow `look` for `dt` seconds of real time. Lets its fringe pulse decay and clears its `snap`. */
-  update(look: LookState, dt: number): this {
+  /** Follow `look` for `dt` seconds of real time (`jumped`: the camera has). Lets its fringe pulse decay and clears its `snap`. */
+  update(look: LookState, dt: number, jumped = false): this {
     const snap = look.snap || !this.started;
     this.started = true;
     this.cut = snap;
@@ -85,7 +88,7 @@ export class LookGlide {
       const to = look[f];
       if (!Number.isFinite(to)) continue; // a bad value written by somebody must not stick
       const from = this[f];
-      if (snap) this[f] = to;
+      if (snap || (jumped && LENS.has(f))) this[f] = to;
       else if (from !== to) {
         const next = from + (to - from) * (1 - Math.exp(-dt / GLIDE[f][to > from ? 0 : 1]));
         // Land, so that "off" becomes exactly off and costs nothing.

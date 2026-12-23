@@ -41,6 +41,8 @@ export interface DropTiming {
 export interface TitleTiming {
   /** Null when the card has no lead. */
   lead: number | null;
+  /** From "CAR" to "WITH". */
+  step: number;
   word: number;
   /** The question mark, or the full stop of someone who has nothing to ask. */
   mark: number | null;
@@ -57,10 +59,13 @@ export function titleTiming(card: TitleCard): TitleTiming {
   const k = Math.min(1, end / 2.6);
   const line = card.word || card.lead;
   const asks = line.includes('?');
+  // Played in by a band: one word to a beat, and the slam on the third.
+  const word = card.beat ? TITLE.lead + 2 * card.beat : TITLE.word * k;
   const t: TitleTiming = {
-    lead: card.lead ? TITLE.lead * k : null,
-    word: TITLE.word * k,
-    mark: card.word && /[?.!]$/.test(card.word) ? TITLE.mark * k : null,
+    lead: card.lead ? (card.beat ? TITLE.lead : TITLE.lead * k) : null,
+    step: card.beat ?? TITLE.step,
+    word,
+    mark: card.word && /[?.!]$/.test(card.word) ? word + (TITLE.mark - TITLE.word) * k : null,
     out: end - TITLE.out * Math.min(1, k),
     end,
     drop: null,

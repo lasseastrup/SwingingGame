@@ -177,6 +177,8 @@ export class TitleCards {
 
     if (t.lead !== null) {
       this.at(t.lead, () => this.hooks.cue('titleSlam', 0.55));
+      // On the beat "WITH" is an entrance of its own.
+      if (card.beat) this.at(t.lead + t.step, () => this.hooks.cue('titleSlam', 0.55));
     }
     this.at(t.word, () => this.hooks.cue('titleSlam', 1));
     if (t.drop) {
@@ -215,7 +217,7 @@ export class TitleCards {
 
   private leadPose(l: Letter, n: number, t: TitleTiming, wordSize: number, exit: Exit | undefined, vw: number): Choreo {
     const word = l.cx < 0 && l.i < n / 2 ? 0 : 1;
-    const land = (t.lead ?? 0) + word * 0.16 + Math.abs(quirk(l.i, 3)) * 0.03;
+    const land = (t.lead ?? 0) + word * t.step + Math.abs(quirk(l.i, 3)) * 0.03;
     const fall = 0.15;
     const up = 0.13 + 0.09 * Math.abs(quirk(l.i, 1));
     const leave = exitPose(t, exit, vw / wordSize, 1.6 - l.cx * 0.12);

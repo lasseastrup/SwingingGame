@@ -7,17 +7,20 @@
  */
 import { BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, Sphere, UnsignedByteType, Vector3 } from 'three';
 import { mulberry32 } from '../../../../core/rng';
-import { FACE, relief, reliefShade } from '../../moonShape';
+import { FACE, relief, reliefSeen, reliefShade } from '../../moonShape';
 
 const { sqrt, hypot, abs, max, min, floor, exp, sin, cos, PI } = Math;
 
 /**
- * How far a triangle whose corners are on the ground may be under or over it elsewhere (radii): 8 cm on
+ * How far a triangle whose corners are on the ground may be under or over it elsewhere (radii): 6 cm on
  * the Moon of the story. Then the corners give way, and the difference is shared out: half of that.
  */
-const TOLERANCE = 0.08 / 60;
-/** The longest edge (radii). */
-const LONGEST = 0.12;
+const TOLERANCE = 0.06 / 60;
+/**
+ * The longest edge (radii): 3 m. Whoever drives there has the horizon 15 m ahead, and sees every
+ * corner in it. (40 000 triangles, then: it is all there is to draw up there.)
+ */
+const LONGEST = 0.05;
 
 /** Dust, seen from near by: rgb slope along u, slope along v, how light it is. */
 export const DUST_SIZE = 256;
@@ -31,10 +34,13 @@ const SAMPLES: readonly (readonly [number, number, number])[] = [
 export function* moonGround(): Generator<void, BufferGeometry> {
   const dir: number[] = [];
   const high: number[] = [];
+  /** How high it looks there: what has to be fine enough for the light. */
+  const seen: number[] = [];
   const add = (x: number, y: number, z: number): number => {
     const l = hypot(x, y, z);
     dir.push(x / l, y / l, z / l);
     high.push(relief(x / l, y / l, z / l));
+    seen.push(reliefSeen(x / l, y / l, z / l));
     return high.length - 1;
   };
   // Triangles a, b, c (counterclockwise from outside), always cut in the middle of a–b, across the
@@ -84,10 +90,10 @@ export function* moonGround(): Generator<void, BufferGeometry> {
     const cx = dir[c * 3], cy = dir[c * 3 + 1], cz = dir[c * 3 + 2];
     if (hypot(ax - bx, ay - by, az - bz) > LONGEST) return false;
     for (const [i, j, k] of SAMPLES) {
-      const u = i * high[a], v = j * high[b], w = k * high[c];
+      const u = i * seen[a], v = j * seen[b], w = k * seen[c];
       const x = ax * u + bx * v + cx * w, y = ay * u + by * v + cy * w, z = az * u + bz * v + cz * w;
       const l = hypot(x, y, z);
-      if (abs(l - relief(x / l, y / l, z / l)) > TOLERANCE) return false;
+      if (abs(l - reliefSeen(x / l, y / l, z / l)) > TOLERANCE) return false;
     }
     return true;
   };
@@ -167,7 +173,7 @@ export function* moonGround(): Generator<void, BufferGeometry> {
 
 const n3 = [0, 0, 0];
 
-/** The normal of the ground in a direction. */
+/** The normal of the ground in a direction, as it looks. */
 function slope(x: number, y: number, z: number, out: number[]): void {
   const e = 0.004;
   const side = abs(y) < 0.9;
@@ -177,11 +183,11 @@ function slope(x: number, y: number, z: number, out: number[]): void {
   ay /= l;
   az /= l;
   const bx = y * az - z * ay, by = z * ax - x * az, bz = x * ay - y * ax;
-  const h = relief(x, y, z);
+  const h = reliefSeen(x, y, z);
   const at = (ux: number, uy: number, uz: number, k: number) => {
     const px = x + ux * k, py = y + uy * k, pz = z + uz * k;
     const m = hypot(px, py, pz);
-    return relief(px / m, py / m, pz / m);
+    return reliefSeen(px / m, py / m, pz / m);
   };
   const da = (at(ax, ay, az, e) - at(ax, ay, az, -e)) / (2 * e * h);
   const db = (at(bx, by, bz, e) - at(bx, by, bz, -e)) / (2 * e * h);

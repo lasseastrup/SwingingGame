@@ -11,6 +11,7 @@
  */
 import type { VoiceChannel, VoiceHandle, VoicePlayer } from '../contracts/story';
 import { findLine } from '../story/script';
+import { crisp } from './crisp';
 import type { MixGraph } from './graph';
 import { SPEECH_DUCK, volumeToGain, type SpeechDuck } from './mix';
 import { SmoothParam, glide } from './params';
@@ -575,6 +576,10 @@ export class SpeechPlayer implements VoicePlayer {
     if (!answer.ok) return null;
     const data = await answer.arrayBuffer();
     const buffer = await this.decode(data);
+    if (buffer.sampleRate === DECODE_RATE) {
+      const x = buffer.getChannelData(0);
+      crisp(x, 0, x.length, x);
+    }
     return { buffer, skip: runIn(buffer) };
   }
 

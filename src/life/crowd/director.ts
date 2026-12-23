@@ -15,6 +15,7 @@ import { CURB_WIDTH } from '../../world/layout/params';
 import { CRATE, DO, type Citizen } from './citizen';
 import type { Crowd } from './Crowd';
 import { alongPath, newStreetPoint } from './network';
+import { hypot } from '../cast/puppet/hypot';
 
 interface Slot {
   on: boolean;
@@ -38,7 +39,7 @@ interface Slot {
   who: Citizen | null;
 }
 
-const { min, max, abs, sign, hypot } = Math;
+const { min, max, abs, sign } = Math;
 /** The Ring's planted median: half its width where one can still stand (m). */
 const MEDIAN = 1.36;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -134,7 +135,7 @@ export class HandDirector {
   /** Metres to the next hand of a run. */
   private step(): number {
     const { hero } = this.crowd;
-    return min(20, max(6, max(9, hero.run) * lerp(0.8, 0.44, min(1, hero.fame * 1.15))));
+    return min(18, max(5.5, max(9, hero.run) * lerp(0.76, 0.38, min(1, hero.fame * 1.15))));
   }
 
   private plan(): void {
@@ -157,7 +158,7 @@ export class HandDirector {
         const wide = streets.half[this.street] > 6;
         this.side = wide && rng.chance(0.4) ? this.nearSide() : -this.side;
         if (this.far(this.side)) this.side = -this.side;
-        this.gate = rng.chance(0.1 + 0.5 * hero.fame);
+        this.gate = rng.chance(0.12 + 0.6 * hero.fame);
         this.left = this.runLength();
         this.planned += this.dir * (max(9, hero.run * (wide ? 1.1 : 0.85)) + lerp(15, 0, min(1, hero.fame * 1.3)) * rng.range(0.6, 1.2));
         continue;
