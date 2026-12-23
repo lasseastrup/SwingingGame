@@ -125,7 +125,12 @@ export interface StudioRuntime extends StudioSet {
   update(dt: number): void;
   render(renderer: THREE.WebGLRenderer): void;
   resize(width: number, height: number, pixelRatio: number): void;
-  /** Build and compile a set ahead of time, so that entering it is a cut and not a wait. */
+  /**
+   * Make a set ready in the background: once a frame, with the milliseconds there are to spare, until it
+   * says that nothing is left. Entering it is then a cut and not a wait of a second or two.
+   */
+  warm(renderer: THREE.WebGLRenderer, set: 'advert' | 'garage', ms?: number): boolean;
+  /** The same all at once, for a moment when nobody is looking. */
   precompile(renderer: THREE.WebGLRenderer, sets: readonly ('advert' | 'garage')[]): void;
 }
 

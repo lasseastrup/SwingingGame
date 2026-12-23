@@ -192,6 +192,8 @@ export class GameApp {
   private wantPlay = false;
   /** Somebody asked in the settings to be shown the ropes again. */
   private ropes = false;
+  /** Nothing is left to be made for the garage: going there is a cut. */
+  private garageReady = false;
   private contextLost = false;
 
   private time = 0;
@@ -921,6 +923,15 @@ export class GameApp {
     }
   }
 
+  /**
+   * The garage is got ready while somebody looks at the menu or has paused, a little every frame: its
+   * door is on both screens, and behind it are a second's work of clay and a set to be lit.
+   */
+  private openGarage(): void {
+    if (this.garageReady || !this.studio || !this.hooks.playable) return;
+    this.garageReady = this.studio.warm(this.renderer, 'garage', 3);
+  }
+
   /** The last frame's timestamp (ms); the harness resets it when it restarts the loop. */
   get last(): number {
     return this.pacer.last;
@@ -957,6 +968,7 @@ export class GameApp {
       world.applyCamera(this.camera, this.pose, 'orbit');
       t1 = t2 = performance.now();
       world.update(dt, this.camera, this.pose, null);
+      this.openGarage();
     } else if (this.state === 'dive') {
       this.input.poll();
       sim.idle(dt);
@@ -1021,6 +1033,7 @@ export class GameApp {
       this.poseEffects(sim, 0, sim.alpha);
       t2 = performance.now();
       world.update(0, this.camera, this.pose, sim.current.position);
+      this.openGarage();
     }
     this.modesView?.update(this.state === 'play' || this.state === 'dive' ? dt : 0);
     const t3 = performance.now();
