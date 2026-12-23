@@ -116,6 +116,8 @@ const NIGHTFALL = -0.13;
 const DAYBREAK = -0.1;
 /** Moonlight on a white wall (linear): enough to swing by. */
 const MOONLIGHT = [0.185, 0.24, 0.37] as const;
+/** The light the hero has of its own by night (a street lamp's pool is 1): dim orange would be brown. */
+const HERO_LAMP = 0.3;
 /** The exposure for dust the sun stands over at this height (a sine): stops, not steps. */
 function sunlit(height: number): number {
   return 2.3 * Math.pow(0.74 / 2.3, smooth(-0.12, 0.5, height));
@@ -843,6 +845,8 @@ export class PlanetWorld {
     if (this.cityGlow.ready && this.cityMapOn < 1) this.cityMapOn = Math.min(1, this.cityMapOn + (cut ? 1 : this.passed / 1.2));
     // From far off a street of lamps has to stand for everything that is lit in it.
     u.uCityOn.value.set(this.cityMapOn * GLOW_MOST * (1 + 1.4 * smooth(1.6, 2.6, camera.position.length())), this.cityMapOn);
+    // The hero's own, once it is dark there. (`heroSize` 0: the picture is about something else.)
+    u.uHeroLamp.value = this.hasFocus && this.heroSize > 0 && !isAway ? HERO_LAMP * smooth(0.03, -0.14, s) : 0;
   }
 
   /** Create the GPU-side pieces on first use, and follow the canvas's size. */
