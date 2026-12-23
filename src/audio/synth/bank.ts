@@ -10,6 +10,7 @@
  * made while a batch renders.
  */
 import { Rng, mixSeed } from '../../core/rng';
+import { crisp, crispLoop } from '../crisp';
 import { SFX_IDS, type SfxId } from '../mix';
 import { DRUM_IDS, type DrumId } from '../patterns';
 import { inKey } from '../theory';
@@ -24,10 +25,16 @@ import { SFX_RECIPES } from './sfx';
 
 export type NoteFamily = 'bassShort' | 'bassLong' | 'keysShort' | 'keysLong' | 'pluck' | 'bell';
 
-/** Render rate for the bass and the e-piano, whose content stays under 6 kHz. */
+/**
+ * Render rate for everything that has no reason for another: what is above 16 kHz hardly anybody hears,
+ * and at 48 kHz it would take half as much again of a phone's memory, and of the time before the game
+ * can make its first sound. `crisp` makes up for how browsers play it.
+ */
+const RATE = 32000;
+/** … for the bass and the e-piano, whose content stays under 6 kHz, and for what the city and the wind do in the background. */
 const LOW_RATE = 24000;
-/** Render rate for the city beds (a little tyre hiss, nothing above 12 kHz worth keeping). */
-const MID_RATE = 32000;
+/** … for the drum kit, which is small, and whose cymbals live up there; and for the noise everything is made of. */
+const FULL_RATE = 48000;
 
 /** MIDI ranges rendered per instrument (in-key notes only). */
 export const NOTE_RANGES: Readonly<Record<NoteFamily, readonly [number, number]>> = {
@@ -111,11 +118,7 @@ interface Job {
 interface Batch {
   name: string;
   jobs: Job[];
-  /**
-   * Render rate for this batch when lower than the bank's: families whose content stays far below
-   * its Nyquist frequency (bass, e-piano, the city's hum) render faster and take less memory, and
-   * play back at any context rate all the same.
-   */
+  /** Render rate for this batch when it is not the bank's. It plays back at any context rate all the same. */
   sampleRate?: number;
 }
 
@@ -169,7 +172,7 @@ export class SoundBank {
   private noise: NoiseSet | null = null;
 
   constructor(opts: BankOptions = {}) {
-    this.sampleRate = opts.sampleRate ?? 48000;
+    this.sampleRate = opts.sampleRate ?? RATE;
     this.seed = opts.seed ?? 0x50c4e7;
     this.offline = opts.offline === undefined ? offlineContextClass() : opts.offline;
     this.chunkSeconds = opts.chunkSeconds ?? 1.2;
@@ -265,27 +268,30 @@ export class SoundBank {
     } catch (e) {
       this.stats.error = e instanceof Error ? e.message : String(e);
     }
+    // Nobody needs the raw noise any more.
+    this.noise = null;
     this.stats.totalMs = now() - start;
     this.countMemory();
   }
 
   /** The sounds computed in plain JavaScript: noise for the recipes, wind, crickets, birds, reverbs. */
   private makeJsSounds(): void {
-    const sr = this.sampleRate;
+    const sr = Math.min(this.sampleRate, LOW_RATE);
     const offline = this.offline;
     // A one-sample context, kept only to make AudioBuffers where the constructor is missing.
-    this.factory = offline ? new offline(1, 1, sr) : null;
-    const buf = (channels: Float32Array[]): AudioBuffer | null => {
+    this.factory = offline ? new offline(1, 1, this.sampleRate) : null;
+    const buf = (channels: Float32Array[], rate = sr): AudioBuffer | null => {
+      if (rate <= RATE) channels.forEach(crispLoop);
       try {
-        return makeBuffer(channels, sr, this.factory);
+        return makeBuffer(channels, rate, this.factory);
       } catch {
         return null;
       }
     };
-    const n = Math.round(2.5 * sr);
-    const white = buf([fillNoise(new Float32Array(n), 'white', mixSeed(this.seed, 1))]);
-    const pink = buf([fillNoise(new Float32Array(n), 'pink', mixSeed(this.seed, 2))]);
-    const brown = buf([fillNoise(new Float32Array(n), 'brown', mixSeed(this.seed, 3))]);
+    const n = Math.round(2.5 * FULL_RATE);
+    const white = buf([fillNoise(new Float32Array(n), 'white', mixSeed(this.seed, 1))], FULL_RATE);
+    const pink = buf([fillNoise(new Float32Array(n), 'pink', mixSeed(this.seed, 2))], FULL_RATE);
+    const brown = buf([fillNoise(new Float32Array(n), 'brown', mixSeed(this.seed, 3))], FULL_RATE);
     if (white && pink && brown) this.noise = { white, pink, brown };
     this.windL = buf([windLoop(sr, 3, mixSeed(this.seed, 10))]);
     this.windR = buf([windLoop(sr, 3, mixSeed(this.seed, 11))]);
@@ -375,6 +381,7 @@ export class SoundBank {
             store: (b) => this.push(this.drums, id, v, b),
           }));
         }),
+        sampleRate: Math.max(this.sampleRate, FULL_RATE),
       },
       {
         name: 'bass',
@@ -397,7 +404,7 @@ export class SoundBank {
           { family: 'cityHum', variant: 0, recipe: CITY_HUM, store: (b) => (this.cityHum = this.loop(b)) },
           { family: 'traffic', variant: 0, recipe: TRAFFIC, store: (b) => (this.traffic = this.loop(b)) },
         ],
-        sampleRate: MID_RATE,
+        sampleRate: LOW_RATE,
       },
       { name: 'modes', jobs: sfx(['ringWhoosh', 'challengeGo', 'fanfareGold', 'fanfareSilver', 'fanfareBronze', 'fanfareDone']) },
     ];
@@ -508,8 +515,11 @@ export class SoundBank {
     for (let c = 0; c < r.channels; c++) {
       const src = r.buffer.getChannelData(Math.min(c, r.buffer.numberOfChannels - 1));
       const d = out.getChannelData(c);
-      d.set(src.subarray(r.from, r.from + r.length));
-      if (gain !== 1) for (let k = 0; k < d.length; k++) d[k] *= gain;
+      if (r.sampleRate <= RATE) crisp(src, r.from, r.length, d, gain);
+      else {
+        d.set(src.subarray(r.from, r.from + r.length));
+        if (gain !== 1) for (let k = 0; k < d.length; k++) d[k] *= gain;
+      }
       for (let k = 0; k < fade; k++) d[d.length - 1 - k] *= k / fade;
     }
     return out;
@@ -553,7 +563,6 @@ export class SoundBank {
     const c = this.car;
     if (c) [c.engineLow, c.engineHigh, c.roar, c.scrub, c.squeal, c.sparks].forEach(add);
     this.birds.forEach(add);
-    if (this.noise) Object.values(this.noise).forEach(add);
     this.stats.bytes = bytes;
     this.stats.buffers = count;
   }

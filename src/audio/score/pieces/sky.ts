@@ -63,7 +63,7 @@ export const float: Piece = {
 
 export const moon: Piece = {
   bpm: 54,
-  gain: 1,
+  gain: 2.5,
   players: {
     deep: { i: 'glass', lufs: -25, hall: 0.4 },
     left: { i: 'flautando', lufs: -29, pan: -0.65, hall: 0.7 },

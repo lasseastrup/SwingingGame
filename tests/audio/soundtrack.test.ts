@@ -233,6 +233,65 @@ describe('the soundtrack', () => {
     expect(Math.abs(secondsAt(p, step) - (d.now - t))).toBeLessThan(secondsAt(p, 16) + 0.5);
   });
 
+  it('plays on when the story asks for something else and thinks better of it', async () => {
+    // One scene of the story ends, which gives the street its music back, and the next begins with people talking.
+    const talking = async (between: SceneName | null): Promise<{ d: Desk; mark: number }> => {
+      const d = await desk();
+      if (between) await d.audio.soundtrack!.expect(between);
+      await d.scene('dialogue');
+      d.run(6);
+      const mark = d.mark;
+      if (between) d.audio.setScene(between);
+      d.run(0.05);
+      d.audio.setScene('dialogue');
+      d.run(5);
+      return { d, mark };
+    };
+    const quiet = await talking(null);
+    const tune = quiet.d.band(quiet.mark);
+    expect(tune.length).toBeGreaterThan(5);
+    for (const between of ['play', 'errand', 'moon'] as const) {
+      const { d, mark } = await talking(between);
+      expect(d.playing).toBe('dialogue');
+      expect(d.audio.soundtrack!.playing(d.now), between).toEqual(quiet.d.audio.soundtrack!.playing(quiet.d.now));
+      // Every note is where it would have been,
+      const heard = d.band(mark);
+      for (const n of tune) expect(heard.some((h) => h.what === n.what && near(h.at, n.at)), `${between}: ${n.what} at ${n.at}`).toBe(true);
+      // and whoever was to come in has gone home without having been heard.
+      const { live, funkFaders } = d.audio.soundtrack as unknown as { live: { endsAt: number }[]; funkFaders: AudioParam[] };
+      expect(live.map((p) => p.endsAt)).toEqual([Infinity]);
+      for (const f of funkFaders) expect(param(f).last).toBe(0);
+    }
+  });
+
+  it('cuts to black for a title even if somebody was on the way out already', async () => {
+    for (const [on, next] of [['dialogue', 'play'], ['play', 'errand'], ['errand', 'float']] as const) {
+      const d = await desk();
+      await d.audio.soundtrack!.expect(next);
+      await d.scene(on);
+      d.run(5);
+      d.audio.setScene(next);
+      d.run(0.05);
+      const mark = d.mark;
+      d.audio.setScene('title');
+      d.run(2.5);
+      expect([...d.band(mark), ...d.funk(mark)], `${on}, ${next}`).toEqual([]);
+    }
+  });
+
+  it('does not lose patience while the game stands still, when nothing could have been unpacked', async () => {
+    const d = await desk({ stocked: false });
+    d.run(1);
+    d.audio.setScene('advert');
+    // The level is being built: the audio clock runs on, and nobody gets a turn.
+    d.ctx.currentTime += 14;
+    d.run(1);
+    expect(d.playing).toBe('');
+    await d.arrive();
+    d.run(0.5);
+    expect(d.playing).toBe('advert');
+  });
+
   it('has the adaptive music stand in when the band cannot come', async () => {
     const d = await desk({ up: { ok: false }, stocked: false });
     d.audio.setScene('play');
@@ -259,6 +318,44 @@ describe('the soundtrack', () => {
     d.audio.voice.pause(false);
     expect(d.audio.info().scene).toBe('dialogue');
     expect(param(g.musicPause.frequency).last).toBe(20000);
+  });
+
+  it('comes back from a look into the garage to the pause, and to what the pause is laid over', async () => {
+    const d = await desk();
+    const g = d.audio.graph!;
+    await d.scene('errand');
+    d.run(3);
+    d.audio.voice.pause(true);
+    d.audio.setScene('pause');
+    d.run(1);
+    await d.scene('garage');
+    d.run(3);
+    expect(d.playing).toBe('garage');
+    expect(param(g.musicPause.frequency).last, 'nothing between the player and the radio').toBe(20000);
+    d.audio.setScene('pause');
+    d.run(3);
+    expect(d.playing).toBe('errand');
+    expect(param(g.musicPause.frequency).last).toBeLessThan(1000);
+    // … or straight back into the street.
+    await d.scene('garage');
+    d.run(3);
+    d.audio.voice.pause(false);
+    expect(d.audio.info().scene).toBe('errand');
+    d.run(3);
+    expect(d.playing).toBe('errand');
+    expect(param(g.musicPause.frequency).last).toBe(20000);
+    // From the menu it is a scene like any other.
+    d.audio.setScene('menu');
+    d.run(1);
+    await d.scene('garage');
+    d.run(3);
+    d.audio.setScene('menu');
+    d.run(1);
+    expect(d.playing).toBe('adaptive');
+    d.audio.setScene('pause');
+    d.audio.voice.pause(true);
+    d.audio.voice.pause(false);
+    expect(d.audio.info().scene).toBe('menu');
   });
 
   it('is in tune with whatever plays', async () => {

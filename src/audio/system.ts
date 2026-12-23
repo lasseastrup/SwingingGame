@@ -12,14 +12,14 @@
 import { DEFAULT_LOADOUT, type EngineId, type HornId, type Loadout } from '../contracts/cosmetics';
 import type { GameEvent, Settings } from '../contracts/game';
 import { DEFAULT_SETTINGS } from '../contracts/game';
-import type { AudioListenerState, AudioScene, AudioSystem } from '../contracts/systems';
+import type { AudioEars, AudioListenerState, AudioScene, AudioSystem } from '../contracts/systems';
 import { Rng } from '../core/rng';
 import { AmbienceLayers } from './ambience';
 import { CarLayers } from './car';
 import type { MusicStyle } from './composer';
 import { MAX_CUES, cuesForEvent, newCue, type Cue } from './eventmap';
 import { FOLEY_PACKS, type FoleyId } from './foley';
-import { FoleyPlayer, type Ears } from './foleyplayer';
+import { FoleyPlayer } from './foleyplayer';
 import { buildMixGraph, type MixGraph } from './graph';
 import { ROLL_CALL } from './guests';
 import { Intensity } from './intensity';
@@ -28,7 +28,7 @@ import { MusicPlayer } from './music';
 import { SmoothParam, duck, glide } from './params';
 import { pieceOf } from './score/pieces';
 import { Rack } from './score/rack';
-import { STOCK, Soundtrack, prepareScene, type NowPlaying, type SceneName } from './score/soundtrack';
+import { STOCK, Soundtrack, piecesOf, prepareScene, type NowPlaying, type SceneName } from './score/soundtrack';
 import { SfxPlayer } from './sfxplayer';
 import { SPRITES, SpriteBank } from './sprites';
 import { SoundBank, type BankStats } from './synth/bank';
@@ -112,11 +112,6 @@ export interface GameAudio extends AudioSystem {
   readonly voice: SpeechPlayer;
   readonly sprites: SpriteBank;
   readonly rack: Rack;
-  /**
-   * The contract's `update`, and where the listener is: the camera's position and right-hand side in
-   * the simulation's frame. With it, whatever happens somewhere is heard from there.
-   */
-  update(dt: number, s: AudioListenerState, ears?: Ears | null): void;
   applyLoadout(loadout: Loadout): void;
   horn(): void;
   /** A snapshot for debugging displays (allocates; not for every frame). */
@@ -163,6 +158,12 @@ const BUSY = [0.3, 0.3, 0.6, 0.85, 1] as const;
 /** The band's packs, most wanted first. */
 const BAND_PACKS = Object.keys(SPRITES.packs).filter((p) => p.startsWith('band-'));
 const OPEN = 20000;
+/** A crowd weaker than this is whoever happened to be standing there. */
+const CROWD = 0.6;
+/** … and so is one this soon after a high five (s): it is the one whose hand it was, and who was next to them. */
+const THAT_HAND = 0.4;
+/** Progress this soon after the last (s) goes without its bell. */
+const COUNTING = 4;
 
 class AudioSystemImpl implements GameAudio {
   readonly bank: SoundBank;
@@ -197,9 +198,13 @@ class AudioSystemImpl implements GameAudio {
   private hornId: HornId = DEFAULT_LOADOUT.horn;
   private engineId: EngineId = DEFAULT_LOADOUT.engine;
   private lastMiss = -Infinity;
+  private lastFive = -Infinity;
+  private lastObjective = -Infinity;
   private readonly intensity = new Intensity();
   private scene: AudioScene = 'menu';
   private beforePause: SceneName = 'menu';
+  /** Somebody looks into the garage while the game is paused: what the pause is laid over waits. */
+  private visiting = false;
   private musicVolume = DEFAULT_SETTINGS.musicVolume;
   private sfxVolume = DEFAULT_SETTINGS.sfxVolume;
   private readonly listener: AudioListenerState = {
@@ -255,7 +260,7 @@ class AudioSystemImpl implements GameAudio {
     };
     this.voice.onRelease = () => {
       // The game goes on after a pause. A story tells nobody which scene it was in: it has not changed.
-      if (this.scene === 'pause') this.setScene(this.beforePause);
+      if (this.scene === 'pause' || this.visiting) this.setScene(this.beforePause);
     };
     this.sprites = o.sprites ?? new SpriteBank({ offlineClass: o.offlineClass });
     this.sprites.onPack = (name) => this.onPack(name);
@@ -345,7 +350,12 @@ class AudioSystemImpl implements GameAudio {
       // A second title right after another starts over; every other scene goes on.
       if (scene === this.scene && scene !== 'title') return;
       const prev = this.scene;
-      if (scene === 'pause' && prev !== 'pause') this.beforePause = prev;
+      if (scene === 'pause') {
+        if (this.visiting) this.soundtrack?.setScene(this.beforePause, this.now());
+        else this.beforePause = prev as SceneName;
+      }
+      this.visiting = scene === 'garage' && prev === 'pause';
+      if (this.visiting && this.soundtrack) this.beforePause = this.soundtrack.lasting;
       this.scene = scene;
       this.applyScene(prev);
     } catch (e) {
@@ -384,14 +394,23 @@ class AudioSystemImpl implements GameAudio {
       if (!this.graph || !this.isRunning()) return;
       // On the way home the car has no arms: there is nothing to miss with.
       if (e.type === 'lineFizzled' && this.soundtrack?.current === 'sad') return;
-      const n = cuesForEvent(e, this.cues);
+      const now = this.now();
+      let few = false;
+      if (e.type === 'highFive') this.lastFive = now;
+      else if (e.type === 'objective') {
+        // A count that goes up with every hand: the hands are the sound of it.
+        const counting = now - this.lastObjective < COUNTING;
+        this.lastObjective = now;
+        if (counting) return;
+      } else if (e.type === 'cue' && e.position && e.strength !== undefined) few = e.strength < CROWD || now - this.lastFive < THAT_HAND;
+      const n = cuesForEvent(e, this.cues, few);
       for (let i = 0; i < n; i++) this.cue(this.cues[i]);
     } catch (err) {
       this.warn(err);
     }
   }
 
-  update(dt: number, s: AudioListenerState, ears?: Ears | null): void {
+  update(dt: number, s: AudioListenerState, ears?: AudioEars | null): void {
     try {
       const l = this.listener;
       l.speed = s.speed;
@@ -585,12 +604,14 @@ class AudioSystemImpl implements GameAudio {
 
   /**
    * Fetch everything the game plays, in the order it is likely to be missed: the titles' slams, which
-   * come unannounced; what the player does; the rest of the band; and then the first scenes there are.
-   * All of it before anybody has touched the screen: the story begins with the touch.
+   * come unannounced; the commercial the story opens with; what the player does; the rest of the band;
+   * and then the first scenes there are. All of it before anybody has touched the screen, if they give
+   * us the time: the story begins with the touch.
    */
   private async stockUp(): Promise<void> {
     if (this.disposed) return;
     for (const name of STOCK) await this.rack.prepare(pieceOf(name), true);
+    await this.rack.fetchAll([...new Set(piecesOf('advert').flatMap((name) => pieceOf(name).packs))]);
     await this.sprites.loadAll([...FOLEY_PACKS, `horn-${this.hornId}`]);
     // Whoever of the band sits in with the music that is always there.
     await this.rack.prepare(ROLL_CALL, true);

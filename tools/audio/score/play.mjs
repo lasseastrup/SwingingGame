@@ -77,8 +77,18 @@ export async function openBand({ takes = 'best' } = {}) {
     while (p.x[k] > 0) k++;
     p.per = p.rate / manifest.rate;
     p.origin = k - click * p.per;
+    // Packs are made brighter by what a browser's straight lines will take away. Here nothing takes it.
+    p.x = plain(p.x, p.rate);
     packs.set(name, p);
     return p;
+  }
+
+  /** Undoes the workshop's `crisp` (build.mjs): the straight lines between the samples of 32 kHz, as three taps. */
+  function plain(x, rate) {
+    const side = rate === RATE ? 0.189 : 0.105;
+    const y = new Float32Array(x.length);
+    for (let i = 0; i < x.length; i++) y[i] = x[i] * (1 - 2 * side) + ((x[i - 1] ?? 0) + (x[i + 1] ?? 0)) * side;
+    return y;
   }
 
   function takeOf(id, v) {

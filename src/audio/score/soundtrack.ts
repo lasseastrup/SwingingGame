@@ -88,8 +88,12 @@ const MISSIONS: Readonly<Record<string, readonly SceneName[]>> = {
 export const BAND_DB = 5;
 /** Waiting for a bar longer than this (s) would be waiting for nothing: the next beat will do. */
 const LONGEST_WAIT = 2.3;
+/** … and one sooner than this (s) is left out, so that the story has the time to change its mind (`still`). */
+const SECOND_THOUGHTS = 0.2;
 /** Instruments later than this (s) are not coming in time: the adaptive music stands in. */
 const PATIENCE = 6;
+/** However long the game stands still while a level loads, no more than this of it counts (s): nor could anything be unpacked. */
+const BREATH = 0.25;
 /** A piece left longer ago than this (s) begins again from the top. */
 const REMEMBERED = 150;
 /** The advert goes on with its tune if it was cut off less than this long ago (s). */
@@ -141,13 +145,16 @@ export class Soundtrack {
   /** The band's piece in the foreground, or null: the adaptive music, or silence. */
   private band: Performance | null = null;
   private bandName: PieceName | null = null;
+  /** Who was last asked to make way, and may still be playing until the bar is over. */
+  private parting: { band: Performance; name: PieceName } | null = null;
   private funkOn = false;
   /** The adaptive music has been told to stop, and plays on until then. */
   private funkUntil = -Infinity;
   /** Everything of the band's that still sounds: the foreground, what is leaving, one-shots. */
   private readonly live: Performance[] = [];
-  /** A scene that has been asked for and has not begun. `back`: it was interrupted by a title. */
-  private wish: { scene: SceneName; since: number; asked: boolean; back: boolean } | null = null;
+  /** A scene that has been asked for and has not begun. `back`: it was interrupted by a title; `waited`: seconds in which it could have come. */
+  private wish: { scene: SceneName; since: number; asked: boolean; back: boolean; waited: number } | null = null;
+  private pumped = -Infinity;
   /** The show goes on with this piece, at this time. */
   private then: { piece: PieceName; at: number; step: number } | null = null;
   private readonly left = new Map<PieceName, { step: number; at: number }>();
@@ -197,6 +204,11 @@ export class Soundtrack {
   /** The scene the music is in: a title that nobody followed up has gone back to the one before. */
   get current(): SceneName {
     return this.silenced ?? this.scene;
+  }
+
+  /** The scene that is on, or will be when the title on the screen has gone. */
+  get lasting(): SceneName {
+    return this.scene === 'title' ? this.before : this.scene;
   }
 
   /** What the adaptive music is to be driven as: its own style, or as in play while the band is on. */
@@ -263,7 +275,11 @@ export class Soundtrack {
 
   /** Schedule what is due; make the changes that are due. */
   pump(now: number): void {
-    if (this.wish) this.settle(now);
+    if (this.wish) {
+      this.wish.waited += Math.min(BREATH, Math.max(0, now - Math.max(this.pumped, this.wish.since)));
+      this.settle(now);
+    }
+    this.pumped = now;
     const t = this.then;
     if (t && now > t.at - 0.25) {
       this.then = null;
@@ -398,7 +414,7 @@ export class Soundtrack {
   }
 
   private want(scene: SceneName, now: number, back = false): void {
-    this.wish = { scene, since: now, asked: false, back };
+    this.wish = { scene, since: now, asked: false, back, waited: 0 };
     this.settle(now);
   }
 
@@ -408,6 +424,10 @@ export class Soundtrack {
     if (!wish) return;
     const plan = PLAN[wish.scene];
     let name = plan.piece;
+    if (name && !plan.fresh && this.still(name, now)) {
+      this.wish = null;
+      return;
+    }
     if (name && !this.rack.ready(pieceOf(name))) {
       if (!wish.asked) {
         wish.asked = true;
@@ -416,7 +436,7 @@ export class Soundtrack {
         // The picture has cut: what was playing does not wait for what is not there yet.
         if (plan.when === 'now') this.clear(now, plan.out);
       }
-      if (now - wish.since < PATIENCE && !this.hopeless.has(name)) return;
+      if (wish.waited < PATIENCE && !this.hopeless.has(name)) return;
       name = undefined;
     }
     if (!name && this.funkOn) {
@@ -433,12 +453,29 @@ export class Soundtrack {
     else this.startFunk(plan.style, at);
   }
 
+  /**
+   * Whether this piece is on. If it has been told to go and has not left yet, it stays: one scene of the
+   * story often follows another with a word about something else between them, and nobody is to hear that.
+   */
+  private still(name: PieceName, now: number): boolean {
+    if (this.band && this.bandName === name && this.band.endsAt === Infinity) return true;
+    const old = this.parting;
+    if (old?.name !== name || !old.band.stay(now)) return false;
+    // Whoever was to come in for it has not played a note.
+    this.parting = null;
+    this.band?.leave(now, 0);
+    this.stopFunk(now, 0);
+    this.band = old.band;
+    this.bandName = name;
+    return true;
+  }
+
   /** When a scene may begin: at once, or with the next beat or bar of what is playing. */
   private moment(plan: Entry, since: number, now: number): number {
     const old = this.band && now < this.band.endsAt ? this.band : null;
     if (!old && !this.funkOn) return Math.max(now + 2 * this.ahead, since + Math.min(0.3, plan.air ?? 0));
-    const soon = now + this.ahead;
-    if (plan.when === 'now') return Math.max(soon, since + (plan.air ?? 0));
+    if (plan.when === 'now') return Math.max(now + this.ahead, since + (plan.air ?? 0));
+    const soon = now + SECOND_THOUGHTS;
     const beat = old ? old.nextTime(soon, 4) : this.funk.transport.nextBeatTime(soon);
     if (plan.when === 'beat') return beat;
     const bar = old ? old.nextTime(soon, 16) : this.funk.nextBarTime(soon);
@@ -488,6 +525,9 @@ export class Soundtrack {
   /** Whatever is playing leaves at `at`. */
   private clear(at: number, seconds: number): void {
     this.remember(at);
+    // Whoever was on the way out already is not there any longer than that either.
+    this.parting?.band.leave(at, seconds);
+    this.parting = this.band && this.bandName ? { band: this.band, name: this.bandName } : null;
     this.band?.leave(at, seconds);
     this.band = null;
     this.stopFunk(at, seconds);
@@ -509,7 +549,7 @@ export class Soundtrack {
   }
 
   private stopFunk(at: number, seconds: number): void {
-    if (!this.funkOn) return;
+    if (!this.funkOn && at >= this.funkUntil) return;
     this.funkOn = false;
     this.funkUntil = at;
     this.funk.releasePads(at);
