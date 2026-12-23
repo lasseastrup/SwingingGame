@@ -96,6 +96,9 @@ const SHELF_SHOTS: Partial<Record<CosmeticSlot, readonly [shot: string, lift: nu
 const AT_HOME = ['home', 0.24] as const;
 
 const DIVE_SECONDS = 2.8;
+/** How far round and how far up or down a player can look while driving (rad). */
+const LOOK_YAW = 2.5;
+const LOOK_PITCH = 0.55;
 /** A frame longer than this (s) is played as this long: the game slows down rather than skips. */
 const MAX_DT = 0.1;
 
@@ -187,6 +190,8 @@ export class GameApp {
   private loadToken = 0;
   /** Play was pressed before the city was ready. */
   private wantPlay = false;
+  /** Somebody asked in the settings to be shown the ropes again. */
+  private ropes = false;
   private contextLost = false;
 
   private time = 0;
@@ -261,6 +266,7 @@ export class GameApp {
         if (blocked) this.pause();
       },
       onResetProgress: () => this.resetProgress(),
+      onReplayTutorial: () => void (this.ropes = true),
       onEvent: (e) => this.views.audio?.onEvent(e),
       onBeep: () => this.beep(),
       onGarageOpen: () => this.desk.openGarage(),
@@ -424,7 +430,8 @@ export class GameApp {
     if (this.wantPlay && this.state === 'menu') {
       this.wantPlay = false;
       this.ui.loader.hide();
-      this.startDive();
+      // As if it had been pressed now: a new game begins with its commercial, however early that was.
+      this.play();
     }
   }
 
@@ -679,6 +686,12 @@ export class GameApp {
         // Coming back from a pause the story's music goes on; it knows what it was.
         if (from !== 'pause' || !this.story?.busy) audio?.setScene(this.mode instanceof ChallengeMode ? 'challenge' : 'play');
         if (this.mode === this.freeSwing) this.story?.begin();
+        // With the stick the ropes are the first mission, and whoever asks for them again gets it again.
+        if (this.ropes && this.mode === this.freeSwing && this.controls !== 'hands') {
+          this.ropes = false;
+          const first = this.story?.host.progress.opened ? this.story.first : null;
+          if (first && this.story?.isDone(first.id)) this.story.start(first.id);
+        }
         // The tutorial teaches the two hands: with the stick there is nothing of it to do.
         if (from === 'dive' && !this.settings.tutorialDone && this.sim && this.mode instanceof FreeSwingMode && this.controls === 'hands') {
           const sim = this.sim;
@@ -973,6 +986,8 @@ export class GameApp {
         const { hand, slap } = this.ui.hud.buttons;
         this.input.setButtons(hand.x, hand.y, slap.x, slap.y);
         this.seam.setSlap(input.slap.down);
+        const { look } = this.input;
+        sim.look(look.behind ? Math.PI : -look.x * LOOK_YAW, -look.y * LOOK_PITCH);
         vdt = this.runPlay(sim, world, input, dt, now);
       }
       t1 = performance.now();

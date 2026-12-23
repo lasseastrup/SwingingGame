@@ -52,7 +52,7 @@ export class NewPlanetScreen {
         h('div', { class: 'np2__row' }, this.input, button('roll', null, { icon: icon('dice'), variant: 'teal icon', aria: 'Roll a random number' })),
         this.error,
         h('div', { class: 'np2__row' }, this.goButton, this.defaultButton),
-        h('p', { class: 'np2__note' }, 'Takes a few seconds. Medals and best times are kept for every planet.'),
+        h('p', { class: 'np2__note' }, 'Takes a few seconds. Your fame, your medals and your clothes come with you.'),
       ),
     );
     this.input.addEventListener('input', () => this.validate());

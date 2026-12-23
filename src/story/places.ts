@@ -9,7 +9,7 @@
 import type { CityLayout, DistrictId, LandmarkKind, Lot, Point2, StreetLine } from '../contracts/city';
 import { STAND_HEIGHT } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
-import { newAnchorFeature, newGroundSample, newRayHit } from '../contracts/world';
+import { newAnchorFeature, newGroundSample, newRayHit, OBJECT_IDS, type AnchorFeature } from '../contracts/world';
 import { chartToLocal, frameAt, localToChart, newFrame } from '../world/chart';
 import { chartDirection, chartLength, pointAlong, subRoute } from '../world/content/route';
 import { roofAt } from '../world/content/sparks';
@@ -66,6 +66,7 @@ export class Places {
   private readonly hit = newRayHit();
   private readonly frame = newFrame();
   private readonly anchors = Array.from({ length: 48 }, newAnchorFeature);
+  private wood: AnchorFeature[] | null = null;
 
   constructor(
     readonly layout: CityLayout,
@@ -101,16 +102,31 @@ export class Places {
     const side = { x: u.y * dir.z - u.z * dir.y, y: u.z * dir.x - u.x * dir.z, z: u.x * dir.y - u.y * dir.x };
     const l = Math.hypot(side.x, side.y, side.z) || 1;
     const p = { x: 0, y: 0, z: 0 };
+    const crowns = this.crowns(from);
     for (const h of [0, 8, 18, 32, 50, 75, 110, 160]) {
       for (const s of [0, -4, 4, -8, 8]) {
         const k = (r + height + h) / r;
         p.x = from.x * k + (side.x / l) * s;
         p.y = from.y * k + (side.y / l) * s;
         p.z = from.z * k + (side.z / l) * s;
-        if (this.sees(p, dir, 0)) return p;
+        if (!behind(crowns, p, dir) && this.sees(p, dir, 0)) return p;
       }
     }
     return p;
+  }
+
+  /** The crowns of the trees outside the city round about (x, y, z, radius): not solid, so rays go through them, but eyes do not. */
+  private crowns(at: Vec3): number[] {
+    this.wood ??= Array.from({ length: 600 }, newAnchorFeature);
+    const n = this.query.anchorFeaturesNear(at, 80, this.wood);
+    const out: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const { position: p, kind, objectId } = this.wood[i];
+      if (kind !== 'tree' || objectId < OBJECT_IDS.COUNTRYSIDE || objectId >= OBJECT_IDS.DYNAMIC) continue;
+      // A palm's leaves are more than half as long as its trunk.
+      out.push(p.x, p.y, p.z, 0.62 * Math.max(0, Math.hypot(p.x, p.y, p.z) - this.query.groundAt(p, this.ground).radius));
+    }
+    return out;
   }
 
   /** From at least `height` metres above `from`, a place that has a point elsewhere in the city in full view. */
@@ -501,4 +517,15 @@ function insideBy(outline: readonly Point2[], x: number, z: number): number {
     if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
   }
   return inside ? near : -near;
+}
+
+/** Is something as large as the Moon, seen from `p` in the direction `dir`, behind one of these (x, y, z, radius)? */
+function behind(crowns: readonly number[], p: Vec3, dir: Vec3): boolean {
+  for (let i = 0; i < crowns.length; i += 4) {
+    const x = crowns[i] - p.x, y = crowns[i + 1] - p.y, z = crowns[i + 2] - p.z;
+    const along = x * dir.x + y * dir.y + z * dir.z;
+    if (along <= 0) continue;
+    if (x * x + y * y + z * z - along * along < (crowns[i + 3] + 0.09 * along) ** 2) return true;
+  }
+  return false;
 }

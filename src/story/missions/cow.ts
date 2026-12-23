@@ -265,7 +265,7 @@ function* twelve(k: Stage, bo: Actor, perigee: Actor, field: Spot, herd: Cow[]):
     perigee.play('lookUp');
     k.fork(k.turn('moonSize', k.host.look.moonSize * 1.2, 5));
     yield* k.say('cow.leaning');
-    k.camera.cut(k.moonView({ height: 2.2, low: 7, fov: 40, fovTo: 34, seconds: 4 }));
+    k.camera.cut(k.moonView({ height: 2.2, low: 3.5, fov: 44, fovTo: 38, seconds: 4 }));
     yield* k.wait(0.7);
     k.cue('moonBlink');
     const { moonEyes } = k.host.look;

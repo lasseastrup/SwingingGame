@@ -83,7 +83,7 @@ const CUES = all<CueId>({
   armPop: 1, recordScratch: 1, paperShuffle: 1, lightsOn: 1, curtainFall: 1, setCrash: 1, titleSlam: 1, titleOut: 1, questionFall: 1,
   questionBounce: 1, questionAppear: 1, moonStir: 1, moonBlink: 1, moonWake: 1, giantFive: 1, hug: 1, gust: 1, float: 1, crowdGasp: 1,
   crowdCheer: 1, crowdAww: 1, crowdLaugh: 1, crowdClap: 1, crowdChant: 1, phoneRing: 1, phonePickUp: 1, phoneHangUp: 1, camera: 1,
-  ticketPrint: 1, clampFly: 1, clampLock: 1, clampBreak: 1, moo: 1, meow: 1, purr: 1, honk: 1, splat: 1, boing: 1, bell: 1, doorbell: 1,
+  ticketPrint: 1, clampFly: 1, clampLock: 1, clampBreak: 1, moo: 1, meow: 1, purr: 1, honk: 1, splat: 1, boing: 1, bell: 1, doorbell: 1, firework: 1,
   timerTick: 1, timerWarn: 1, countdown: 1, go: 1, success: 1, fail: 1, cash: 1, equip: 1, stamp: 1,
 });
 /** Everything the play layer and the story can say, in all its variants. */

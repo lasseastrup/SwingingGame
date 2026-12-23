@@ -23,7 +23,7 @@ imports no simulation, renderer or audio.
 ## Wiring
 
 ```ts
-const ui = createUI(container, callbacks, { challenges, seed, defaultSeed: 1, version });
+const ui = createUI(container, callbacks, { challenges, seed, defaultSeed: 5150, version });
 const input = new InputController(container, { ignore: ui.isUiTarget });
 
 // after every resize: where HAND and SLAP are drawn
