@@ -398,7 +398,8 @@ function shrug(p: Float32Array, a: number, c: Cue): void {
 
 function facepalm(p: Float32Array, a: number, c: Cue): void {
   const u = ease(c.t / 0.25);
-  hand(p, a, c.right, 0.02, 1.13, 0.33, 0.12, PI, 0.42);
+  // The head goes down to meet the hand, so the hand has to be further out than one would think.
+  hand(p, a, c.right, 0.03, 1.1, 0.35 + 0.1 * u, 0.32, PI, 0.42);
   fingers(p, a, c.right, 0.55, 0.12, 0.16, 0.1, 1.1);
   elbow(p, a, c.right, 0.06, 0.9);
   hand(p, a, !c.right, 0.24, 0.55, 0.05, 2.4, 0.7, 0.55);

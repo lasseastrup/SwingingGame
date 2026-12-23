@@ -98,7 +98,7 @@ export class PuppetGeometryBuilder {
    * A rubber hose along a limb's Bézier: clothed as far as the cut, bare beyond it, both in rings of
    * `sides`. `cap` closes the far end (tails; arms and legs end inside a hand or a shoe).
    */
-  hose(limb: number, sides: number, clothed: number, bare: number, inkClothed: number, inkBare: number, cap = 0, gloss = 0.25): this {
+  hose(limb: number, sides: number, clothed: number, bare: number, inkClothed: number, inkBare: number, cap = 0, gloss = 0.25, bareMode: number = MODE.bare): this {
     const ring = (zone: number, w: number, mode: number, ink: number): number => {
       const base = this.vertices;
       for (let s = 0; s < sides; s++) {
@@ -127,12 +127,12 @@ export class PuppetGeometryBuilder {
       last = -1;
     }
     for (let k = 0; k <= bare; k++) {
-      const r = ring(1, k / bare, MODE.bare, inkBare);
+      const r = ring(1, k / bare, bareMode, inkBare);
       if (last >= 0) join(last, r);
       last = r;
     }
     for (let k = 1; k <= cap; k++) {
-      const r = ring(1, 1 + k / cap, MODE.bare, inkBare);
+      const r = ring(1, 1 + k / cap, bareMode, inkBare);
       join(last, r);
       last = r;
     }
@@ -179,7 +179,7 @@ export class PuppetGeometryBuilder {
         const edge = Math.max(Math.abs(u), Math.abs(v));
         const k = edge > 0.99 ? 0.94 : proud;
         const round = 1 - 0.12 * Math.max(0, Math.abs(u) - 0.5) * 2;
-        const f = angle + u * half + Math.PI / 2;
+        const f = angle + u * half - Math.PI / 2;
         const p = [Math.cos(f) * k, Math.sin(f) * k, 0];
         this.vertex(p, 0, [Math.cos(f), Math.sin(f), 0], 0, [KIND.hose, limb, 1, (t0 + t1) / 2 + ((t1 - t0) / 2) * v * round], [ink, MODE.plain, gloss, 1]);
       }
@@ -358,17 +358,17 @@ export class PuppetGeometryBuilder {
   }
 
   /** The head: an egg the build shapes, with the face painted on by the fragment shader; ears and a nose. */
-  head(segments: number, rings: number, extras = true): this {
+  head(segments: number, rings: number, extras = true, fine = 7): this {
     const s = new Shape(1).on(NODE.head).ink(INK.skin, 0.3);
     s.blob({ at: [0, REST.headUp, 0], r: [REST.headW, REST.headH, REST.headD], rings, e: 2.12, ev: 2.16 });
     this.shape(s, segments, MODE.face, KIND.head);
     if (extras) {
       // aPart.y of a head vertex: 1 the skull, 2 the nose, 3 the ears (sized by the look).
-      const nose = new Shape(1).on(2).ink(INK.skin, 0.35).blob({ at: [0, REST.headUp - 0.045, REST.headD * 0.985], r: [0.034, 0.03, 0.034], rings: 5 });
-      this.shape(nose, 7, MODE.plain, KIND.head);
+      const nose = new Shape(1).on(2).ink(INK.skin, 0.35).blob({ at: [0, REST.headUp - 0.045, REST.headD * 0.985], r: [0.034, 0.03, 0.034], rings: fine > 7 ? 9 : 5 });
+      this.shape(nose, fine, MODE.plain, KIND.head);
       const ears = new Shape(1).on(3).ink(INK.skin, 0.25, 0.9);
-      for (const x of [-1, 1]) ears.blob({ at: [x * REST.headW * 0.985, REST.headUp - 0.03, -0.012], r: [0.032, 0.058, 0.04], rings: 5 });
-      this.shape(ears, 7, MODE.plain, KIND.head);
+      for (const x of [-1, 1]) ears.blob({ at: [x * REST.headW * 0.985, REST.headUp - 0.03, -0.012], r: [0.032, 0.058, 0.04], rings: fine > 7 ? 9 : 5 });
+      this.shape(ears, fine, MODE.plain, KIND.head);
     }
     return this;
   }

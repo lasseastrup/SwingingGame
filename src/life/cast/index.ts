@@ -12,16 +12,18 @@ import { Floor } from './floor';
 import { Human, type Style } from './human';
 import { Badge, MARKS } from './marks';
 import { PERSON, anybody } from './parts/anybody';
+import { PIP, pip } from './parts/pip';
 import { Player, type Part } from './player';
 import { Troupe, type ModelSource } from './troupe';
 
 /** Everybody who is built like a person. */
 const PEOPLE: Partial<Record<CastId, (o: ActorOptions) => Style>> = {
   person: anybody,
+  pip,
 };
 
 /** What to sew while nobody is waiting, the ones that are needed first first. */
-const TRUNK: ModelSource[] = [...MARKS, PERSON];
+const TRUNK: ModelSource[] = [...MARKS, PIP, PERSON];
 
 /** Metres from the camera: full detail; a shadow; at all. */
 const NEAR = 34;
