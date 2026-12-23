@@ -27,6 +27,9 @@ export interface MoonFace {
   /** How far each eyeball stands out of the ground when it is open (radii). */
   uPop: IUniform<Vector2>;
   uDust: IUniform<Texture | null>;
+  /** Over which place the car is (a direction), and how much of a shade it leaves there; the way it points, and what makes its lengths metres. */
+  uGuest: IUniform<Vector4>;
+  uAhead: IUniform<Vector4>;
   [name: string]: IUniform;
 }
 
@@ -39,6 +42,8 @@ export function moonFace(dust: IUniform<Texture | null>): MoonFace {
     uMood: { value: new Vector4(1, 0, 0, 0) },
     uPop: { value: new Vector2(0, 0) },
     uDust: dust,
+    uGuest: { value: new Vector4(0, 0, 1, 0) },
+    uAhead: { value: new Vector4(0, 1, 0, 60) },
   };
 }
 
@@ -84,6 +89,8 @@ uniform vec4 uEyeR;
 uniform vec4 uBrows;
 uniform vec4 uMouth;
 uniform vec4 uMood;
+uniform vec4 uGuest;
+uniform vec4 uAhead;
 uniform mat3 normalMatrix;
 varying vec3 vMoon;
 varying vec3 vGround;
@@ -99,6 +106,9 @@ vec4 moonDust(vec3 p, vec3 w) {
 float under(float x, float a, float soft) {
   return 1.0 - smoothstep(a - soft, a + soft, x);
 }
+
+// Which way the ground looks here, dust and all, in its own frame.
+vec3 moonNormal;
 
 struct Moon {
   vec3 colour;
@@ -249,7 +259,8 @@ const FRAGMENT_NORMAL = /* glsl */ `
 #include <normal_fragment_maps>
 {
   vec3 n = normalize(vGround);
-  normal = normalize(normalMatrix * (n - (moon.slope - n * dot(moon.slope, n))));
+  moonNormal = normalize(n - (moon.slope - n * dot(moon.slope, n)));
+  normal = normalize(normalMatrix * moonNormal);
 }`;
 
 const FRAGMENT_OUT = /* glsl */ `
@@ -272,6 +283,21 @@ const FRAGMENT_OUT = /* glsl */ `
     // Once it has a face, it turns enough of it to the light to be seen (render/sky/moon.ts).
     vec3 least = vec3(1.0, 0.97, 0.9) * (full * (0.5 + 0.3 * d.y));
     light = mix(light, max(light, least), 0.85 * smoothstep(0.0, 0.5, d.z));
+    // Behind its head there is starlight, and that comes in low: from one side wherever one stands, so
+    // that every dent has a bright edge and a dark one, and whoever drives there sees what on.
+    float behind = 1.0 - smoothstep(-0.25, 0.2, d.z);
+    vec3 low = normalize(d * 0.4 + normalize(vec3(-d.y, d.x, 0.0) + 1e-4));
+    float rake = max(dot(moonNormal, low), 0.0);
+    vec3 stars = vec3(0.52, 0.64, 1.0) * (full * (0.035 + 0.62 * rake * rake) * (1.0 + 1.4 * vTone.x));
+    // By day it gives a hand as well, for whoever is near enough to have use of an edge; not in its face.
+    float by = 1.0 - smoothstep(35.0, 120.0, length(cameraPosition - vLitWorldPos) / uMetre);
+    light *= mix(1.0, clamp(0.5 + 1.35 * rake, 0.45, 1.5) * (1.0 + 0.9 * vTone.x), by * (1.0 - 0.75 * smoothstep(0.3, 0.75, d.z)));
+    light = max(light, stars * behind);
+    if (uGuest.w > 0.0) {
+      vec3 off = (d - uGuest.xyz) * uAhead.w;
+      float along = dot(off, uAhead.xyz), across = length(off - uAhead.xyz * along);
+      light *= 1.0 - 0.62 * uGuest.w * (1.0 - smoothstep(0.35, 1.0, length(vec2(along / 2.5, across / 1.45))));
+    }
     outgoingLight = albedo * light;
     // Eyes are wet: they have home in them.
     if (moon.wet > 0.01) {

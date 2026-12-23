@@ -65,7 +65,7 @@ Puppet ppPlace(int row) {
     int li = ${T_LIMBS} + int(aPart.y + 0.5) * 4;
     vec4 A = PP_POSE(row, li), B = PP_POSE(row, li + 1), C = PP_POSE(row, li + 2), D = PP_POSE(row, li + 3);
     float zone = aPart.z, w = aPart.w, cut = D.w;
-    float t = zone < 0.5 ? min(w, 1.0) * cut : cut + min(w, 1.0) * (1.0 - cut);
+    float t = zone < 0.5 ? clamp(w, 0.0, 1.0) * cut : cut + min(w, 1.0) * (1.0 - cut);
     float u = 1.0 - t;
     vec3 P = A.xyz * (u * u * u) + B.xyz * (3.0 * u * u * t) + C.xyz * (3.0 * u * t * t) + D.xyz * (t * t * t);
     vec3 T = (B.xyz - A.xyz) * (u * u) + (C.xyz - B.xyz) * (2.0 * u * t) + (D.xyz - C.xyz) * (t * t);
@@ -82,17 +82,24 @@ Puppet ppPlace(int row) {
     if (zone < 0.5) {
       vec4 cuts = PP_LOOK(row, ${LOOK.cuts});
       float flare = aPart.y < 1.5 ? cuts.x : cuts.y;
-      r *= cut < 0.02 ? 0.0 : (w > 1.5 ? 0.92 : C.w * (1.0 + flare * w * w));
+      r *= cut < 0.02 ? 0.0 : (w > 1.5 ? 0.92 : C.w * (1.0 + flare * w * max(w, 0.0)));
       if (w > 1.5) o.ao *= 0.72;
+      if (w < 0.0) {
+        P += T * r * sin(w * 1.5708);
+        o.n = dir * cos(w * 1.5708) + T * sin(w * 1.5708);
+        r *= cos(w * 1.5708);
+      }
     } else if (w > 1.0) {
       float cap = (w - 1.0) * 1.5708;
       P += T * r * sin(cap);
       o.n = dir * cos(cap) + T * sin(cap);
       r *= cos(cap);
     }
-    // Never thinner than a hair on the screen.
-    vec4 far = modelViewMatrix * vec4(PP_POSE(row, ${T_ROOT}).w, PP_POSE(row, ${T_ROOT + 1}).w, PP_POSE(row, ${T_ROOT + 2}).w, 1.0);
-    if (r > 0.0) r = max(r, -far.z * uPixel * 0.62);
+    // Never thinner than a hair on the screen. (Whose metres are a good many of the body's own units if
+    // that is small, and next to nothing of the Moon's.)
+    vec4 root = PP_POSE(row, ${T_ROOT});
+    vec4 far = modelViewMatrix * vec4(root.w, PP_POSE(row, ${T_ROOT + 1}).w, PP_POSE(row, ${T_ROOT + 2}).w, 1.0);
+    if (r > 0.0) r = max(r, -far.z * uPixel * 0.62 / length(root.xyz));
     o.p = P + dir * r;
     o.rest = vec3(t, length(chord), zone);
     // Dark where the hose leaves the body.

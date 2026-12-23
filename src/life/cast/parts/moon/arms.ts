@@ -11,13 +11,14 @@ import { baseLook, type Look } from '../../puppet/look';
 import { nodes } from '../../puppet/rig';
 import { Shape, type V3 } from '../../puppet/shape';
 import type { ModelSource } from '../../troupe';
+import { hypot } from '../../puppet/hypot';
 
-const { hypot, max } = Math;
+const { max } = Math;
 
 /** Radii of the Moon to a unit of the hand (which is a fifth of one from wrist to fingertip). */
 export const GLOVE = 2.5;
 /** The hose, in radii of the Moon. */
-export const HOSE = 0.058;
+export const HOSE = 0.078;
 /** How far from the Moon's middle its hoses begin. */
 export const ROOT = 0.9;
 /** The middle of the palm, in the hand's own space. */

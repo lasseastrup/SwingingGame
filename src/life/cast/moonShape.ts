@@ -12,7 +12,9 @@
  * It is made to be driven on: nothing is steeper than 25°.
  */
 
-const { sqrt, floor, hypot, abs, min, sin } = Math;
+import { hypot } from './puppet/hypot';
+
+const { sqrt, floor, abs, min, sin } = Math;
 
 /** Where the face is, as the picture on the dome has it: x and y of the direction, x to the right of whoever looks at it. */
 export const FACE = {

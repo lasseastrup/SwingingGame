@@ -15,7 +15,7 @@
 import { BufferAttribute, BufferGeometry, Mesh, type IUniform, type Material, type Texture } from 'three';
 import type { ActorGesture, ActorOptions } from '../../../contracts/story';
 import type { Vec3 } from '../../../contracts/world';
-import { FACE } from '../moonShape';
+import { FACE, relief } from '../moonShape';
 import type { Part, Player } from '../player';
 import { LIMB, NODE, POSE_TEXELS, T_HANDS } from '../puppet/layout';
 import { writeLook } from '../puppet/look';
@@ -24,8 +24,9 @@ import type { Troupe } from '../troupe';
 import { GLOVE, HOSE, MOON_ARMS, MOON_ZS, PALM, ROOT, aimNode, moonLook } from './moon/arms';
 import { moonDust, moonGround } from './moon/ground';
 import { moonFace, moonSkin, type MoonFace } from './moon/skin';
+import { hypot } from '../puppet/hypot';
 
-const { sin, cos, min, max, abs, exp, sqrt, floor, hypot, sign, PI } = Math;
+const { sin, cos, min, max, abs, exp, sqrt, floor, sign, PI } = Math;
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -306,6 +307,8 @@ export class Moon implements Part {
   private close = 0;
   private met = 0;
   private zs = 0;
+  /** The car, in radii from its middle, and the way that points: whoever is about casts a shade on it. */
+  private readonly guest: Vec3 = { x: 0, y: 0, z: 9 };
   private readonly eye: Vec3 = { x: 0, y: 0, z: 9 };
 
   constructor(
@@ -562,6 +565,7 @@ export class Moon implements Part {
     writeRoot(out, row, s, k);
     this.left.write(out, row);
     this.right.write(out, row);
+    this.shadeOf(p);
     this.snore(out, clock);
     writeMisc(out, row, 0.12, 0.02, 0, 0);
     if (this.right.grown > 0.02) nodePoint(NODE.handR, PALM[0], PALM[1], PALM[2], p.palmAt);
@@ -576,19 +580,46 @@ export class Moon implements Part {
     p.headAt.z = s.z + s.uz * 1.02 * k + s.fz * 0.25 * k;
   }
 
-  /** Z. One for every breath, from beside its nose up into the dark, whoever sees it the right way up. */
+  /** Something dark on the ground under the car, near as it is to that: on the unlit side it would float. */
+  private shadeOf(p: Player): void {
+    const s = p.stand, f = p.focus, k = 1 / this.size, { guest: g, skin } = this;
+    const x = f.hero.x - s.x, y = f.hero.y - s.y, z = f.hero.z - s.z;
+    g.x = (s.lx * x + s.ly * y + s.lz * z) * k;
+    g.y = (s.ux * x + s.uy * y + s.uz * z) * k;
+    g.z = (s.fx * x + s.fy * y + s.fz * z) * k;
+    const l = hypot(g.x, g.y, g.z) || 1;
+    g.x /= l;
+    g.y /= l;
+    g.z /= l;
+    // (A car's middle is a metre over what it stands on.)
+    const high = l > 1.4 ? 99 : (l - relief(g.x, g.y, g.z)) * this.size - 1.1;
+    const h = f.heading;
+    skin.uGuest.value.set(g.x, g.y, g.z, 1 - smooth(high / 9));
+    skin.uAhead.value.set(s.lx * h.x + s.ly * h.y + s.lz * h.z, s.ux * h.x + s.uy * h.y + s.uz * h.z, s.fx * h.x + s.fy * h.y + s.fz * h.z, this.size / (1 + 0.1 * max(0, high)));
+  }
+
+  /** Z. One for every breath, up into the dark: from beside its nose for whoever is there, past the side it looks to for whoever sees all of it. The right way up for both. */
   private snore(out: Float32Array, clock: number): void {
     this.zs += ((this.asleep && this.since > 2.6 ? 1 : 0) - this.zs) * 0.06;
     if (this.zs < 0.01) return;
     const c = this.eye;
     const far = hypot(c.x, c.y, c.z);
+    // The right of the picture, its up, and the way to whoever is looking.
+    const flat = hypot(c.x, c.z) || 1;
+    const px = c.z / flat, pz = -c.x / flat;
+    const qx = (-c.y * c.x) / (far * flat), qy = flat / far, qz = (-c.y * c.z) / (far * flat);
+    const side = pz < -0.3 ? -1 : 1;
     for (let i = 0; i < 3; i++) {
       const u = (clock / BREATH + 0.2 + i) / 3 % 1;
       const n = floor((clock / BREATH + 0.2 + i) / 3);
-      const x = 0.3 + 0.42 * u + 0.1 * sin(u * 7 + n * 2), y = -0.16 + 1.22 * u ** 0.85, z = 1.03 + 0.42 * u - 0.32 * u * u;
-      const k = this.zs * 0.2 * (0.42 + 0.78 * u) * smooth(u / 0.1) * (1 - smooth((u - 0.86) / 0.14));
       // Up is up for whoever is looking: on the ground, that is away from it.
       const near = 1 - smooth((far - 1.3) / 0.5);
+      const sway = 0.1 * sin(u * 7 + n * 2);
+      const a = side * (0.66 + 0.42 * u + 0.6 * sway), b = 0.52 + 0.86 * u ** 0.85, d = (0.78 - 0.2 * u) / far;
+      const x = mix(px * a + qx * b + c.x * d, 0.3 + 0.42 * u + sway, near);
+      const y = mix(qy * b + c.y * d, -0.16 + 1.22 * u ** 0.85, near);
+      const z = mix(pz * a + qz * b + c.z * d, 1.03 + 0.42 * u - 0.32 * u * u, near);
+      const k = this.zs * 0.2 * (0.42 + 0.78 * u) * smooth(u / 0.1) * (1 - smooth((u - 0.86) / 0.14));
       const roll = 0.16 * sin(u * 9 + i * 2);
       const ux = (c.x / far) * near, uy = 1 - near + (c.y / far) * near, uz = (c.z / far) * near;
       let nx = c.x - x, ny = c.y - y, nz = c.z - z;

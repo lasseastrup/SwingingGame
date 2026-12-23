@@ -7,6 +7,7 @@
 import type { DynamicBody, VehicleKind } from '../../contracts/life';
 import type { Actor } from '../../contracts/story';
 import type { Vec3 } from '../../contracts/world';
+import { moonHeight } from '../../life/cast/moonShape';
 import { moonUp } from '../../render/sky/moonRig';
 import { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, rotateAround, scale, sub, v3 } from '../../sim/vec';
 import { RoundWorld, type Relief } from '../../world/roundWorld';
@@ -374,8 +375,8 @@ function overThere(moonward: Vec3, side: Vec3): { toward: Vec3; up: Vec3; face: 
 // ---------------------------------------------------------------------------------------------
 // The Moon
 
-/** Its relief, until somebody has seen it from near by. */
-const RELIEF: Relief = () => 1;
+/** Its relief: what is drawn is made from the same function, so the wheels stand on what one sees. */
+const RELIEF: Relief = moonHeight;
 
 /** The Moon as a place: a ball that looks home. Everything here is reckoned from its middle. */
 class Luna {
