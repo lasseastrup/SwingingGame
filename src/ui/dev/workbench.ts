@@ -8,6 +8,7 @@ import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
 import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } from '../../contracts/story';
 import type { UI } from '../index';
 import { fakeGarage } from './fake';
+import { fakeMap } from './fakeMap';
 import { fakeAlbum } from './fakeStickers';
 
 const PHOTOS = ['downtown', 'oldtown', 'night', 'warm', 'space', 'garage'] as const;
@@ -318,6 +319,12 @@ export class Workbench {
         for (let i = 0; i < 40; i++) this.ui.root.querySelector<HTMLElement>('.al__turn--prev:not([hidden])')?.click();
         for (let i = 0; i < num(o.turns, 0); i++) this.ui.root.querySelector<HTMLElement>('.al__turn--next')?.click();
         if (o.open) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.al__half .as[data-id="${String(o.open)}"]`)?.click(), 750);
+        return true;
+      }
+      case 'map': {
+        // `sel` presses a pin by its id, once the paper lies still.
+        this.ui.meta.map(o.off ? null : fakeMap(num(o.done, 3), num(o.gloves, 5), num(o.seed, 1)));
+        if (o.sel) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.mp__pin[aria-label^="${String(o.sel)}"]`)?.click(), num(o.after, 2600));
         return true;
       }
       case 'finished':
