@@ -143,9 +143,9 @@ export function sample(choreo: Choreo, seconds: number, o: BakeOptions = {}): Ba
   };
 }
 
-/** Play something sampled beforehand, and leave no trace of it: knocks, blinks, squeezes. */
-export function kick(el: Element, b: Baked, delay = 0): Animation | null {
-  return typeof el.animate === 'function' ? el.animate(b.frames, { duration: b.duration, delay: delay * 1000, easing: 'linear' }) : null;
+/** Play something sampled beforehand, and leave no trace of it: knocks, blinks, squeezes. With `hold`, it waits out the delay in the first pose. */
+export function kick(el: Element, b: Baked, delay = 0, hold = false): Animation | null {
+  return typeof el.animate === 'function' ? el.animate(b.frames, { duration: b.duration, delay: delay * 1000, easing: 'linear', fill: hold ? 'backwards' : 'none' }) : null;
 }
 
 /** Perform it: the element holds the first pose before the start and the last one after the end. */
