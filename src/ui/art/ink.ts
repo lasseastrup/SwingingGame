@@ -22,6 +22,9 @@ export interface Part {
   ink: number;
   /** Path data these marks keep inside of: a pattern on a surface. */
   within?: string;
+  /** An SVG transform for the whole part, and how much larger it makes it (`moved`). */
+  at?: string;
+  zoom?: number;
 }
 
 /** A filled shape. */
@@ -88,19 +91,27 @@ export function draw(parts: readonly Part[], o: DrawOptions = {}): string {
   const ink = o.ink ?? 5;
   const rim = o.rim ?? 0;
   let out = '<g stroke-linecap="round" stroke-linejoin="round">';
-  if (rim > 0) {
-    const colour = o.rimColour ?? '#ffffff';
-    for (const p of parts) if (p.ink > 0) for (const s of p.shapes) out += stroke(s, colour, 2 * (ink * p.ink + rim));
-  }
+  const shell = (colour: string, extra: number) => {
+    for (const p of parts) {
+      if (p.ink <= 0) continue;
+      if (p.at) out += `<g transform="${p.at}">`;
+      for (const s of p.shapes) out += stroke(s, colour, (2 * (ink * p.ink + extra)) / (p.zoom ?? 1));
+      if (p.at) out += '</g>';
+    }
+  };
+  if (rim > 0) shell(o.rimColour ?? '#ffffff', rim);
   if (o.flat) {
-    for (const p of parts) if (p.ink > 0) for (const s of p.shapes) out += stroke(s, o.flat, 2 * ink * p.ink);
+    shell(o.flat, 0);
     return `${out}</g>`;
   }
   for (const p of parts) {
-    if (p.ink > 0) for (const s of p.shapes) out += stroke(s, INK, 2 * ink * p.ink);
+    if (p.at) out += `<g transform="${p.at}">`;
+    // Something made smaller keeps an outline of its own weight, within reason: it is the same pen.
+    if (p.ink > 0) for (const s of p.shapes) out += stroke(s, INK, (2 * ink * p.ink) / Math.sqrt(p.zoom ?? 1));
     if (p.within) out += `<clipPath id="ink${++clips}"><path d="${p.within}"/></clipPath><g clip-path="url(#ink${clips})">`;
     for (const s of p.shapes) out += stroke(s, s.fill, 0);
     if (p.within) out += '</g>';
+    if (p.at) out += '</g>';
   }
   return `${out}</g>`;
 }
@@ -114,15 +125,23 @@ export interface Affine {
   flip?: boolean;
 }
 
-/** Markup moved, turned (about its own `cx`, `cy`), scaled or mirrored. */
-export function placed(markup: string, a: Affine, cx = 50, cy = 50): string {
+function transform(a: Affine, cx: number, cy: number): string {
   const s = a.scale ?? 1;
   const t = [`translate(${n((a.x ?? 0) + cx)} ${n((a.y ?? 0) + cy)})`];
   if (a.turn) t.push(`rotate(${n(a.turn)})`);
   if (s !== 1 || a.flip) t.push(`scale(${n(a.flip ? -s : s)} ${n(s)})`);
   t.push(`translate(${n(-cx)} ${n(-cy)})`);
-  return `<g transform="${t.join('')}">${markup}</g>`;
+  return t.join('');
 }
+
+/** Markup moved, turned (about its own `cx`, `cy`), scaled or mirrored. */
+export const placed = (markup: string, a: Affine, cx = 50, cy = 50): string => `<g transform="${transform(a, cx, cy)}">${markup}</g>`;
+
+/** A drawing as an element of a larger one: the same, still in parts, so it shares the larger one's border. */
+export const moved = (parts: readonly Part[], a: Affine, cx = 50, cy = 50): Part[] => {
+  const t = transform(a, cx, cy);
+  return parts.map((p) => ({ ...p, at: t + (p.at ?? ''), zoom: (p.zoom ?? 1) * (a.scale ?? 1) }));
+};
 
 export const svg = (markup: string, viewBox = '0 0 100 100', attrs = 'aria-hidden="true"'): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" ${attrs}>${markup}</svg>`;
