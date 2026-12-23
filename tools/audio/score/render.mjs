@@ -9,11 +9,15 @@
  *   node tools/audio/score/render.mjs --cue path/to/cue.ts --wav out.wav [--stems]
  *                                                               a cue for a film, put together from
  *                                                               several pieces: see play.mjs
+ *                                                               (--only drums,hits: just these parts)
+ *   node tools/audio/score/render.mjs --cue path/to/cue.ts --grid [grid.json]
+ *                                                               only its bar lines, for cutting to
  *   node tools/audio/score/render.mjs --instrument strings      a scale and a long note, pitch checked
  *
  * `--phone`: from the MP3s the game has, not from the workshop's own recordings. The playing is
  * `play.mjs`: the game's band, without the game's master bus (a little glue, a limiter).
  */
+import { writeFileSync } from 'node:fs';
 import { picture } from '../foley/picture.mjs';
 import { loadTs } from '../../voice/lib/ts.mjs';
 import { RATE, lufs, openBand, writeStereo } from './play.mjs';
@@ -139,6 +143,19 @@ async function film(path) {
   const m = await loadTs(path.replace(/^\/+/, ''));
   const score = m.score ?? m.cue ?? Object.values(m).find((v) => v?.parts || v?.sections);
   if (!score) throw new Error(`${path} exports no score`);
+  if (m.grid) {
+    for (const { section, bpm, at, until, bars, note } of m.grid) {
+      console.log(`${at.toFixed(3).padStart(8)}–${until.toFixed(3)} s  ${section}${bpm ? `, ${bpm.toFixed(2)} bpm: a beat is ${(60 / bpm).toFixed(4)} s, a bar ${(240 / bpm).toFixed(4)} s` : ''}${note ? ` (${note})` : ''}`);
+      if (bars.length) console.log(`          bars at ${bars.map((t) => t.toFixed(3)).join('  ')}`);
+    }
+    console.log(`${score.seconds.toFixed(3).padStart(8)} s  end of the file\n`);
+    const file = option('grid');
+    if (file?.endsWith('.json')) writeFileSync(file, JSON.stringify({ seconds: score.seconds, sections: m.grid }, null, 1));
+  }
+  if (args.includes('--grid') && !option('wav')) return;
+  // Only some of its parts, by name or group: for trying things out.
+  const only = option('only')?.split(',');
+  if (only) score.parts = score.parts.filter((p) => only.includes(p.group) || only.includes(p.name));
   const wav = option('wav');
   const r = wav ? band.toWav(score, wav, { stems: args.includes('--stems') }) : band.render(score);
   console.log(`${path}: ${r.seconds.toFixed(3)} s, ${describe(r.x)}\n  octaves from 31 Hz: ${octaves(r.x[0].map((v, i) => (v + r.x[1][i]) / 2))}`);
