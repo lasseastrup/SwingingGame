@@ -12,6 +12,9 @@
  *        in front of a lot's street side: <along> 0…1 of its front, <away> metres out from it, turned
  *        <yaw> degrees from facing the wall (positive to the right) and <pitch> up
  *   name=<district>:<n>,<along>,<away>,<height>[,<yaw>,<pitch>][/fov]     the district's nth lot, tallest first
+ *   name=on:<kind>:<n>[,<turn>,<height>,<far>][/fov]
+ *        the nth thing of a kind on the roofs (src/world/dressing/roofs.ts: garden, pool, tank, giant-hat …), or the
+ *        nth screen, billboard or mural; seen from <turn> degrees round it, <height> m up, <far> times as far off
  * Logs each view's draw calls and triangles (main pass). HERO=1 keeps the hero and the interface.
  */
 const PRESETS = {
@@ -76,7 +79,19 @@ async function view(text) {
   };
   let eye, target, up;
   let note = '';
-  if (where.includes('>')) {
+  if (where.startsWith('on:')) {
+    const [what, ...n] = where.split(',');
+    const [, kind, nth] = what.split(':');
+    const around = await thing(kind, Number(nth || 0));
+    if (!around) return { note: `no ${what}` };
+    const turn = ((n[0] === undefined ? around.turn : Number(n[0])) * Math.PI) / 180, height = n[1] === undefined ? around.height : Number(n[1]);
+    const far = around.far * Number(n[2] || 1);
+    const c = Math.cos(turn), s = Math.sin(turn);
+    const [x, y, z] = around.at;
+    eye = V(x + (around.out[0] * c + around.right[0] * s) * far, y + height, z + (around.out[1] * c + around.right[1] * s) * far);
+    target = V(x, y + around.look, z);
+    note = around.note;
+  } else if (where.includes('>')) {
     const [e, t] = where.split('>').map((s) => s.split(',').map(Number));
     eye = V(...e);
     target = V(...t);
@@ -101,13 +116,60 @@ async function view(text) {
     target = V(ex + r[0] * 20 * Math.cos(pitch), height + 20 * Math.sin(pitch), ez + r[1] * 20 * Math.cos(pitch));
     note = `lot ${lot.id} ${lot.district} ${record.storeys} storeys`;
   }
+  /** Where a thing stands (chart metres), which way it faces, and how far off to stand. */
+  async function thing(kind, nth) {
+    const signs = world.buildings.signs;
+    const { localToChart, frameAt, newFrame } = await import('/src/world/chart.ts');
+    const list = { screen: signs?.screens, billboard: signs?.billboards, mural: signs?.murals }[kind];
+    if (list) {
+      const p = list[nth];
+      if (!p) return null;
+      const at = localToChart(p.position.x, p.position.y, p.position.z, { x: 0, y: 0, z: 0 });
+      const f = frameAt(at.x, at.z, newFrame());
+      const flat = (v) => {
+        const a = v.x * f.east.x + v.y * f.east.y + v.z * f.east.z, b = v.x * f.south.x + v.y * f.south.y + v.z * f.south.z, l = Math.hypot(a, b);
+        return [a / l, b / l];
+      };
+      return { at: [at.x, at.y, at.z], out: flat(p.normal), right: flat(p.right), turn: 24, height: -1, far: p.width * 1.05, look: 0, note: `${kind} ${nth} of ${list.length}` };
+    }
+    const { GIANTS } = await import('/src/world/dressing/things.ts');
+    if (!window.__roofs) {
+      const { planRoofs } = await import('/src/world/dressing/roofs.ts');
+      const { planLot } = await import('/src/world/buildings/lot.ts');
+      const plans = world.layout.lots.map((l) => planLot(l));
+      window.__roofs = { plans, roofs: planRoofs(plans) };
+    }
+    const { scaleAt } = await import('/src/world/chart.ts');
+    const all = [];
+    window.__roofs.roofs.forEach((r, i) => {
+      if (!r) return;
+      const { cx, cz } = window.__roofs.plans[i].frame, k = 1 / scaleAt(cx, cz), sink = world.buildings.records[i].sink;
+      const put = (x, z, y, big, w) => all.push({
+        at: [cx + x * k, y - sink, cz + z * k], out: r.out, right: r.right, turn: 38, height: big ? 6 : 2.6, far: w * (big ? 0.95 : 0.75) + 3.5, look: big ? 3 : 0.8, note: `lot ${world.layout.lots[i].id}`,
+      });
+      for (const s of r.spots) {
+        if ((s.kind === 'giant' ? `giant-${GIANTS[s.which % GIANTS.length]}` : s.kind) !== kind) continue;
+        put(r.at[0] + r.right[0] * s.x + r.out[0] * s.z, r.at[2] + r.right[1] * s.x + r.out[1] * s.z, r.at[1], ['letters', 'giant', 'helipad', 'court'].includes(s.kind), Math.max(s.w, s.d));
+      }
+      if (kind === 'chimney') for (const c of r.chimneys) put(c.x, c.z, c.y, false, 8);
+    });
+    const one = all[nth];
+    if (one) one.note += `, ${nth} of ${all.length}`;
+    return one;
+  }
   up = eye.clone().normalize();
   const pose = { position: eye, target, up, fov: Number(fovText || 60), shift: 0 };
   const focus = eye.clone().addScaledVector(target.clone().sub(eye).normalize(), 25);
   await world.buildings.dressed;
-  world.applyCamera(app.camera, pose, 'street');
-  world.update(1 / 60, app.camera, pose, focus);
-  app.renderer.info.reset();
-  world.render(app.renderer, app.camera, 1 / 60);
+  // The street lights' map is made a few milliseconds a frame: have it now.
+  world.planet.cityGlow?.finish();
+  // A few frames from the same place, each a cut: the sun is where it is going, the exposure settled, nothing smears.
+  for (let i = 0; i < 4; i++) {
+    world.look.snap = true;
+    world.applyCamera(app.camera, pose, 'street');
+    world.update(1 / 60, app.camera, pose, focus);
+    app.renderer.info.reset();
+    world.render(app.renderer, app.camera, 1 / 60);
+  }
   return { note, calls: world.mainPass.mainCalls, ktris: Math.round(world.mainPass.mainTriangles / 1000), programs: app.renderer.info.programs.length };
 }

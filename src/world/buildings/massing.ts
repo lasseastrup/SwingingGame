@@ -13,6 +13,7 @@
 import type { CityLayout, DistrictId, LandmarkKind, Lot } from '../../contracts/city';
 import type { AnchorKind } from '../../contracts/world';
 import { chartToLocal, placementMatrix, sagitta } from '../chart';
+import { planRoofs, roofSolids, type RoofPlan } from '../dressing/roofs';
 import { SURFACE_KINDS } from '../physics/staticWorld';
 import {
   ParamTable,
@@ -169,9 +170,10 @@ export function placementOf(plan: LotPlan): { matrix: number[]; sink: number; sk
 
 /**
  * One building's massing, collider and anchors, in its own metres, with its placement. Writes the facade
- * shader's parameter rows into `host.params` (set it to the city's ParamTable first).
+ * shader's parameter rows into `host.params` (set it to the city's ParamTable first). `roof`: what stands on its
+ * roof, of which the solid parts go into its collider (../dressing/roofs.ts).
  */
-export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry {
+export function buildingGeometry(plan: LotPlan, index: number, onRoof: RoofPlan | null = null): BuildingGeometry {
   const { matrix, sink, skirt } = placementOf(plan);
   const b = plan.building;
   const parts: LocalMassing[] = [];
@@ -209,6 +211,7 @@ export function buildingGeometry(plan: LotPlan, index: number): BuildingGeometry
     collide.push({ pos: sk.pos, idx: sk.idx, surface: new Array(sk.count).fill(SURFACE_WALL) });
     roof = roofY(b);
     buildingAnchors(b, anchors);
+    if (onRoof) for (const s of roofSolids(plan, onRoof)) collide.push({ pos: s.pos, idx: s.idx, surface: new Array(s.pos.length / 3).fill(SURFACE_PROP) });
   }
 
   let top = b ? roof + 1.1 : 0;
@@ -456,13 +459,18 @@ export interface CityBuildOptions {
   indices?: number[];
   slotBase?: number;
   slotLimit?: number;
+  /**
+   * What stands on each lot's roof. Default: planned here, for these lots; a share of a city passes its part of the
+   * whole city's plan (planRoofs), because billboards and the like are handed out city-wide. `null`s are bare roofs.
+   */
+  roofs?: (RoofPlan | null)[];
 }
 
 /**
  * Every lot's massing, merged per cell, with the colliders and anchors. Pure and synchronous: run it in a
  * worker for the game (worker.ts), or inline in tests and tools.
  */
-export function buildCityData(layout: Pick<CityLayout, 'lots'>, opts: CityBuildOptions = {}): { data: CityData; plans: LotPlan[] } {
+export function buildCityData(layout: Pick<CityLayout, 'lots'>, opts: CityBuildOptions = {}): { data: CityData; plans: LotPlan[]; roofs: (RoofPlan | null)[] } {
   const t0 = performance.now();
   resetCaches();
   const params = new ParamTable(opts.paramRows ?? 512);
@@ -472,7 +480,8 @@ export function buildCityData(layout: Pick<CityLayout, 'lots'>, opts: CityBuildO
   host.params = params;
   installWindowHooks();
   const plans = opts.plans ?? layout.lots.map((lot: Lot) => planLot(lot));
-  const geos = plans.map((p, i) => buildingGeometry(p, opts.indices ? opts.indices[i] : i));
+  const roofs = opts.roofs ?? planRoofs(plans);
+  const geos = plans.map((p, i) => buildingGeometry(p, opts.indices ? opts.indices[i] : i, roofs[i]));
   if (params.next > params.slots) throw new Error(`buildings: parameter table overflow (${params.next - slotBase} slots of ${params.slots - slotBase})`);
 
   // Cells (members kept as positions in `geos`: a share's records carry their index in the whole city).
@@ -537,6 +546,7 @@ export function buildCityData(layout: Pick<CityLayout, 'lots'>, opts: CityBuildO
   const massingTris = records.reduce((s, r) => s + r.tris, 0);
   return {
     plans,
+    roofs,
     data: {
       records,
       cells,
