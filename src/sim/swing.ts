@@ -53,6 +53,15 @@ export interface Wish {
 const WALL_REACH = 22;
 /** From this far on the next ring says where the middle of the street is (m). */
 const RING_FAR = 80;
+/** So far off the street it is meant to follow (rad), the car needs a turn after all; and from here on the stick means back. */
+const STRAYED = 48 * DEG;
+export const BACK = 115 * DEG;
+/**
+ * The same lean takes a slow car round further than a fast one: slower than this (m/s) the angle that takes a turn
+ * grows by as much, up to here (rad). A car that has only just left the road is still swung about by its line.
+ */
+const TURN_SPEED = 16;
+const TURN_MOST = 75 * DEG;
 
 export class StickSwing {
   /** How often a wall beside the swing is looked for (s), and how often the street it is in (0: at every step). */
@@ -62,8 +71,12 @@ export class StickSwing {
   lean = 0;
   /** The share of the anchor's sideways offset that is taken out of the pull now (0..1). */
   over = 0;
-  /** How far the travel is off the way wanted (rad, + to the left), for whoever wants to know. */
+  /** How far the travel is off the way wanted (rad, + to the left), as of the last `read`. */
   off = 0;
+  /** And how surely the thumb only means the street the car is in (0..1). */
+  private means = 0;
+  /** The speed along the ground, as of the last `way` (m/s). */
+  private speed = 0;
   /** When an arm last drew the car in, and how much of its strength it has back for this line (0..1). */
   private drewAt = -10;
   private fresh = 1;
@@ -107,6 +120,7 @@ export class StickSwing {
     const b = this.body;
     projectOnPlane(this.f, b.v, b.up);
     const speed = len(this.f);
+    this.speed = speed;
     if (speed < 2) copy(this.f, b.heading);
     normalize(this.f, this.f);
     cross(this.left, b.up, this.f);
@@ -141,29 +155,8 @@ export class StickSwing {
     const b = this.body;
     const speed = this.way();
     const f = this.f;
-    let off = 0;
-    let sure = 0;
-    if (wish.amount > 0) {
-      off = this.angle(f, wish.dir);
-      sure = wish.amount;
-    }
-    // A thumb that points about along the street means the street, down the middle of it. Pushed further
-    // over it means what it says: nobody is held in a street they want to leave.
-    if (b.time >= this.streetAt) {
-      this.streetAt = b.time + this.streetEvery;
-      this.inStreet = T.streetSteer > 0 && this.world.streetAt !== undefined && this.world.streetAt(b.p, wish.amount > 0 ? wish.dir : f, this.street);
-    }
-    if (this.inStreet) {
-      const s = this.street;
-      const from = Math.abs(this.angle(wish.amount > 0 ? wish.dir : f, s.direction));
-      const means = 1 - smoothstep(0.4 * T.stickSnap * DEG, T.stickSnap * DEG, from);
-      if (means > 0 && s.distance < s.halfWidth + 12) {
-        off = lerp(off, this.angle(f, s.direction) - T.streetCentre * Math.atan2(this.fromMiddle(s), 40), means);
-        sure = Math.max(sure, 0.5 * means);
-      }
-    }
-    this.off = off;
-    const max = T.lean * sure;
+    const max = T.lean * this.read(wish, T);
+    const off = this.off;
     let leanWant = clamp(off * T.leanGain * speed, -max, max);
 
     // Which side the pull comes from is where the anchor is, not which hand holds on to it.
@@ -200,6 +193,47 @@ export class StickSwing {
     }
     const step = T.reelAccel * dt;
     rope.reelRate = Math.max(0, rope.reelRate + clamp(reel - rope.reelRate, -2 * step, step));
+  }
+
+  /** Reads the thumb against the way the car goes (`f`): `off` and `means`. Returns how much it counts (0..1). */
+  private read(wish: Wish, T: Tuning): number {
+    const b = this.body;
+    const f = this.f;
+    const dir = wish.amount > 0 ? wish.dir : f;
+    this.off = wish.amount > 0 ? this.angle(f, dir) : 0;
+    this.means = 0;
+    // A thumb that points about along the street means the street, down the middle of it. Pushed further
+    // over it means what it says: nobody is held in a street they want to leave.
+    if (b.time >= this.streetAt) {
+      this.streetAt = b.time + this.streetEvery;
+      this.inStreet = T.streetSteer > 0 && this.world.streetAt !== undefined && this.world.streetAt(b.p, dir, this.street);
+    }
+    const s = this.street;
+    if (!this.inStreet || s.distance >= s.halfWidth + 12) return wish.amount;
+    this.means = 1 - smoothstep(0.4 * T.stickSnap * DEG, T.stickSnap * DEG, Math.abs(this.angle(dir, s.direction)));
+    if (this.means > 0) this.off = lerp(this.off, this.angle(f, s.direction) - T.streetCentre * Math.atan2(this.fromMiddle(s), 40), this.means);
+    return Math.max(wish.amount, 0.5 * this.means);
+  }
+
+  /** On a line: is a turn what the thumb asks for, as of the last `steer`, or will a lean do? */
+  turns(T: Tuning): boolean {
+    return this.asksTurn(Math.min(TURN_MOST, T.stickTurn * DEG * Math.max(1, TURN_SPEED / Math.max(1, this.speed))));
+  }
+
+  /** The same in flight, where there is no line to lean on, however slow the car. */
+  turnsInFlight(wish: Wish, T: Tuning): boolean {
+    if (this.way() < 4) return false;
+    this.read(wish, T);
+    return this.asksTurn(T.stickTurn * DEG);
+  }
+
+  /**
+   * Further off than `leans`: a turn. But a thumb that means the street the car is in asks for none: it wants the car
+   * back in the middle of that street, and that takes no more than a lean.
+   */
+  private asksTurn(leans: number): boolean {
+    const off = Math.abs(this.off);
+    return off > lerp(leans, Math.max(leans, STRAYED), this.means) && off < BACK;
   }
 
   /**

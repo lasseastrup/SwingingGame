@@ -525,6 +525,55 @@ describe('round a corner (DESIGN §5.2)', () => {
     expect(taken, `of ${tried}`).toBeGreaterThanOrEqual(0.85 * tried);
   });
 
+  /** HAND held with one line to the side its hand is on; as soon as it has caught, there is something for the other hand too. How long it holds, and whether until the light. */
+  const holds = ({ player, targets, events }: Rig, hand: Hand, mine: Vec3, other: Vec3): { seconds: number; lit: boolean } => {
+    targets.set(hand === 'left' ? 'right' : 'left', null);
+    targets.set(hand, mine);
+    player.actionPress(0);
+    let from = 0;
+    for (let t = 0; t < 4; t += DT) {
+      events.length = 0;
+      player.step(DT);
+      if (events.some((e) => e.type === 'swingSweet')) return { seconds: t - from, lit: true };
+      if (events.some((e) => e.type === 'lineReleased')) return { seconds: t - from, lit: false };
+      if (!events.some((e) => e.type === 'lineAttached')) continue;
+      from = t;
+      targets.set(hand === 'left' ? 'right' : 'left', other);
+    }
+    return { seconds: Infinity, lit: false };
+  };
+
+  it('a car that flies askew in its street wants back into the middle of it, and that is no turn; with the thumb over as well it is one', () => {
+    for (const x of [-610, -370, 210]) {
+      for (const askew of [30, 46, 52]) {
+        // Across the avenue to the north, a line to the left; the thumb along the avenue, or a little to the right.
+        const swing = (thumb: number) => {
+          const rig = makePlayer(standIn().query);
+          rig.player.spawn(at(x, 18, 10), toward(x, 10, 0));
+          rig.player.setStickMode(true);
+          rig.player.standing = false;
+          setVelocity(rig.player, toward(x, 10, askew * DEG).multiplyScalar(26));
+          rig.player.setStick(toward(x, 10, thumb), 1);
+          return holds(rig, 'left', at(x + 20, 44, -6), at(x + 34, 40, 12));
+        };
+        const along = swing(0);
+        expect(along.lit, `${askew}° at ${x}: let go after ${along.seconds.toFixed(2)} s`).toBe(true);
+        const over = swing(-24 * DEG);
+        expect(over.lit, `${askew}° at ${x}, the thumb over`).toBe(false);
+        expect(over.seconds).toBeLessThan(0.5);
+      }
+    }
+  });
+
+  it('nor is it one when a line swings a car about that has only just left the road', () => {
+    for (const [along, climb, ahead, side, high] of [[1.7, 7.7, 6.6, 14, 19.6], [1, 8, 5, 12, 16], [2, 7, 6, 18, 18], [2, 7, 12, 20, 18]] as const) {
+      const rig = inTheOpen(3, along, climb, [ahead, 3 + high, side]);
+      const first = holds(rig, 'right', at(ahead, 3 + high, side), at(ahead + 10, 3 + high, -side));
+      expect(first.lit, `a line ${ahead} m ahead and ${side} m to the side: let go after ${first.seconds.toFixed(2)} s`).toBe(true);
+      expect(first.seconds).toBeGreaterThan(1);
+    }
+  });
+
   it('in mid-flight as well: with the thumb over, the next arm reaches out at once and does not wait for the fall', () => {
     /** From the arm letting go by itself, the car going up, to the next line: the thumb straight on, or over to the side then. */
     const wait = (over: boolean): number[] => {

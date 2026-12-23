@@ -19,7 +19,7 @@ import type { DriftLevel, FlowLevel, GameEvent, Hand, PlayerMode, TargetSnapshot
 import type { GroundSample, RayHit, SphereContact, StreetSample, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
 import { OBJECT_IDS, newGroundSample, newRayHit, newSphereContact, newStreetSample } from '../contracts/world';
 import { Rope } from './rope';
-import { StickSwing, newThrough, type Through, type Wish } from './swing';
+import { BACK, StickSwing, newThrough, type Through, type Wish } from './swing';
 import { Tricks } from './tricks';
 import type { Tuning } from './tuning';
 import { dragCoefficient } from './tuning';
@@ -976,12 +976,12 @@ export class Player {
     if (!rope || rope.hand !== hand || rope.bodyId >= 0 || this.stickAmount < 0.3 || this.time - rope.attachedAt < T.minSwingTime) return;
     const off = this.swing.off;
     // Pulled right back, the stick means back: the car swings to and fro.
-    if (Math.abs(off) > 115 * DEG) return;
+    if (Math.abs(off) > BACK) return;
     const theta = this.swing.angleOf(rope);
     const side = hand === 'left' ? 1 : -1;
     // Over to the other side, or to this one with a better hold for it than the one it has: round this corner
     // and not the next.
-    const over = Math.abs(off) > T.stickTurn * DEG && (this.nextHand() !== hand ? -off * side > 0 : this.better > T.stickGrip && this.time - this.betterAt < 0.05);
+    const over = this.swing.turns(T) && (this.nextHand() !== hand ? -off * side > 0 : this.better > T.stickGrip && this.time - this.betterAt < 0.05);
     const end = (theta > this.armEnd() * DEG && climb > 0) || (theta > 20 * DEG && climb < 1.5 && len(this.v) < T.holdSlow);
     if (!end && !over) return;
     h.down = false;
@@ -1042,12 +1042,8 @@ export class Player {
 
   /** The thumb is over to one side of the way the car goes: a turn is what is asked for. */
   private turns(): boolean {
-    if (this.stickAmount < 0.3 || !this.stickAlong()) return false;
-    const f = this.t2;
-    projectOnPlane(f, this.v, this.up);
-    if (normalize(f, f) < 4) return false;
-    const off = Math.abs(this.angleTo(f, this.stickHere));
-    return off > this.tuning.stickTurn * DEG && off < 115 * DEG;
+    const wish = this.wishNow();
+    return wish.amount >= 0.3 && this.swing.turnsInFlight(wish, this.tuning);
   }
 
   /** Where the flight the car is on now gets to at the next ring: through it, under it, or neither in the time that counts. */
