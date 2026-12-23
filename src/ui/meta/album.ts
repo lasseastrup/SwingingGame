@@ -15,7 +15,7 @@ import { icon } from '../icons';
 import { PAINTS, STICKER_SHAPE, wordArt } from '../lettering/word';
 import { play, release, sample, kick } from '../motion';
 import { backButton } from '../screens/parts';
-import { albumPages, chaptersOf, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage, type Chapter } from './albumPages';
+import { CHART_ROWS, albumPages, chaptersOf, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage, type Chapter } from './albumPages';
 
 export interface AlbumHooks {
   cue(id: CueId, strength: number): void;
@@ -94,6 +94,8 @@ export class AlbumScreen {
   private chapters: Chapter[] = [];
   private spread = 0;
   private perPage = 6;
+  /** Lines of numbers on a page. */
+  private rows = ROWS;
   private flip: { end(): void } | null = null;
   private opened: { s: StickerView; from: HTMLElement | null } | null = null;
   private timers: number[] = [];
@@ -127,7 +129,8 @@ export class AlbumScreen {
     this.perPage = tall ? 9 : 6;
     this.el.classList.toggle('is-tall', tall);
     this.chapters = chaptersOf(view.stickers as readonly Sticker[]);
-    this.pages = albumPages(view.stickers.length, this.chapters, view.stats.length, this.perPage, tall ? ROWS + 3 : ROWS);
+    this.rows = tall ? ROWS + 3 : ROWS;
+    this.pages = albumPages(view.stickers.length, this.chapters, view.stats.length, this.perPage, this.rows);
     const last = this.pages.length / 2 - 1;
     const fresh = view.stickers.findIndex((s) => s.earned && !this.hooks.seen(s.id));
     if (fresh >= 0) this.spread = spreadOfSticker(this.pages, fresh);
@@ -308,7 +311,7 @@ export class AlbumScreen {
           { class: 'al__numbers' },
           h('dl', null, ...v.stats.slice(p.from, p.to).map((s) => h('div', null, h('dt', null, s.label), h('i'), h('dd', null, s.value)))),
           // A page of numbers with room at the end gets a chart: numbers people like even more.
-          p.from > 0 && p.to - p.from <= 6 ? pie() : null,
+          p.from > 0 && p.to - p.from <= this.rows - CHART_ROWS ? pie() : null,
         ),
       );
     } else if (p.kind === 'blank') {
