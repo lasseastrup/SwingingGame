@@ -9,10 +9,9 @@
 import * as THREE from 'three';
 import { createLitMaterial, planetLighting } from '../../render/litMaterial';
 import { windowUniforms } from '../buildings/windows';
-import { GROUND_RADIUS } from '../chart';
 import { groundTexture } from '../roads/view';
 import { ATLAS_UNITS, PAD, SIGN_ATLAS } from '../signs/atlas';
-import { FOLD_REACH, PETALS, type DressArrays } from './builder';
+import { FOLD_REACH, PETALS, SMALL, type DressArrays } from './builder';
 
 const plainTexel = (r: number, g: number, b: number): THREE.DataTexture => {
   const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1, THREE.RGBAFormat);
@@ -29,8 +28,8 @@ export interface DressingUniforms {
   uBoard: THREE.IUniform<THREE.Texture>;
   uPhoto: THREE.IUniform<number>;
   uFame: THREE.IUniform<number>;
-  /** Where dressing begins and ends to fold away, m from the eye. */
-  uFoldAt: THREE.IUniform<THREE.Vector2>;
+  /** Where dressing begins and ends to fold away, m from the eye; where what is small does. */
+  uFoldAt: THREE.IUniform<THREE.Vector4>;
 }
 
 export function dressingUniforms(): DressingUniforms {
@@ -39,7 +38,7 @@ export function dressingUniforms(): DressingUniforms {
     uBoard: { value: plainTexel(30, 36, 70) },
     uPhoto: { value: 0 },
     uFame: { value: 0 },
-    uFoldAt: { value: new THREE.Vector2(150, 205) },
+    uFoldAt: { value: new THREE.Vector4(150, 205, 75, 102) },
   };
 }
 
@@ -54,7 +53,7 @@ const U = ATLAS_UNITS;
 const VERTEX_DECLARE = /* glsl */ `
 uniform float uTime;
 uniform float uFame;
-uniform vec2 uFoldAt;
+uniform vec4 uFoldAt;
 attribute vec4 aPaint;
 attribute vec2 aPic;
 attribute vec4 aFold;
@@ -62,15 +61,15 @@ varying vec4 vPaint;
 varying vec2 vPic;
 varying vec3 vDress;
 flat varying float vKind;
-flat varying float vClock;
-flat varying float vPerUnit;`;
+flat varying float vClock;`;
 
 const VERTEX_MAIN = /* glsl */ `
 {
   vKind = floor(aFold.w * 127.0 + 0.5);
+  float small = step(${f(SMALL - 0.5)}, vKind);
+  vKind -= small * ${f(SMALL)};
   vClock = uTime;
   float unit = length(modelMatrix[0].xyz);
-  vPerUnit = 1.0 / unit;
   vec3 paint = mix(aPaint.rgb / 12.92, pow((aPaint.rgb + 0.055) / 1.055, vec3(2.4)), step(0.04045, aPaint.rgb));
   vPaint = vec4(abs(vKind - 10.0) < 0.5 ? aPaint.rgb : paint, aPaint.a);
   vPic = aPic;
@@ -84,7 +83,8 @@ const VERTEX_MAIN = /* glsl */ `
     transformed += normal * (aPaint.a * (0.10 * sin(uTime * 1.7 + phase) + 0.05 * sin(uTime * 3.1 + phase * 2.3)));
   }
   float away = distance((modelMatrix * vec4(position, 1.0)).xyz, cameraPosition) / unit;
-  transformed += aFold.xyz * (${f(FOLD_REACH)} * smoothstep(uFoldAt.x, uFoldAt.y, away));
+  vec2 foldAt = mix(uFoldAt.xy, uFoldAt.zw, small);
+  transformed += aFold.xyz * (${f(FOLD_REACH)} * smoothstep(foldAt.x, foldAt.y, away));
 }`;
 
 const FRAGMENT_DECLARE = /* glsl */ `
@@ -99,7 +99,6 @@ varying vec2 vPic;
 varying vec3 vDress;
 flat varying float vKind;
 flat varying float vClock;
-flat varying float vPerUnit;
 const vec3 DRESS_PETALS[8] = vec3[8](${PETALS.map(linear).join(', ')});
 float dressHash(float a, float b) { return fract(sin(a * 12.9898 + b * 78.233) * 43758.5453); }
 // The atlas, never so small that a sign is mixed with its neighbours.
@@ -123,11 +122,9 @@ const FRAGMENT_MAIN = /* glsl */ `
   vec3 shine = vec3(0.0);
   vec2 gx = dFdx(vPic), gy = dFdy(vPic);
 #ifdef DRESS_SUN
-  vec3 fromCentre = vLitWorldPos - uPlanetCenter;
-  float night = clamp((0.03 - dot(normalize(fromCentre), uSunDir)) / 0.18, 0.0, 1.0);
-  float high = length(fromCentre) * vPerUnit - ${f(GROUND_RADIUS)};
+  float night = clamp((0.03 - dot(normalize(vLitWorldPos - uPlanetCenter), uSunDir)) / 0.18, 0.0, 1.0);
 #else
-  float night = 0.0, high = 20.0;
+  float night = 0.0;
 #endif
   if (uWindowNight >= 0.0) night = uWindowNight;
   if (kind == 0) {
@@ -209,8 +206,6 @@ const FRAGMENT_MAIN = /* glsl */ `
     paint *= 0.85 + 0.45 * caustic;
     shine = paint * (0.12 + 0.45 * night * glow);
   }
-  // The street's own light on whatever is low down, as on the walls behind it (facade.ts).
-  if (kind != 4 && kind != 11) shine += paint * vec3(1.0, 0.6, 0.3) * (night * 0.30 * exp(-max(high, 0.0) * 0.13));
   diffuseColor.rgb = paint;
   totalEmissiveRadiance += shine;
 }`;
@@ -242,6 +237,8 @@ export function dressingMesh(a: DressArrays, material: THREE.Material, name: str
   g.setAttribute('aPic', new THREE.BufferAttribute(a.uv, 2, true));
   g.setAttribute('aFold', new THREE.BufferAttribute(a.fold, 4, true));
   g.setIndex(new THREE.BufferAttribute(a.index, 1));
+  // What lod.ts leaves of it further off.
+  g.userData.big = a.big;
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(a.sphere[0], a.sphere[1], a.sphere[2]), a.sphere[3]);
   const mesh = new THREE.Mesh(g, material);
   mesh.name = name;

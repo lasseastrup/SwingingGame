@@ -48,9 +48,9 @@ export class CityDressing {
     this.uniforms.uSigns.value = t;
   }
 
-  /** Dressing folds away by this distance (m): the buildings' LOD drops the cells just after. */
-  setRange(metres: number): void {
-    this.uniforms.uFoldAt.value.set(metres * 0.68, metres * 0.93);
+  /** Dressing folds away by these distances (m), what is small by the second: the buildings' LOD drops it just after. */
+  setRange(near: number, small: number): void {
+    this.uniforms.uFoldAt.value.set(near * 0.68, near * 0.93, small * 0.68, small * 0.93);
   }
 
   dispose(): void {

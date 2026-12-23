@@ -8,7 +8,9 @@
  *
  * **Folding.** Small things are drawn near the eye only. So that none of them pops, every vertex carries the way
  * back into the wall (or the floor) it stands out of, and the vertex shader pushes it home over the last stretch of
- * the range: by the time a cell is dropped, there is nothing left of it to see.
+ * the range: by the time a cell is dropped, there is nothing left of it to see. What is no bigger than a chair
+ * (`small`) does so at half the distance; its triangles come last in the index, so a cell further off is the same
+ * mesh with a shorter draw.
  *
  * No three.js and no DOM: this runs in a worker, and in Node.
  */
@@ -60,6 +62,8 @@ export interface DressArrays {
   /** Four signed bytes: the way home over `FOLD_REACH`, and the kind. */
   fold: Int8Array;
   index: Uint16Array | Uint32Array;
+  /** How many of the indices are left when the small things are not worth drawing. */
+  big: number;
   origin: V3;
   /** Bounding sphere, relative to `origin`: centre and radius. */
   sphere: [number, number, number, number];
@@ -97,16 +101,19 @@ export function blend(a: string | number, b: string | number, t: number): number
 
 export class Dresser {
   private cap = 2048;
-  private icap = 4096;
   private pos = new Float32Array(this.cap * 3);
   private nrm = new Int8Array(this.cap * 4);
   private rgb = new Uint8Array(this.cap * 4);
   private uvs = new Uint16Array(this.cap * 2);
   private fld = new Int8Array(this.cap * 4);
-  private idx = new Uint32Array(this.icap);
+  private idx = new Uint32Array(4096);
+  /** The indices of what is small, kept apart until `finish`. */
+  private sidx = new Uint32Array(1024);
   /** Vertices and indices so far. */
   count = 0;
-  indices = 0;
+  private indices = 0;
+  private smalls = 0;
+  private little = 0;
   /** Going through the motions: nothing is built (a rooftop's colliders are asked for before its looks). */
   mute = false;
 
@@ -144,6 +151,7 @@ export class Dresser {
   /** A frame standing at `at` with x along `right` (level) and z along `out` (level): both unit [x, z]. */
   frame(at: Readonly<V3>, right: readonly [number, number], out: readonly [number, number]): this {
     const M = this.M, F = this.F;
+    this.little = 0;
     for (let k = 0; k < 3; k++) {
       F[k] = M[k] * right[0] + M[6 + k] * right[1];
       F[3 + k] = M[3 + k];
@@ -183,6 +191,12 @@ export class Dresser {
     return this;
   }
 
+  /** What follows, up to the next `frame`, is too small to be seen beyond the next street or two (or, `false`, is not). */
+  small(on = true): this {
+    this.little = on ? SMALL : 0;
+    return this;
+  }
+
   /** Paint for what follows: a colour (sRGB), how much it shines (0…1), and what kind of thing it is. */
   paint(c: string | number, glow = 0, kind: Kind = KIND.plain): this {
     const h = hexOf(c);
@@ -208,9 +222,9 @@ export class Dresser {
     return this.picture([bloom, v, bloom, v], c, sway, KIND.leaf);
   }
 
-  private room(v: number, i: number): void {
-    if (this.count + v > this.cap) {
-      while (this.count + v > this.cap) this.cap *= 2;
+  private room(): void {
+    if (this.count + 1 > this.cap) {
+      this.cap *= 2;
       const grow = <T extends Float32Array | Int8Array | Uint8Array | Uint16Array>(a: T, n: number): T => {
         const out = new (a.constructor as new (n: number) => T)(n);
         out.set(a as never);
@@ -222,18 +236,12 @@ export class Dresser {
       this.uvs = grow(this.uvs, this.cap * 2);
       this.fld = grow(this.fld, this.cap * 4);
     }
-    if (this.indices + i > this.icap) {
-      while (this.indices + i > this.icap) this.icap *= 2;
-      const out = new Uint32Array(this.icap);
-      out.set(this.idx);
-      this.idx = out;
-    }
   }
 
   /** One vertex, in the frame: position, normal (frame, any length), texture coordinates 0…1, shade. */
   vertex(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number, shade = 1): number {
     if (this.mute) return 0;
-    this.room(1, 0);
+    this.room();
     const F = this.F, i = this.count++;
     const p = i * 3, q = i * 4;
     this.pos[p] = F[0] * x + F[3] * y + F[6] * z + F[9];
@@ -261,13 +269,20 @@ export class Dresser {
       this.fld[q + 1] = clampByte(A[a + 1] * k);
       this.fld[q + 2] = clampByte(A[a + 2] * k);
     } else this.fld[q] = this.fld[q + 1] = this.fld[q + 2] = 0;
-    this.fld[q + 3] = this.kind;
+    this.fld[q + 3] = this.kind + this.little;
     return i;
   }
 
   triangle(a: number, b: number, c: number): void {
     if (this.mute) return;
-    this.room(0, 3);
+    if (this.little) {
+      if (this.smalls + 3 > this.sidx.length) this.sidx = doubled(this.sidx);
+      this.sidx[this.smalls++] = a;
+      this.sidx[this.smalls++] = b;
+      this.sidx[this.smalls++] = c;
+      return;
+    }
+    if (this.indices + 3 > this.idx.length) this.idx = doubled(this.idx);
     this.idx[this.indices++] = a;
     this.idx[this.indices++] = b;
     this.idx[this.indices++] = c;
@@ -290,7 +305,23 @@ export class Dresser {
     this.triangle(i, i + 2, i + 3);
   }
 
-  /** A light bulb, or a bird's head: eight faces. */
+  /** A light bulb: round from the side, which is how they are seen. */
+  bulb(x: number, y: number, z: number, r: number): void {
+    const top = this.vertex(x, y + r, z, 0, 1, 0, 0, 0), foot = this.vertex(x, y - r, z, 0, -1, 0, 0, 0), i = foot + 1;
+    for (let k = 0; k < 8; k++) {
+      const t = (k >> 1) * (Math.PI / 2) + 0.4, c = Math.cos(t), s = Math.sin(t), h = k & 1 ? -0.42 : 0.42;
+      this.vertex(x + c * r * 0.92, y + h * r, z + s * r * 0.92, c, h, s, 0, 0);
+    }
+    for (let k = 0; k < 8; k += 2) {
+      const a = i + k, b = i + ((k + 2) % 8);
+      this.triangle(top, b, a);
+      this.triangle(a, b, b + 1);
+      this.triangle(a, b + 1, a + 1);
+      this.triangle(foot, a + 1, b + 1);
+    }
+  }
+
+  /** A bird's head, a pearl on an aerial: eight faces. */
   bead(x: number, y: number, z: number, r: number, h = r): void {
     const i = this.vertex(x + r, y, z, 1, 0, 0, 0, 0);
     this.vertex(x, y, z + r, 0, 0, 1, 0, 0);
@@ -422,8 +453,11 @@ export class Dresser {
   }
 
   finish(): DressArrays | null {
-    if (!this.indices) return null;
-    const n = this.count;
+    const n = this.count, big = this.indices, m = big + this.smalls;
+    if (!m) return null;
+    const index = n > 65535 ? new Uint32Array(m) : new Uint16Array(m);
+    index.set(this.idx.subarray(0, big));
+    index.set(this.sidx.subarray(0, this.smalls), big);
     const position = this.pos.slice(0, n * 3);
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < n * 3; i += 3) {
@@ -440,57 +474,25 @@ export class Dresser {
       color: this.rgb.slice(0, n * 4),
       uv: this.uvs.slice(0, n * 2),
       fold: this.fld.slice(0, n * 4),
-      index: n > 65535 ? this.idx.slice(0, this.indices) : new Uint16Array(this.idx.subarray(0, this.indices)),
+      index,
+      big,
       origin: this.origin,
       sphere: [c[0], c[1], c[2], r],
     };
   }
 }
 
+/** Added to a vertex's kind when it is of something small. */
+export const SMALL = 32;
+
 const WHOLE: Rect = [0, 0, 1, 1];
+function doubled(a: Uint32Array): Uint32Array<ArrayBuffer> {
+  const out = new Uint32Array(a.length * 2);
+  out.set(a);
+  return out;
+}
 const clampByte = (v: number) => Math.max(-127, Math.min(127, Math.round(v)));
 function unit(a: V3): V3 {
   const l = Math.hypot(a[0], a[1], a[2]) || 1;
   return [a[0] / l, a[1] / l, a[2] / l];
-}
-
-/** Several finished pieces as one (the same format), about the first one's origin. */
-export function joined(parts: readonly DressArrays[]): DressArrays | null {
-  if (!parts.length) return null;
-  const n = parts.reduce((s, p) => s + p.position.length / 3, 0);
-  const m = parts.reduce((s, p) => s + p.index.length, 0);
-  const origin = parts[0].origin;
-  const out: DressArrays = {
-    position: new Float32Array(n * 3),
-    normal: new Int8Array(n * 4),
-    color: new Uint8Array(n * 4),
-    uv: new Uint16Array(n * 2),
-    fold: new Int8Array(n * 4),
-    index: n > 65535 ? new Uint32Array(m) : new Uint16Array(m),
-    origin,
-    sphere: [0, 0, 0, 0],
-  };
-  let v = 0, i = 0;
-  for (const p of parts) {
-    const dx = p.origin[0] - origin[0], dy = p.origin[1] - origin[1], dz = p.origin[2] - origin[2];
-    for (let k = 0; k < p.position.length; k += 3) {
-      out.position[v * 3 + k] = p.position[k] + dx;
-      out.position[v * 3 + k + 1] = p.position[k + 1] + dy;
-      out.position[v * 3 + k + 2] = p.position[k + 2] + dz;
-    }
-    out.normal.set(p.normal, v * 4);
-    out.color.set(p.color, v * 4);
-    out.uv.set(p.uv, v * 2);
-    out.fold.set(p.fold, v * 4);
-    for (let k = 0; k < p.index.length; k++) out.index[i + k] = p.index[k] + v;
-    v += p.position.length / 3;
-    i += p.index.length;
-  }
-  const lo: V3 = [Infinity, Infinity, Infinity], hi: V3 = [-Infinity, -Infinity, -Infinity];
-  for (let k = 0; k < out.position.length; k++) {
-    lo[k % 3] = Math.min(lo[k % 3], out.position[k]);
-    hi[k % 3] = Math.max(hi[k % 3], out.position[k]);
-  }
-  out.sphere = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2];
-  return out;
 }
