@@ -29,6 +29,7 @@ import { InputController } from '../../input';
 import { createUI, standardTutorial, type ScreenName, type UI } from '../../ui';
 import { browserStore, STORAGE_KEYS, saveProgress } from '../../ui/storage';
 import { fakeMap } from '../../ui/dev/fakeMap';
+import { FakeCamera } from '../../ui/dev/fakePhoto';
 import { fakeAlbum } from '../../ui/dev/fakeStickers';
 import { FAKE_CHALLENGES, FakeGame, fakeGarage, fakeProgress } from '../../ui/dev/fake';
 import { Workbench, backdropFor } from '../../ui/dev/workbench';
@@ -135,6 +136,7 @@ export default function uiScene(ctx: SandboxContext): void {
   const game = new FakeGame(screen === 'tutorial' ? 'input' : 'auto', kind);
   let paused = false;
 
+  const camera = new FakeCamera(() => ui, ctx.container, photo);
   const ui: UI = createUI(
     uiRoot,
     {
@@ -144,6 +146,11 @@ export default function uiScene(ctx: SandboxContext): void {
       onGarageClose: () => call('garageClose'),
       onAlbumOpen: () => ui.meta.album(fakeAlbum()),
       onAlbumClose: () => call('albumClose'),
+      onPhotoOpen: () => camera.open(),
+      onPhotoClose: () => call('photoClose'),
+      onPhotoChange: (patch) => camera.change(patch),
+      onPhotoMove: (dx, dy, pan, zoom) => camera.move(dx, dy, pan, zoom),
+      onPhotoTake: () => camera.take(),
       onMapOpen: () => ui.meta.map(fakeMap()),
       onMapClose: () => call('mapClose'),
       onMapGo: (pin) => {
@@ -198,7 +205,7 @@ export default function uiScene(ctx: SandboxContext): void {
     { challenges: FAKE_CHALLENGES, seed: 1, version: '0.1.0' },
   );
   const input = new InputController(ctx.container, { ignore: (t) => ui.isUiTarget(t) });
-  const bench = new Workbench(ui, params);
+  const bench = new Workbench(ui, params, camera);
   const scheme = params.get('controls') === 'hands' ? 'hands' : 'stick';
   input.setScheme(scheme);
   ui.hud.setControls(scheme);

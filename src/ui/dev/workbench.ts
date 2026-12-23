@@ -9,6 +9,7 @@ import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } fro
 import type { UI } from '../index';
 import { fakeGarage } from './fake';
 import { fakeMap } from './fakeMap';
+import type { FakeCamera } from './fakePhoto';
 import { fakeAlbum } from './fakeStickers';
 
 const PHOTOS = ['downtown', 'oldtown', 'night', 'warm', 'space', 'garage'] as const;
@@ -85,6 +86,7 @@ export class Workbench {
   constructor(
     private readonly ui: UI,
     private readonly params: URLSearchParams,
+    private readonly camera: FakeCamera,
   ) {
     void this.params;
   }
@@ -325,6 +327,26 @@ export class Workbench {
         // `sel` presses a pin by its id, once the paper lies still.
         this.ui.meta.map(o.off ? null : fakeMap(num(o.done, 3), num(o.gloves, 5), num(o.seed, 1)));
         if (o.sel) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.mp__pin[aria-label^="${String(o.sel)}"]`)?.click(), num(o.after, 2600));
+        return true;
+      }
+      case 'photo': {
+        // `tool` opens a tray; any part of the state by its name; `take` presses the button; `share` pretends there is somebody to show it to.
+        const { camera, ui } = this;
+        if (o.off) {
+          ui.meta.photo(null);
+          return true;
+        }
+        if (o.share) Object.assign(navigator, { canShare: () => true, share: () => Promise.resolve() });
+        camera.slow = num(o.slow, 0.5);
+        camera.blank = Boolean(o.blank);
+        camera.open();
+        const patch: Record<string, unknown> = {};
+        for (const k of ['fov', 'roll', 'blur', 'exposure', 'filter', 'frame', 'gesture', 'timeOfDay', 'hideHero']) if (o[k] !== undefined) patch[k] = o[k];
+        camera.change(patch);
+        const press = (sel: string) => ui.root.querySelector<HTMLElement>(sel)?.click();
+        if (o.tool) press(`.ph__tool[data-id="${String(o.tool)}"]`);
+        if (o.dial) press(`.ph__dial[data-id="${String(o.dial)}"]`);
+        if (o.take) press('.ph__shutter');
         return true;
       }
       case 'finished':
