@@ -119,12 +119,67 @@ export const FILLS: Readonly<{ big: readonly DrumFill[]; small: readonly DrumFil
         [15, 'snare', 0.95],
       ],
     },
+    // Everybody stops, except for two hands.
+    {
+      from: 8,
+      hits: [
+        [8, 'kick', 1],
+        [8, 'snare', 0.9],
+        [12, 'clap', 1],
+        [14, 'clap', 1],
+        [15, 'snare', 0.5],
+      ],
+    },
+    {
+      from: 10,
+      hits: [
+        [10, 'tomHigh', 0.8],
+        [11, 'tomHigh', 0.55],
+        [12, 'tomLow', 0.85],
+        [13, 'tomHigh', 0.65],
+        [14, 'tomLow', 0.9],
+        [15, 'snare', 1],
+      ],
+    },
+    {
+      from: 12,
+      hits: [
+        [12, 'snare', 0.9],
+        [13, 'kick', 0.8],
+        [14, 'snare', 0.95],
+        [15, 'snare', 0.6],
+      ],
+    },
+    {
+      from: 6,
+      hits: [
+        [6, 'snare', 0.85],
+        [8, 'tomHigh', 0.8],
+        [9, 'snare', 0.4],
+        [10, 'tomHigh', 0.8],
+        [12, 'tomLow', 0.9],
+        [13, 'snare', 0.45],
+        [14, 'tomLow', 0.95],
+        [15, 'kick', 0.8],
+      ],
+    },
   ],
   small: [
     { from: 14, hits: [[14, 'snare', 0.5], [15, 'snare', 0.75]] },
     { from: 13, hits: [[13, 'snare', 0.35], [14, 'openHat', 0.6], [15, 'snare', 0.6]] },
+    { from: 12, hits: [[12, 'snare', 0.9], [14, 'kick', 0.8], [15, 'snare', 0.45]] },
+    { from: 12, hits: [[12, 'snare', 0.85], [13, 'tomHigh', 0.6], [14, 'tomLow', 0.75]] },
   ],
 };
+
+/** The break, bar by bar: the floor goes, a pulse comes back, doubles, rolls, and stops for a breath. */
+export const BREAK: Readonly<Partial<Record<DrumId, readonly string[]>>> = {
+  kick: ['x...............', 'x.........o.....', 'x...............', 'x.......o.o.....', 'x...x...x...x...', 'x...x...x...x...', 'x.x.x.x.x.x.x.x.', 'x...x...x.......'],
+  hat: ['................', '..o...o...o...o.', '..o...o...o...o.', '..o...o...o...oo', '..x...x...x...x.', '..x...x...x...x.', 'x.x.x.x.x.x.x.x.', '................'],
+  snare: ['................', '................', '................', '............g.go', '................', '............g.g.', 'g.g.g.g.o.o.o.o.', 'gggoooooooxxxxX.'],
+};
+/** … and the bass under it. */
+export const BREAK_BASS: readonly string[] = ['R...............', 'R...............', 'R...............', 'R.......r.r.....', 'r...r...r...r...', 'r...r...r...r...', 'r.r.r.r.r.r.r.r.', 'r.r.r.r.r.......'];
 
 /**
  * Bass lines by chord role: 'R' root (long), 'r' root (short), 'O'/'o' octave, '5' fifth,
@@ -144,6 +199,29 @@ export const KEYS: Readonly<Record<'calm' | 'funk' | 'drive' | 'results', readon
   drive: ['..x...x...x...x.', '..x...x..x..x...'],
   results: ['L.......L.......', 'L...............'],
 };
+
+/** The clavinet: two notes of the chord, `x` struck, `o` brushed. Each goes with every bass line. */
+export const CLAV: Readonly<Record<'funk' | 'lift' | 'drive', readonly string[]>> = {
+  funk: ['x.ox..x.o.x.x.o.', 'xo.x..ox..xo.x..', '..xo..x.o.xo..x.', 'x..xo.x...xox.o.', '..x.xo..x.x.xo.o'],
+  lift: ['..x...x...x...x.', '..x..ox...x..ox.'],
+  drive: ['x.xox.xox.xox.xo', 'xoxoxoxoxoxoxoxo'],
+};
+/** The guitar that says wacka. */
+export const WAH: Readonly<Record<'funk' | 'lift' | 'drive' | 'break', readonly string[]>> = {
+  funk: ['x.o.x.oox.o.x.oo', '....x.oo....x.oo', 'x.oox.o.x.oox.oo'],
+  lift: ['..o...o...o...oo'],
+  drive: ['x.oox.oox.oox.oo'],
+  break: ['....x.oo....x.oo'],
+};
+
+/** What the brass has to say at the end of a phrase: `x` short, `L` held to the next. */
+export const HITS: readonly string[] = ['......x.x...x...', '..x.x.......x.x.', '........x.xx.x..', '....x..x..L.....', 'x..x..x.........', '..........x.L...'];
+
+/** Bongos and tambourine, when it is busy. */
+export const HAND_DRUMS = { bongo: ['x.xxo.x.x.xxo.xx', 'x..xo.x...x.ox.x', 'xo.xo.x.x.x.oxxo'], tamb: ['..x...x...x...x.', 'x.x.x.x.x.x.x.x.'] } as const;
+
+/** Two hands, the answer to everything: beat four, and after it. */
+export const CLAP_CLAP: readonly number[] = [12, 14];
 
 /**
  * Arpeggio shapes: indices into the chord's notes over two octaves, one per sixteenth. The soft

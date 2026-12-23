@@ -12,6 +12,10 @@
  * | Challenge            | the driving variant, drums on  |
  * | Results              | a calm groove                  |
  *
+ * The band's guests (guests.ts) have three layers of their own. Guitars come and go with the drums. The
+ * horns and the crowd are always welcome: the composer knows when they have something to say, and says
+ * it with fewer of them when little is going on.
+ *
  * Pause keeps the layers of the scene it paused (the mix ducks and muffles them instead). A layer
  * comes in as soon as it is wanted but leaves only after it has been unwanted for a few seconds, so
  * the arrangement does not flicker when flow hovers at a threshold or between two swings.
@@ -32,6 +36,9 @@ const HOLD: Readonly<Record<Stem, number>> = {
   drumsFull: 3,
   arp: 3,
   lead: 4,
+  guitars: 3,
+  horns: 4,
+  crowd: 4,
 };
 
 /** "Swinging" lasts this long after the last line lets go, so the drums ride over the gaps. */
@@ -54,6 +61,8 @@ export function desiredLayers(scene: AudioScene, s: AudioListenerState, swinging
     case 'menu':
       out[INDEX.pads] = 1;
       out[INDEX.arp] = 1;
+      out[INDEX.horns] = 1;
+      out[INDEX.crowd] = 1;
       return 0;
     case 'results':
       out[INDEX.pads] = 1;
@@ -61,6 +70,7 @@ export function desiredLayers(scene: AudioScene, s: AudioListenerState, swinging
       out[INDEX.bass] = 0.8;
       out[INDEX.arp] = 0.8;
       out[INDEX.drumsCore] = 0.6;
+      out[INDEX.horns] = 1;
       return 1;
     default: {
       const challenge = scene === 'challenge';
@@ -73,6 +83,9 @@ export function desiredLayers(scene: AudioScene, s: AudioListenerState, swinging
       out[INDEX.drumsFull] = flow >= 2 ? 1 : 0;
       out[INDEX.arp] = flow >= 2 ? 1 : challenge ? 0.6 : 0;
       out[INDEX.lead] = flow >= 3 ? 1 : 0;
+      out[INDEX.guitars] = active || challenge ? 1 : 0;
+      out[INDEX.horns] = 1;
+      out[INDEX.crowd] = 1;
       return (challenge ? 2 : active ? 2 : 1) + (flow >= 2 ? 1 : 0) + (flow >= 3 ? 1 : 0);
     }
   }

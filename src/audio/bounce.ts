@@ -16,6 +16,7 @@ import { FOLEY_PACKS } from './foley';
 import { PARTS, buildMixGraph, type Part } from './graph';
 import { MASTER, dbToGain } from './mix';
 import { PIECES, pieceOf } from './score/pieces';
+import { ROLL_CALL } from './guests';
 import { Rack } from './score/rack';
 import { SPRITES, SpriteBank } from './sprites';
 import { SoundBank } from './synth/bank';
@@ -71,6 +72,7 @@ async function unpack(rate: number): Promise<Kit> {
   await Promise.all([k.bank.ready, k.sprites.loadAll(FOLEY_PACKS)]);
   for (const p of FOLEY_PACKS) if (!k.sprites.held.includes(p)) k.missing.push(`the sounds of “${p}” did not load`);
   for (const name of Object.keys(PIECES)) if (!(await k.rack.prepare(pieceOf(name), true))) k.missing.push(`the band's instruments for “${name}” did not load`);
+  if (!(await k.rack.prepare(ROLL_CALL, true))) k.missing.push('the instruments of those who sit in with the music did not load');
   return k;
 }
 

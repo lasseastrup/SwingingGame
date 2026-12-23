@@ -29,8 +29,14 @@ function on(scene: AudioScene, s: AudioListenerState, swingingRecently = s.swing
 }
 
 describe('soundtrack layers (DESIGN §13.2)', () => {
-  it('plays pads and a soft arpeggio in the menu', () => {
-    expect(on('menu', state())).toEqual(new Set(['pads', 'arp']));
+  it('plays pads and a soft arpeggio in the menu; the band may add to it', () => {
+    expect(on('menu', state())).toEqual(new Set(['pads', 'arp', 'horns', 'crowd']));
+  });
+
+  it('brings the guitars in with the drums', () => {
+    expect(on('play', state()).has('guitars')).toBe(false);
+    expect(on('play', state({ swinging: true, speed: 25 })).has('guitars')).toBe(true);
+    expect(on('challenge', state()).has('guitars')).toBe(true);
   });
 
   it('plays pads and bass when running about slowly', () => {

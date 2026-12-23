@@ -21,6 +21,7 @@ import { MAX_CUES, cuesForEvent, newCue, type Cue } from './eventmap';
 import { FOLEY_PACKS, type FoleyId } from './foley';
 import { FoleyPlayer, type Ears } from './foleyplayer';
 import { buildMixGraph, type MixGraph } from './graph';
+import { ROLL_CALL } from './guests';
 import { Intensity } from './intensity';
 import { MUSIC_CUE_IDS, PAUSE, SFX_IDS, SFX_MIX, SPEECH_DUCK, STEMS, TITLE_DUCK, dbToGain, volumeToGain, type MusicCueId, type SfxId } from './mix';
 import { MusicPlayer } from './music';
@@ -562,7 +563,7 @@ class AudioSystemImpl implements GameAudio {
     out.connect(g.music);
     const send = ctx.createGain();
     send.connect(g.musicSend);
-    this.music = new MusicPlayer(ctx, out, send, this.bank, this.seed);
+    this.music = new MusicPlayer(ctx, out, send, this.bank, this.seed, 'menu', this.rack);
     this.soundtrack = new Soundtrack(ctx, g.music, g.musicSend, g.music.gain, this.music, [out.gain, send.gain], this.rack, this.seed, this.under());
     if (this.offline) this.soundtrack.ahead = 0;
     this.soundtrack.from = this.musicFrom;
@@ -591,6 +592,8 @@ class AudioSystemImpl implements GameAudio {
     if (this.disposed) return;
     for (const name of STOCK) await this.rack.prepare(pieceOf(name), true);
     await this.sprites.loadAll([...FOLEY_PACKS, `horn-${this.hornId}`]);
+    // Whoever of the band sits in with the music that is always there.
+    await this.rack.prepare(ROLL_CALL, true);
     await this.rack.fetchAll(BAND_PACKS);
     for (const scene of ['advert', 'dialogue'] as const) if (!this.disposed) await prepareScene(this.rack, scene);
   }
