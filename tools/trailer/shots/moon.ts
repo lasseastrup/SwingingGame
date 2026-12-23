@@ -6,7 +6,7 @@ import type { VehicleKind } from '../../../src/contracts/life';
 import type { BystanderId, CastId } from '../../../src/contracts/story';
 import type { Vec3 } from '../../../src/contracts/world';
 import { skyward } from '../../../src/story/missions/kit';
-import { BALL, FAR, foot, GRAVITY, loose, type Loose, Luna, MOON, needle, overThere, TOUCH } from '../../../src/story/missions/moon';
+import { BALL, FAR, foot, GRAVITY, loose, type Loose, Luna, MOON, needle, overThere, REACH, TOUCH } from '../../../src/story/missions/moon';
 import { BAR, BEAT } from '../grid.mjs';
 import { above, addScaled, beside, clock, copy, cross, dot, empty, frames, hand, hang, hold, len, letGo, lerpV, light, normalize, projectOnPlane, put, rotateAround, scale, smooth, sub, upAt, v3, type Spot, type Stage } from '../kit';
 import { forever, type FilmShot } from './shot';
@@ -121,7 +121,7 @@ function raised(k: Stage) {
 }
 
 /** From the car's middle to the palm of the one it is about to meet (m). */
-const ARM = 3.35;
+const ARM = REACH;
 
 /** From the ground beside its cheek to that hand: `side` is which of its hands that is (1: its right). */
 function across(luna: Luna, goal: Vec3) {
