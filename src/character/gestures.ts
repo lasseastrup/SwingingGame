@@ -573,9 +573,9 @@ const ACTS: Record<HeroGesture, Act> = {
     const blow = 1.32;
     const step = t < 0.45 ? on(0, 0.2, t) * 0.35 : t < 0.9 ? 0.35 + 0.3 * on(0.45, 0.62, t) : 0.65 + 0.35 * on(0.9, 1.1, t);
     if (t < blow) {
-      w.pitch = -0.27 * step;
-      w.squash = -0.09 * step;
-      w.lift = 0.05 * step;
+      w.pitch = -0.2 * step;
+      w.squash = -0.08 * step;
+      w.lift = 0.04 * step;
       const h = hand(g, s, 'point', 0.16, 0.5 + 0.1 * step, 1.62, -0.95, 0.1, 0.05, 0, -0.5, -0.6, 5.5, 0.7);
       h.root.set(s * 0.85, 0, 0.55);
       h.slack = 0.22;
