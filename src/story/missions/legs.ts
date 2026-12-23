@@ -104,6 +104,7 @@ export const legs: Mission = {
   reward: { fans: 6000, bolts: 250 },
   front: { headline: 'CAR BEATS CAR', subhead: 'Loser “was strolling”' },
   scenes: ['legs'],
+  furniture: ['finish', 'beacon'],
   *play(k, giver) {
     const c = course(k.places);
     const { a: rival, at } = meet(k, legs, giver, 5.2);

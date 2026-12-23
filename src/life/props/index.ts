@@ -277,7 +277,7 @@ export class CityProps implements PropSystem {
     for (let i = 0; i < n; i++) {
       const s = this.spots[i];
       const d = Math.sqrt((s.x - p.x) ** 2 + (s.y - p.y) ** 2 + (s.z - p.z) ** 2);
-      if (this.away[i] === DUE && (d > 105 || (d > 22 && !this.inSight(s.x, s.y, s.z)))) this.away[i] = HOME;
+      if (this.away[i] === DUE && (d > 105 || (d > 22 && !this.inSight(s.x, s.y, s.z))) && !this.isKept(s)) this.away[i] = HOME;
       if (d < reach && this.away[i] === HOME) this.rings[(d / step) | 0]++;
     }
     let out = 0, sum = 0;
@@ -294,6 +294,28 @@ export class CityProps implements PropSystem {
         else if (!shown && inside && this.free.length > 0) this.show(i, this.free.pop()!);
       }
     }
+  }
+
+  /** Where nothing is put back for now. */
+  private readonly kept = new Set<{ x: number; y: number; z: number; r: number }>();
+
+  vacate(center: Vec3, radius: number): () => void {
+    if (!this.built) this.later.finish();
+    const zone = { x: center.x, y: center.y, z: center.z, r: radius };
+    this.kept.add(zone);
+    const n = this.around(center, radius);
+    for (let k = 0; k < n; k++) {
+      const i = this.found[k];
+      if (!this.isKept(this.spots[i])) continue;
+      this.away[i] = DUE;
+      this.hide(i);
+    }
+    return () => void this.kept.delete(zone);
+  }
+
+  private isKept(s: { x: number; y: number; z: number }): boolean {
+    for (const z of this.kept) if (Math.hypot(s.x - z.x, s.y - z.y, s.z - z.z) < z.r) return true;
+    return false;
   }
 
   private show(i: number, slot: number): void {
