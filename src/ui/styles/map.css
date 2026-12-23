@@ -1,0 +1,91 @@
+/* The map of Handover (meta/map.ts): paper on a table, two hands, and pins. */
+.mp { --page: #0f7f78; padding-left: max(var(--sa-l), 1.2rem); background: radial-gradient(circle at center, rgba(255, 255, 255, .07) 22%, transparent 24%) 0 0 / 2rem 2rem, var(--page); }
+/* Closing: the paper goes first, then the table. */
+.mp.ps-screen { transition: opacity .14s linear .2s, visibility 0s .36s; }
+.mp.ps-screen.is-open { transition: opacity .1s linear; }
+.mp__desk { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
+.mp.is-held .mp__desk, .mp.is-held .mp__pin { cursor: grabbing; }
+.mp__lift { position: absolute; inset: 0; transform: translateY(116%) rotate(9deg); transition: transform .3s cubic-bezier(.55, -.35, .8, .5); }
+.mp.is-open .mp__lift { transform: none; transition: none; }
+.mp.is-going .mp__lift { transform: scale(3.4); opacity: 0; transition: transform .32s cubic-bezier(.6, 0, .9, .5), opacity .16s linear .14s; }
+.is-reduced .mp__lift { transform: none !important; transition: none !important; }
+
+/* In metres: the whole of it is scaled. */
+.mp__sheet { position: absolute; left: 0; top: 0; width: 1840px; height: 1165px; transform-origin: 0 0; will-change: transform; }
+/* Depth for the folds alone: anything else that shared it would be sorted in among them. */
+.mp__folds { position: absolute; inset: 0; perspective: 4600px; }
+.mp__under { position: absolute; inset: 0; background: rgba(2, 38, 40, .42); transform: translate(12px, 18px); opacity: 0; }
+.mp.is-ready .mp__under { opacity: 1; }
+.mp__fold { position: absolute; top: 0; transform-origin: 0 50%; }
+.mp__fold canvas { display: block; width: 100%; height: 100%; background: #fff4db; }
+.mp__fold i { position: absolute; inset: 0; background: #2a1a00; opacity: 0; }
+.mp__fine { position: absolute; visibility: hidden; }
+.mp__hand { position: absolute; top: 470px; width: 210px; height: 210px; }
+.mp__hand > div, .mp__hand svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.mp__hand i { position: absolute; left: 50%; top: 86%; width: 36px; height: 1400px; margin-left: -18px; background: linear-gradient(90deg, #1b1f38 22%, #59628f 26% 40%, #1b1f38 44%); box-shadow: 0 0 0 9px var(--ink); }
+.mp__hand--l { left: -128px; }
+.mp__hand--r { right: -128px; }
+.mp__hand--l > div { transform: rotate(86deg); }
+.mp__hand--r > div { transform: rotate(-86deg) scaleX(-1); }
+
+/* ---------------------------------------------------------------- Pins */
+.mp__pins { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; will-change: transform; }
+.mp.is-ready .mp__pins { opacity: 1; }
+.mp__pin { position: absolute; left: -2.5rem; top: -5.2rem; width: 5rem; height: 5.4rem; transform-origin: 50% 96.3%; pointer-events: auto; }
+.mp__pin::before { content: ''; position: absolute; left: 50%; top: 96.3%; width: 2.6rem; height: 1rem; margin: -.5rem 0 0 -1.3rem; border-radius: 50%; background: rgba(11, 16, 48, .34); }
+.mp__pin::after { content: ''; position: absolute; inset: -.4rem -.3rem; }
+.mp__pin > span { position: absolute; inset: 0; transform-origin: 50% 96.3%; transition: scale .22s var(--spring); }
+.mp__pin svg { width: 100%; height: 100%; overflow: visible; }
+.mp__pin[data-kind='mission'] { left: -3rem; top: -7.7rem; width: 6rem; height: 8rem; }
+.mp__pin[data-kind='replay'], .mp__pin[data-kind='glove'], .mp__pin[data-kind='landmark'] { left: -2.15rem; top: -4.47rem; width: 4.3rem; height: 4.64rem; }
+.mp__pin.is-chosen { z-index: 6000 !important; }
+.mp__pin.is-chosen > span { scale: 1.34; }
+.mp__pin.is-pressed > span { scale: .9; }
+.mp.is-ready .mp__pin > span { animation: mp-drop .46s cubic-bezier(.3, 1.5, .5, 1) backwards; animation-delay: calc(var(--i, 0) * 30ms + .25s); }
+@keyframes mp-drop { from { opacity: 0; transform: translateY(-7rem) rotate(-16deg); } 40% { opacity: 1; } }
+.mp.is-ready .mp__pin[data-kind='mission'] svg { transform-origin: 50% 96%; animation: mp-ask 1.5s ease-in-out 1s infinite; }
+@keyframes mp-ask { 0%, 100% { transform: rotate(-5deg); } 50% { transform: translateY(-.7rem) rotate(6deg); } }
+.is-reduced .mp :is(.mp__pin > span, .mp__pin svg, .mp__ping) { animation: none !important; }
+/* It grows, and a hand points at it: a square round it as well would be one too many. */
+.ps-ui.is-keys .mp__pin:focus-visible { outline: none; }
+
+.mp__me { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 5000; pointer-events: none; }
+.mp__me > * { position: absolute; }
+.mp__face { left: -2.7rem; top: -2.7rem; width: 5.4rem; height: 5.4rem; }
+.mp__way { left: -4.5rem; top: -4.5rem; width: 9rem; height: 9rem; }
+.mp__face svg, .mp__way svg { width: 100%; height: 100%; overflow: visible; }
+.mp__ping { left: -2.6rem; top: -2.6rem; width: 5.2rem; height: 5.2rem; border-radius: 50%; background: rgba(255, 107, 87, .55); animation: mp-ping 1.9s cubic-bezier(.2, .6, .4, 1) infinite; }
+@keyframes mp-ping { from { transform: scale(.8); opacity: 1; } 70%, to { transform: scale(2.5); opacity: 0; } }
+.mp__me span { left: 0; top: 3.1rem; transform: translateX(-50%); padding: .3rem .8rem .35rem; border-radius: .7rem; background: var(--ink); color: #fff; font: 800 1.1rem/1 var(--font); white-space: nowrap; }
+
+.mp__route { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.mp__route svg { position: absolute; overflow: visible; }
+.mp__route path { fill: none; stroke: var(--ink); stroke-width: 1.15rem; stroke-linecap: round; stroke-dasharray: .01rem 1.5rem; }
+.mp__route path:nth-child(2) { stroke: #fff; stroke-width: .8rem; }
+.mp__route path:nth-child(3) { stroke: var(--coral); stroke-width: .48rem; }
+
+/* ---------------------------------------------------------------- What lies over it */
+.mp > .pg__back { position: absolute; left: calc(max(var(--sa-l), 1.2rem) + 1.2rem); top: calc(var(--sa-t) + 1.5rem); }
+.mp__key { position: absolute; left: calc(max(var(--sa-l), 1.2rem) + 7.8rem); top: calc(var(--sa-t) + 1.5rem); display: flex; gap: 1rem; }
+.mp__chip { position: relative; width: 4.8rem; height: 4.8rem; border-radius: 1.5rem; background: var(--paper); box-shadow: 0 0 0 .28rem var(--ink), 0 .36rem 0 .28rem var(--ink); pointer-events: auto; transition: transform .16s var(--spring); }
+.mp__chip.is-on { background: var(--gold); }
+.mp__chip.is-pressed { transform: translateY(.25rem) scale(.95); }
+.mp__chip > span { position: absolute; inset: .45rem; }
+.mp__chip svg { width: 100%; height: 100%; overflow: visible; }
+.mp__chip b { position: absolute; right: -.75rem; top: -.75rem; min-width: 2.1rem; padding: .35rem .45rem .4rem; border-radius: 1.1rem; background: var(--ink); color: #fff; font: 900 1.25rem/1 var(--font); text-align: center; }
+.mp__zoom { position: absolute; right: calc(max(var(--sa-r), 1.2rem) + 1.2rem); top: calc(var(--sa-t) + 1.5rem); display: flex; flex-direction: row-reverse; gap: 1.1rem; }
+/* A luggage label, tall, because a phone on its side has no height to give away; Go is under the thumb. */
+.mp__card { position: absolute; right: calc(max(var(--sa-r), 1.2rem) + 1.2rem); bottom: calc(max(var(--sa-b) * .5, .5rem) + 1.9rem); display: none; flex-direction: column; width: 25rem; padding: 4rem 1.5rem 1.6rem; border-radius: 1.9rem; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 .3rem var(--ink), 0 .5rem 0 .3rem var(--ink); pointer-events: auto; transform-origin: 100% 60%; }
+.mp__card.is-open { display: flex; }
+.mp__pic { position: absolute; left: 1.2rem; top: -4.4rem; width: 7.4rem; height: 8rem; transform-origin: 50% 96%; }
+.mp__pic svg { width: 100%; height: 100%; overflow: visible; }
+.mp__card h3 { font: 900 2.3rem/1 var(--font); text-wrap: balance; }
+.mp__card h3.is-long { font-size: 1.9rem; }
+.mp__card p { margin-top: .5rem; font: 700 1.4rem/1.16 var(--font); text-wrap: pretty; }
+.mp__card small { display: block; margin-top: .6rem; font: 700 1.15rem/1 var(--font); color: #5f5878; }
+.mp__go { margin-top: 1.4rem; align-self: stretch; }
+.mp__small { position: absolute; left: calc(max(var(--sa-l), 1.2rem) + 1.2rem); bottom: calc(max(var(--sa-b) * .5, .5rem) + 1rem); padding: .4rem .9rem .5rem; border-radius: .7rem; background: var(--ink); color: #dfe6ff; font: 700 1.1rem/1 var(--font); pointer-events: none; }
+.mp :is(.mp__key, .mp__zoom, .mp__small, .mp__card, .pg__back) { transition: opacity .2s linear, transform .3s var(--spring); }
+.mp:not(.is-ready) :is(.mp__key, .mp__zoom) { opacity: 0; transform: translateY(-3rem); }
+.mp:not(.is-ready) .mp__small { opacity: 0; transform: translateY(2rem); }
+.mp:not(.is-open) :is(.mp__card, .mp__key, .mp__zoom, .mp__small) { opacity: 0; transition-duration: .1s; }

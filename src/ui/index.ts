@@ -250,6 +250,8 @@ class UIShell implements UI {
       cue,
       tap: () => this.ui('tap'),
       reduced: () => this.reduced,
+      keys: () => this.nav.active,
+      point: () => this.nav.point(),
       quiet: () => this.quiet(),
       banner: (on) => this.root.classList.toggle('is-banner', on),
     });
