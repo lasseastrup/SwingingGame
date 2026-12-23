@@ -1,7 +1,7 @@
 /** The Moon's ground: made to be driven on, and drawn where the wheels find it. */
 import type { BufferGeometry } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CRATERS, NOSE_TIP, moonHeight, relief } from '../../src/life/cast/moonShape';
+import { CRATERS, NOSE_TIP, moonHeight, relief, reliefSeen } from '../../src/life/cast/moonShape';
 import { moonDust, moonGround } from '../../src/life/cast/parts/moon/ground';
 import { RoundWorld } from '../../src/world/roundWorld';
 
@@ -27,7 +27,39 @@ function* directions(n: number): Generator<[number, number, number]> {
   }
 }
 
+/** Its outline from a point (degrees to the side and up, radii away): how far from the middle of the picture at each angle of that. */
+function outline(yaw: number, pitch: number, far: number, n: number): [number, number][] {
+  const a = (yaw * Math.PI) / 180, b = (pitch * Math.PI) / 180;
+  const f = [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
+  const r = [Math.cos(a), 0, -Math.sin(a)];
+  const u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
+  const mid = Math.acos(1 / far);
+  return Array.from({ length: n }, (_, i) => {
+    const t = (i / n) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
+    let best = 0;
+    for (let q = mid - 0.4; q < mid + 0.45; q += 0.004) {
+      const d = [0, 1, 2].map((k) => f[k] * Math.cos(q) + (r[k] * c + u[k] * s) * Math.sin(q));
+      const h = relief(d[0], d[1], d[2]);
+      best = Math.max(best, (h * Math.sin(q)) / (far - h * Math.cos(q)));
+    }
+    return [best * c, best * s];
+  });
+}
+
 describe('the relief', () => {
+  it('has a round outline from wherever the story looks at it', () => {
+    // (To the side, up, how far away in radii: shots of mission nine in which no cheek sticks out.)
+    for (const [yaw, pitch, far] of [[-6, 1, 2.6], [8, 1, 2.6], [10, -4, 3.3], [14, 0, 2.9]]) {
+      const n = 360, w = 4;
+      const p = outline(yaw, pitch, far, n);
+      const way = (i: number, j: number) => Math.atan2(p[(j + n) % n][1] - p[(i + n) % n][1], p[(j + n) % n][0] - p[(i + n) % n][0]);
+      // How much it turns within twelve degrees: twelve, for a circle.
+      const turns = p.map((_, i) => (((way(i + w, i + 2 * w) - way(i - 2 * w, i - w) + 9.42478) % 6.283185) - 3.14159) * 57.3);
+      expect(Math.min(...turns)).toBeGreaterThan(2);
+      expect(Math.max(...turns)).toBeLessThan(19);
+    }
+  });
+
   it('is nowhere too steep for a car, and never far from round', () => {
     let worst = 0;
     const e = 1e-4;
@@ -60,8 +92,12 @@ describe('the relief', () => {
 
   it('has craters worth driving through', () => {
     expect(CRATERS.length).toBeGreaterThan(40);
-    expect(CRATERS.filter((c) => c.deep * R > 1).length).toBeGreaterThan(4);
-    for (const c of CRATERS) expect(c.deep * R).toBeLessThanOrEqual(1.5);
+    // On the far side, where the mission sets the car down: deep enough to come out of with a hop.
+    expect(CRATERS.filter((c) => c.z < -0.35 && c.deep * R > 0.6).length).toBeGreaterThan(8);
+    for (const c of CRATERS) {
+      expect(c.deep * R).toBeLessThanOrEqual(1.5);
+      expect(c.seen).toBeGreaterThanOrEqual(c.deep);
+    }
   });
 });
 
@@ -88,6 +124,26 @@ describe('the mesh', () => {
     off.sort((a, b) => a - b);
     expect(off[Math.floor(off.length * 0.95)]).toBeLessThan(0.05);
     expect(off[off.length - 1]).toBeLessThan(0.1);
+  });
+
+  it('is lit as deep as it looks', () => {
+    // On the rim of a crater that is hardly one to the wheels, the ground leans as the one that is seen does.
+    const n = g.getAttribute('normal').array;
+    const c = CRATERS.find((o) => o.seen > 2.5 * o.deep && o.z > 0)!;
+    let lean = 0, by = 0, under = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      const l = Math.hypot(p[i], p[i + 1], p[i + 2]);
+      const [x, y, z] = [p[i] / l, p[i + 1] / l, p[i + 2] / l];
+      const t = Math.hypot(x - c.x, y - c.y, z - c.z) / c.r;
+      if (t < 0.7 || t > 0.9 || tone[(i / 3) * 2 + 1]) continue;
+      lean += 1 - (n[i] * x + n[i + 1] * y + n[i + 2] * z);
+      by++;
+      under += relief(x, y, z) - reliefSeen(x, y, z);
+    }
+    expect(by).toBeGreaterThan(8);
+    expect(under).toBeGreaterThan(0);
+    // (1 − cos 3°)
+    expect(lean / by).toBeGreaterThan(0.0014);
   });
 
   it('is closed, and looks outwards', () => {
