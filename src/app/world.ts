@@ -647,7 +647,7 @@ export class GameWorld implements WorldRuntime {
     this.planet.still = this.photos.length > 0;
     this.planet.render(renderer, camera, dt);
     // The drawing buffer is only there until the browser shows it: photographs are taken now.
-    for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
+    if (this.planet.still) for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
   }
 
   get signs(): CitySigns | null {

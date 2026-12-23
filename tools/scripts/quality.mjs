@@ -16,8 +16,9 @@
 //    programs (every tier shares them), no growth in geometries, textures or the JS heap, and the
 //    longest frame of each switch (the GPU drained before each frame: software rendering's
 //    back-pressure is not the main thread's). After every switch, and then after a step of the
-//    resolution and a rotation of the screen, the first frame is looked at: how light it is on
-//    average (0 is black), and what the GPU complains of (0: nothing).
+//    resolution, a rotation of the screen, and the graphics context lost and given back (iOS does that
+//    when memory is short), the first frame is looked at: how light it is on average (0 is black), and
+//    what the GPU complains of (0: nothing).
 // 4. Frame pacing: the real loop at the menu for a few seconds with the world's drawing left out, so
 //    frames keep up with the display. The game time each frame advanced as the app takes it now
 //    (whole refresh intervals from requestAnimationFrame's timestamps, app/framePacer.ts) and as it
@@ -208,6 +209,15 @@ export async function run(h) {
       box.width = '';
       app.resize();
       resized['back again'] = look();
+      const lose = gl.getExtension('WEBGL_lose_context');
+      const on = (name) => new Promise((res) => r.domElement.addEventListener(name, () => setTimeout(res, 0), { once: true }));
+      const lost = on('webglcontextlost'), restored = on('webglcontextrestored');
+      lose.loseContext();
+      await lost;
+      lose.restoreContext();
+      await restored;
+      resized['the context lost and restored'] = look();
+      resized['the frame after that'] = look();
       return { out, resized, reloaded: window.__qualityMarker === undefined };
     } finally {
       app.last = performance.now();
