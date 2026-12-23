@@ -16,6 +16,22 @@ export function moonRadiusFromSpace(size: number): number {
   return 2.6 * DEG * Math.pow(Math.max(size, 0), 0.55);
 }
 
+/**
+ * What the clouds leave open for the Moon (`uMoonWay`, moon.ts): nothing stands before a face, nor before
+ * somebody who waves. A Moon of ordinary size gets half its radius of clear sky round it, and the clouds
+ * are all there again at 2.6; one that fills the sky would sweep it empty that way, so there is a limit.
+ *
+ * @param air 1 at the ground … 0 in space, where the clouds are the planet's and stay.
+ */
+export function wayForMoon(radius: number, face: number, arms: number, air: number, out: THREE.Vector4): THREE.Vector4 {
+  return out.set(
+    Math.max(THREE.MathUtils.smoothstep(face, 0.2, 0.9), arms) * air,
+    radius + Math.min(0.5 * radius, 8 * DEG),
+    radius + Math.min(1.6 * radius, 20 * DEG),
+    1 - 0.28 * arms,
+  );
+}
+
 export class MoonRig {
   readonly dir = new THREE.Vector3(0, 1, 0);
   readonly right = new THREE.Vector3(1, 0, 0);

@@ -80,12 +80,12 @@ export function buildVoiceBus(ctx: BaseAudioContext, graph: MixGraph, volume: nu
   const out = gain(volume, graph.voices);
 
   // Built backwards, like everything here: the last node first.
-  const announcer = gain(1, filter('lowshelf', 160, 0.7, 2, filter('peaking', 3600, 0.8, 1.5, squeeze(-20, 2.5, 0.004, 0.18, gain(0.92, out)))));
+  const announcer = gain(1, filter('lowshelf', 160, 0.7, 2, filter('peaking', 3600, 0.8, 1.5, squeeze(-20, 2.5, 0.004, 0.18, gain(1.1, out)))));
   announcer.connect(gain(0.05, graph.voiceHall));
 
   const drive = ctx.createWaveShaper();
   drive.curve = softClipCurve(2.2);
-  const speaker = squeeze(-26, 6, 0.003, 0.09, gain(0.95, out));
+  const speaker = squeeze(-26, 6, 0.003, 0.09, gain(0.72, out));
   drive.connect(filter('lowpass', 3300, 0.8, 0, filter('lowpass', 3900, 0.6, 0, speaker)));
   const radio = gain(1.1, filter('highpass', 420, 0.8, 0, filter('highpass', 330, 0.6, 0, filter('peaking', 1650, 0.9, 5, drive))));
   // The hiss goes round the squeeze: it must not pump, and it stays when nobody talks.
@@ -118,7 +118,7 @@ export function buildVoiceBus(ctx: BaseAudioContext, graph: MixGraph, volume: nu
   room.normalize = false;
   room.buffer = makeBuffer(studio, roomRate, ctx);
   room.connect(gain(0.8, out));
-  const off = gain(1, filter('highpass', 230, 0.6, 0, room));
+  const off = gain(0.78, filter('highpass', 230, 0.6, 0, room));
   let far: AudioNode = gain(0.42, out);
   if (typeof ctx.createStereoPanner === 'function') {
     const p = ctx.createStereoPanner();

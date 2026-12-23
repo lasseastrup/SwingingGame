@@ -15,8 +15,9 @@ import { newCue, type Cue } from './puppet/acting';
 import { newStand, type Stand } from './puppet/rig';
 import type { Floor } from './floor';
 import type { Troupe } from './troupe';
+import { hypot } from './puppet/hypot';
 
-const { hypot, min, max, abs, sqrt, exp, sin, cos, atan2, PI } = Math;
+const { min, max, abs, sqrt, exp, sin, cos, atan2, PI } = Math;
 
 /** What a character is made of, and how it moves. One for each actor. */
 export interface Part {
@@ -123,7 +124,7 @@ export class Player implements Actor {
   private readonly aside: Aside;
   private readonly q: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly w: Vec3 = { x: 0, y: 0, z: 0 };
-  readonly focus: { hero: Vec3; camera: Vec3; speed: number; night: number; lift: number } = { hero: { x: 0, y: 0, z: 0 }, camera: { x: 0, y: 0, z: 0 }, speed: 0, night: 0, lift: 0 };
+  readonly focus: { hero: Vec3; heading: Vec3; camera: Vec3; speed: number; night: number; lift: number } = { hero: { x: 0, y: 0, z: 0 }, heading: { x: 0, y: 0, z: 1 }, camera: { x: 0, y: 0, z: 0 }, speed: 0, night: 0, lift: 0 };
   limb?: (side: 'left' | 'right', grown: number) => void;
 
   constructor(
@@ -258,6 +259,9 @@ export class Player implements Actor {
     see.hero.x = f.position.x;
     see.hero.y = f.position.y;
     see.hero.z = f.position.z;
+    see.heading.x = f.heading.x;
+    see.heading.y = f.heading.y;
+    see.heading.z = f.heading.z;
     see.camera.x = f.camera.x;
     see.camera.y = f.camera.y;
     see.camera.z = f.camera.z;

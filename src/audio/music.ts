@@ -5,11 +5,23 @@
  * the lead are real-time voices. Each stem has a layer gain the system fades in and out by the
  * game's state: fades in start on the next beat (the lead's on the next bar), fades out are slow.
  *
+ * Some of the score's band sit in (`guests.ts`): slapped strings, a clavinet, brass, hands. They play
+ * from the rack, and until their instruments have arrived nobody waits for them.
+ *
+ * Whatever holds a chord steps back a little for every kick drum once things get going, which is what
+ * makes a loud record breathe.
+ *
  * It runs on any BaseAudioContext, so the sandbox renders the same music offline.
  */
 import { Composer, BarPlan, type MusicStyle, type NoteEvent } from './composer';
-import { STEMS, STEM_MIX, dbToGain, type Stem } from './mix';
+import { GUESTS, GUEST_IDS, type Guest, type GuestId } from './guests';
+import { STEMS, STEM_MIX, STYLE_DB, dbToGain, type Stem } from './mix';
+import type { DrumId } from './patterns';
 import { STEPS_PER_BAR, Transport } from './scheduler';
+import type { Rack } from './score/rack';
+import { gainFor, rateFor, takeFor } from './score/sampler';
+import { otherStroke, strike } from './score/strike';
+import { isDrum } from './score/types';
 import { playLeadNote, playPadNote } from './synth/instruments';
 import { kRate } from './synth/kit';
 import type { NoteFamily, SoundBank } from './synth/bank';
@@ -22,6 +34,9 @@ export const LOOKAHEAD = 0.3;
 export const MAX_LATE = 0.05;
 
 const LANES = [0.3, 0.45, 0.6, 0.72, 0.86, 1];
+/** The drum kit as its audience sees it: what carries the beat is in the middle, the rest to its left (0) or right (1). */
+const SEAT: Readonly<Partial<Record<DrumId, 0 | 1>>> = { shaker: 0, tomHigh: 0, crash: 0, hat: 1, openHat: 1, rim: 1, tomLow: 1 };
+const SEATS = [-0.45, 0.36] as const;
 
 interface StemChain {
   /** Where notes go. */
@@ -29,6 +44,8 @@ interface StemChain {
   /** The layer fader the system moves. */
   layer: GainNode;
   lanes: GainNode[];
+  /** The same for those of the drums that sit on one side. */
+  seats: GainNode[][];
   /** Last target given, for change detection. */
   target: number;
   /**
@@ -36,6 +53,21 @@ interface StemChain {
    * fade is a fade and not a cut at the end of the lookahead.
    */
   audibleUntil: number;
+}
+
+/** Somebody of the band, at their own microphone. */
+interface GuestStrip {
+  guest: Guest;
+  input: AudioNode;
+  drum: boolean;
+  lastTake: number;
+}
+
+/** A group that steps back for the kick drum, and how far (gain) when it is a challenge and when it is not. */
+interface Pumped {
+  gain: AudioParam;
+  challenge: number;
+  play: number;
 }
 
 interface ChordMark {
@@ -53,10 +85,14 @@ export class MusicPlayer {
   private readonly plan = new BarPlan();
   private planStart = -STEPS_PER_BAR;
   private readonly stems = {} as Record<Stem, StemChain>;
-  private readonly padPump: GainNode;
+  private readonly pumped: readonly Pumped[];
+  private readonly guests = {} as Record<GuestId, GuestStrip>;
   private readonly arpTone: BiquadFilterNode;
   private readonly chords: ChordMark[] = Array.from({ length: 8 }, () => ({ time: Infinity, half: Infinity, a: TONIC, b: TONIC }));
   private chordHead = 0;
+  /** How loud each kind of music is, and which one is on. */
+  private readonly level: readonly [dry: GainNode, wet: GainNode];
+  private levelled: MusicStyle;
   private lastLead = -1;
   /** Recent pad voices and when they end, so a resolution can release the ones it cuts across. */
   private readonly pads: { gain: GainNode | null; end: number }[] = Array.from({ length: 16 }, () => ({ gain: null, end: 0 }));
@@ -71,47 +107,75 @@ export class MusicPlayer {
     private readonly bank: SoundBank,
     seed: number,
     style: MusicStyle = 'menu',
+    private readonly rack: Rack | null = null,
   ) {
     this.transport = new Transport(110, 0.54);
     this.composer = new Composer(seed, style);
     this.rng = new Rng(seed ^ 0x51ed);
+    this.level = [ctx.createGain(), ctx.createGain()];
+    this.level[0].connect(out);
+    this.level[1].connect(verbSend);
+    for (const g of this.level) g.gain.value = dbToGain(STYLE_DB[style]);
+    this.levelled = style;
+    const [dry, wet] = this.level;
     for (const s of STEMS) {
       const input = ctx.createGain();
       input.gain.value = dbToGain(STEM_MIX[s].gainDb);
       const layer = ctx.createGain();
       layer.gain.value = 0;
-      const lanes = LANES.map((v) => {
-        const g = ctx.createGain();
-        g.gain.value = v;
-        g.connect(input);
-        return g;
-      });
+      const lanesTo = (to: AudioNode, gain = 1): GainNode[] =>
+        LANES.map((v) => {
+          const g = ctx.createGain();
+          g.gain.value = v * gain;
+          g.connect(to);
+          return g;
+        });
+      const lanes = lanesTo(input);
+      const seats = s.startsWith('drums')
+        ? SEATS.map((pan) => {
+            const p = ctx.createStereoPanner();
+            p.pan.value = pan;
+            p.connect(input);
+            // Panning divides what the middle has twice.
+            return lanesTo(p, Math.SQRT2);
+          })
+        : [];
       const send = ctx.createGain();
       send.gain.value = STEM_MIX[s].verb;
-      layer.connect(out);
+      layer.connect(dry);
       layer.connect(send);
-      send.connect(verbSend);
-      this.stems[s] = { input, layer, lanes, target: 0, audibleUntil: 0 };
+      send.connect(wet);
+      this.stems[s] = { input, layer, lanes, seats, target: 0, audibleUntil: 0 };
     }
-    // Pads: a gentle low-pass and a stereo chorus, then the pump (the challenge's sidechain feel).
-    this.padPump = ctx.createGain();
-    this.padPump.connect(this.stems.pads.layer);
+    const pump = (s: Stem): GainNode => {
+      const g = ctx.createGain();
+      g.connect(this.stems[s].layer);
+      return g;
+    };
+    const [pads, keys, arp] = [pump('pads'), pump('keys'), pump('arp')];
+    this.pumped = [
+      { gain: pads.gain, challenge: 0.5, play: 0.66 },
+      { gain: keys.gain, challenge: 0.8, play: 0.88 },
+      { gain: arp.gain, challenge: 0.72, play: 0.8 },
+    ];
+    // Pads: a gentle low-pass and a stereo chorus.
     const padTone = this.filter('lowpass', 2400, 0.5);
     this.stems.pads.input.connect(padTone);
-    this.chorus(padTone, this.padPump);
+    this.chorus(padTone, pads);
     // Keys: a touch of darkening.
     const keysTone = this.filter('lowpass', 6500, 0.5);
     this.stems.keys.input.connect(keysTone);
-    keysTone.connect(this.stems.keys.layer);
+    keysTone.connect(keys);
     // Arpeggio: darker in the menu, through a dotted-eighth ping-pong.
     this.arpTone = this.filter('lowpass', 6500, 0.6);
     this.stems.arp.input.connect(this.arpTone);
-    this.arpTone.connect(this.stems.arp.layer);
-    this.pingPong(this.stems.arp.layer, out, 0.32, 0.38);
+    this.arpTone.connect(arp);
+    this.pingPong(this.stems.arp.layer, dry, 0.32, 0.38);
     // Lead: a quieter echo of its own.
     this.stems.lead.input.connect(this.stems.lead.layer);
-    this.pingPong(this.stems.lead.layer, out, 0.16, 0.28);
+    this.pingPong(this.stems.lead.layer, dry, 0.16, 0.28);
     for (const s of ['bass', 'drumsCore', 'drumsFull'] as const) this.stems[s].input.connect(this.stems[s].layer);
+    for (const id of GUEST_IDS) this.guests[id] = this.guestStrip(GUESTS[id]);
   }
 
   get running(): boolean {
@@ -227,6 +291,10 @@ export class MusicPlayer {
     mark.b = this.plan.chordB;
     const soft = this.plan.style === 'menu' || this.plan.style === 'results';
     this.arpTone.frequency.setTargetAtTime(soft ? 1700 : 6500, t, 0.3);
+    if (this.plan.style !== this.levelled) {
+      this.levelled = this.plan.style;
+      for (const g of this.level) g.gain.setTargetAtTime(dbToGain(STYLE_DB[this.levelled]), t, 0.1);
+    }
   }
 
   private playStep(step: number): void {
@@ -234,15 +302,37 @@ export class MusicPlayer {
     if (local < 0 || local >= STEPS_PER_BAR) return;
     const t = this.transport.timeOf(step);
     const plan = this.plan;
-    if (plan.pump && local % 4 === 0) {
-      const g = this.padPump.gain;
-      g.setTargetAtTime(0.55, t, 0.01);
-      g.setTargetAtTime(1, t + 0.06, 0.09);
-    }
     for (let i = 0; i < plan.count; i++) {
       const n = plan.notes[i];
-      if (n.step === local) this.playNote(n, t + n.nudge);
+      if (n.step !== local) continue;
+      if (n.who) this.playGuest(n, n.who, t + n.nudge);
+      else {
+        if (plan.pump && n.drum === 'kick' && n.stem === 'drumsCore' && n.vel > 0.5) this.stepBack(t, plan.style === 'challenge');
+        this.playNote(n, t + n.nudge);
+      }
     }
+  }
+
+  /** The kick drum has the floor. */
+  private stepBack(t: number, challenge: boolean): void {
+    if (this.stems.drumsCore.target < 0.5) return;
+    for (const p of this.pumped) {
+      p.gain.setTargetAtTime(challenge ? p.challenge : p.play, t, 0.008);
+      p.gain.setTargetAtTime(1, t + 0.055, 0.085);
+    }
+  }
+
+  /** A note by one of the band. */
+  private playGuest(n: NoteEvent, who: GuestId, t: number): void {
+    const chain = this.stems[n.stem];
+    if (!this.rack || (chain.target <= 0.001 && t > chain.audibleUntil)) return;
+    const s = this.guests[who];
+    const { i, lufs, loose = 0 } = s.guest;
+    const late = loose ? ((this.rng.next() * 2 - 1) * loose) / 1000 : 0;
+    const at = Math.max(t + late, this.ctx.currentTime);
+    const v = s.drum ? otherStroke(i, s.lastTake, this.rng.next()) : takeFor(i, n.midi);
+    s.lastTake = v;
+    strike(this.ctx, this.rack, s.input, i, v, at, s.drum ? Infinity : t + late + n.dur * this.transport.stepDuration, s.drum ? 1 : rateFor(i, v, n.midi), gainFor(i, v, lufs, n.vel));
   }
 
   private playNote(n: NoteEvent, t: number): void {
@@ -274,23 +364,24 @@ export class MusicPlayer {
       default: {
         const list = this.bank.drums.get(n.drum);
         if (!list || list.length === 0) return;
-        this.play(chain, list[Math.floor(this.rng.next() * list.length)], 1, n.vel, t);
+        const seat = SEAT[n.drum];
+        this.play(seat === undefined ? chain.lanes : chain.seats[seat], list[Math.floor(this.rng.next() * list.length)], 1, n.vel, t);
       }
     }
   }
 
   private sampleNote(chain: StemChain, family: NoteFamily, n: NoteEvent, t: number): void {
     if (!this.bank.note(family, n.midi, this.tmp) || !this.tmp.buffer) return;
-    this.play(chain, this.tmp.buffer, this.tmp.rate, n.vel, t);
+    this.play(chain.lanes, this.tmp.buffer, this.tmp.rate, n.vel, t);
   }
 
-  private play(chain: StemChain, buffer: AudioBuffer, rate: number, vel: number, t: number): void {
+  private play(lanes: readonly GainNode[], buffer: AudioBuffer, rate: number, vel: number, t: number): void {
     let lane = 0;
     for (let i = 1; i < LANES.length; i++) if (Math.abs(LANES[i] - vel) < Math.abs(LANES[lane] - vel)) lane = i;
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     if (rate !== 1) src.playbackRate.value = rate;
-    src.connect(chain.lanes[lane]);
+    src.connect(lanes[lane]);
     src.start(Math.max(t, this.ctx.currentTime));
   }
 
@@ -298,6 +389,28 @@ export class MusicPlayer {
   nextBarTime(now: number): number {
     const step = this.transport.stepAtOrAfter(now);
     return this.transport.timeOf(Math.ceil(step / STEPS_PER_BAR) * STEPS_PER_BAR);
+  }
+
+  /** A guest's place: on one side, or in the middle, where the same signal in both ears is 3 dB too much. */
+  private guestStrip(guest: Guest): GuestStrip {
+    const { ctx } = this;
+    let place: AudioNode;
+    if (guest.pan) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = guest.pan;
+      place = p;
+    } else {
+      const g = ctx.createGain();
+      g.gain.value = Math.SQRT1_2;
+      place = g;
+    }
+    place.connect(this.stems[guest.stem].layer);
+    let input = place;
+    if (guest.above) {
+      input = this.filter('highpass', guest.above, 0.7);
+      input.connect(place);
+    }
+    return { guest, input, drum: isDrum(guest.i), lastTake: -1 };
   }
 
   private filter(type: BiquadFilterType, f: number, q: number): BiquadFilterNode {

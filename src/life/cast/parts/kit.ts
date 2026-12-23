@@ -4,6 +4,7 @@ import { INK, LIMB, NODE, REST } from '../puppet/layout';
 import { shoes } from '../puppet/person';
 import { P, hangNode, nodes, setNode, toBody, type Point, type Stand } from '../puppet/rig';
 import { along, curve, type Shape, type V3 } from '../puppet/shape';
+import { hypot } from '../puppet/hypot';
 
 const { sin, cos } = Math;
 
@@ -61,7 +62,7 @@ export function lock(s: Shape, a: V3, b: V3, c: V3, r: number, near: boolean, ti
 
 /** Turns something that faces +z to face a direction: `rot` for blobs and boxes. */
 export function facing(n: V3): V3 {
-  const l = Math.hypot(...n) || 1;
+  const l = hypot(n[0], n[1], n[2]) || 1;
   return [-Math.asin(n[1] / l), Math.atan2(n[0], n[2]), 0];
 }
 
@@ -120,7 +121,7 @@ export function attach(node: number, parent: number, x: number, y: number, z: nu
 /** The same in a hand (hand space), in the thing's own size whatever the hand's. */
 export function inHand(node: number, right: boolean, x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0, k = 1): void {
   const h = (right ? NODE.handR : NODE.handL) * 12;
-  const size = Math.hypot(nodes[h], nodes[h + 4], nodes[h + 8]) || 1;
+  const size = hypot(nodes[h], nodes[h + 4], nodes[h + 8]) || 1;
   attach(node, right ? NODE.handR : NODE.handL, x, y, z, yaw, pitch, roll, k / size);
 }
 

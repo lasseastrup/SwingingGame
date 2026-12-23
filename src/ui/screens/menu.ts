@@ -16,6 +16,9 @@ export class MenuScreen {
   private readonly next = h('span', { class: 'mn__next' });
   private readonly medalBadge: HTMLElement;
   private readonly medalCount = text('0');
+  /** A leaf of the calendar on the Courses, while today's is there to be driven. */
+  private readonly leaf: HTMLElement;
+  private readonly leafDay = text('');
   private readonly seedText = text('1');
   private readonly fine = text('');
   private visits = Math.floor(Math.random() * MENU_FINE.length);
@@ -26,6 +29,9 @@ export class MenuScreen {
     this.playLabel = play.querySelector('.ps-btn__label')!;
     play.append(this.next);
     this.medalBadge = h('span', { class: 'tl__badge', 'aria-label': 'medals' }, this.medalCount);
+    this.leaf = h('span', { class: 'tl__leaf' }, h('i'), h('b', null, this.leafDay), h('span', { class: 'sr' }, 'A new course today'));
+    const courses = tile('challenges', 'Courses', art(trophy()), 'var(--sky)', { i: 14, badge: this.medalBadge });
+    courses.append(this.leaf);
     this.el = blocking(
       h(
         'section',
@@ -41,7 +47,7 @@ export class MenuScreen {
             tile('garage', 'Garage', art(garage()), 'var(--gold)', { i: 11 }),
             tile('map', 'Map', art(mapSheet()), 'var(--teal)', { i: 12 }),
             tile('album', 'Album', art(albumBook()), 'var(--pink)', { i: 13 }),
-            tile('challenges', 'Courses', art(trophy()), 'var(--sky)', { i: 14, badge: this.medalBadge }),
+            courses,
             tile('settings', 'Settings', art(dial()), 'var(--paper)', { i: 15 }),
           ),
           h('p', { class: 'mn__fine' }, this.fine),
@@ -54,7 +60,7 @@ export class MenuScreen {
         ),
       ),
     );
-    this.setMedals(0);
+    this.setMedals(0, null);
     this.setContinue(false);
   }
 
@@ -82,8 +88,12 @@ export class MenuScreen {
     this.seedText.data = String(seed);
   }
 
-  setMedals(count: number): void {
+  /** What is on the Courses: today's date while its course is waiting, louder until it has been looked at; else the medals. */
+  setMedals(count: number, today: { number: string; fresh: boolean } | null): void {
     this.medalCount.data = String(count);
-    this.medalBadge.style.display = count > 0 ? '' : 'none';
+    this.medalBadge.style.display = count > 0 && !today ? '' : 'none';
+    this.leafDay.data = today?.number ?? '';
+    this.leaf.style.display = today ? '' : 'none';
+    this.leaf.classList.toggle('is-fresh', today?.fresh ?? false);
   }
 }

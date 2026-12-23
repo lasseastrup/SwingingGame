@@ -4,7 +4,7 @@
  * painted (`aSkin`); the shader in material.ts places it from the puppet's row.
  */
 import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry } from 'three';
-import { INK, KIND, NODE, REST } from './layout';
+import { INK, KIND, LIMB, NODE, REST } from './layout';
 import { Shape, type BakedShape, type V3 } from './shape';
 
 /** How a fragment is painted (aSkin.y). */
@@ -116,6 +116,14 @@ export class PuppetGeometryBuilder {
     };
     let last = -1;
     if (clothed > 0) {
+      // A sleeve begins with a round shoulder: on a wide or a leaning body its end would show.
+      if (limb === LIMB.armL || limb === LIMB.armR) {
+        for (const w of sides > 5 ? [-1, -0.5] : [-1]) {
+          const r = ring(0, w, MODE.sleeve, inkClothed);
+          if (last >= 0) join(last, r);
+          last = r;
+        }
+      }
       for (let k = 0; k <= clothed; k++) {
         const r = ring(0, k / clothed, MODE.sleeve, inkClothed);
         if (last >= 0) join(last, r);

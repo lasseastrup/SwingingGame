@@ -15,6 +15,7 @@ import { styleId } from '../cast/puppet/wardrobe';
 import type { Person } from './people';
 import { signCell } from './signs';
 import { Color } from 'three';
+import { hypot } from '../cast/puppet/hypot';
 
 /** What somebody is doing. */
 export const DO = {
@@ -326,7 +327,7 @@ export function perform(c: Citizen, dt: number, r: Rows, cut = false): void {
   if (c.heed > 0.01) {
     const dx = c.lookX - c.x, dz = c.lookZ - c.z;
     const sh = Math.sin(c.heading), ch = Math.cos(c.heading);
-    const far = Math.hypot(dx, dz);
+    const far = hypot(dx, dz);
     const dy = c.lookY - (c.y + who.height * 0.84);
     lookAt(p, 0, Math.atan2(dx * ch - dz * sh, dx * sh + dz * ch), -Math.atan2(dy, Math.max(0.6, far)), c.heed);
   }

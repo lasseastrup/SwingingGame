@@ -171,10 +171,11 @@
 .al__fine--2 { bottom: 1.7em; color: #66552f; }
 
 /* The numbers, and pages without any. */
-.al__numbers { position: absolute; left: 2.6em; right: 2.6em; top: 5em; bottom: 2.6em; }
+.al__numbers { position: absolute; left: 2.6em; right: 2.6em; top: 5.35em; bottom: 2.6em; }
 .al__page[data-side='l'] .al__numbers { left: 3.4em; }
 .al__numbers dl { margin: 0; display: flex; flex-direction: column; justify-content: flex-start; }
-.al__numbers dl div { display: flex; align-items: baseline; gap: .8em; height: 2.5em; }
+.al__numbers dl div { display: flex; align-items: baseline; gap: .8em; height: 2.02em; }
+.is-tall .al__numbers dl div { height: 3.3em; }
 .al__numbers dt { font: 800 1.3em/1 var(--font); white-space: nowrap; }
 .al__numbers dd { margin: 0; font: 900 1.8em/1 var(--font); color: #b02e1a; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .al__numbers i { flex: 1; height: .3em; align-self: center; margin-top: .7em; background: radial-gradient(circle at center, #b49a63 45%, transparent 50%) 0 0 / .8em .3em; }
@@ -213,6 +214,49 @@
 .al__pie span { display: flex; align-items: center; gap: .55em; }
 .al__pie span i { flex: none; align-self: center; margin: 0; width: 1em; height: 1em; border-radius: 50%; box-shadow: 0 0 0 .18em var(--ink); }
 
+/* Torn out of the paper, and taped in (src/ui/meta/scraps.ts). */
+.ct, .sn { position: absolute; display: block; color: #1a1d38; font-size: 1em; text-align: left; }
+.ct:is(.is-pressed), .sn:is(.is-pressed) { transform: scale(.97); }
+.ct__torn { position: absolute; left: -1.2em; top: -1.2em; width: calc(100% + 2.4em); height: calc(100% + 2.4em); overflow: visible; }
+.ct__focus { fill: none; stroke-width: 9; stroke-linejoin: round; }
+.is-keys .ct:focus-visible, .is-keys .sn:focus-visible { outline: none; }
+.is-keys .ct:focus-visible .ct__focus { stroke: var(--gold); }
+.ct__mast { position: absolute; left: 1.7em; right: 1.7em; top: 1.15em; height: 2.35em; display: flex; justify-content: space-between; align-items: baseline; border-bottom: .24em solid; }
+.ct__mast::after { content: ''; position: absolute; left: 0; right: 0; bottom: -.55em; height: .1em; background: currentColor; }
+.ct__mast b { font: 900 1.86em/1 var(--font); letter-spacing: -.012em; }
+.ct__mast small { font: 800 max(10px, 1.02em)/1 var(--font); }
+.ct__pic { position: absolute; left: 1.7em; top: 4.35em; width: 13.2em; height: 8.5em; box-shadow: 0 0 0 .16em; background: #cdbb93; }
+.ct__pic canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ct__pic small { position: absolute; left: 0; right: 0; bottom: 0; padding: .22em 0 .3em; background: #ebe3cc; text-align: center; font: 700 max(9.5px, .94em)/1 var(--font); }
+.ct__col { position: absolute; left: 16.1em; right: 1.4em; top: 4.2em; bottom: 1.3em; display: flex; flex-direction: column; overflow: hidden; }
+.ct__head { font-weight: 900; line-height: .98; letter-spacing: -.005em; }
+.ct__head span { display: block; white-space: nowrap; }
+.ct__sub { margin-top: .5em; font: 700 max(10.5px, 1.08em)/1.16 var(--font); color: #34395e; text-wrap: balance; }
+/* The news under that is about somebody else. */
+.ct__more { flex: 1; margin-top: .6em; background: linear-gradient(#a59b7c .16em, transparent 0) 0 0 / 100% .62em; opacity: .55; }
+.ct--none { pointer-events: none; }
+.ct--none .ct__torn path { fill: rgba(190, 150, 80, .1); stroke: #b89c62; stroke-width: 1.8; stroke-dasharray: 7 6; stroke-linecap: round; }
+.ct__room { position: absolute; left: 0; right: 0; top: 50%; translate: 0 -50%; text-align: center; color: #86713f; }
+:is(.ct__room, .sn__line, .sn__date) svg { height: 100%; width: auto; overflow: visible; }
+:is(.ct__room, .sn--none .sn__line) svg { margin: 0 auto; }
+
+.sn { background: #fffef9; border-radius: .3em; box-shadow: 0 0 0 .1em rgba(74, 47, 8, .22), .16em .42em .1em rgba(74, 47, 8, .3); }
+.is-keys .sn:focus-visible { box-shadow: 0 0 0 .42em var(--gold), .16em .42em .1em .42em rgba(74, 47, 8, .3); }
+.sn__film { position: absolute; left: .8em; right: .8em; top: .8em; height: 8em; background: #1c2733; overflow: hidden; }
+.sn__film img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sn__line { position: absolute; left: .95em; bottom: .75em; color: #22326f; }
+.sn__date { position: absolute; right: .85em; bottom: .6em; color: #8a3324; opacity: .85; }
+/* No picture yet: it has been out in the sun. */
+.al__none { position: absolute; inset: 4em 0 3em; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.4em; }
+.al__none p { font: 800 max(12px, 1.4em)/1.2 var(--font); color: var(--ink-2); }
+.sn--none { position: relative; width: 23em; height: 18.4em; rotate: -3deg; }
+.sn--none .sn__film { height: 12em; background: linear-gradient(150deg, #39484f, #232f35 55%, #30404a); }
+.sn--none .sn__line { left: 0; right: 0; bottom: 1.3em; text-align: center; }
+
+.tp__at { position: absolute; width: 0; height: 0; }
+.tp { position: absolute; transform: translate(-50%, -50%); }
+.tp--clip { width: 2.3em; height: 5.7em; transform: translate(-50%, -36%); }
+
 /* Up close. */
 .al__close { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 1.4rem; padding: 0 max(var(--sa-r), 1.2rem) 0 max(var(--sa-l), 1.2rem); }
 .al__close[hidden] { display: none; }
@@ -233,3 +277,24 @@
 .al__bar { display: flex; align-items: center; gap: 1rem; font: 900 1.7rem/1 var(--font); }
 .al__bar > i { position: relative; flex: 1; height: 1.7rem; border-radius: 1rem; overflow: hidden; background: var(--ink); box-shadow: 0 0 0 .26rem var(--ink); }
 .al__bar i i { position: absolute; inset: 0; border-radius: 1rem; background: var(--teal); box-shadow: inset 0 .3rem 0 rgba(255, 255, 255, .4); transform-origin: 0 50%; }
+
+/* A whole front page or a print is laid out by its own sheet (story.css, photo.css); here is what stands beside it. */
+.al.is-whole .al__close { display: block; padding: 0; }
+.al__close.is-going, .al__close.is-going * { pointer-events: none; }
+.al__close.is-going .al__shut { opacity: 0; transition: opacity .18s linear; }
+.al__stage { position: absolute; inset: 0; pointer-events: none; }
+.al__stage--cutting { display: grid; place-items: center; }
+.al__stage--cutting > * { grid-area: 1 / 1; }
+.al__acts { position: absolute; right: calc(max(var(--sa-r), 1.2rem) + 1.4rem); top: 0; bottom: 0; width: 17rem; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 1.9rem; pointer-events: none; }
+.al__acts[data-kind='cutting'] { width: 12.6rem; right: calc(max(var(--sa-r), 1.2rem) + .8rem); }
+/* It says so on the button beside it, and this one would stand on the paper. */
+.al.is-whole > .pg__back { visibility: hidden; }
+.al__acts .ps-btn { font-size: 2rem; min-height: 5.2rem; padding-inline: .5em; }
+.al__deeds { display: contents; }
+.al__pager { display: flex; align-items: center; justify-content: space-between; margin-top: .6rem; font: 900 1.5rem/1 var(--font); color: #fff; }
+.al__pager[hidden] { display: none; }
+.al__acts .al__step { min-width: 0; min-height: 0; width: 4.4rem; height: 4.4rem; }
+.al__acts[data-kind='cutting'] .al__step { width: 4rem; height: 4rem; }
+.al__acts[data-kind='cutting'] .al__pager { font-size: 1.35rem; }
+.al__step--next svg { transform: scaleX(-1); }
+

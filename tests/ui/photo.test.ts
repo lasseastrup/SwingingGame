@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PHOTO, type PhotoFilter, type PhotoFrame } from '../../src/contracts/meta';
 import { CAMERA, FILTER_NAMES, FRAME_COPY, FRAME_NAMES, HOURS, POSES, PRINTS } from '../../src/ui/copy/photo';
+import { glyphFor } from '../../src/ui/lettering/glyphs';
 import { DIAL_KEYS, DIALS, finder, fovOf, lens, passed, settle } from '../../src/ui/photo/dials';
 import { drawPhotoFrame, PHOTO_INFO } from '../../src/ui/photo/frames';
 import { goneSvg, poseSvg } from '../../src/ui/photo/poses';
@@ -74,7 +75,11 @@ describe('what it says on them', () => {
     }
     expect(new Set(POSES.map((p) => p.id)).size).toBe(POSES.length);
     expect(new Set(PRINTS).size).toBe(PRINTS.length);
-    for (const p of PRINTS) expect(p.length, p).toBeLessThanOrEqual(52);
+    for (const p of PRINTS) {
+      expect(p.length, p).toBeLessThanOrEqual(52);
+      // They are written by hand, letter by letter.
+      for (const ch of p.toUpperCase()) if (ch !== ' ') expect(glyphFor(ch), `${ch} in ${p}`).not.toBeNull();
+    }
     for (const f of FRAME_COPY.fine) expect(f.length, f).toBeLessThanOrEqual(124);
     for (const s of [CAMERA.touch, CAMERA.mouse, CAMERA.keys, CAMERA.pad]) expect(s.length).toBeLessThanOrEqual(70);
   });

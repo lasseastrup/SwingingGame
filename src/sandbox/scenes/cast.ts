@@ -2,7 +2,8 @@
  * `?scene=cast`: the people of Handover and the named cast, on a bit of pavement under the planet's
  * own light. (For the crowd at work on a street, see the real game: `?scene=game`.)
  *
- *   who=<name>[:variant[:seed]],…  named characters instead of a line-up of citizens
+ *   who=<name>[:variant[:seed]],…  named characters instead of a line-up of citizens; crowd1 … crowd6
+ *                                  are the bystanders with a portrait
  *   play=<gesture>[,<gesture>…]    what they do, one after the other along the line
  *   turn=<rad> talk mark=question  turned that far to their left; talking; with a mark over the head
  *   seed=<n> n=<count>             which citizens, how many
@@ -14,7 +15,7 @@ import * as THREE from 'three';
 import type { SandboxContext } from '../context';
 import type { TimeOfDay } from '../../contracts/game';
 import type { LifeContext } from '../../contracts/life';
-import type { Actor, ActorGesture, ActorOptions, CastId } from '../../contracts/story';
+import type { Actor, ActorGesture, ActorOptions, BystanderId, CastId } from '../../contracts/story';
 import type { Vec3 } from '../../contracts/world';
 import { newLifeFocus } from '../../life/index';
 import { createCast, type Cast } from '../../life/cast/index';
@@ -152,8 +153,10 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
     }
     for (const a of actors) troupe.remove(a);
     actors = list.map((name, i) => {
-      const [who, variant, seed, scale] = name.split(':');
-      const o: ActorOptions = { variant: (variant || undefined) as ActorOptions['variant'], seed: seed ? Number(seed) : undefined, scale: scale ? Number(scale) : undefined };
+      const [id, variant, seed, scale] = name.split(':');
+      const as = /^crowd[1-6]$/.test(id) ? (id as BystanderId) : undefined;
+      const who = as ? 'person' : id;
+      const o: ActorOptions = { as, variant: (variant || undefined) as ActorOptions['variant'], seed: seed ? Number(seed) : undefined, scale: scale ? Number(scale) : undefined };
       const a = troupe!.create(who as CastId, o);
       const x = sx + (i - (list.length - 1) / 2) * -gap;
       const p = chartToLocal(x, 0, sz, new THREE.Vector3());

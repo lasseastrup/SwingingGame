@@ -7,16 +7,15 @@
  */
 import type { CueId } from '../../contracts/game';
 import type { PhotoState } from '../../contracts/meta';
-import { gloveSvg } from '../art/glove';
 import { art } from '../art/menuArt';
 import { CAMERA, FILTER_NAMES, FRAME_NAMES, HOURS, POSES, PRINTS } from '../copy/photo';
 import { FINE } from '../copy/fine';
 import { blocking, button, h } from '../dom';
-import { icon } from '../icons';
 import { bake, ease, play, ring, span } from '../motion';
 import { drawPhotoFrame, PHOTO_INFO, type PhotoInfo } from '../photo/frames';
 import { DIAL_KEYS, DIALS, finder, type DialKey, type Patch } from '../photo/dials';
 import { goneSvg, poseSvg } from '../photo/poses';
+import { printButtons, printSheet, savePrint, sharePrint, type Print } from '../photo/print';
 import { Ruler } from '../photo/ruler';
 import { drawSample, TOOL_ART, type Tool } from '../photo/scene';
 import { backButton } from '../screens/parts';
@@ -87,7 +86,7 @@ export class PhotoScreen {
   private busy = false;
   /** Which picture is being waited for: one that was put away before it was ready is not shown after all. */
   private shot = 0;
-  private print: { url: string; blob: Blob } | null = null;
+  private print: Print | null = null;
   private count = 0;
   private readonly refit = () => this.fit();
   private readonly onKey = (e: KeyboardEvent) => this.key(e);
@@ -564,10 +563,8 @@ export class PhotoScreen {
 
   /** The print, still dark, and the hand that brings it. */
   private lay(calm: boolean): HTMLImageElement {
-    const img = h('img', { alt: 'The picture you took', draggable: 'false' });
-    const hand = h('div', { class: 'ph__hand' });
-    hand.innerHTML = `<div><i></i>${gloveSvg('grab', { ink: 4.6 })}</div>`;
-    const sheet = h('div', { class: 'ph__print' }, h('div', { class: 'ph__film' }, img, h('i', { class: 'ph__milk' }), h('i', { class: 'ph__fog' })), h('p', null, PRINTS[this.count++ % PRINTS.length]), hand);
+    const { sheet, img, film } = printSheet(PRINTS[this.count++ % PRINTS.length]);
+    film.append(h('i', { class: 'ph__milk' }), h('i', { class: 'ph__fog' }));
     const acts = h('div', { class: 'ph__acts' });
     this.result.replaceChildren(h('i', { class: 'ph__dark' }), sheet, acts);
     this.result.classList.remove('is-ready');
@@ -596,14 +593,8 @@ export class PhotoScreen {
     const wait = calm ? 200 : 420;
     fade('.ph__fog', 1, calm ? 200 : 700, wait);
     fade('.ph__milk', 0.92, calm ? 200 : 1200, wait + (calm ? 0 : 260));
-    const file = this.file();
-    const can = file !== null && typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] }) === true;
     const acts = result.querySelector('.ph__acts')!;
-    acts.replaceChildren(
-      ...(can ? [button('photo-share', CAMERA.share, { variant: 'coral big' })] : []),
-      button('photo-save', CAMERA.save, { variant: can ? 'white' : 'coral big' }),
-      button('photo-again', CAMERA.again, { variant: 'teal' }),
-    );
+    acts.replaceChildren(...(this.print ? printButtons(this.print, 'photo') : []), button('photo-again', CAMERA.again, { variant: 'teal' }));
     acts.firstElementChild?.setAttribute('data-default', '');
     this.timers.push(
       window.setTimeout(() => {
@@ -613,32 +604,16 @@ export class PhotoScreen {
     );
   }
 
-  private file(): File | null {
-    const { print } = this;
-    if (!print || typeof File !== 'function') return null;
-    return new File([print.blob], `${CAMERA.file}.${print.blob.type === 'image/png' ? 'png' : 'jpg'}`, { type: print.blob.type || 'image/jpeg' });
-  }
-
   private save(el: HTMLElement): void {
-    const { print } = this;
-    if (!print) return;
-    const a = h('a', { href: print.url, download: `${CAMERA.file}.${print.blob.type === 'image/png' ? 'png' : 'jpg'}` });
-    a.click();
+    if (!this.print) return;
+    savePrint(this.print, el, this.hooks.reduced());
     this.hooks.cue('stamp', 0.7);
-    el.replaceChildren(icon('check'), h('span', { class: 'ps-btn__label' }, CAMERA.saved));
-    if (!this.hooks.reduced()) play(el, [{ transform: 'scale(1.18) rotate(-4deg)' }, { transform: 'none' }], 320, 'cubic-bezier(.3,1.7,.5,1)');
   }
 
   private async share(): Promise<void> {
-    const file = this.file();
-    if (!file) return;
+    if (!this.print) return;
     this.hooks.tap();
-    try {
-      await navigator.share({ files: [file] });
-    } catch (e) {
-      // Changing one's mind is not an error.
-      if ((e as Error)?.name !== 'AbortError') this.hooks.toast(CAMERA.alone);
-    }
+    if (!(await sharePrint(this.print))) this.hooks.toast(CAMERA.alone);
   }
 
   /** Back to the finder: the print goes on the pile. */

@@ -926,7 +926,8 @@ export class GameApp {
     let t1 = t0;
     let t2 = t0;
 
-    if (this.studio?.current === 'garage') {
+    // (While somebody plays, it is the story that has gone in there: a set like the other one.)
+    if (this.studio?.current === 'garage' && this.state !== 'play') {
       this.input.poll();
       this.studio.update(dt);
       t1 = t2 = performance.now();

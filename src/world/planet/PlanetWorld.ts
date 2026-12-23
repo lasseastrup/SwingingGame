@@ -44,7 +44,7 @@
  *   poses, the shadow focus and `daylightAt` are reckoned from its middle until then. Out there it is
  *   airless, the sun casts the shadows whatever the hour at home, and the planet hangs in the sky.
  * - `aurora` (0…1) — curtains of light by night; nothing in the look asks for them yet.
- * - `update(dt)`, `render(renderer, camera, dt)`, `resize(cssW, cssH, pixelRatio)`,
+ * - `update(dt, camera?)`, `render(renderer, camera, dt)`, `resize(cssW, cssH, pixelRatio)`,
  *   `setQuality(q)`, `onContextRestored()`, `dispose()`; `stats` and `gpuMemory()` for
  *   measurements.
  * - Quality: `gameQuality(tier)` (render/quality.ts). For Auto, feed frame times to a
@@ -69,12 +69,13 @@ import { gradeAt, gradeOut, newGrade } from '../../render/grade';
 import { setPlanetLighting } from '../../render/litMaterial';
 import { LookGlide } from '../../render/look';
 import { PostChain, type ChainFrame } from '../../render/post/PostChain';
+import { Shutter } from '../../render/post/shutter';
 import { Precipitation } from '../../render/precipitation';
 import { gameQuality, type GameQuality } from '../../render/quality';
 import { SunShadows, type ShadowFrame, type ShadowSettings } from '../../render/shadows';
 import { bakeSky, type SkyTables } from '../../render/sky/bake';
 import { CLOUD_BASE, CLOUD_BASE_FAR, CLOUD_DEPTH, CLOUD_DEPTH_FAR } from '../../render/sky/clouds';
-import { MoonRig } from '../../render/sky/moonRig';
+import { MoonRig, wayForMoon } from '../../render/sky/moonRig';
 import { skyTextures, type SkyTextures } from '../../render/sky/textures';
 import { SunClock, moonDirection, sunDirection, sunTurn } from '../../render/sunClock';
 import { effectiveHeightScale, type PlanetParams } from '../../vendor/tinyplanet/planet/params';
@@ -199,6 +200,8 @@ export class PlanetWorld {
    * wherever the camera looks from. 0 when what `update` is told to focus on is not the hero.
    */
   heroSize = 0.95;
+  /** Whether what `update` is told to focus on stands in the shade: by day the eye opens for it. */
+  shaded = false;
   /** The next picture is a photograph: sharp, whatever moves. */
   still = false;
   /** The sky dome and the passes after the scene (made with the first renderer it draws with). */
@@ -219,8 +222,13 @@ export class PlanetWorld {
   private built = false;
   private time = 0;
   private lastUpdate = 0;
-  private lastRender = 0;
   private real = 1 / 60;
+  /** Since the last picture: the time that has passed (s), and whether the look has cut. */
+  private passed = 1 / 60;
+  private cut = true;
+  private readonly shutter = new Shutter();
+  /** The view has been told to the shutter in this frame. */
+  private stepped = false;
   private readonly bufferSize = new THREE.Vector2();
   private readonly drawSize = new THREE.Vector2();
   /** Toward the sun: the shaders' own vector. */
@@ -252,7 +260,7 @@ export class PlanetWorld {
   private wakeStrength = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly shadowFrame: ShadowFrame;
-  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, space: 0, close: true, metre: 1 / 689, subject: 0, hero: this.focus, heroSize: 0, dt: 1 / 60, beams: true, still: false };
+  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, space: 0, close: true, metre: 1 / 689, subject: 0, hero: this.focus, heroSize: 0, shutter: this.shutter, beams: true, still: false };
   /** The uniforms lit materials take (one object for the planet's life: their programs are cached by it). */
   private readonly lightingUniforms: Record<string, THREE.IUniform>;
 
@@ -566,13 +574,23 @@ export class PlanetWorld {
   // -------------------------------------------------------------------------------------------
   // Frame
 
-  /** @param dt seconds of play (0 while paused): waves, clouds and the moving day go by it, the glides by the clock on the wall. */
-  update(dt: number): void {
+  /**
+   * @param dt seconds of play (0 while paused): waves, clouds and the moving day go by it, the glides by the
+   * clock on the wall (or by play, where that runs ahead of it: frames that are not drawn take no time).
+   * @param camera where the frame is seen from, drawn or not: without it `render` has to find out by itself
+   * how the view has moved, from picture to picture.
+   */
+  update(dt: number, camera?: THREE.PerspectiveCamera): void {
     const now = performance.now();
-    this.real = this.lastUpdate === 0 ? 1 / 60 : Math.min(0.1, Math.max(0, (now - this.lastUpdate) / 1000));
+    const wall = this.lastUpdate === 0 ? 1 / 60 : Math.max(0, (now - this.lastUpdate) / 1000);
     this.lastUpdate = now;
+    this.real = Math.min(0.1, Math.max(dt, wall));
     this.time += dt;
-    this.glide.update(this.look, this.real);
+    this.stepped = !!camera;
+    if (camera) this.follow(camera, dt > 0 ? dt : wall);
+    this.glide.update(this.look, this.real, this.stepped && this.shutter.jumped);
+    this.passed += this.real;
+    this.cut ||= this.glide.cut;
     // An evening's play is long, and the shaders count the seconds in 32 bits: rain falling for hours would
     // begin to stutter. The clock starts over where the picture cuts anyway, or in the end just so.
     if (this.time > (this.glide.cut ? 1200 : 7200)) this.time = 0;
@@ -583,6 +601,11 @@ export class PlanetWorld {
     this.updateWeather(dt);
     this.updateWake(dt);
     this.cityGlow.step();
+  }
+
+  private follow(camera: THREE.PerspectiveCamera, seconds: number): void {
+    const M = this.metresPerUnit;
+    this.shutter.step(camera, seconds, M, camera.position.length() * M - GROUND_RADIUS);
   }
 
   private updateWeather(dt: number): void {
@@ -631,7 +654,7 @@ export class PlanetWorld {
     const far = altitude < 700 && here.dot(this.cityUp) < 0.78;
     if (!far) here.copy(this.cityUp);
     if (this.clearing.distanceToSquared(here) < 1e-6) return;
-    this.clearing.lerp(here, this.glide.cut ? 1 : 1 - Math.exp(-this.real / 6)).normalize();
+    this.clearing.lerp(here, this.shutter.cut ? 1 : 1 - Math.exp(-this.passed / 6)).normalize();
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
@@ -641,9 +664,10 @@ export class PlanetWorld {
       return;
     }
     const chain = this.prepare(renderer);
-    const now = performance.now();
-    const passed = this.lastRender === 0 ? 1 / 60 : Math.min(0.1, Math.max(0.001, (now - this.lastRender) / 1000));
-    this.lastRender = now;
+    if (!this.stepped) this.follow(camera, dt > 0 ? dt : this.passed);
+    // Whoever cuts, cuts everything: the eye is used to the new light, and the rain falls straight.
+    if (this.cut) this.shutter.cut = true;
+    const passed = Math.max(0.001, this.passed);
     const g = this.glide;
     const u = this.view.uniforms;
     const M = this.metresPerUnit;
@@ -672,7 +696,7 @@ export class PlanetWorld {
     u.uDetailBoost.value = this.quality.tier === 'low' ? 0 : THREE.MathUtils.clamp((3.9 - r) / 0.9, 0, 2);
     // Metre-scale ground detail below a few hundred metres (the shader fades it by pixel size too).
     this.view.fineDetail = this.quality.tier === 'low' ? 0 : 1 - smooth(150, 400, altitude);
-    this.precipitation.update(camera, this.bufferSize.y, this.quality.drops, altitude > CLOUD_BASE - 20, dt > 0 ? dt : passed, g.cut);
+    this.precipitation.update(camera, this.bufferSize.y, this.quality.drops, altitude > CLOUD_BASE - 20, passed, this.shutter.cut);
 
     // --- Shadows
     this.updateCasters();
@@ -683,7 +707,7 @@ export class PlanetWorld {
     f.focus = this.hasFocus ? this.focus : null;
     const m = camera.matrixWorld.elements;
     f.ahead.set(-m[8], -m[9], -m[10]);
-    f.snap = g.cut;
+    f.snap = this.cut;
     this.shadows.render(renderer, this.scene, f, passed);
     this.stats.shadowMs = performance.now() - t0;
     this.stats.shadowMapDraws = this.shadows.stats.maps;
@@ -695,7 +719,6 @@ export class PlanetWorld {
     c.altitude = altitude;
     c.space = space;
     c.close = altitude < 900 || isAway;
-    c.dt = passed;
     c.still = this.still;
     // How far into the view the hero is: what motion blur keeps still.
     c.heroSize = this.hasFocus && (air > 0 || isAway) ? this.heroSize * u.uMetre.value : 0;
@@ -707,6 +730,9 @@ export class PlanetWorld {
     this.mainCamera = camera;
     chain.render(renderer, this.scene, camera, c);
     this.mainCamera = null;
+    this.shutter.drawn();
+    this.stepped = this.cut = false;
+    this.passed = 0;
   }
 
   /** Down in a street, by day, the eye opens: up to half a stop at the foot of the towers. */
@@ -720,6 +746,8 @@ export class PlanetWorld {
       const most = 0.55 - 0.43 * smooth(0.25, 0.7, sunHere);
       const day = smooth(-0.08, 0.06, sunHere);
       want = 1 + most * (1 - 1 / Math.sqrt(1 + over * over)) * day;
+      // Whoever the picture is about is what it is exposed for, though the street behind them lies in the sun.
+      if (this.shaded && this.hasFocus) want *= 1 + 0.2 * smooth(0.2, 0.55, sunHere);
       // And under a closed sky, though a rainy day should still look like one.
       want *= 1 + 0.3 * this.view.uniforms.uOvercast.value * day;
     }
@@ -727,7 +755,7 @@ export class PlanetWorld {
     const m = camera.matrixWorld.elements;
     const at = -(m[8] * this.sun.x + m[9] * this.sun.y + m[10] * this.sun.z);
     want *= 1 - 0.56 * smooth(44, 24, camera.fov) * smooth(0.95, 0.99, at) * smooth(-0.2, 0, sunHere) * (1 - this.view.uniforms.uOvercast.value);
-    this.eyeOpen += (want - this.eyeOpen) * (this.glide.cut ? 1 : 1 - Math.exp(-this.real / 0.9));
+    this.eyeOpen += (want - this.eyeOpen) * (this.shutter.cut ? 1 : 1 - Math.exp(-this.passed / 0.9));
     this.grade.exposure *= this.eyeOpen;
   }
 
@@ -761,7 +789,7 @@ export class PlanetWorld {
       at.copy(this.away).multiplyScalar(-k).add(this.focus);
       want = THREE.MathUtils.lerp(want, sunlit(at.dot(this.sun) / Math.max(at.length(), 1e-9)), 0.92 * share);
     }
-    this.eyeOpen += (want - this.eyeOpen) * (this.glide.cut ? 1 : 1 - Math.exp(-this.real / 0.8));
+    this.eyeOpen += (want - this.eyeOpen) * (this.shutter.cut ? 1 : 1 - Math.exp(-this.passed / 0.8));
     return this.eyeOpen;
   }
 
@@ -787,14 +815,7 @@ export class PlanetWorld {
     d.uMoonRight.value.copy(this.moonRig.right);
     d.uMoonUp.value.copy(this.moonRig.up);
     d.uMoon.value.set(Math.sin(this.moonRig.radius), g.moonFace, g.moonEyes, g.moonArms);
-    // Nothing stands before a face, nor before somebody who waves; from space the clouds are the planet's.
-    const R = this.moonRig.radius;
-    d.uMoonWay.value.set(
-      Math.max(smooth(0.2, 0.9, g.moonFace), g.moonArms) * air,
-      R + Math.min(0.5 * R, 0.14),
-      R + Math.min(1.6 * R, 0.36),
-      1 - 0.28 * g.moonArms,
-    );
+    wayForMoon(this.moonRig.radius, g.moonFace, g.moonArms, air, d.uMoonWay.value);
   }
 
   /** Who casts the shadows, and how bright the Moon is. */
@@ -803,14 +824,14 @@ export class PlanetWorld {
     // Where it matters: about the hero; in the menu, about the city.
     const at = this.hasFocus ? this.tmp.copy(this.focus).normalize() : camera.position.length() < 1.6 ? this.tmp.copy(camera.position).normalize() : this.cityUp;
     const s = airSunSine(at.dot(this.sun), 0);
-    const cut = this.glide.cut;
+    const cut = this.cut;
     // Out there the sun casts the shadows; the night at home has the Moon all the same (the one we stand on).
     const isAway = this.isAway;
     const want = !isAway && s < (this.night ? DAYBREAK : NIGHTFALL);
     if (want) this.night = true;
     else if (this.moonFade <= 0 || cut || isAway) this.night = false;
     const lit = isAway || (want && (this.shadows.byMoon || cut)) ? 1 : 0;
-    this.moonFade = cut ? lit : THREE.MathUtils.clamp(this.moonFade + (lit > this.moonFade ? this.real : -this.real) / 1.4, 0, 1);
+    this.moonFade = cut ? lit : THREE.MathUtils.clamp(this.moonFade + (lit > this.moonFade ? this.passed : -this.passed) / 1.4, 0, 1);
     // The light comes from where the Moon is seen to be, and grows a little with it.
     this.moon.copy(this.moonRig.dir);
     if (isAway) this.moon.copy(this.away).normalize();
@@ -819,7 +840,7 @@ export class PlanetWorld {
     const k = this.moonFade * size;
     u.uMoonlight.value.setRGB(MOONLIGHT[0] * k, MOONLIGHT[1] * k, MOONLIGHT[2] * k);
     // The lamps' map, faded in when it is ready.
-    if (this.cityGlow.ready && this.cityMapOn < 1) this.cityMapOn = Math.min(1, this.cityMapOn + (cut ? 1 : this.real / 1.2));
+    if (this.cityGlow.ready && this.cityMapOn < 1) this.cityMapOn = Math.min(1, this.cityMapOn + (cut ? 1 : this.passed / 1.2));
     // From far off a street of lamps has to stand for everything that is lit in it.
     u.uCityOn.value.set(this.cityMapOn * GLOW_MOST * (1 + 1.4 * smooth(1.6, 2.6, camera.position.length())), this.cityMapOn);
   }

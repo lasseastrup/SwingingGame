@@ -32,6 +32,8 @@ export const ARROW_GEOMETRY = Object.freeze({
   meterWidth: 218,
   meterRight: 4,
   meterBottom: 90,
+  /** The hand that counts high fives comes in at the left edge as far as this (`.hf`, from three quarters of the inset). */
+  fivesRight: 96,
   /** A target this far inside the safe area is on screen: no arrow. */
   onScreen: 28,
   /**
@@ -105,6 +107,12 @@ export function arrowZones(width: number, height: number, insets: Insets): Arrow
     safe: { x0: sx0, y0: sy0, x1: sx1, y1: sy1 },
     reach,
   };
+}
+
+/** The track's left edge while high fives are being counted there: beside that hand, not behind it. */
+export function besideFives(z: ArrowZones): number {
+  const s = z.reach / ARROW_GEOMETRY.reach;
+  return Math.min(z.cx, Math.max(z.left, z.safe.x0 * 0.75 + ARROW_GEOMETRY.fivesRight * s + z.reach));
 }
 
 /** The objective as the app gives it (HudInfo.target): CSS px, mirrored when behind. */

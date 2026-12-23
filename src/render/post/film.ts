@@ -27,7 +27,9 @@ uniform sampler2D uSoft; // the bokeh
 uniform mat4 uViewProjLast;
 uniform vec4 uSize; // pixels, and one over them
 uniform float uTime;
-uniform vec4 uMotion; // x: how much, y, z: the subject's distance (view depth) and how deep it is, w: taps
+uniform vec4 uMotion; // x: how much, y, z: the subject's distance (view depth) and how deep it is, w: the most taps
+uniform vec4 uSubject; // where it is, from the eye, and how far round there all of it is (0: nobody)
+uniform vec3 uDisc; // the same on the screen: the middle, and how large in heights of the picture
 uniform float uBloom;
 uniform vec3 uLift;
 uniform vec3 uGamma;
@@ -86,23 +88,31 @@ vec3 exposed(vec2 uv) {
   }
   if (uMotion.x > 0.0) {
     // Where this point of the world was on the last frame's screen.
-    vec4 was = uViewProjLast * vec4(uEye + rayAt(uv) * min(z, 6.0), 1.0);
+    vec3 here = rayAt(uv) * min(z, 6.0);
+    vec4 was = uViewProjLast * vec4(uEye + here, 1.0);
     vec2 v = (uv - (was.xy / was.w * 0.5 + 0.5)) * uMotion.x;
-    vec2 p = v * uSize.xy;
-    float len = length(p);
-    // The subject moves with us: it, and what is about it, stay sharp. The rim of the picture never does.
-    vec2 o = (uv - vec2(0.5, 0.44)) * vec2(uSize.x * uSize.w, 1.0);
-    float keep = max(smoothstep(uMotion.y + uMotion.z, uMotion.y + uMotion.z * 6.0, z), smoothstep(0.3, 0.75, length(o)));
-    float most = uSize.y * 0.035;
-    v *= keep * min(1.0, most / max(len, 1e-4));
-    if (len * keep > 1.0) {
+    vec2 wide = vec2(uSize.x * uSize.w, 1.0);
+    // What is about the subject streaks less than what goes by at the rim: one wants to see where one is
+    // going. The subject itself moves with us, and is sharp wherever in the picture it is.
+    float keep = mix(0.4, 1.0, max(smoothstep(uMotion.y + uMotion.z, uMotion.y + uMotion.z * 6.0, z), smoothstep(0.3, 0.75, length((uv - vec2(0.5, 0.44)) * wide))));
+    if (uSubject.w > 0.0) keep *= smoothstep(uSubject.w, uSubject.w * 1.5, distance(here, uSubject.xyz));
+    float len = length(v * uSize.xy) * keep;
+    if (len > 1.0) {
+      float most = uSize.y * 0.035;
+      v *= keep * min(1.0, most / len);
+      // A tap for every other pixel, as far as they go; what they leave out is noise.
+      float taps = clamp(ceil(min(len, most) * 0.5), 3.0, uMotion.w);
       float j = noise(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5;
+      // Where a streak could run across the subject, what is the subject's is left out of it.
+      bool past = uSubject.w > 0.0 && length((uv - uDisc.xy) * wide) < uDisc.z + 0.02;
       vec3 sum = c;
       float n = 1.0;
-      for (float i = 0.0; i < uMotion.w; i++) {
-        vec2 at = uv + v * ((i + 0.5 + j) / uMotion.w - 0.5);
-        sum += picture(at);
-        n += 1.0;
+      for (float i = 0.0; i < taps; i++) {
+        vec2 at = uv + v * ((i + 0.5 + j) / taps - 0.5);
+        float w = 1.0;
+        if (past) w = step(uSubject.w, distance(rayAt(at) * viewDepth(textureLod(uDepth, at, 0.0).r), uSubject.xyz));
+        sum += picture(at) * w;
+        n += w;
       }
       c = sum / n;
     }
@@ -301,6 +311,8 @@ export interface FilmUniforms {
   uSize: THREE.IUniform<THREE.Vector4>;
   uTime: THREE.IUniform<number>;
   uMotion: THREE.IUniform<THREE.Vector4>;
+  uSubject: THREE.IUniform<THREE.Vector4>;
+  uDisc: THREE.IUniform<THREE.Vector3>;
   uBloom: THREE.IUniform<number>;
   uLift: THREE.IUniform<THREE.Vector3>;
   uGamma: THREE.IUniform<THREE.Vector3>;
@@ -324,6 +336,8 @@ export function filmMaterials(rays: RayUniforms, focus: THREE.IUniform<THREE.Vec
     uSize: { value: new THREE.Vector4(1, 1, 1, 1) },
     uTime: { value: 0 },
     uMotion: { value: new THREE.Vector4(0, 0.02, 0.006, 7) },
+    uSubject: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uDisc: v3(),
     uBloom: { value: 0 },
     uLift: v3(),
     uGamma: v3(1),

@@ -81,8 +81,11 @@ const MISSIONS: Readonly<Record<string, readonly SceneName[]>> = {
   credits: ['credits', 'advert'],
 };
 
-/** The band's level against the adaptive music's (dB), over the pieces' own. Measured in the browser. */
-export const BAND_DB = 3;
+/**
+ * The band's level against the adaptive music's (dB), over the pieces' own. Measured in the game, with
+ * whatever else is to be heard in each scene: `node tools/audio/levels.mjs scenes`.
+ */
+export const BAND_DB = 5;
 /** Waiting for a bar longer than this (s) would be waiting for nothing: the next beat will do. */
 const LONGEST_WAIT = 2.3;
 /** Instruments later than this (s) are not coming in time: the adaptive music stands in. */

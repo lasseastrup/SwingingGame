@@ -20,7 +20,9 @@ runs the chain. `src/app/world.ts` feeds it the camera and the hero.
 ## The look
 
 `WorldRuntime.look` (`contracts/look.ts`) may be written by anyone at any time; the picture glides there, or takes it at
-once with `snap` (every cut in a cutscene should set it: motion blur, dissolves and the eye's adaptation start afresh).
+once with `snap`: set it where the hour, the weather or the Moon jump. A cut of the camera alone needs nothing: a view that
+is not where its own movement was taking it (`post/shutter.ts`) starts afresh without streaks, with the eye used to its
+light and the lens (`exposure` … `focusRange`) as the look has it, while the rain and the hour go on gliding.
 
 | Field | What it does | Good values |
 | --- | --- | --- |
@@ -31,18 +33,19 @@ once with `snap` (every cut in a cutscene should set it: motion blur, dissolves 
 | `fog` | 0.3 haze, 0.6 the skyline goes, 1 the far side of the street is a guess. | up to 0.8 in play |
 | `wind` | Drives the clouds, leans the rain, raises the sea (whitecaps from 0.7). | 0.2, 0.8 a storm |
 | `moonSize` | 1 as astronomy has it … 12 a quarter of the sky. `moonToward` places it, `moonStays` keeps it there from space. | per chapter |
-| `moonFace` | From 0.05 two seas might be eyes; 0.3 a suspicion; 1 a face. `moonEyes` opens them (it blinks fast), `moonArms` waves. | 0…1 |
+| `moonFace` | From 0.05 two seas might be eyes; 0.3 a suspicion; 1 a face. `moonEyes` opens them (it blinks fast), `moonArms` waves. From 0.2 on the clouds, the cirrus and the haze make way for it, all of them at 0.9 (or as soon as it has arms). | 0…1 |
 | `exposure`, `contrast`, `saturation` | On top of the hour's grade. | 0.8…1.3 |
 | `warmth` | −1 cold … 1 warm. | ±0.3 |
 | `vignette`, `grain` | The lens darkens to its corners; grain sits in the middle tones. | 0.2…0.5, 0…0.4 |
 | `fringe` | A pulse: write 1, it is gone in half a second. | 0.4 boost, 1 crash |
-| `motionBlur` | Of a sixtieth's shutter, High and Ultra. The hero and what is round it stay sharp. | 0.5, 1 for a chase |
+| `motionBlur` | How long the shutter is open: 1 is 1/60 s at any frame rate, 180° of a film's 30 frames a second (all of a frame at 60; 2 is 360° at 30). High and Ultra. The car stays sharp wherever it is in the picture, and what is about it in the middle streaks less than the rim. | 0.5 in play, 1 for films |
 | `bloom` | On top of the hour's. | 0.7…1.6 |
 | `blur`, `focus`, `focusRange` | Depth of field; nothing is drawn for it at 0. | 0.4…1; metres |
 | `filter` | The photo filters, in the last pass's second build. | |
 
-Not in the look: `PlanetWorld.aurora` (0…1, by night), `heroSize` (metres round the focus that motion blur leaves alone),
-`setWake(position, velocity)` (the app calls it when the focus skims the sea).
+Not in the look: `PlanetWorld.aurora` (0…1, by night), `heroSize` (metres: how big a ball the focus is to the soft shadow
+round it; 0 when it is not the hero), and what the app tells it by itself: `setWake(position, velocity)` when the focus skims
+the sea, and `shaded` when it stands in the shade by day, for which the eye opens.
 
 ## Light, and how bright things are
 
@@ -80,7 +83,7 @@ The same programs everywhere: a tier is uniforms, counts and sizes, so changing 
 | Clouds (size, steps) | ¼, 20 | 0.3, 28 | 0.4, 38 | ½, 56 |
 | Contact shadows, beams | – | 2×2, 5 | 2×3, 9 | 3×5, 16 |
 | Reflections in the wet | sky, lamps, walls | 11 steps | 15 | 20 |
-| Bloom, motion blur | –, – | yes, – | yes, 7 | yes, 12 |
+| Bloom, motion blur (taps at most) | –, – | yes, – | yes, 8 | yes, 20 |
 | Street furniture drawn, against `app/world.ts` | 0.8 | 1 | 1 | 1.7 |
 
 Passes of a dry street: clouds, scene, composite and film on Low; on the others two more at half size for the contact

@@ -11,6 +11,7 @@ import type { MusicStyle } from './composer';
 import { buildMixGraph } from './graph';
 import { SFX_MIX, STEMS, dbToGain, volumeToGain, type SfxId, type Stem } from './mix';
 import { MusicPlayer } from './music';
+import type { Rack } from './score/rack';
 import { SfxPlayer } from './sfxplayer';
 import type { SoundBank } from './synth/bank';
 import { offlineContextClass, renderContext } from './synth/render';
@@ -78,7 +79,7 @@ export async function renderEffectInMix(bank: SoundBank, id: SfxId, variant: num
  * Each stem of the soundtrack on its own, at the flow-3 arrangement (or another style), through
  * the music bus and the master: for balancing the stems against each other.
  */
-export async function renderStem(bank: SoundBank, stem: Stem, seconds: number, style: MusicStyle = 'play', sampleRate = 44100): Promise<Render> {
+export async function renderStem(bank: SoundBank, stem: Stem, seconds: number, style: MusicStyle = 'play', sampleRate = 44100, rack: Rack | null = null): Promise<Render> {
   const C = offlineContextClass()!;
   const ctx = new C(2, Math.ceil(seconds * sampleRate), sampleRate);
   const g = buildMixGraph(ctx, ctx.destination, {
@@ -87,7 +88,7 @@ export async function renderStem(bank: SoundBank, stem: Stem, seconds: number, s
     musicVolume: volumeToGain(DEFAULT_SETTINGS.musicVolume),
     sfxVolume: 0,
   });
-  const m = new MusicPlayer(ctx, g.music, g.musicSend, bank, 0x5717c4, style);
+  const m = new MusicPlayer(ctx, g.music, g.musicSend, bank, 0x5717c4, style, rack);
   m.energy = style === 'menu' ? 0 : 4;
   const targets = STEMS.map((s) => (s === stem ? 1 : 0));
   m.setTargets(targets, 0);

@@ -9,6 +9,7 @@ import type { LifeContext } from '../../contracts/life';
 import { newRayHit, type Vec3, type WorldQuery } from '../../contracts/world';
 import { GROUND_RADIUS, localToChart } from '../../world/chart';
 import { Streets, inPolygon } from '../crowd/network';
+import { hypot } from './puppet/hypot';
 
 const PAVEMENT = 0.15;
 const LAWN = 0.03;
@@ -30,7 +31,7 @@ export class Floor {
    * is where it is. Points higher than a kerb, or on another world, stay as they are.
    */
   settle(p: Vec3): number {
-    const r = Math.hypot(p.x, p.y, p.z);
+    const r = hypot(p.x, p.y, p.z);
     const y = r - GROUND_RADIUS;
     if (y < -0.25 || y > PAVEMENT || !this.ctx.layout) return r;
     return Math.max(r, GROUND_RADIUS + this.pavement(p));
@@ -55,7 +56,7 @@ export class Floor {
   under(p: Vec3, radius: number, above: number, below: number): number {
     const { query, from, down, hit } = this;
     if (!query) return -1;
-    const r = Math.hypot(p.x, p.y, p.z) || 1;
+    const r = hypot(p.x, p.y, p.z) || 1;
     const top = (radius + above) / r;
     from.x = p.x * top;
     from.y = p.y * top;

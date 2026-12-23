@@ -208,7 +208,7 @@
 .key { display: inline-grid; place-items: center; min-width: 2.4em; height: 2.1em; padding: 0 .65em .1em; border-radius: .5em; background: var(--paper); color: var(--ink); font: 900 1.2rem/1 var(--font); box-shadow: inset 0 -.28em 0 rgba(180, 120, 40, .4), 0 0 0 .22rem var(--ink); white-space: nowrap; }
 .hud[data-device='pad'] .key { min-width: 2.1em; padding: 0 .4em .05em; border-radius: 2em; background: #2b3357; color: #fff; box-shadow: 0 0 0 .22rem #fff, 0 0 0 .44rem var(--ink); }
 .key--in { margin: -.3em .5em -.2em .4em; vertical-align: .08em; }
-.key--in:first-child { margin-left: 0; }
+.key--in.is-first { margin-left: 0; }
 .hb__key, .hs__key { display: none; position: absolute; left: 50%; bottom: -1.5rem; transform: translateX(-50%); }
 .hud:not([data-device='touch']) :is(.hb, .hs) { transform-origin: 100% 100%; }
 .hud:not([data-device='touch']) .hs { display: none; }
@@ -243,10 +243,12 @@
 .hq[data-at='stick'] .hq__bubble { transform-origin: 6rem 120%; }
 .hq[data-at='stick'] .hq__bubble { min-width: 11rem; justify-content: center; }
 .hq[data-at='stick'] .hq__beak { left: 5.2rem; }
-.hq[data-at='middle'] { left: 50%; bottom: calc(var(--sa-b) + 8.4rem); transform: translateX(-50%); }
+/* Under the car, never on it; over the subtitles and the small print when there are any. */
+.hq[data-at='middle'] { left: 50%; bottom: calc(var(--sa-b) + 3rem); transform: translateX(-50%); }
 .hq[data-at='middle'] .hq__beak { display: none; }
-.is-talk .hq[data-at='middle'] { translate: 0 -2.4rem; }
-.is-fine .is-talk .hq[data-at='middle'] { translate: 0 -5rem; }
+.is-fine .hq[data-at='middle'] { translate: 0 -3.4rem; }
+.is-talk .hq[data-at='middle'] { translate: 0 -7.8rem; }
+.is-fine .is-talk .hq[data-at='middle'] { translate: 0 -10.4rem; }
 .hq__word { padding: .02em .42em .1em; margin: 0 .06em; border-radius: .45em; color: var(--ink); background: var(--teal); }
 .hq__word--slap { background: var(--coral-hi); }
 .hq__word--stick { background: var(--gold); }
@@ -276,9 +278,13 @@
 
 /* ------------------------------------------------------------------ Pins */
 .hud__points { position: absolute; inset: 0; }
-.hw { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .18s linear; will-change: transform; }
+.hw { position: absolute; z-index: 1; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .18s linear; will-change: transform; }
 .hw.is-on { opacity: 1; }
 .hw.is-under { opacity: 0; }
+/* Two on the same spot: the nearer thing does the talking. */
+.hw.is-behind { z-index: 0; }
+.hw :is(.hw__dist, .hw__name) { transition: opacity .14s linear; }
+.hw.is-behind :is(.hw__dist, .hw__name) { opacity: 0; }
 .hw__bob { position: absolute; left: -2.1rem; top: -4.9rem; width: 4.2rem; height: 4.2rem; animation: hw-bob 1.5s ease-in-out infinite alternate; }
 .hw__face { position: absolute; inset: 0; }
 .hw__face svg { width: 100%; height: 100%; overflow: visible; }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createAudioSystem, type GameAudio } from '../../src/audio/index';
+import { ROLL_CALL } from '../../src/audio/guests';
 import { pieceOf } from '../../src/audio/score/pieces';
 import { takesOf } from '../../src/audio/score/rack';
 import { PLAN, STOCK, piecesOf, type SceneName } from '../../src/audio/score/soundtrack';
@@ -61,26 +62,33 @@ class Desk {
   get mark(): number {
     return this.ctx.nodes.length;
   }
-  /** The band's notes scheduled since `mark`, by when they sound. */
+  /** The band's notes scheduled since `mark`, by when they sound; not those of its players who sit in with the funk. */
   band(mark = 0): Heard[] {
-    const names = new Map<unknown, string>();
-    for (const [i, s] of BAND) s[1].forEach((_, v) => names.set(this.audio.rack.take(i as never, v), i));
-    names.delete(null);
-    return this.sources(mark, (b) => names.get(b) ?? null);
+    const names = this.instruments();
+    return this.sources(mark, (b, sitsIn) => (sitsIn ? null : (names.get(b) ?? null)));
   }
   /** The adaptive music's. */
   funk(mark = 0): Heard[] {
     const { notes, drums } = this.audio.bank;
     const names = new Map<unknown, string>();
+    const guests = this.instruments();
     for (const [family, list] of Object.entries(notes)) (list as (AudioBuffer | null)[]).forEach((b) => b && names.set(b, family));
     drums.forEach((list, k) => list.forEach((b) => names.set(b, k)));
-    return this.sources(mark, (b) => names.get(b) ?? null);
+    return this.sources(mark, (b, sitsIn) => names.get(b) ?? (sitsIn ? (guests.get(b) ?? null) : null));
   }
-  private sources(mark: number, name: (b: unknown) => string | null): Heard[] {
+  private instruments(): Map<unknown, string> {
+    const names = new Map<unknown, string>();
+    for (const [i, s] of BAND) s[1].forEach((_, v) => names.set(this.audio.rack.take(i as never, v), i));
+    names.delete(null);
+    return names;
+  }
+  private sources(mark: number, name: (b: unknown, sitsIn: boolean) => string | null): Heard[] {
     const out: Heard[] = [];
-    for (const n of this.ctx.nodes.slice(mark) as unknown as { buffer?: unknown; started?: number }[]) {
+    // Whoever sits in goes through a strip of the adaptive music's.
+    const strips = new Set(Object.values((this.audio.music as unknown as { guests: Record<string, { input: unknown }> }).guests).map((g) => g.input));
+    for (const n of this.ctx.nodes.slice(mark) as unknown as { buffer?: unknown; started?: number; outputs: { outputs: unknown[] }[] }[]) {
       if (n.buffer === undefined || n.started === undefined || n.started < 0) continue;
-      const what = name(n.buffer);
+      const what = name(n.buffer, strips.has(n.outputs[0]?.outputs[0]));
       if (what) out.push({ what, at: n.started });
     }
     return out.sort((a, b) => a.at - b.at);
@@ -130,6 +138,28 @@ describe('the soundtrack', () => {
     expect(d.playing).toBe('adaptive');
     const first = d.funk(again)[0].at;
     for (const n of d.band(again)) expect(n.at).toBeLessThan(first + 0.02);
+  });
+
+  it('has some of the band sit in with the adaptive music, once they have arrived', async () => {
+    const d = await desk();
+    const going = { speed: 30, swinging: true, flowLevel: 4 as const, flow: 90 };
+    const synth = (list: Heard[]): Set<string> => new Set(list.map((n) => n.what));
+    d.audio.setScene('play');
+    d.run(3, going);
+    // Not all of them are among the instruments everybody waits for at the start.
+    expect(synth(d.funk()).has('clav')).toBe(false);
+    await d.audio.rack.prepare(ROLL_CALL, true);
+    const mark = d.mark;
+    d.run(6, going);
+    const heard = synth(d.funk(mark));
+    for (const who of ['slap', 'clav', 'wah', 'snare', 'bongo', 'claps']) expect(heard, who).toContain(who);
+    expect(d.band(mark)).toEqual([]);
+    // They leave with it.
+    await d.scene('sneak');
+    d.run(3, going);
+    const gone = d.mark;
+    d.run(3, going);
+    expect(d.funk(gone)).toEqual([]);
   });
 
   it('cuts with the picture', async () => {
