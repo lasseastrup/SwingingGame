@@ -1,6 +1,7 @@
 /**
  * Room for everybody: while somebody speaks, a hint stands, a sticker hangs or high fives are being counted,
- * no pin lies under any of it and none of it lies on a button; and when it is over everything is back where it was.
+ * no pin lies under any of it and none of it lies on a button; and when it is over everything is back where it was,
+ * even when a scene is broken off in the middle.
  *
  *   node tools/shoot.mjs ui --size 844x390 --touch --no-shot --query "show=hud&insets=notch" --script tests/ui/harness/room.mjs
  */
@@ -93,4 +94,15 @@ export async function run(h) {
       h.log(`ok   ${name}`);
     }
   }
+
+  // A scene that is broken off in the middle of everything leaves nothing behind.
+  for (const [state, o] of [['cinema', { on: 1 }], ['fine', {}], ['prompt', { prompt: 'give' }], ['say', { who: 'gary', channel: 'off' }], ['title', { word: 'PIZZA?' }], ['result', { photo: 'none' }]]) {
+    await show(state, o);
+    await h.wait(350);
+  }
+  await show('clear');
+  await h.wait(900);
+  const left = await h.page.evaluate(() => [...document.querySelectorAll('.ps-ui, .hud')].flatMap((e) => [...e.classList]).filter((c) => /^(is-(title|cinema|paper|asked|fine|talk|banner)|has-prompt)$/.test(c)));
+  if (left.length > 0) throw new Error(`after a scene was broken off the interface is still marked ${left.join(', ')}`);
+  h.log('ok   a scene broken off');
 }

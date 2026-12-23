@@ -108,6 +108,8 @@ export class StoryView implements StoryUI {
     this.voices.clear();
     this.prompt(null);
     this.bars.set(false);
+    // By way of the mark it leaves on the interface, which would go on hiding the small print of every card.
+    this.finePrint(null);
     this.curtain.clear();
     this.paper.show(null);
     this.hud.clearStory();
