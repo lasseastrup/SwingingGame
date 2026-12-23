@@ -17,9 +17,9 @@ describe('quality tiers', () => {
     expect(low.bloom).toBe(false);
     expect(low.shadowTaps).toBe(4);
     expect(low.clouds.steps).toBeLessThan(high.clouds.steps);
-    // Phones go without contact shadows on Low, and Medium does with a single slice.
+    // Phones go without contact shadows on Low, and Medium looks at fewer places than High.
     expect(low.contact.slices).toBe(0);
-    expect(medium.contact.slices).toBeLessThan(high.contact.slices);
+    expect(medium.contact.slices * medium.contact.steps).toBeLessThan(high.contact.slices * high.contact.steps);
     expect(low.propNear).toBeLessThan(high.propNear);
     // Every tier compiles the same programs (the counts are uniforms): switching tiers compiles nothing.
     expect(low.planet.defines).toEqual(high.planet.defines);
