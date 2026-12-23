@@ -11,7 +11,7 @@ const FILE_C = "G1:2' .:2 G#1:2' .:2 A1:6 .:2";
 
 export const boss: Piece = {
   bpm: 104,
-  gain: 5,
+  gain: 6.5,
   players: {
     low: { i: 'lowBrass', lufs: -21.5, pan: -0.15, hall: 0.22 },
     brass: { i: 'brass', lufs: -25, pan: 0.2, hall: 0.28 },

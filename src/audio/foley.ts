@@ -166,7 +166,14 @@ export const FOLEY = {
   fameTwo: ui(-11, 1, 10, 0.5),
   fameThree: ui(-10, 1, 10, 0.5),
 
-  // People.
+  // Whoever happens to be standing there: two or three of them.
+  woo: f(-16.5, 3, 6, 0.2, 0.25, 0.05),
+  ooh: f(-19, 2, 5, 0.2, 2.6, 0.05),
+  haha: f(-19, 2, 5, 0.18, 2, 0.05),
+  oww: f(-18, 2, 6, 0.18, 1.5, 0.05),
+  patter: f(-21, 2, 5, 0.16, 1.2, 0.04),
+
+  // The whole street.
   cheer: f(-14, 2, 8, 0, 0.5, 0.02),
   gasp: f(-15, 2, 8, 0, 0.5, 0.02),
   aww: f(-16, 2, 8, 0, 0.5, 0.02),
@@ -195,7 +202,7 @@ export const FOLEY_IDS = Object.keys(FOLEY) as FoleyId[];
 export const FOLEY_LOOPS = ['murmur', 'engine-mouth', 'engine-kazoo', 'engine-purr', 'engine-sewing', 'engine-spaceship'] as const;
 
 /** The packs every game needs, in the order they are fetched. Horns and engines come with the loadout. */
-export const FOLEY_PACKS = ['hands', 'things', 'story', 'big', 'crowd', 'street'] as const;
+export const FOLEY_PACKS = ['hands', 'things', 'people', 'story', 'big', 'crowd', 'street'] as const;
 
 const SETTING = volumeToDb(DEFAULT_SETTINGS.sfxVolume);
 

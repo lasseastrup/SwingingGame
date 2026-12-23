@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { GlovesId } from '../../contracts/cosmetics';
 import { CAR } from '../carModel';
-import { type Clay, type ClayMesh, box, capsule, egg, lerp, meshClay, smax, smin, smoothstep } from '../clay';
+import { type Clay, type ClayMesh, type Slices, atOnce, box, capsule, claySlices, egg, lerp, smax, smin, smoothstep } from '../clay';
 import { HERO_COLORS } from '../model';
 import { FINGERS, THUMB } from './hands';
 import { DECAL } from './decals';
@@ -83,10 +83,17 @@ interface HandForm {
 
 const COTTON: HandForm = { fat: 1, tip: 1.1, reach: 1, thick: 0.05, web: 0.028 };
 
+/**
+ * A wrist is a ball: the cuff turns about its middle towards wherever the arm comes from, and at no angle
+ * may there be daylight between the two.
+ */
+const wrist = (r: number): Clay => (x, y, z) => Math.hypot(x, y, z) - r;
+
 const palmClay = (h: HandForm): Clay => (x, y, z) => {
   // Narrow at the wrist, widest at the knuckles, the back a little domed.
   const w = lerp(0.066, 0.1, smoothstep(0, 0.13, z));
   let d = box((x * 0.1) / w, y + 0.06 * x * x, z - 0.082, 0.1, h.thick, 0.092, Math.min(0.046, h.thick * 0.95));
+  d = smin(d, Math.hypot(x, y, z) - h.thick - 0.011, 0.02);
   // The ball of the thumb.
   d = smin(d, egg(x - 0.052, y + 0.022, z - 0.056, 0.05, 0.036, 0.055), 0.03);
   return d;
@@ -114,10 +121,7 @@ function handClay(h: HandForm): Clay {
   return (x, y, z) => {
     let f = 9;
     for (const g of fingers) f = smin(f, g(x, y, z), 0.008);
-    let d = smin(palm(x, y, z), f, h.web);
-    d = smin(d, thumb(x, y, z), 0.026);
-    // Open at the wrist, inside the cuff.
-    return d;
+    return smin(smin(palm(x, y, z), f, h.web), thumb(x, y, z), 0.026);
   };
 }
 
@@ -167,14 +171,23 @@ function handWeights(b: number, reach = 1): WeighAt {
   };
 }
 
-const bounds = (r = 0) => ({ min: [-0.17 - r, -0.1 - r, -0.03 - r] as [number, number, number], max: [0.22 + r, 0.1 + r, 0.4 + r] as [number, number, number] });
+const bounds = (r = 0) => ({ min: [-0.17 - r, -0.1 - r, -0.09 - r] as [number, number, number], max: [0.22 + r, 0.1 + r, 0.4 + r] as [number, number, number] });
 
 const cache = new Map<string, ClayMesh>();
+const NO_CLAY: ClayMesh = { position: new Float32Array(0), normal: new Float32Array(0), ao: new Float32Array(0), index: new Uint32Array(0) };
+/** While a glove is only rehearsed: the clay it is going to need, not made yet. */
+let rehearsed: Map<string, Slices<ClayMesh>> | null = null;
+
 function hand(key: string, f: Clay, cell: number, grow = 0): ClayMesh {
-  let m = cache.get(`${key}${cell}`);
+  const id = `${key}${cell}`;
+  let m = cache.get(id);
   if (!m) {
-    m = meshClay(f, { ...bounds(grow), cell, aoReach: 0.12 });
-    cache.set(`${key}${cell}`, m);
+    const work = claySlices(f, { ...bounds(grow), cell, aoReach: 0.12 });
+    if (rehearsed) {
+      rehearsed.set(id, work);
+      return NO_CLAY;
+    }
+    cache.set(id, (m = atOnce(work)));
   }
   return m;
 }
@@ -283,6 +296,7 @@ function buildGlove(m: HeroMesh, id: GlovesId, b: number, side: 'left' | 'right'
       const f: Clay = (x, y, z) => {
         let d = egg(x + 0.004, y + 0.006, z - 0.182, 0.152, 0.13, 0.155);
         d = smin(d, box(x, y, z - 0.055, 0.082, 0.07, 0.07, 0.05), 0.05);
+        d = smin(d, wrist(0.07)(x, y, z), 0.02);
         // The crease where the padded fingers fold.
         d = smax(d, -capsule(x, y, z, -0.2, -0.128, 0.215, 0.2, -0.128, 0.215, 0.026, 0.026), 0.03);
         return smin(d, capsule(x, y, z, T.base.x + 0.02, T.base.y - 0.01, T.base.z, T.base.x + 0.075, T.base.y - 0.02, 0.2, 0.052, 0.058), 0.018);
@@ -406,6 +420,7 @@ function buildGlove(m: HeroMesh, id: GlovesId, b: number, side: 'left' | 'right'
       const upper: Clay = (x, y, z) => {
         let d = egg(x, y - 0.02, z - 0.2, 0.1, 0.066, 0.17);
         d = smin(d, box(x, y, z - 0.05, 0.07, 0.056, 0.07, 0.05), 0.05);
+        d = smin(d, wrist(0.062)(x, y, z), 0.02);
         // A flat bite.
         return smax(d, -(y + 0.004 + 0.18 * Math.max(0, z - 0.09)) * smoothstep(0.07, 0.12, z) - 0.2 * smoothstep(0.12, 0.07, z), 0.012);
       };
@@ -445,7 +460,7 @@ function buildGlove(m: HeroMesh, id: GlovesId, b: number, side: 'left' | 'right'
       // A big soft paw: three fat toes and a dew claw, on the fingers' bones.
       const toes = FINGERS.map((g) => ({ x: g.base.x + Math.sin(g.yaw) * 0.058, z: g.base.z + Math.cos(g.yaw) * 0.058, r: 0.052 }));
       const T = THUMB;
-      const base: Clay = (x, y, z) => smin(egg(x, y, z - 0.085, 0.112, 0.07, 0.105), box(x, y, z - 0.03, 0.06, 0.05, 0.05, 0.045), 0.05);
+      const base: Clay = (x, y, z) => smin(egg(x, y, z - 0.085, 0.112, 0.07, 0.105), smin(box(x, y, z - 0.03, 0.06, 0.05, 0.05, 0.045), wrist(0.06)(x, y, z), 0.02), 0.05);
       const f: Clay = (x, y, z) => {
         let d = base(x, y, z);
         for (const t of toes) d = smin(d, egg(x - t.x, y - 0.004, z - t.z, t.r, t.r * 0.98, t.r * 1.18), 0.018);
@@ -596,17 +611,38 @@ function buildYarn(m: HeroMesh, color: number, fine: boolean): void {
 }
 
 /** Both arms with a pair of gloves on. */
-export function buildHands(id: GlovesId, fine = false): THREE.BufferGeometry {
+export const buildHands = (id: GlovesId, fine = false): THREE.BufferGeometry => atOnce(handsSlices(id, fine));
+
+/** `buildHands`, a few milliseconds at a time. */
+export function* handsSlices(id: GlovesId, fine = false): Slices<THREE.BufferGeometry> {
+  // The clay is what takes long, and only the glove knows which: it is put together once without any.
+  const needs = new Map<string, Slices<ClayMesh>>();
+  rehearsed = needs;
+  try {
+    buildGlove(new HeroMesh(), id, handBone(true), 'left', fine);
+  } finally {
+    rehearsed = null;
+  }
+  for (const [key, work] of needs) {
+    yield;
+    const made = yield* work;
+    if (!cache.has(key)) cache.set(key, made);
+  }
+  yield;
   const m = new HeroMesh();
   buildArms(m, fine);
+  yield;
   buildSockets(m, id, fine);
+  yield;
   if (GLOVE_FINISH[id].yarn) buildYarn(m, 0xff6b57, fine);
   const v0 = m.vertices;
   const i0 = m.idx.length;
   buildGlove(m, id, handBone(true), 'left', fine);
   // Built as a right hand on the left one's bones: turn it into its mirror image.
   flip(m, v0, i0);
+  yield;
   buildGlove(m, id, handBone(false), 'right', fine);
+  yield;
   for (let v = v0; v < m.vertices; v++) if (m.mat[v * 4] === KIND.glove) m.mat[v * 4 + 3] = m.si[v * 4] >= handBone(false) ? 1 : 0;
   return m.build(`hands-${id}`);
 }

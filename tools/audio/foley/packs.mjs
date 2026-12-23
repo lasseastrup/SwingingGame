@@ -8,6 +8,7 @@ import { brassy, choir, glassy, lounge, rhythm, section, small as wooden, song }
 import { crowd, outside } from './sounds/crowd.mjs';
 import { hands } from './sounds/hands.mjs';
 import { engines, horns } from './sounds/horns.mjs';
+import { pavement } from './sounds/pavement.mjs';
 import { big, story } from './sounds/story.mjs';
 import { things, vehicles } from './sounds/things.mjs';
 
@@ -21,6 +22,7 @@ export const PACKS = {
   big: { from: ['story'], sounds: { ...big, moonWake }, channels: 2, quality: 4 },
   crowd: { from: ['crowd'], sounds: crowd, channels: 2, quality: 5 },
   street: { from: ['crowd'], sounds: outside, channels: 1, quality: 5 },
+  people: { from: ['pavement', 'crowd'], sounds: pavement, channels: 1, quality: 4 },
   // The band: what a piece of the score needs together (src/audio/score).
   'band-lounge': { from: ['band'], sounds: lounge, channels: 1, quality: 3 },
   'band-strings': { from: ['band'], sounds: section, channels: 1, quality: 3 },

@@ -17,7 +17,7 @@ const HYMN = 'x---x---x---x---';
 
 export const finale: Piece = {
   bpm: 92,
-  gain: 2.5,
+  gain: 4.5,
   players: {
     toy: { i: 'toyPiano', lufs: -21, pan: 0.05, hall: 0.35, loose: 10 },
     toyLeft: { i: 'toyPiano', lufs: -27, pan: -0.15, hall: 0.35, loose: 12 },

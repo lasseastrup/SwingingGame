@@ -111,6 +111,20 @@ export interface ClayOptions {
   aoReach?: number;
   /** Even out the normals so many times where they nearly agree, so that a line of light flows over the shape. */
   flow?: number;
+  /**
+   * Cut edges in two where the normal halfway along is more than `off` (radians) from what its two ends
+   * would make of it, or they are more than `turn` apart; so many times over. A line of light in lacquer
+   * goes by how the normal *changes*, and where a flat side runs into a round corner triangles get that
+   * wrong by a whole cell: the line comes out as a zigzag. More of them just there cure it for a fraction
+   * of what a finer grid would cost everywhere.
+   */
+  finer?: { off: number; turn: number; rounds: number };
+  /**
+   * Where a vertex lies on this shape its normal is taken from it, measured `wide` metres to either side.
+   * A corner rounded off with a radius bends at once from not at all to all it has, and a line of light
+   * kinks there. Measured widely it eases in, which is what car makers spend their clay on.
+   */
+  sleek?: { f: Clay; wide: number };
   /** Leave out triangles whose centre this rejects (surfaces nobody can see). */
   keep?: (x: number, y: number, z: number) => boolean;
 }
@@ -245,13 +259,9 @@ export function* claySlices(f: Clay, o: ClayOptions): Slices<ClayMesh> {
         x = clamp(x, ox - lim, ox + lim);
         y = clamp(y, oy - lim, oy + lim);
         z = clamp(z, oz - lim, oz + lim);
-        gx = f(x + e, y, z) - f(x - e, y, z);
-        gy = f(x, y + e, z) - f(x, y - e, z);
-        gz = f(x, y, z + e) - f(x, y, z - e);
-        const l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
         cell[cat(i, j, k)] = pos.length / 3;
         pos.push(x, y, z);
-        nrm.push(gx / l, gy / l, gz / l);
+        facing(f, o.sleek, x, y, z, e, nrm);
       }
     }
   };
@@ -322,10 +332,16 @@ export function* claySlices(f: Clay, o: ClayOptions): Slices<ClayMesh> {
     if (k % 8 === 7) yield;
   }
 
+  let all = idx;
+  if (o.finer) {
+    const whole = new Map<number, number>();
+    for (let r = 0; r < o.finer.rounds; r++) all = yield* divide(f, o, pos, nrm, all, e, whole);
+  }
+
   const position = new Float32Array(pos);
   const normal = new Float32Array(nrm);
   for (let r = 0; r < (o.flow ?? 0); r++) {
-    flow(normal, idx);
+    flow(normal, all);
     yield;
   }
   const count = normal.length / 3;
@@ -335,8 +351,92 @@ export function* claySlices(f: Clay, o: ClayOptions): Slices<ClayMesh> {
     occlude(position, normal, o.occluder ?? f, o.aoReach ?? 0.4, ao, v, Math.min(count, v + LOT));
     yield;
   }
-  smoothOver(ao, idx, 3);
-  return { position, normal, ao, index: new Uint32Array(idx) };
+  smoothOver(ao, all, 3);
+  return { position, normal, ao, index: new Uint32Array(all) };
+}
+
+/** Which way the surface faces at a point on it, added to `out`. */
+function facing(f: Clay, sleek: ClayOptions['sleek'], x: number, y: number, z: number, e: number, out: number[]): void {
+  if (sleek && Math.abs(sleek.f(x, y, z)) < 0.003) {
+    f = sleek.f;
+    e = sleek.wide;
+  }
+  const gx = f(x + e, y, z) - f(x - e, y, z);
+  const gy = f(x, y + e, z) - f(x, y - e, z);
+  const gz = f(x, y, z + e) - f(x, y, z - e);
+  const l = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
+  out.push(gx / l, gy / l, gz / l);
+}
+
+/**
+ * Every edge that two ends cannot answer for (`ClayOptions.finer`) is cut in two, its middle put on the
+ * surface; the triangles anew. `middles` remembers the edges that were found good from one round to the next.
+ */
+function* divide(f: Clay, o: ClayOptions, pos: number[], nrm: number[], idx: readonly number[], e: number, middles: Map<number, number>): Slices<number[]> {
+  const agree = (a: number, b: number) => nrm[a * 3] * nrm[b * 3] + nrm[a * 3 + 1] * nrm[b * 3 + 1] + nrm[a * 3 + 2] * nrm[b * 3 + 2];
+  const turn = Math.cos(o.finer!.turn);
+  const off = Math.cos(o.finer!.off);
+  // Two ends that are nearly of one mind are taken at their word: that is most of a car.
+  const same = Math.cos(o.finer!.off * 2);
+  /** The vertex in the middle of an edge, or −1: it stays whole. */
+  const middle = (a: number, b: number): number => {
+    const key = a < b ? a * 0x400000 + b : b * 0x400000 + a;
+    const known = middles.get(key);
+    if (known !== undefined) return known;
+    const d = agree(a, b);
+    if (d > same) {
+      middles.set(key, -1);
+      return -1;
+    }
+    let x = (pos[a * 3] + pos[b * 3]) / 2;
+    let y = (pos[a * 3 + 1] + pos[b * 3 + 1]) / 2;
+    let z = (pos[a * 3 + 2] + pos[b * 3 + 2]) / 2;
+    // On to the surface, in a step short enough to stay by its edge.
+    const lim = 0.35 * Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]);
+    const gx = f(x + e, y, z) - f(x - e, y, z);
+    const gy = f(x, y + e, z) - f(x, y - e, z);
+    const gz = f(x, y, z + e) - f(x, y, z - e);
+    const g = Math.sqrt(gx * gx + gy * gy + gz * gz) || 1;
+    const step = clamp((f(x, y, z) * 2 * e) / g, -lim, lim) / g;
+    x -= gx * step;
+    y -= gy * step;
+    z -= gz * step;
+    let m = pos.length / 3;
+    pos.push(x, y, z);
+    facing(f, o.sleek, x, y, z, e, nrm);
+    // (Halfway between two unit vectors is √((1 + d) / 2) long.)
+    if (d > turn && (agree(a, m) + agree(b, m)) / Math.sqrt(2 + 2 * d) > off) {
+      pos.length -= 3;
+      nrm.length -= 3;
+      m = -1;
+    }
+    middles.set(key, m);
+    return m;
+  };
+  const out: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    let a = idx[t];
+    let b = idx[t + 1];
+    let c = idx[t + 2];
+    let ab = middle(a, b);
+    let bc = middle(b, c);
+    let ca = middle(c, a);
+    const n = +(ab >= 0) + +(bc >= 0) + +(ca >= 0);
+    if (n === 0) out.push(a, b, c);
+    else if (n === 3) out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+    else {
+      // Turned until ab is cut, and ca is not.
+      while (ab < 0 || ca >= 0) [a, b, c, ab, bc, ca] = [b, c, a, bc, ca, ab];
+      if (n === 1) out.push(a, ab, c, ab, b, c);
+      else {
+        out.push(ab, b, bc);
+        if (agree(a, bc) >= agree(ab, c)) out.push(a, ab, bc, a, bc, c);
+        else out.push(a, ab, c, ab, bc, c);
+      }
+    }
+    if (t % 6000 === 5997) yield;
+  }
+  return out;
 }
 
 /** Normals drawn towards their neighbours', but not round corners: once. */

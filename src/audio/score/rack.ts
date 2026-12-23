@@ -7,14 +7,13 @@
  *
  * Decoding happens off the main thread; taking a piece's takes out of a pack costs a millisecond or two.
  */
-import { crisp } from '../crisp';
 import { SPRITES, SPRITE_RATE, findClick } from '../sprites';
 import { offlineContextClass, type OfflineContextClass } from '../synth/render';
 import { takeForNote } from './sampler';
 import { isDrum, type BandSound, type Compiled } from './types';
 
 /** Decoded takes kept, unless what is being played needs more (bytes). */
-const KEEP_BYTES = 12e6;
+const KEEP_BYTES = 11e6;
 const TRIES = 3;
 
 interface Take {
@@ -170,7 +169,7 @@ export class Rack {
     for (const [i, v] of want) {
       const [start, length] = SPRITES.sounds[i][1][v];
       const b = desk.createBuffer(1, length, SPRITE_RATE);
-      crisp(x, start + shift, length, b.getChannelData(0));
+      b.getChannelData(0).set(x.subarray(start + shift, start + shift + length));
       this.takes.set(keyOf(i, v), { buffer: b, used: this.tick });
     }
     return true;

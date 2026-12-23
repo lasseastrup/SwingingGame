@@ -181,15 +181,18 @@ void main() {
   vec3 col = color * light;
 
   // What it mirrors.
-  vec2 g = vec2(n2(p * 26.0) - 0.5, n2(p * 26.0 + 40.0) - 0.5) * rough * 0.12;
+  // (Ripples as fine as a pixel is deep, down there where the floor runs away from us, would only be static.)
+  vec2 g = vec2(n2(p * 26.0) - 0.5, n2(p * 26.0 + 40.0) - 0.5) * rough * 0.12 * smoothstep(0.009, 0.002, px);
   vec3 Nr = normalize(N + vec3(g.x, 0.0, g.y));
   vec3 R = reflect(-V, Nr);
   float nov = clamp(dot(N, V), 0.0, 1.0);
   float f = (0.05 + 0.95 * pow(1.0 - nov, 5.0)) * mix(0.4, 1.25, polish) * (1.0 - 0.6 * smoothstep(0.3, 0.7, rough));
   vec3 seen = roomAt(R, rough);
-  // (A softbox in a floor is a glow with soft shoulders. What ripples there are would saw at its edges.)
-  vec3 Rl = reflect(-V, normalize(N + 0.3 * vec3(g.x, 0.0, g.y)));
-  for (int i = 0; i < ${LAMPS}; i++) seen += lampSeen(i, vAt, Rl, rough * 2.6 + 0.05) * 0.55;
+  // (A softbox in a floor is a glow with soft shoulders. Ripples would saw at its edges, and so would a
+  // polish that comes and goes: what was wiped shows in how bright it is, not in how far it reaches.)
+  vec3 glow = vec3(0.0), Rl = reflect(-V, N);
+  for (int i = 0; i < ${LAMPS}; i++) glow += lampSeen(i, vAt, Rl, 0.2);
+  seen += glow * (0.7 - 2.6 * min(rough, 0.2));
   if (uMirrorOn > 0.0) {
     vec2 uv = vMirror.xy / vMirror.w * 0.5 + 0.5 + g * vec2(0.6, 1.6) / max(vMirror.w, 1.0);
     // A few taps, spread up and down, the way a floor smears what stands on it.
@@ -199,9 +202,10 @@ void main() {
     vec4 m = vec4(0.0);
     float total = 0.0;
     float lod = log2(max(wide * 0.5, 1.0));
-    float j = h2(gl_FragCoord.xy) - 0.5;
-    for (int k = -2; k <= 2; k++) {
-      float o = float(k) + j;
+    float j = 0.4 * (h2(gl_FragCoord.xy) - 0.5);
+    // (Close enough together that nothing falls between them: what noise would hide, it would also show.)
+    for (int k = -4; k <= 4; k++) {
+      float o = 0.5 * float(k) + 0.3 * j;
       float a = 1.0 - abs(o) * 0.3;
       m += textureLod(uMirror, uv + vec2(o * 0.25, o) * uMirrorTexel * wide, lod) * a;
       total += a;

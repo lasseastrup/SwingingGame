@@ -62,7 +62,7 @@ export class HeroUniforms {
  * facing the same way would show) turns into paint. Shared by the planet's lighting and the stand-in.
  */
 const WORLD = /* glsl */ `
-struct World { vec3 up; vec3 toSun; vec3 sun; vec3 sky; float s; float night; vec3 at; vec3 ex; vec3 ez; } W;
+struct World { vec3 up; vec3 toSun; vec3 sun; vec3 sky; float s; float night; float lamp; vec3 at; vec3 ex; vec3 ez; } W;
 
 // What a pixel covers of the world it mirrors (rad): window lights finer than that only sparkle.
 float gSpread = 0.0;
@@ -107,10 +107,12 @@ vec3 heroEnv(vec3 d, float rough) {
   return c;
 }
 
-// The sun's mark on a surface this rough (a normalised lobe, so a sharp one is bright and small).
+// The sun's mark on a surface this rough (a normalised lobe, so a sharp one is bright and small), and no
+// sharper than the pixel can tell: a gutter two pixels wide would wear it as a row of dots. So would one
+// thinner than a pixel, on whose edge a quarter of a pixel is white already if the mark is that bright.
 vec3 heroSun(vec3 r, float rough) {
-  float p = mix(1500.0, 7.0, sqrt(rough));
-  return W.sun * min(pow(max(dot(r, W.toSun), 0.0), p) * (p + 2.0) * 0.5, 60.0);
+  float p = max(min(mix(1500.0, 7.0, sqrt(rough)), 3.0 / (gSpread * gSpread + 1e-6)), 4.0);
+  return W.sun * min(pow(max(dot(r, W.toSun), 0.0), p) * (p + 2.0) * 0.5, mix(60.0, 2.2, smoothstep(0.03, 0.3, gSpread)));
 }
 
 // n: the surface's normal in view space; sunE, skyE: the light a white card there would show.
@@ -119,10 +121,12 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   vec3 V = normalize((vec4(normalize(vViewPosition), 0.0) * viewMatrix).xyz);
   float nov = clamp(dot(N, V), 0.0, 1.0);
   vec3 R = reflect(-V, N);
-  gSpread = max(length(dFdx(R)), length(dFdy(R)));
+  gSpread = max(max(length(dFdx(R)), length(dFdy(R))), gBend);
   float graze = pow(1.0 - nov, 5.0);
   float ndl = max(dot(N, W.toSun), 0.0);
   const vec3 third = vec3(0.3333);
+  // (In the darkest street the hero is still seen: a little light of its own, more from above.)
+  skyE += vec3(1.0, 0.82, 0.6) * (W.lamp * (0.55 + 0.45 * dot(N, W.up)));
   // Blue skylight turns warm paint to mud. A painter keeps the hue in the shade, and so does this:
   // the more colour a surface has of its own, the less of the sky's it takes.
   float most = max(S.color.r, max(S.color.g, S.color.b));
@@ -207,6 +211,7 @@ const PLANET_WORLD = /* glsl */ `
   W.sun = (uKeyMoon > 0.5 ? uMoonlight : uSunColor * sunTransmittance(vLitWorldPos)) * (0.86 * (1.0 - 0.94 * uOvercast));
   W.sky = skyLight(W.up, W.up, W.s);
   W.night = 1.0 - smoothstep(-0.2, 0.08, W.s);
+  W.lamp = uHeroLamp;
   W.at = (vLitWorldPos - uPlanetCenter) / max(length(modelScale), 1e-9);
 `;
 const STANDIN_WORLD = /* glsl */ `
@@ -220,6 +225,7 @@ const STANDIN_WORLD = /* glsl */ `
   W.sky = ambientLightColor * RECIPROCAL_PI;
   W.s = W.toSun.y;
   W.night = uMisc.w;
+  W.lamp = 0.0;
   W.at = vec3(0.0);
 `;
 
@@ -267,6 +273,9 @@ export function createHeroMaterial(uniforms: HeroUniforms, name = 'hero'): THREE
     W.ex = normalize(cross(ref, W.up));
     W.ez = cross(W.up, W.ex);
     outgoingLight = heroLight(normal, reflectedLight.directDiffuse, reflectedLight.indirectDiffuse);
+    // What the post chain darkens in corners is the fill's share of a pixel, and it takes that from here. It
+    // was measured on a white card: this is the paint's, and less of it, for clay has shaded its own corners.
+    reflectedLight.indirectDiffuse *= S.color * ((1.0 - S.metal) * S.ao * 0.4);
   }`;
     patchHero(shader, WORLD, compose);
     shader.vertexShader = shader.vertexShader.replace('varying vec3 vRest;', 'varying float vScale;\nvarying vec3 vRest;').replace('vRest = position;', 'vScale = scale;\n  vRest = position;');

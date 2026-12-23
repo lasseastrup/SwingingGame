@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Color, Euler, Matrix3, Matrix4, PerspectiveCamera, Quaternion, Vector2, Vector3 } from 'three';
+import { Color, Euler, Matrix3, Matrix4, PerspectiveCamera, Quaternion, Vector2, Vector3, Vector4 } from 'three';
 import type { Hand, PlayerMode, PlayerSnapshot, TrickId } from '../../src/contracts/game';
 import type { CarryId, FaceMood } from '../../src/contracts/story';
 import { copyPlayerSnapshot, newPlayerSnapshot } from '../../src/contracts/game';
@@ -10,6 +10,8 @@ import { ARM_SEGMENTS, FIST_REACH } from '../../src/character/arms';
 import { newHeroActing } from '../../src/character/acting';
 import { MOODS } from '../../src/character/face';
 import { HERO_GESTURES } from '../../src/character/gestures';
+import { bodyGeometry, handsGeometry } from '../../src/character/hero/wardrobe';
+import { setPlanetLighting } from '../../src/render/litMaterial';
 import { FxView } from '../../src/fx/view';
 import { mulberry32 } from '../../src/core/rng';
 import { playCar, recordCar } from './carHelpers';
@@ -364,6 +366,55 @@ describe('robustness', () => {
       if (!finite(glow, Math.min(glow.length, 4096))) expect.fail(`NaN in the glow at step ${i}`);
     }
   }, 120000);
+});
+
+describe('near the lens', () => {
+  it('wears its fine meshes in play, where they show and there is power to spare', () => {
+    const taps = { value: 16 };
+    setPlanetLighting({ uniforms: { uShadowTaps: taps, uAway: { value: new Vector4() }, uWeather: { value: new Vector4() } }, defines: {} });
+    const car = new CarView();
+    const s = newPlayerSnapshot();
+    Object.assign(s, { mode: 'running', supported: true, position: { x: 0, y: 1, z: 0 }, up: { x: 0, y: 1, z: 0 }, contactNormal: { x: 0, y: 1, z: 0 }, heading: { x: 0, y: 0, z: 1 } });
+    const lens = new PerspectiveCamera(45, 16 / 9);
+    const renderer = { getDrawingBufferSize: (v: Vector2) => v.set(1920, 1080) };
+    /** So many frames seen from so many metres away. */
+    const film = (metres: number, frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        car.update(s, s, 1, 1 / 60);
+        car.root.updateMatrixWorld(true);
+        lens.position.set(0, 1, metres);
+        lens.updateMatrixWorld(true);
+        (car.meshes.body.onBeforeRender as (...a: unknown[]) => void)(renderer, null, lens);
+      }
+    };
+    // (Compared outside `expect`, which would print both of them, point by point.)
+    const { body, hands } = car.meshes;
+    try {
+      // From where one plays it is the everyday car, however long; the other one is being made meanwhile.
+      film(9, 1200);
+      expect(body.geometry === bodyGeometry()).toBe(true);
+      film(4, 2);
+      expect(body.geometry === bodyGeometry(true)).toBe(true);
+      expect(hands.geometry === handsGeometry('white', true)).toBe(true);
+      // Other gloves: what there is at once, and soon the fine ones.
+      car.applyLoadout({ ...car.loadout, gloves: 'boxing' });
+      expect(hands.geometry === handsGeometry('boxing')).toBe(true);
+      for (let i = 0; i < 400 && hands.geometry === handsGeometry('boxing'); i++) film(4, 1);
+      expect(hands.geometry === handsGeometry('boxing', true)).toBe(true);
+      // A little further away it does not dither, a lot further away it changes back.
+      film(9, 3);
+      expect(body.geometry === bodyGeometry(true)).toBe(true);
+      film(12, 3);
+      expect(body.geometry === bodyGeometry()).toBe(true);
+      // A phone stays with what it can carry.
+      taps.value = 9;
+      film(2, 5);
+      expect(body.geometry === bodyGeometry()).toBe(true);
+    } finally {
+      setPlanetLighting(null);
+      car.dispose();
+    }
+  }, 60_000);
 });
 
 describe('cost', () => {

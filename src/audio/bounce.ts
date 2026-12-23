@@ -68,7 +68,7 @@ interface Kit {
 let kit: Promise<Kit> | null = null;
 
 async function unpack(rate: number): Promise<Kit> {
-  const k: Kit = { rate, bank: new SoundBank({ sampleRate: rate }), sprites: new SpriteBank(), rack: new Rack(), latency: await heldBack(rate), missing: [] };
+  const k: Kit = { rate, bank: new SoundBank(), sprites: new SpriteBank(), rack: new Rack(), latency: await heldBack(rate), missing: [] };
   await Promise.all([k.bank.ready, k.sprites.loadAll(FOLEY_PACKS)]);
   for (const p of FOLEY_PACKS) if (!k.sprites.held.includes(p)) k.missing.push(`the sounds of “${p}” did not load`);
   for (const name of Object.keys(PIECES)) if (!(await k.rack.prepare(pieceOf(name), true))) k.missing.push(`the band's instruments for “${name}” did not load`);

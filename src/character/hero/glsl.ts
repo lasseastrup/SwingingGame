@@ -171,6 +171,9 @@ mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 // Metres of the part that a pixel covers. Slopes across the screen are only right outside branches,
 // so it is measured first, for every pixel, and what is drawn inside one uses it instead.
 float gFoot = 0.001;
+// How far the normal turns from one pixel to the next by what is drawn on the metal (radians). The screen's
+// own slopes only see every other step of that, and a rail a few pixels wide would glint in crumbs.
+float gBend = 0.0;
 // The same tests as cover() and lineOf(), given the pixel's width.
 // How a distance climbs along the surface (part's frame), from how it changes across the screen. The
 // slope of a groove is then its profile's slope times this, with no steps in it.
@@ -495,10 +498,8 @@ float mouthD(vec2 p, out float top) {
   float mid = bend + (hUp - hLow) * 0.5;
   float half_ = (hUp + hLow) * 0.5;
   float slope = uMouth.x * 0.17 * uc / w;
-  float d = (abs(p.y - mid) - half_) / sqrt(1.0 + slope * slope);
-  // Its corners are round, with the lips meeting in them.
-  float outX = abs(p.x) - w + half_;
-  if (outX > 0.0) d = max(d, length(vec2(outX, p.y - mid)) - half_);
+  // Its corners are round, with the lips meeting in them. (Leaning like the rest: a smile has no steps in it.)
+  float d = (length(vec2(max(abs(p.x) - w + half_, 0.0), p.y - mid)) - half_) / sqrt(1.0 + slope * slope);
   // An O: a proper round one, whistling size to yawning size.
   vec2 e = vec2(w * 0.66, 0.022 + 0.092 * o);
   vec2 q = vec2(p.x - uMouth.w * 0.03, p.y + 0.012);
@@ -544,7 +545,10 @@ void mouth(vec3 p, vec3 n) {
     // (Somebody left the light on in there too.)
     S.glow = S.color * vec3(1.0, 0.86, 0.6) * uMisc.w * 0.3;
     S.ao *= mix(0.55, 0.9, tk);
-    S.height += tk * 0.006 * smoothstep(0.0, -0.01, tooth);
+    // (Pillowed. The slope of its edge is known; stepped from pixel to pixel it would crumble.)
+    const float te = 0.001;
+    vec2 tg_ = vec2(box2(t + vec2(te, 0.0), vec2(pitch * 0.455, len * 0.5 + 0.012), 0.014), box2(t + vec2(0.0, te), vec2(pitch * 0.455, len * 0.5 + 0.012), 0.014)) - tooth;
+    S.tilt -= vec3(tg_ / te, 0.0) * (0.8 * tk * smoothstep(-0.014, -0.002, tooth) * smoothstep(0.006, 0.002, gFoot));
   }
   float lipK = cover(abs(d) - lip);
   if (lipK > 0.0) {
@@ -560,7 +564,8 @@ void mouth(vec3 p, vec3 n) {
     float unused;
     vec2 g = vec2(mouthD(q + vec2(e, 0.0), unused) - mouthD(q - vec2(e, 0.0), unused), mouthD(q + vec2(0.0, e), unused) - mouthD(q - vec2(0.0, e), unused)) / (2.0 * e);
     S.tilt = vec3(g, 0.0) * clamp(-x / sqrt(max(1.0 - x * x, 0.06)), -3.0, 3.0) * lipK;
-    S.height *= 1.0 - lipK;
+    // Within a pixel its rim turns right away from us.
+    gBend = max(gBend, 2.4 * lipK * (1.0 - lipK) + 92.0 * gFoot * lipK);
     S.ao = mix(S.ao, 1.0, lipK * 0.6);
   }
 }
@@ -710,7 +715,8 @@ void chromeOver(float k, float gloss) {
 void shell(vec3 p, vec3 n) {
   float ax = abs(p.x);
   // Every distance first, for every pixel: slopes across the screen are only right outside branches.
-  float dSide = max(sideGlass(p.z, p.y), 0.02 - abs(p.z + 0.36));
+  // (Round where the two panes' distances meet on the pillar: a ridge would have no slope to go by.)
+  float dSide = max(sideGlass(p.z, p.y), 0.02 - sqrt((p.z + 0.36) * (p.z + 0.36) + 0.00003));
   float dFront = frontGlass(p.x, p.y);
   float dRear = rearGlass(p.x, p.y);
   float hub = length(vec2(p.y - ${f(WHEEL_Y)}, abs(p.z) - ${f(CAR.wheelZ)}));
@@ -747,7 +753,9 @@ void shell(vec3 p, vec3 n) {
     return;
   }
   // Inside the arches.
-  if (ax > 0.33 && (hub < ${f(ARCH - 0.012)} || (hub < ${f(ARCH + 0.008)} && (ax < 0.5 || abs(n.x) < 0.7)))) {
+  // (Nose and tail tuck under far enough to be as near to the axles there: but they look away from them.)
+  bool tucked = ax < 0.45 && dot(n.yz, vec2(p.y - ${f(WHEEL_Y)}, p.z - sign(p.z) * ${f(CAR.wheelZ)})) > 0.5 * hub;
+  if (ax > 0.33 && !tucked && (hub < ${f(ARCH - 0.012)} || (hub < ${f(ARCH + 0.008)} && (ax < 0.5 || abs(n.x) < 0.7)))) {
     S.color = vec3(0.012);
     S.gloss = 0.12;
     return;
@@ -776,6 +784,7 @@ void shell(vec3 p, vec3 n) {
     // The rubber stands proud in a round bead, and the glass lies in it.
     vec3 cg = front ? cFront : (back ? cRear : cSide);
     S.tilt -= cg * (0.75 * sin(clamp((g - 0.004) / 0.021, 0.0, 1.0) * 6.2832) * near_);
+    gBend = 180.0 * gFoot * smoothstep(-0.002, 0.004, g) * smoothstep(0.034, 0.026, g);
     float glass = cov(g, w);
     if (glass > 0.0) {
       float through;
@@ -810,7 +819,8 @@ void shell(vec3 p, vec3 n) {
 
   // --- Panel lines, handles' dimples ---
   float below = 1.0 - roof;
-  float onSide = step(0.5, abs(n.x)) * step(abs(p.z), 0.96) * below;
+  // (The bonnet has a crease either side of it that faces sideways too: that is not the flank.)
+  float onSide = step(0.5, abs(n.x)) * step(0.47, ax) * step(abs(p.z), 0.96) * below;
   float onNose = step(0.35, p.z) * step(-0.2, n.y) * step(ax, 0.47) * step(0.6, p.y) * step(p.y, 0.9) * (1.0 - onSide);
   float onTail = step(p.z, -0.75) * step(n.z, 0.35) * step(0.36, p.y) * step(p.y, 0.918) * (1.0 - onSide);
   float gap = max(max(lin(door, 0.0075 * lean.x, wDoor), lin(flap, 0.0075 * lean.y, wFlap) * step(p.x, 0.0)) * onSide, max(lin(bonnet, 0.0075 * lean.z, wBonnet) * onNose, lin(boot, 0.0075 * lean.w, wBoot) * onTail));
@@ -849,6 +859,7 @@ void shell(vec3 p, vec3 n) {
     chromeOver(lin(rail, 0.012, wy) * on, 0.9);
     // (A half round, on edge.)
     S.tilt += vec3(0.0, -1.5 * clamp(rail / 0.006, -1.0, 1.0) * lin(rail, 0.012, wy) * on * near_, 0.0);
+    gBend = max(gBend, 200.0 * gFoot * on * smoothstep(0.014, 0.007, abs(rail)));
   }
   if (p.z > 0.8 && n.z > 0.2) {
     mouth(p, n);
@@ -858,7 +869,8 @@ void shell(vec3 p, vec3 n) {
     if (c < max(0.01, gFoot)) {
       float disc = cov(c, gFoot);
       float rim = cov(abs(c + 0.006) - 0.006, gFoot);
-      float hand = decal(D_HAND, vec2(-q.x, q.y) / ${f(CAR.badge.r * 1.45)} + 0.5, ${f(CAR.badge.r * 1.45)});
+      vec2 hq = vec2(-q.x, q.y) / ${f(CAR.badge.r * 1.45)} + 0.5;
+      float hand = decal(D_HAND, hq, ${f(CAR.badge.r * 1.45)});
       float m_ = max(rim, hand);
       S.color = mix(S.color, mix(uTrim, vec3(0.93, 0.94, 0.95), m_), disc);
       S.metal = mix(S.metal, m_, disc);
@@ -866,7 +878,12 @@ void shell(vec3 p, vec3 n) {
       S.coat = mix(S.coat, 1.0 - m_, disc);
       S.flake *= 1.0 - disc;
       S.glow *= 1.0 - disc;
-      S.height += disc * (0.006 + 0.004 * m_);
+      // Struck like a coin: a rounded rim, and the hand standing up from the enamel.
+      float close = smoothstep(0.0024, 0.001, gFoot) * disc;
+      const float he = 0.02;
+      vec2 up = vec2(decal(D_HAND, hq - vec2(he, 0.0), ${f(CAR.badge.r * 1.45)}) - decal(D_HAND, hq + vec2(he, 0.0), ${f(CAR.badge.r * 1.45)}), decal(D_HAND, hq + vec2(0.0, he), ${f(CAR.badge.r * 1.45)}) - decal(D_HAND, hq - vec2(0.0, he), ${f(CAR.badge.r * 1.45)}));
+      S.tilt += vec3(q / max(length(q), 1e-4) * (-1.3 * sin(clamp((c + 0.012) / 0.012, 0.0, 1.0) * 3.14159 - 1.5708) * step(-0.013, c)) + up * 0.55, 0.0) * close;
+      gBend = max(gBend, max(2.0 * disc * (1.0 - disc), 260.0 * gFoot * rim) + 1.6 * hand * (1.0 - hand));
     }
   }
 }
@@ -998,9 +1015,12 @@ void glove(vec3 p, vec3 n) {
   if (n.y > 0.1 && p.z > 0.03 && fabric == 0) {
     float zk = (p.z - 0.09) / 0.05;
     for (int k = -1; k <= 1; k++) {
-      float d = length(vec2(p.x - float(k) * (0.036 + 0.007 * zk), max(abs(p.z - 0.092) - 0.036, 0.0)));
+      vec2 to = vec2(p.x - float(k) * (0.036 + 0.007 * zk), sign(p.z - 0.092) * max(abs(p.z - 0.092) - 0.036, 0.0));
+      float d = length(to);
       S.color *= 1.0 - 0.72 * coverSoft(d - 0.0042, 0.0012);
-      S.height -= 0.0045 * coverSoft(d - 0.006, 0.006);
+      // Pulled in along the thread: its walls slope as a groove's do, exactly.
+      float wall = clamp(d / 0.012, 0.0, 1.0);
+      S.tilt += vec3(to.x, 0.0, to.y) / max(d, 1e-4) * (0.95 * sin(wall * 3.14159) * sin(wall * 3.14159) * smoothstep(0.007, 0.002, gFoot));
     }
   }
   if (fabric == 1) {

@@ -84,8 +84,14 @@ export class HeroMesh {
   /** What darkens the parts added from now on (in their bones' frame), and how far it looks. */
   occluder: Clay | null = null;
   aoReach = 0.3;
+  /** How many steps a bent rod takes from one of its points to the next: it is seen close up in the studio. */
+  private readonly supple: number;
   private readonly look: Required<Look> = { ...DEFAULT_LOOK };
   private readonly weight = { a: 0, b: 0, t: 0 };
+
+  constructor(fine = false) {
+    this.supple = fine ? 3 : 1;
+  }
 
   get vertices(): number {
     return this.pos.length / 3;
@@ -219,6 +225,7 @@ export class HeroMesh {
    * The frame along it is carried without twisting.
    */
   tube(points: readonly THREE.Vector3[], radius: number | readonly number[], sides: number, bone: Bone, look: Look | LookAt, o: { caps?: boolean; closed?: boolean; flatten?: number; matrix?: THREE.Matrix4 } = {}): this {
+    if (this.supple > 1 && !o.closed && points.length > 2 && points.length < 9) [points, radius] = supple(points, radius, this.supple);
     const count = points.length;
     const closed = o.closed ?? false;
     const p: number[] = [];
@@ -429,6 +436,26 @@ export class HeroMesh {
   }
 }
 
+/** A bent rod's few points with `steps` to each stretch of it, on a curve through all of them. */
+function supple(points: readonly THREE.Vector3[], radius: number | readonly number[], steps: number): [THREE.Vector3[], number | number[]] {
+  const n = points.length;
+  const at: THREE.Vector3[] = [];
+  const r: number[] = [];
+  const curve = (a: number, b: number, c: number, d: number, t: number): number => 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+  for (let i = 0; i + 1 < n; i++) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(n - 1, i + 2)];
+    for (let k = 0; k < steps + (i + 2 === n ? 1 : 0); k++) {
+      const t = k / steps;
+      at.push(new THREE.Vector3(curve(p0.x, p1.x, p2.x, p3.x, t), curve(p0.y, p1.y, p2.y, p3.y, t), curve(p0.z, p1.z, p2.z, p3.z, t)));
+      if (typeof radius !== 'number') r.push(curve(radius[Math.max(0, i - 1)], radius[i], radius[i + 1], radius[Math.min(n - 1, i + 2)], t));
+    }
+  }
+  return [at, typeof radius === 'number' ? radius : r];
+}
+
 /** Between two sRGB colours. */
 export function mixHex(a: number, b: number, t: number): number {
   const k = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -453,7 +480,10 @@ function creased(profile: Profile, crease: number): [number, number, number, num
     const a = seg[Math.max(0, i - 1)];
     const b = seg[Math.min(seg.length - 1, i)];
     const smooth = a[0] * b[0] + a[1] * b[1] > crease;
-    if (i === 0 || smooth) {
+    if (r < 1e-6 && (i === 0 || i === profile.length - 1)) {
+      // On the axis everything meets: facing its own way each, the middle of a hub cap would be a fan of wedges.
+      strip.push([r, h, 0, Math.sign(a[1] + b[1]) || 1]);
+    } else if (i === 0 || smooth) {
       const nr = a[0] + b[0];
       const nh = a[1] + b[1];
       const l = Math.hypot(nr, nh) || 1;

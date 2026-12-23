@@ -1,15 +1,15 @@
 /**
  * From a set to the screen: the scene in light, the haze that hangs in a studio with its beams, the
- * lens, the film. The last three are the game's own passes (render/post), so the commercial and the
- * city are shot on the same stock and nothing more has to be compiled for it; only the air is the
- * studio's.
+ * lens (lens.ts), the film. The film and its glow are the game's own passes (render/post), so the
+ * commercial and the city are shot on the same stock; the air and the lens are the studio's, and one
+ * program between them.
  */
 import * as THREE from 'three';
 import { Bloom } from '../render/post/bloom';
-import { bokehMaterial } from '../render/post/bokeh';
 import { filmMaterials } from '../render/post/film';
 import { ScreenPass, passMaterial, renderTarget } from '../render/post/pass';
 import { RAYS_GLSL, rayUniforms, updateRays } from '../render/post/rays';
+import { discs, LENS_GLSL } from './lens';
 import { LAMPS, LIGHT_GLSL, LIGHT_UNIFORMS, type StudioLight } from './light';
 
 const AIR = /* glsl */ `
@@ -18,6 +18,8 @@ varying vec2 vUv;
 varying vec3 vRay;
 uniform sampler2D uScene;
 uniform sampler2D uDepth;
+uniform float uStep; // 0: the air, then the lens: 1 halves the picture, 2 gathers the discs, 3 lays them over it
+${LENS_GLSL}
 uniform vec4 uHaze; // how thick, how far it is looked through, exposure, dust in the beam
 uniform float uSmoke; // how much the car's own lamps show in it
 uniform vec4 uFlare[2]; // the car's headlights in the lens: where (clip space), how bright, the picture's shape
@@ -35,10 +37,17 @@ float n3(vec3 p) {
     mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), w.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), w.x), w.y), w.z);
 }
 void main() {
-  vec3 c = textureLod(uScene, vUv, 0.0).rgb;
+  if (uStep > 0.5) {
+    gl_FragColor = uStep < 1.5 ? halved() : uStep < 2.5 ? gathered() : vec4(focused(), 1.0);
+    return;
+  }
+  vec4 scene = textureLod(uScene, vUv, 0.0);
+  vec3 c = scene.rgb;
   float len = length(vRay);
   vec3 d = vRay / len;
-  float far = min(viewDepth(textureLod(uDepth, vUv, 0.0).r) * len, uHaze.y);
+  // (Alpha is how much of the pixel has anything in it at all. What shows past an edge is the smoke behind.)
+  float solid = scene.a;
+  float far = min((solid > 0.01 && solid < 0.99 ? nearest(vUv) : depthAt(vUv)) * len, uHaze.y);
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (uHaze.x > 0.0) {
     // Every lamp glows in the haze before it, as much as the ray passes near it (in closed form).
@@ -55,7 +64,7 @@ void main() {
         vec3 h = uEye + d * t - uLampAt[i].xyz;
         vec2 u = vec2(dot(h, x) / dot(x, x), dot(h, y) / dot(y, y));
         float oval = exp(-0.9 * dot(u, u)) + 0.12 * exp(-0.16 * dot(u, u));
-        bank += l.rgb * uHaze.x * oval * mix(0.012, 1.0, smoothstep(0.75, 1.3, far / t));
+        bank += l.rgb * uHaze.x * oval * mix(1.0, mix(0.012, 1.0, smoothstep(0.75, 1.3, far / t)), solid);
         continue;
       }
       vec3 q = uEye - uLampAt[i].xyz;
@@ -162,13 +171,19 @@ export class Picture {
   readonly screen = new ScreenPass();
   private readonly rays = rayUniforms();
   private readonly focus = { value: new THREE.Vector4(6, 2, 0, 0) };
+  private readonly uStep = { value: 0 };
+  private readonly uSoft: THREE.IUniform<THREE.Texture | null> = { value: null };
+  private readonly uDiscs = { value: new THREE.Vector4() };
+  private readonly uPixel = { value: new THREE.Vector2() };
   private readonly air: THREE.ShaderMaterial;
   private readonly uHaze = { value: new THREE.Vector4(0, 60, 1, 0.1) };
   private readonly uSmoke = { value: 0.1 };
   private readonly uFlare = { value: [new THREE.Vector4(), new THREE.Vector4()] };
   private readonly picture = renderTarget('studio-picture');
+  /** The picture halved (and halved again: its mipmaps), the discs gathered from it, and the two laid together. */
+  private readonly half = renderTarget('studio-half');
   private readonly soft = renderTarget('studio-soft');
-  private readonly bokeh: ReturnType<typeof bokehMaterial>;
+  private readonly seen: THREE.WebGLRenderTarget;
   private readonly bloom: Bloom;
   private readonly film: ReturnType<typeof filmMaterials>;
   private width = 1;
@@ -178,18 +193,18 @@ export class Picture {
     const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);
     this.scene = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples, depthTexture, depthBuffer: true, stencilBuffer: false });
     this.scene.texture.name = 'studio-scene';
-    this.air = passMaterial('StudioAir', AIR, { ...this.rays, ...light, uScene: { value: this.scene.texture }, uDepth: { value: depthTexture }, uHaze: this.uHaze, uSmoke: this.uSmoke, uFlare: this.uFlare });
-    this.bokeh = bokehMaterial(this.rays, this.focus);
-    this.bokeh.uniforms.uSource.value = this.picture.texture;
-    this.bokeh.uniforms.uDepth.value = depthTexture;
+    this.air = passMaterial('StudioAir', AIR, { ...this.rays, ...light, uScene: { value: this.scene.texture }, uDepth: { value: depthTexture }, uSoft: this.uSoft, uFocus: this.focus, uStep: this.uStep, uDiscs: this.uDiscs, uPixel: this.uPixel, uHaze: this.uHaze, uSmoke: this.uSmoke, uFlare: this.uFlare });
+    this.half.texture.generateMipmaps = true;
+    this.half.texture.minFilter = THREE.LinearMipmapLinearFilter;
     // (The same formats as in the city: a program is compiled once for each.)
     const packed = renderer.extensions.has('EXT_color_buffer_float');
-    this.bloom = new Bloom(this.rays, packed ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : { type: THREE.HalfFloatType, format: THREE.RGBAFormat });
-    this.film = filmMaterials(this.rays, this.focus);
+    const film = packed ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : { type: THREE.HalfFloatType, format: THREE.RGBAFormat };
+    this.bloom = new Bloom(this.rays, film);
+    this.seen = renderTarget('studio-seen', film.type, film.format);
+    // (In the city the film lays the blur over the picture as well. Here that is done by then.)
+    this.film = filmMaterials(this.rays, { value: new THREE.Vector4(6, 2, 0, 0) });
     const f = this.film.uniforms;
-    f.uPicture.value = this.picture.texture;
     f.uDepth.value = depthTexture;
-    f.uSoft.value = this.soft.texture;
     f.uShadowTone.value.set(0.36, 0.48, 0.66);
     f.uLightTone.value.set(1, 0.88, 0.7);
   }
@@ -199,11 +214,12 @@ export class Picture {
     const h = (this.height = Math.max(1, Math.floor(height)));
     this.scene.setSize(w, h);
     this.picture.setSize(w, h);
+    this.seen.setSize(w, h);
+    this.uPixel.value.set(1 / w, 1 / h);
     this.soft.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+    this.half.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
     this.bloom.setSize(w, h, 6);
     this.film.uniforms.uSize.value.set(w, h, 1 / w, 1 / h);
-    this.bokeh.uniforms.uStep.value.set((0.03 * h) / w, 0.03);
-    this.bokeh.uniforms.uTaps.value = 40;
   }
 
   /** Draw a scene through the lens, to the screen (or a target of somebody's own). */
@@ -211,15 +227,26 @@ export class Picture {
     const { now, screen } = this;
     updateRays(this.rays, camera, true);
     renderer.setRenderTarget(this.scene);
+    const alpha = renderer.getClearAlpha();
+    renderer.setClearAlpha(0);
     renderer.clear(true, true, false);
     renderer.render(scene, camera);
+    renderer.setClearAlpha(alpha);
     this.uHaze.value.set(now.haze, 60, now.exposure, now.dust);
     this.uSmoke.value = now.smoke;
     this.flare(camera, now.flare);
-    screen.draw(renderer, this.air, this.picture);
+    this.pass(renderer, 0, this.scene, null, this.picture);
+    let shown = this.picture;
     this.focus.value.set(now.focus, now.range, now.blur, 0);
-    if (now.blur > 0) screen.draw(renderer, this.bokeh.material, this.soft);
+    if (now.blur > 0) {
+      discs(this.uDiscs.value, this.width, this.height, now.blur);
+      this.pass(renderer, 1, this.picture, null, this.half);
+      this.pass(renderer, 2, this.picture, this.half, this.soft);
+      this.pass(renderer, 3, this.picture, this.soft, this.seen);
+      shown = this.seen;
+    }
     const f = this.film.uniforms;
+    f.uPicture.value = shown.texture;
     if (now.bloom > 0) this.bloom.render(renderer, screen, this.picture);
     f.uGlow.value = this.bloom.texture;
     f.uBloom.value = now.bloom;
@@ -227,6 +254,14 @@ export class Picture {
     f.uTone.value.set(now.split, now.saturation, now.contrast, now.warmth);
     f.uLens.value.set(now.vignette, now.grain, now.fringe, Math.min(1, Math.max(0, (upscale - 1) * 1.1)));
     screen.draw(renderer, this.film.plain, to);
+  }
+
+  /** One step of the studio's own program. (Nothing may be read while it is drawn on: hence `soft` each time.) */
+  private pass(renderer: THREE.WebGLRenderer, step: number, from: THREE.WebGLRenderTarget, soft: THREE.WebGLRenderTarget | null, to: THREE.WebGLRenderTarget): void {
+    this.uStep.value = step;
+    this.air.uniforms.uScene.value = from.texture;
+    this.uSoft.value = soft?.texture ?? null;
+    this.screen.draw(renderer, this.air, to);
   }
 
   /** Where the car's headlights are in the lens, if they shine into it. */
@@ -251,7 +286,7 @@ export class Picture {
     const before = renderer.getRenderTarget();
     try {
       renderer.setRenderTarget(this.picture);
-      for (const m of [this.air, this.bokeh.material, this.bloom.down, this.bloom.up]) {
+      for (const m of [this.air, this.bloom.down, this.bloom.up]) {
         mesh.material = m;
         renderer.compile(this.screen.scene, this.screen.camera);
       }
@@ -269,9 +304,8 @@ export class Picture {
 
   dispose(): void {
     this.scene.depthTexture?.dispose();
-    for (const t of [this.scene, this.picture, this.soft]) t.dispose();
+    for (const t of [this.scene, this.picture, this.seen, this.soft, this.half]) t.dispose();
     this.air.dispose();
-    this.bokeh.material.dispose();
     this.film.plain.dispose();
     this.film.filters.dispose();
     this.bloom.dispose();
