@@ -113,7 +113,7 @@ export const legs: Mission = {
     k.traffic(0.5);
     yield* k.part((k) => theCompetition(k, rival, at));
     yield* k.attempt(
-      (k) => race(k, rival, c),
+      (k, tries) => race(k, rival, c, tries),
       (k) => again(k, rival, c),
     );
     yield* k.part((k) => theQuestionMark(k, rival, c));
@@ -155,7 +155,15 @@ function* theCompetition(k: Stage, rival: Actor, at: Spot): Flow {
   );
 }
 
-function* race(k: Stage, rival: Actor, c: Course): Flow {
+/** This many metres of the course he strolls in a second before he starts to mean it; and how much longer (s) he strolls every time he has won. */
+const STROLL = 6;
+const LONGER = 30;
+/** Farther ahead than this (m) he stops on the next roof to be looked at, until the car is this near. */
+const SHOW_OFF = 48;
+const ENOUGH = 26;
+const POSES = ['handsOnHips', 'dance', 'bow', 'wave'] as const;
+
+function* race(k: Stage, rival: Actor, c: Course, tries = 1): Flow {
   const start = c.way[0];
   const total = c.track.length;
   k.hero.place(k.places.floor(beside(start.point, start.ahead, -2.2, 0, 2.4, v3()), start.ahead));
@@ -182,6 +190,9 @@ function* race(k: Stage, rival: Actor, c: Course): Flow {
   let mine = 0;
   let theirs = 0;
   let step = 1;
+  let posing = false;
+  let poses = 0;
+  const patience = total / STROLL + LONGER * (tries - 1);
   const p = v3();
   k.marker(() => above(c.way[gate].point, gate < c.roofs.length ? 3 : 4), { kind: 'course', label: gate < c.roofs.length ? undefined : 'The Needle' });
   k.marker(() => rival.head(p), { kind: 'person', label: 'Legs' });
@@ -199,16 +210,30 @@ function* race(k: Stage, rival: Actor, c: Course): Flow {
     }
     const [lx, lz] = k.places.chart(rival.position(p));
     theirs = c.track.find(lx, lz, theirs, 60);
-    if (rival.arrived || Math.hypot(lx - c.way[step].x, lz - c.way[step].z) < 1.5) step = Math.min(c.way.length - 1, step + 1);
-    // Never far away, a little in front at first; whoever dawdles is not waited for.
+    const waited = k.time - from;
+    const ahead = theirs - mine;
+    const there = rival.arrived || Math.hypot(lx - c.way[step].x, lz - c.way[step].z) < 1.5;
+    if (posing) {
+      if (ahead > ENOUGH && waited < patience) return;
+      posing = false;
+      rival.face(null);
+      rival.play('idle');
+    } else if (there && step < c.roofs.length && ahead > SHOW_OFF && waited < patience) {
+      posing = true;
+      rival.face(k.hero.at);
+      rival.play(POSES[poses++ % POSES.length]);
+      return;
+    }
+    if (there) step = Math.min(c.way.length - 1, step + 1);
+    // Never far away, a little in front at first; whoever dawdles is not waited for all day.
     const share = mine / total;
-    const lead = 15 - 24 * Math.max(0, (share - 0.55) / 0.45) + 3.2 * Math.max(0, k.time - from - 70);
+    const lead = 15 - 24 * Math.max(0, (share - 0.55) / 0.45) + 3.2 * Math.max(0, waited - patience);
     const want = mine + lead;
     rival.goTo(c.way[step].point, Math.min(27, Math.max(5, 14 + (want - theirs) * 0.7)));
     o.text(mine > theirs + 2 ? 'First to the Needle: you’re ahead!' : 'First to the Needle');
   });
   k.fork(banter(k, rival, () => mine / total, () => theirs - mine));
-  yield* k.until(() => k.hero.to(c.finish.point) < 13 || (theirs > total - 3 && rival.arrived));
+  yield* k.until(() => k.hero.to(c.finish.point) < 13 || theirs > total - 2);
   if (k.hero.to(c.finish.point) >= 13) k.fail('second');
   k.slow(0.2, 0.05);
   k.photograph();

@@ -87,5 +87,10 @@ if (args.only !== 'picture') {
   run('node', ['tools/audio/mixdown.mjs', join(sound, 'sheet.json'), mix]);
 }
 
+if (!existsSync(picture) || !existsSync(mix)) {
+  // One half was asked for and the other has never been made: there is no film yet.
+  console.log(`${existsSync(picture) ? picture : mix}: the other half is still missing`);
+  process.exit(0);
+}
 run('ffmpeg', ['-y', '-v', 'error', '-i', picture, '-i', mix, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-shortest', out]);
 console.log(out);
