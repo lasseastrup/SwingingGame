@@ -13,7 +13,7 @@ import * as THREE from 'three';
 const PIECES = 420;
 /** The sheet of light ahead: pieces across and along. */
 const ACROSS = 6;
-const ALONG = 9;
+const ALONG = 12;
 const SHEET = (ACROSS + 1) * (ALONG + 1);
 const VERTS = PIECES * 4 + SHEET;
 /** How long a mark stays (s). */
@@ -48,11 +48,12 @@ uniform vec3 uBeams;
 void main() {
   if (vMark.w > 0.5) {
     // Two lamps' light that widens and runs together: u across, v from the bumper to where it gives up.
+    // Brightest well ahead, where a driver wants it and where the camera behind the car sees it.
     float u = vMark.x, v = vMark.y;
-    float w = mix(0.17, 0.6, v);
-    float c = mix(0.3, 0.12, v);
+    float w = mix(0.17, 0.62, v);
+    float c = mix(0.3, 0.14, v);
     vec2 d = vec2(u - c, u + c) / w;
-    float f = dot(exp(-d * d * 2.2), vec2(0.62)) * smoothstep(0.0, 0.14, v) * (1.0 - v) * (1.0 - v);
+    float f = dot(exp(-d * d * 2.2), vec2(0.62)) * smoothstep(0.0, 0.1, v) * (0.55 + 0.75 * smoothstep(0.1, 0.42, v)) * (1.0 - smoothstep(0.42, 1.0, v));
     f *= 1.0 - smoothstep(0.7, 1.0, abs(u));
     gl_FragColor = vec4(uBeams * f, 0.0);
     return;
@@ -127,7 +128,7 @@ export class GroundMarks {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
     for (let j = 0; j <= ALONG; j++) for (let i = 0; i <= ACROSS; i++) this.mark.set([(i / ACROSS) * 2 - 1, j / ALONG, 0, 1], (s + j * (ACROSS + 1) + i) * 4);
     this.material = new THREE.ShaderMaterial({
-      name: 'ground-marks',
+      name: 'tyre-marks',
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
       uniforms: { uNow: { value: 0 }, uBeams: { value: new THREE.Color(0, 0, 0) } },
@@ -146,7 +147,7 @@ export class GroundMarks {
       blendDstAlpha: THREE.OneFactor,
     });
     this.mesh = new THREE.Mesh(g, this.material);
-    this.mesh.name = 'ground-marks';
+    this.mesh.name = 'tyre-marks';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
     this.mesh.onAfterRender = () => {
@@ -210,13 +211,13 @@ export class GroundMarks {
    */
   beams(bright: number, at: THREE.Vector3, normal: THREE.Vector3, forward: THREE.Vector3, radius: number): void {
     this.lit = bright > 0.01;
-    (this.material.uniforms.uBeams.value as THREE.Color).setRGB(1.05 * bright, 0.94 * bright, 0.7 * bright);
+    (this.material.uniforms.uBeams.value as THREE.Color).setRGB(0.44 * bright, 0.36 * bright, 0.22 * bright);
     if (!this.lit) return;
     side.crossVectors(normal, forward).normalize();
     for (let j = 0; j <= ALONG; j++) {
       const v = j / ALONG;
-      const far = 0.5 + 12.5 * v * (0.45 + 0.55 * v);
-      const wide = 0.95 + 3.1 * v;
+      const far = 0.5 + 25 * v * (0.4 + 0.6 * v);
+      const wide = 0.95 + 4.4 * v;
       for (let i = 0; i <= ACROSS; i++) {
         const u = (i / ACROSS) * 2 - 1;
         // (Across is to the car's left where the shader's u grows.)

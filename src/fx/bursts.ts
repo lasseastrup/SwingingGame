@@ -340,9 +340,12 @@ export class Thrower {
         p.vx = (d.x * c + e1.x * u + e2.x * w) * speed + up.x * lift + velocity.x * carry;
         p.vy = (d.y * c + e1.y * u + e2.y * w) * speed + up.y * lift + velocity.y * carry;
         p.vz = (d.z * c + e1.z * u + e2.z * w) * speed + up.z * lift + velocity.z * carry;
-        p.x = at.x;
-        p.y = at.y;
-        p.z = at.z;
+        p.delay = this.wait + between(sp.delay, rand(), 0);
+        // (Whoever threw it has gone on by the time it appears.)
+        const on = p.delay * carry;
+        p.x = at.x + velocity.x * on;
+        p.y = at.y + velocity.y * on;
+        p.z = at.z + velocity.z * on;
         if (sp.ground) {
           p.x -= up.x * high;
           p.y -= up.y * high;
@@ -361,7 +364,6 @@ export class Thrower {
         p.size0 = between(sp.size, rand(), 0.1) * size;
         p.size1 = p.size0 * (sp.grow ?? 1);
         p.life = between(sp.life, rand(), 1);
-        p.delay = this.wait + between(sp.delay, rand(), 0);
         p.r = i0;
         p.g = i1;
         p.b = i2;

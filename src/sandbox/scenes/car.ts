@@ -7,7 +7,7 @@
  *     turntable=1      orbit
  *     gesture=, mood=, carry=, trick=   have it act, over and over (`at=<s>` holds one moment)
  *     loadout=paint:cherry,hat:cat,…    what it wears (any slots of the catalogue)
- *     night=1          lights on
+ *     night=1          lights on, rain=0…1: beads on the paint, wipers going
  *
  *   view=sheet         a contact sheet, each row a strip of moments (or each cell an item):
  *     gesture=<ids|all>  mood=<ids|all>  trick=<ids|all>  carry=<ids|all>  fidget=<n,n|all>
@@ -152,6 +152,7 @@ function model(ctx: SandboxContext, p: URLSearchParams): void {
   const car = createCarView({ fine: p.get('fine') === '1' });
   ctx.scene.add(car.root);
   if (night) car.setNightGlow(1);
+  car.setRain(Number(p.get('rain') ?? 0));
   car.applyLoadout(parseLoadout(p.get('loadout')));
   const snap = standing(car.standHeight);
   const acting = newHeroActing();
@@ -227,6 +228,7 @@ function sheet(ctx: SandboxContext, p: URLSearchParams): void {
     car = createCarView({ fine });
     car.applyLoadout(l);
     if (night) car.setNightGlow(1);
+    car.setRain(Number(p.get('rain') ?? 0));
     ctx.scene.add(car.root);
   };
   const snap = standing(car.standHeight);

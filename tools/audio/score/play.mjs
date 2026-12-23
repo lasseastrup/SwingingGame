@@ -20,14 +20,22 @@
  * `at` is when the part's first bar sounds (s). `bars: [a, b]` plays bars a to b−1, counted from one.
  * `out`: 'ring' (default: the last notes die away by themselves), 'cut' (dead, on the last bar line, hall
  * and all), 'dry' (the players stop, the hall rings on) or a number of seconds to fade in. `until` ends a
- * part earlier than its bars do (s, on the cue's clock).
+ * part earlier than its bars do (s, on the cue's clock). `solo: [names]` plays only these players of the
+ * piece (so that one piece can be spread over several groups; they still make room for its kick drum),
+ * `swell: [a, b]` moves the level from a to b dB on the way, `desk: 'drums' | 'band'` sends it through a
+ * console (`DESKS` in studio.mjs).
+ *
+ * A film can also hire the players of `studio.mjs`, who make every note for its place, and have sounds
+ * that are not notes: `{ at | ends, sound: (r) => [left, right], lufs, hall, group }`, by when they
+ * begin or by when they end, as loud as `lufs` in their loudest tenth of a second.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { filter } from '../foley/synth.mjs';
+import { chance, filter, punch } from '../foley/synth.mjs';
 import { convolve, loudness } from '../../voice/lib/dsp.mjs';
 import { decode } from '../../voice/lib/measure.mjs';
 import { closeTs, loadTs } from '../../voice/lib/ts.mjs';
+import { DESKS, STUDIO } from './studio.mjs';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const RATE = 48000;
@@ -44,6 +52,12 @@ export async function openBand({ takes = 'best' } = {}) {
   const { clashes } = await loadTs('src/audio/score/clash.ts');
   const { generateImpulse, MUSIC_HALL } = await loadTs('src/audio/synth/reverb.ts');
   const { Rng } = await loadTs('src/core/rng.ts');
+  // As far as the notation is concerned the film's players belong to the band: pitched, or a drum.
+  const { SPRITES } = await loadTs('src/audio/sprites.ts');
+  for (const [id, s] of Object.entries(STUDIO)) {
+    if (SPRITES.sounds[id] && SPRITES.sounds[id][0] !== 'studio') throw new Error(`“${id}” is a sound of the game already: the film's player needs another name`);
+    SPRITES.sounds[id] = ['studio', [[0, 1, -20]], 1, s.lowest === undefined ? undefined : [60]];
+  }
   const packs = new Map();
   const halls = generateImpulse({ ...MUSIC_HALL, sampleRate: RATE });
 
@@ -103,6 +117,28 @@ export async function openBand({ takes = 'best' } = {}) {
     }
   }
 
+  /** What has been played before need not be played again; but nobody plays the same thing twice running. */
+  const made = new Map();
+  const turns = new Map();
+  /** A note by one of the film's players: [left, right], at 0 LUFS. */
+  function perform1(id, { midi, sec, vel, to }) {
+    const s = STUDIO[id];
+    if (s.lowest !== undefined) for (const m of [midi, ...to.map(([, m]) => m)]) if (m < s.lowest || m > s.highest) throw new Error(`${id} cannot play ${m}`);
+    const what = s.lowest === undefined ? `${id} ${vel.toFixed(2)}` : `${id} ${midi} ${sec.toFixed(3)} ${vel.toFixed(2)} ${to.map(([t, m]) => `${t.toFixed(3)}:${m}`).join(' ')}`;
+    const turn = turns.get(what) ?? 0;
+    turns.set(what, turn + 1);
+    const key = `${what} #${turn % (s.same ?? 3)}`;
+    if (!made.has(key)) {
+      let seed = 2166136261;
+      for (const c of key) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
+      const x = s.play({ r: chance(seed), midi, sec, vel, to, count: turn });
+      const g = 10 ** (-punch(x) / 20);
+      if (!(g > 0 && g < Infinity)) throw new Error(`${key}: not a sound (${g})`);
+      made.set(key, x.map((side) => side.map((v) => v * g)));
+    }
+    return made.get(key);
+  }
+
   /**
    * One piece, as the game's band plays it: its desk (tone, radio, pump, place, hall, echo) and its
    * players' small unpunctualities, the same every time for the same `seed`.
@@ -122,10 +158,14 @@ export async function openBand({ takes = 'best' } = {}) {
     const at = (step) => secondsAt(p, step) - t0;
     const kicks = [];
     const levels = [];
-    for (const { name: who, player, notes } of c.tracks) if (wanted(player) && (player.i === 'kick' || player.i === 'softKick')) for (let k = 0; k < times; k++) for (const x of notes) if (x.at >= from - 1e-6 && x.at < end - 1e-6) kicks.push([k * lap + at(x.at), x.vel, who]);
+    for (const { name: who, player, notes } of c.tracks) if (wanted(player) && KICKS.has(player.i)) for (let k = 0; k < times; k++) for (const x of notes) if (x.at >= from - 1e-6 && x.at < end - 1e-6) kicks.push([k * lap + at(x.at), x.vel, who]);
     kicks.sort((a, b) => a[0] - b[0]);
     for (const { name: who, player, notes } of c.tracks) {
       if ((solo && !solo.includes(who)) || !wanted(player)) continue;
+      if (STUDIO[player.i]) {
+        levels.push({ name: who, i: player.i, ...hired(player, notes) });
+        continue;
+      }
       let y = zero();
       const drum = isDrum(player.i);
       const strokes = manifest.sounds[player.i][1].length;
@@ -171,6 +211,39 @@ export async function openBand({ takes = 'best' } = {}) {
       }
       levels.push({ name: who, i: player.i, notes: count, lufs: loudness(y), peak: 20 * Math.log10(top + 1e-9), ...(keep ? { y } : {}) });
     }
+    /** One of the film's players, who fill as much of the picture as they are wide. */
+    function hired(player, notes) {
+      let y = [zero(), zero()];
+      let count = 0;
+      for (let k = 0; k < times; k++)
+        for (const x of notes) {
+          if (x.at < from - 1e-6 || x.at >= end - 1e-6) continue;
+          count++;
+          const late = (x.nth * (player.strum ?? 0) + (player.loose ? (rng.next() * 2 - 1) * player.loose : 0)) / 1000;
+          const when = Math.max(0, k * lap + at(x.at) + late);
+          const pair = perform1(player.i, { midi: x.midi, sec: at(x.at + x.long) - at(x.at), vel: x.vel, to: (x.to ?? []).map(([s, m]) => [at(s) - at(x.at), m]) });
+          const g = 10 ** ((player.lufs + (p.gain ?? 0)) / 20) * x.vel ** 1.6;
+          const o = Math.round(when * RATE);
+          for (let c = 0; c < 2; c++) for (let i = 0; i < pair[c].length && o + i < n; i++) y[c][o + i] += pair[c][i] * g;
+        }
+      if (player.tone) y = y.map((x) => filter(x, 'low', player.tone, 1.059));
+      if (player.pump) for (const x of y) pumped(x, kicks, 10 ** (-player.pump / 20));
+      const a = ((player.pan ?? 0) + 1) * (Math.PI / 4);
+      const [gl, gr] = [Math.cos(a) * Math.SQRT2, Math.sin(a) * Math.SQRT2];
+      const { hall = 0, echo = 0 } = player;
+      let top = 0;
+      for (let i = 0; i < n; i++) {
+        const [l, r] = [y[0][i] * gl, y[1][i] * gr];
+        L[i] += l;
+        R[i] += r;
+        // The hall answers from where it was addressed, more or less.
+        sendL[i] += (0.7 * l + 0.3 * r) * Math.SQRT2 * hall;
+        sendR[i] += (0.3 * l + 0.7 * r) * Math.SQRT2 * hall;
+        echoes[i] += (l + r) * Math.SQRT1_2 * echo;
+        top = Math.max(top, Math.abs(l), Math.abs(r));
+      }
+      return { notes: count, lufs: lufs(y), peak: 20 * Math.log10(top + 1e-9) };
+    }
     const [el, er] = pingPong(echoes, (60 / p.bpm) * 0.75);
     for (let i = 0; i < n; i++) (L[i] += el[i]), (R[i] += er[i]), (sendL[i] += el[i] * 0.3), (sendR[i] += er[i] * 0.3);
     return { dry: [L, R], hall: [sendL, sendR], seconds: sec, levels, compiled: c };
@@ -197,7 +270,7 @@ export async function openBand({ takes = 'best' } = {}) {
    */
   function render(score, o = {}) {
     const cue = typeof score !== 'string' && Array.isArray(score.parts) && score.seconds ? score : { parts: [{ at: 0, piece: score }] };
-    const pieces = cue.parts.map((part, k) => ({ part, piece: compile(typeof part.piece === 'string' ? named(part.piece) : part.piece, part.name ?? `part ${k + 1}`) }));
+    const pieces = cue.parts.filter((part) => !part.sound).map((part, k) => ({ part, piece: part.piece.tracks ? part.piece : compile(typeof part.piece === 'string' ? named(part.piece) : part.piece, part.name ?? `part ${k + 1}`) }));
     const length = (q) => {
       const [a, b] = q.part.bars ?? [1, q.piece.steps / 16 + 1];
       return secondsAt(q.piece.piece, (b - 1) * 16) - secondsAt(q.piece.piece, (a - 1) * 16);
@@ -206,25 +279,44 @@ export async function openBand({ takes = 'best' } = {}) {
     const n = Math.round(seconds * RATE);
     const groups = new Map();
     const levels = [];
+    const groupOf = (name = 'music') => {
+      if (!groups.has(name)) groups.set(name, [new Float32Array(n), new Float32Array(n)]);
+      return groups.get(name);
+    };
+    cue.parts.forEach((part, k) => {
+      if (!part.sound) return;
+      const x = part.sound(chance((o.seed ?? 1) * 7919 + k));
+      const long = x[0].length / RATE;
+      const start = part.at ?? part.ends - long;
+      const g = 10 ** (((part.lufs === undefined ? 0 : part.lufs - punch(x)) + (part.gain ?? 0)) / 20);
+      const dry = x.map((side) => side.map((v) => v * g));
+      const wet = part.hall ? reverb(dry.map((side) => side.map((v) => v * part.hall * Math.SQRT2))) : null;
+      const into = groupOf(part.group);
+      const o0 = Math.round(start * RATE);
+      for (let c = 0; c < 2; c++) for (const y of wet ? [dry[c], wet[c]] : [dry[c]]) for (let i = Math.max(0, -o0); i < y.length && o0 + i < n; i++) into[c][o0 + i] += y[i];
+      levels.push({ part: part.name ?? 'a sound', at: start, until: start + long, levels: [] });
+    });
     pieces.forEach((q, k) => {
       const { part, piece } = q;
       const [a, b] = part.bars ?? [1, piece.steps / 16 + 1];
-      const p = play(piece, { ...o, from: (a - 1) * 16, to: (b - 1) * 16, times: part.times ?? 1, seed: (o.seed ?? 1) + k });
+      const p = play(piece, { ...o, solo: part.solo ?? o.solo ?? null, from: (a - 1) * 16, to: (b - 1) * 16, times: part.times ?? 1, seed: (o.seed ?? 1) + k });
       const ends = Math.min(part.until ?? Infinity, part.at + p.seconds);
       const out = part.out ?? 'ring';
-      const g = 10 ** ((part.gain ?? 0) / 20);
+      const flat = 10 ** ((part.gain ?? 0) / 20);
+      const [low, high] = part.swell ?? [0, 0];
+      // Straight in decibels, which is how a crescendo is heard.
+      const swell = (t) => flat * (part.swell ? 10 ** ((low + (high - low) * Math.min(1, Math.max(0, (t - part.at) / (ends - part.at)))) / 20) : 1);
       const fade = typeof out === 'number' ? out : 0.006;
       const close = (t) => (out === 'ring' && part.until === undefined ? 1 : t <= ends - (typeof out === 'number' ? 0 : fade) ? 1 : t >= ends + (typeof out === 'number' ? fade : 0) ? 0 : 0.5 + 0.5 * Math.cos((Math.PI * (t - ends + (typeof out === 'number' ? 0 : fade))) / fade));
       const o0 = Math.round(part.at * RATE);
-      const shape = (x) => x.map((side) => side.map((v, i) => v * g * close((o0 + i) / RATE)));
-      const dry = shape(p.dry);
-      const send = out === 'dry' || out === 'ring' ? shape(p.hall) : p.hall.map((side) => side.map((v) => v * g));
+      const shape = (x) => x.map((side) => side.map((v, i) => v * swell((o0 + i) / RATE) * close((o0 + i) / RATE)));
+      const desk = typeof part.desk === 'string' ? DESKS[part.desk] : part.desk;
+      const dry = shape(desk ? desk(p.dry) : p.dry);
+      const send = out === 'dry' || out === 'ring' ? shape(p.hall) : p.hall.map((side) => side.map((v, i) => v * swell((o0 + i) / RATE)));
       let wet = reverb(send);
       // Dead is dead: the hall is cut off with the players.
       if (out === 'cut' || typeof out === 'number') wet = wet.map((side) => side.map((v, i) => v * close((o0 + i) / RATE)));
-      const name = part.group ?? 'music';
-      if (!groups.has(name)) groups.set(name, [new Float32Array(n), new Float32Array(n)]);
-      const into = groups.get(name);
+      const into = groupOf(part.group);
       for (let c = 0; c < 2; c++)
         for (let i = 0; i < wet[c].length && o0 + i < n; i++) if (o0 + i >= 0) into[c][o0 + i] += (dry[c][i] ?? 0) + wet[c][i];
       levels.push({ part: part.name ?? (typeof part.piece === 'string' ? part.piece : `part ${k + 1}`), at: part.at, until: ends, levels: p.levels });
@@ -269,6 +361,9 @@ export function writeStereo(path, [l, r], rate = RATE) {
 }
 
 // ---------------------------------------------------------------------------------------------
+
+/** Whoever has a `pump` steps back for these. */
+const KICKS = new Set(['kick', 'softKick', 'stompKick']);
 
 /** Samples to either side that a sample in between is made of. */
 const KERNEL = 12;

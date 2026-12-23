@@ -127,8 +127,8 @@ export function* layCourse(query: WorldQuery): Generator<void, Course> {
           best = { x, z, r, y };
         }
       }
+      yield;
     }
-    yield;
   }
   // The grid may have missed a mast: once more along the way, closely.
   const turns = Math.ceil((TAU * best.r) / 3);

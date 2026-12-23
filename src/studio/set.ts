@@ -56,7 +56,10 @@ export interface Backlot {
 }
 
 export interface StageSet {
+  /** What stands on the platform, and goes where it goes. */
   readonly root: THREE.Object3D;
+  /** What the set hangs in the world round it while it is on (sky, dust): `enter` puts it there. */
+  readonly also: readonly THREE.Object3D[];
   readonly shots: Readonly<Record<string, Shot>>;
   /** What a picture is like here, before a shot has its say. */
   readonly exposure: Readonly<Exposure>;
