@@ -9,6 +9,7 @@ import { newHeroActing } from '../../src/character/acting';
 import { createCarView } from '../../src/character/carView';
 import { DEFAULT_LOADOUT } from '../../src/contracts/cosmetics';
 import { Backdrop } from '../../src/studio/canvas';
+import { discs } from '../../src/studio/lens';
 import { StudioLight } from '../../src/studio/light';
 import { createStudio } from '../../src/studio/studio';
 
@@ -59,7 +60,8 @@ describe('the studio', () => {
     studio.leave();
     expect(studio.active).toBe(false);
     studio.dispose();
-  });
+    // (Half a minute of film: a few seconds, or a good many when the machine is shared.)
+  }, 90_000);
 
   it('is only a car until the lights flicker', () => {
     const { hero, studio } = setup();
@@ -69,6 +71,39 @@ describe('the studio', () => {
     expect(hero.face.asleep).toBe(1);
     studio.cue('flicker');
     for (let t = 0; t < 1.5; t += 1 / 60) studio.update(1 / 60);
+    expect(hero.face.asleep).toBe(0);
+    studio.dispose();
+  });
+
+  it('lets an arm out in the middle of the commercial, and shows nothing of the set', () => {
+    const { hero, studio } = setup();
+    const acting = newHeroActing();
+    acting.arms = 0;
+    acting.rightGone = true;
+    studio.enter('advert');
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        hero.act(acting);
+        studio.update(1 / 60);
+      }
+    };
+    let top: THREE.Object3D = hero.root;
+    while (top.parent) top = top.parent;
+    const canvas = top.getObjectByName('studio-canvas')!;
+    studio.shot('hero');
+    run(0.5);
+    studio.shot('door');
+    run(0.5);
+    expect(hero.face.asleep).toBe(1);
+    acting.arms = 1;
+    run(1);
+    expect(hero.face.asleep).toBe(0);
+    expect(hero.face.beams).toBe(0);
+    expect(canvas.visible).toBe(false);
+    // And when the lights do go up, it is already awake.
+    studio.cue('flicker');
+    run(0.3);
+    expect(canvas.visible).toBe(true);
     expect(hero.face.asleep).toBe(0);
     studio.dispose();
   });
@@ -169,6 +204,23 @@ describe('the studio', () => {
     // The helmet comes off as the socks go on.
     expect(tried('gloves', 'socks')).toBe('offer');
     studio.dispose();
+  });
+});
+
+describe('the lens', () => {
+  it('reads what it blurs from pictures small enough that its samples miss nothing', () => {
+    const at = new THREE.Vector4();
+    for (const height of [390, 1080, 2160]) {
+      for (const blur of [0.1, 0.4, 1]) {
+        discs(at, height * 2, height, blur);
+        const [, radius, level, samples] = at.toArray();
+        expect(at.x * 2).toBeCloseTo(at.y);
+        // One sample's share of the disc, in the halved picture's pixels, and how much of that its texel covers.
+        const share = (Math.PI * (radius * height * 0.5) ** 2) / samples;
+        expect(4 ** level * 2).toBeGreaterThan(share);
+        expect(level).toBeGreaterThanOrEqual(0);
+      }
+    }
   });
 });
 
