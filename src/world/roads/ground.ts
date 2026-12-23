@@ -329,12 +329,23 @@ export const GROUND_FRAGMENT = {
     normal = normalize(normal + gU * gTilt.x + gV * gTilt.y);
   }
   #ifdef GROUND_NIGHT
-    float gNight = smoothstep(0.05, -0.15, dot(normalize(vLitWorldPos - uPlanetCenter), uSunDir));
+    vec3 gUp = normalize(vLitWorldPos - uPlanetCenter);
+    float gNight = smoothstep(0.05, -0.15, dot(gUp, uSunDir));
     vec3 gLamp = vec3(1.0, 0.60, 0.29);
     if (vKind.x > 12.5 && vKind.x < 13.5) {
       // Lit like the paving, a lawn would glow lime under a warm lamp: by night grass gives back little of its red.
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.40, 0.66, 0.76), gNight);
       gLamp = vec3(0.16, 0.24, 0.16);
+    } else if (vKind.x < 4.5 || vKind.x > 15.5) {
+      // Asphalt is dull from above and gives back the sky at a low angle: a street is gold toward the evening
+      // sun, and by night one can see where it goes.
+      vec3 gEye = normalize(vViewPosition);
+      float gLow = 1.0 - clamp(dot(normal, gEye), 0.0, 1.0);
+      gLow *= gLow;
+      gLow *= gLow;
+      vec3 gBack = normalize((vec4(reflect(-gEye, normal), 0.0) * viewMatrix).xyz);
+      gBack = normalize(gBack + gUp * max(0.0, 0.04 - dot(gBack, gUp)));
+      totalEmissiveRadiance += skyRadiance(gBack, gUp, 0.0) * (gLow * mix(0.11, 0.42, gNight));
     }
     totalEmissiveRadiance += diffuseColor.rgb * gLamp * (vShade.x * vShade.x * 0.45 * gNight);
   #endif
