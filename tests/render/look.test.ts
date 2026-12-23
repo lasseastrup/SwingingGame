@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { newLook } from '../../src/contracts/look';
 import { CITY_CENTRE, CITY_LONGITUDE } from '../../src/world/chart';
 import { gradeAt, gradeOut, newGrade } from '../../src/render/grade';
-import { LookGlide } from '../../src/render/look';
+import { LookGlide, towards } from '../../src/render/look';
 import { DAY_SECONDS, HOURS, SunClock, hoursBetween, moonDirection, sunDirection } from '../../src/render/sunClock';
 import { MoonRig, moonRadius, wayForMoon } from '../../src/render/sky/moonRig';
 
@@ -190,6 +190,22 @@ describe('the Moon', () => {
     // However big it gets, it leaves the rest of the sky its clouds.
     const huge = moonRadius(9);
     expect(wayForMoon(huge, 1, 0, 1, out).z - huge).toBeLessThan((21 * Math.PI) / 180);
+  });
+});
+
+describe('a fade', () => {
+  it('arrives and stays: the Moon does not flicker once its light is up', () => {
+    for (const step of [1 / 60 / 1.4, 1 / 20 / 1.4, 1.2]) {
+      let light = 0;
+      for (let i = 0; i < 100; i++) light = towards(light, 1, step);
+      expect(light).toBe(1);
+      expect(towards(light, 1, step)).toBe(1);
+      for (let i = 0; i < 100; i++) light = towards(light, 0, step);
+      expect(light).toBe(0);
+      expect(towards(light, 0, step)).toBe(0);
+    }
+    expect(towards(0.5, 1, 0.1)).toBeCloseTo(0.6, 9);
+    expect(towards(0.5, 0, 0.1)).toBeCloseTo(0.4, 9);
   });
 });
 

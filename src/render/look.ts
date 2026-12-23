@@ -109,3 +109,8 @@ function toward(from: number, to: number, dt: number, time: number, snap: boolea
   const next = from + (to - from) * (1 - Math.exp(-dt / time));
   return Math.abs(to - next) < 1e-3 ? to : next;
 }
+
+/** At most `step` nearer to `to`: a fade that arrives, and then stays where it is. */
+export function towards(from: number, to: number, step: number): number {
+  return to > from ? Math.min(to, from + step) : Math.max(to, from - step);
+}

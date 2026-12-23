@@ -67,7 +67,7 @@ import { AIR_TOP, airHorizon, airSunSine } from '../../render/air';
 import { CityGlow, GLOW_MOST } from '../../render/cityGlow';
 import { gradeAt, gradeOut, newGrade } from '../../render/grade';
 import { setPlanetLighting } from '../../render/litMaterial';
-import { LookGlide } from '../../render/look';
+import { LookGlide, towards } from '../../render/look';
 import { PostChain, type ChainFrame } from '../../render/post/PostChain';
 import { Shutter } from '../../render/post/shutter';
 import { Precipitation } from '../../render/precipitation';
@@ -841,7 +841,7 @@ export class PlanetWorld {
     if (want) this.night = true;
     else if (this.moonFade <= 0 || cut || isAway) this.night = false;
     const lit = isAway || (want && (this.shadows.byMoon || cut)) ? 1 : 0;
-    this.moonFade = cut ? lit : THREE.MathUtils.clamp(this.moonFade + (lit > this.moonFade ? this.passed : -this.passed) / 1.4, 0, 1);
+    this.moonFade = cut ? lit : towards(this.moonFade, lit, this.passed / 1.4);
     // The light comes from where the Moon is seen to be, and grows a little with it.
     this.moon.copy(this.moonRig.dir);
     if (isAway) this.moon.copy(this.away).normalize();
