@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { GlovesId } from '../../contracts/cosmetics';
 import { CAR } from '../carModel';
-import { type Clay, type ClayMesh, box, capsule, egg, lerp, meshClay, smax, smin, smoothstep } from '../clay';
+import { type Clay, type ClayMesh, type Slices, atOnce, box, capsule, claySlices, egg, lerp, smax, smin, smoothstep } from '../clay';
 import { HERO_COLORS } from '../model';
 import { FINGERS, THUMB } from './hands';
 import { DECAL } from './decals';
@@ -174,11 +174,20 @@ function handWeights(b: number, reach = 1): WeighAt {
 const bounds = (r = 0) => ({ min: [-0.17 - r, -0.1 - r, -0.09 - r] as [number, number, number], max: [0.22 + r, 0.1 + r, 0.4 + r] as [number, number, number] });
 
 const cache = new Map<string, ClayMesh>();
+const NO_CLAY: ClayMesh = { position: new Float32Array(0), normal: new Float32Array(0), ao: new Float32Array(0), index: new Uint32Array(0) };
+/** While a glove is only rehearsed: the clay it is going to need, not made yet. */
+let rehearsed: Map<string, Slices<ClayMesh>> | null = null;
+
 function hand(key: string, f: Clay, cell: number, grow = 0): ClayMesh {
-  let m = cache.get(`${key}${cell}`);
+  const id = `${key}${cell}`;
+  let m = cache.get(id);
   if (!m) {
-    m = meshClay(f, { ...bounds(grow), cell, aoReach: 0.12 });
-    cache.set(`${key}${cell}`, m);
+    const work = claySlices(f, { ...bounds(grow), cell, aoReach: 0.12 });
+    if (rehearsed) {
+      rehearsed.set(id, work);
+      return NO_CLAY;
+    }
+    cache.set(id, (m = atOnce(work)));
   }
   return m;
 }
@@ -602,17 +611,38 @@ function buildYarn(m: HeroMesh, color: number, fine: boolean): void {
 }
 
 /** Both arms with a pair of gloves on. */
-export function buildHands(id: GlovesId, fine = false): THREE.BufferGeometry {
+export const buildHands = (id: GlovesId, fine = false): THREE.BufferGeometry => atOnce(handsSlices(id, fine));
+
+/** `buildHands`, a few milliseconds at a time. */
+export function* handsSlices(id: GlovesId, fine = false): Slices<THREE.BufferGeometry> {
+  // The clay is what takes long, and only the glove knows which: it is put together once without any.
+  const needs = new Map<string, Slices<ClayMesh>>();
+  rehearsed = needs;
+  try {
+    buildGlove(new HeroMesh(), id, handBone(true), 'left', fine);
+  } finally {
+    rehearsed = null;
+  }
+  for (const [key, work] of needs) {
+    yield;
+    const made = yield* work;
+    if (!cache.has(key)) cache.set(key, made);
+  }
+  yield;
   const m = new HeroMesh();
   buildArms(m, fine);
+  yield;
   buildSockets(m, id, fine);
+  yield;
   if (GLOVE_FINISH[id].yarn) buildYarn(m, 0xff6b57, fine);
   const v0 = m.vertices;
   const i0 = m.idx.length;
   buildGlove(m, id, handBone(true), 'left', fine);
   // Built as a right hand on the left one's bones: turn it into its mirror image.
   flip(m, v0, i0);
+  yield;
   buildGlove(m, id, handBone(false), 'right', fine);
+  yield;
   for (let v = v0; v < m.vertices; v++) if (m.mat[v * 4] === KIND.glove) m.mat[v * 4 + 3] = m.si[v * 4] >= handBone(false) ? 1 : 0;
   return m.build(`hands-${id}`);
 }

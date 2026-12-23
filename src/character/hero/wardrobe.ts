@@ -10,7 +10,7 @@ import type { CarryId } from '../../contracts/story';
 import { type Slices, atOnce } from '../clay';
 import { carSlices } from './body';
 import { EYES } from './eyewear';
-import { GLOVE_FINISH, buildHands } from './gloves';
+import { GLOVE_FINISH, buildHands, handsSlices } from './gloves';
 import { HATS } from './hats';
 import { buildBox, buildLoad } from './loads';
 import { HeroMesh } from './mesh';
@@ -118,7 +118,11 @@ export function* closeupSlices(l: Readonly<Loadout>): Slices<void> {
   yield* bodySlices(true);
   wheelsGeometry(l.wheels, true);
   yield;
-  handsGeometry(l.gloves, true);
+  const hands = `hands-${l.gloves}true`;
+  if (!cache.has(hands)) {
+    const made = yield* handsSlices(l.gloves, true);
+    once(hands, () => made);
+  }
   yield;
   hatGeometry(l.hat, true);
   yield;

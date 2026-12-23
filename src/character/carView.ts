@@ -28,13 +28,14 @@ import { carriedLike, noLongerLike } from './carried';
 import { Dangle } from './dangle';
 import { Face } from './face';
 import { FrameState, isTeleport } from './frame';
+import type { Slices } from './clay';
 import { AERIAL } from './hero/body';
 import { EYES } from './hero/eyewear';
 import { GLOVE_FINISH, handStyle } from './hero/gloves';
 import { heroMounts } from './hero/mounts';
 import { BONE, CarRig, riggedMesh } from './hero/rig';
 import { HeroUniforms, createHeroMaterial } from './hero/shader';
-import { bodyGeometry, boxGeometry, dressGloves, dressPaint, emptyGeometry, eyesGeometry, handsGeometry, hatGeometry, loadGeometry, wheelsGeometry } from './hero/wardrobe';
+import { bodyGeometry, boxGeometry, closeupSlices, dressGloves, dressPaint, emptyGeometry, eyesGeometry, handsGeometry, hatGeometry, loadGeometry, wheelsGeometry } from './hero/wardrobe';
 import { wheelSize } from './hero/wheels';
 import { Worn } from './worn';
 
@@ -45,11 +46,16 @@ export interface CarOptions extends CarPoseOptions, ArmOptions {
   fine?: boolean;
 }
 
+/** What a pixel covers on the car (m) when it is time for the fine meshes, and when the everyday ones will do again. */
+const CRISP = 0.006;
+const BLUNT = 0.0078;
+
 const m = new THREE.Matrix4();
 const q = new THREE.Quaternion();
 const qa = new THREE.Quaternion();
 const p = new THREE.Vector3();
 const s = new THREE.Vector3(1, 1, 1);
+const s2 = new THREE.Vector3();
 const local = new THREE.Matrix4();
 const chain = new THREE.Matrix4();
 const bufferSize = new THREE.Vector2();
@@ -75,6 +81,15 @@ export class CarView implements CharacterView, HeroPoints {
   /** What it wears now. */
   readonly loadout: Loadout = { ...DEFAULT_LOADOUT };
   private fine: boolean;
+  /** The fine meshes, in play: a lens is near and the machine is no phone. */
+  private crisp = false;
+  /** Those meshes in the making, for what it wore when they were begun. */
+  private making: Slices<void> | null = null;
+  private made = false;
+  private turn = 0;
+  /** What a pixel covers on it (m), at the least, in the pictures drawn since the last update; and before that. */
+  private pixel = Infinity;
+  private pixelBefore = Infinity;
   private readonly aerial = new Dangle(4.2, 0.09, 0.011, 0.42);
   private readonly plate = new Dangle(5.5, 0.12, 0.012, 0.3);
   private readonly lastPos = new THREE.Vector3();
@@ -118,7 +133,12 @@ export class CarView implements CharacterView, HeroPoints {
     this.meshes.body.onBeforeRender = (renderer, _scene, camera) => {
       const fov = (camera as THREE.PerspectiveCamera).fov;
       renderer.getDrawingBufferSize(bufferSize);
-      if (fov > 0) this.uniforms.uPixelAngle.value = (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(1, bufferSize.y);
+      if (!(fov > 0)) return;
+      const angle = (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(1, bufferSize.y);
+      this.uniforms.uPixelAngle.value = angle;
+      const at = this.chassis.matrixWorld;
+      const metre = Math.hypot(at.elements[0], at.elements[1], at.elements[2]) || 1;
+      this.pixel = Math.min(this.pixel, (angle * p.setFromMatrixPosition(at).distanceTo(s2.setFromMatrixPosition(camera.matrixWorld))) / metre);
     };
     this.applyLoadout(DEFAULT_LOADOUT);
     if (options.color !== undefined) {
@@ -139,6 +159,12 @@ export class CarView implements CharacterView, HeroPoints {
 
   applyLoadout(l: Loadout): void {
     const now = this.loadout;
+    // Something new to wear has a fine mesh of its own to be made: until then all of it is the game's.
+    if (l.gloves !== now.gloves || l.wheels !== now.wheels || l.hat !== now.hat || l.eyes !== now.eyes) {
+      this.making = null;
+      this.made = false;
+      if (this.crisp) this.swap(false);
+    }
     const u = this.uniforms;
     const all = !this.dressed;
     this.dressed = true;
@@ -180,6 +206,7 @@ export class CarView implements CharacterView, HeroPoints {
   closeup(on: boolean): void {
     if (on === this.fine) return;
     this.fine = on;
+    this.crisp = false;
     if (on) this.setRain(0);
     this.dressed = false;
     this.shownLoad = '';
@@ -187,8 +214,43 @@ export class CarView implements CharacterView, HeroPoints {
     this.applyLoadout({ ...this.loadout });
   }
 
+  /**
+   * In play the fine meshes come out by themselves, where a camera is so near that the others would show
+   * their corners and the machine has triangles to spare (a cutscene, a photograph, a very large screen).
+   * They are made a slice at a time long before that.
+   */
+  private sharpen(): void {
+    if (this.fine) return;
+    if (this.pixel < Infinity) {
+      this.pixelBefore = this.pixel;
+      this.pixel = Infinity;
+    }
+    const taps = planetLighting()?.uniforms.uShadowTaps?.value;
+    const able = typeof taps === 'number' && taps >= 16;
+    const near = able && this.pixelBefore < (this.crisp ? BLUNT : CRISP);
+    if (able && !this.made && (near || ++this.turn % 3 === 0)) {
+      this.making ??= closeupSlices(this.loadout);
+      const until = performance.now() + 3;
+      do this.made = this.making.next().done === true;
+      while (near && !this.made && performance.now() < until);
+      if (this.made) this.making = null;
+    }
+    if ((near && this.made) !== this.crisp) this.swap(!this.crisp);
+  }
+
+  private swap(crisp: boolean): void {
+    const { meshes, loadout: l } = this;
+    this.crisp = crisp;
+    meshes.body.geometry = bodyGeometry(crisp);
+    meshes.wheels.geometry = wheelsGeometry(l.wheels, crisp);
+    meshes.hands.geometry = handsGeometry(l.gloves, crisp);
+    meshes.hat.geometry = hatGeometry(l.hat, crisp);
+    meshes.eyes.geometry = eyesGeometry(l.eyes, crisp);
+  }
+
   update(prev: PlayerSnapshot, next: PlayerSnapshot, alpha: number, dt: number): void {
     const f = this.frame.set(prev, next, alpha);
+    this.sharpen();
     const snap = this.first || isTeleport(f.position, this.lastPos, f.speed, dt);
     if (snap) {
       this.pose.reset();
