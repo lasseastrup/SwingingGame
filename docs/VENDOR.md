@@ -94,7 +94,9 @@ Rules:
     variant)`: a far level of detail from the same builder (each conifer tier a five-sided cone, a
     crown one low blob, a three-sided trunk; same parts, ambient occlusion and sway), null for
     rocks, houses and the tower. `PlanetView.propMeshByKey`, `propDiscByKey` and `propMaterial`
-    give the game's culling (world/planet/propLod.ts) the prop meshes.
+    give the game's culling (world/planet/propLod.ts) the prop meshes. The caps of
+    `Builder.frustum` face out: upstream's face in, which from space nobody sees, but from the
+    street the sky showed between the segments of a palm.
 
 ## `src/vendor/roads`
 
