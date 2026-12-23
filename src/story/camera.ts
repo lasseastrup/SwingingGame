@@ -406,8 +406,9 @@ export class StageCamera {
   }
 }
 
-/** A point `forward`, `up` and `right` of something that faces `ahead`, in metres. */
+/** A point `forward`, `up` and `right` of something that faces `ahead`, in metres. (`out` may be `center`.) */
 export function beside(center: Vec3, ahead: Vec3, forward: number, up: number, right: number, out: Vec3): Vec3 {
+  const { x, y, z } = center;
   const u = v3();
   const f = v3();
   const r = v3();
@@ -418,8 +419,8 @@ export function beside(center: Vec3, ahead: Vec3, forward: number, up: number, r
   scale(out, u, up);
   addScaled(out, out, f, forward);
   addScaled(out, out, r, right);
-  out.x += center.x;
-  out.y += center.y;
-  out.z += center.z;
+  out.x += x;
+  out.y += y;
+  out.z += z;
   return out;
 }
