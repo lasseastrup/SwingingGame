@@ -9,6 +9,7 @@ import { crowd, outside } from './sounds/crowd.mjs';
 import { hands } from './sounds/hands.mjs';
 import { engines, horns } from './sounds/horns.mjs';
 import { pavement } from './sounds/pavement.mjs';
+import { sky } from './sounds/sky.mjs';
 import { big, story } from './sounds/story.mjs';
 import { things, vehicles } from './sounds/things.mjs';
 
@@ -23,6 +24,7 @@ export const PACKS = {
   crowd: { from: ['crowd'], sounds: crowd, channels: 2, quality: 5 },
   street: { from: ['crowd'], sounds: outside, channels: 1, quality: 5 },
   people: { from: ['pavement', 'crowd'], sounds: pavement, channels: 1, quality: 4 },
+  sky: { from: ['sky'], sounds: sky, channels: 1, quality: 4 },
   // The band: what a piece of the score needs together (src/audio/score).
   'band-lounge': { from: ['band'], sounds: lounge, channels: 1, quality: 3 },
   'band-strings': { from: ['band'], sounds: section, channels: 1, quality: 3 },
@@ -49,7 +51,7 @@ export const PUSH = {
   carBump: 5, bigBump: 6, smallBump: 3, softBump: 3, carLand: 5, carGrab: 2,
   armPop: 5, questionBounce: 6, camera: 6, clampLock: 5, clampBreak: 5, splatBig: 5, stampDown: 5, clapper: 4, timerWarn: 3,
   setCrash: 6, titleOne: 4, titleTwo: 4, giantFive: 3, giantWave: 2, fameOne: 3, fameTwo: 5, fameThree: 6, success: 2,
-  billboardGet: 6, stickerPeel: 4, bank: 2, bankBig: 2,
+  billboardGet: 6, stickerPeel: 4, bank: 2, bankBig: 2, firework: 4,
 };
 
 // One name, one sound: the game asks for them by name alone.

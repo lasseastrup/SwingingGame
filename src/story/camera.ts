@@ -123,8 +123,11 @@ export function dolly(from: At, to: At, target: At, o: { seconds: number; fov?: 
   };
 }
 
-/** How far a shot may be walked round its subject to see it (degrees), the least first; when in the shot that is looked at (s). */
-const SIDES = [0, 14, -14, 28, -28, 45, -45, 65, -65, 90, -90, 130, -130] as const;
+/**
+ * How far a shot may be walked round its subject to see it (degrees), the least first; when in the shot that is looked at (s).
+ * Not as far as the back of a head: with something in the way the camera comes nearer, and it is still a face.
+ */
+const SIDES = [0, 14, -14, 28, -28, 45, -45, 65, -65, 90, -90] as const;
 const MOMENTS = [0, 1.5, 3] as const;
 const NOW = [0] as const;
 /** Beyond this it is not about a subject but about a view (m). */

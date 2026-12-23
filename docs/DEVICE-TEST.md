@@ -1,69 +1,169 @@
-# Trying Pocket Swing on an iPhone
+# Twenty minutes with a real phone
 
-What only a real device can tell (PLAN §6): the frame rate on a real GPU, how the touch controls
-feel, how the game sounds, Safari's own behaviour, heat and battery. The headless harness checks
-everything else on every merge.
+Everything in this game has been checked by a machine without a graphics card, without a loudspeaker and
+without thumbs. This list is for what only a phone can tell: whether it loads, fits, runs, sounds and feels as
+it should. What is most likely to go wrong comes first, so stop where you like: what you have by then is the
+most useful part. It is written for an iPhone with Safari, and an Android phone with Chrome is just as
+welcome.
 
-## Setting up
+| Part | Where | Minutes |
+| --- | --- | --- |
+| **One:** loading, memory, frame rate, sound, screen (1 to 6) | in Safari, with the read-out on | 10 |
+| **Two:** installing, offline, controls, the story (7 to 10) | from the Home Screen | 10 |
 
-1. Open <https://lasseastrup.github.io/SwingingGame/> in Safari and turn the phone to landscape.
-2. Share → **Add to Home Screen**, then open it from the Home Screen: full screen, no browser bars.
-3. Turn the volume up. Note whether you hear anything with the ringer switch off.
+## Before you start
 
-## Checklist
+- [ ] Note the phone, the version of iOS, and the battery's percentage. Wi-Fi on, volume up, ringer switch on.
+- [ ] If this phone has had the game before, delete the site's data in the settings of Safari, and the old
+  icon from the Home Screen. (Or keep both, press *Update* when it says that a new version is ready, and leave
+  out the first loading time.)
+- [ ] The address for part one is <https://lasseastrup.github.io/SwingingGame/?stats=1>. It serves what was
+  last published from `main`.
 
-### Loading
+To try a version that is not published: `npm run build && npm run preview` on a computer in the same network,
+then `http://<the computer>:4173/?stats=1`. That does for everything but 7 and 8, which need https.
 
-- [ ] The menu appears within about 3 s, and the planet keeps turning smoothly while the city loads.
-- [ ] Play works within about 8 s of opening.
-- [ ] The second launch is quicker; in airplane mode the game still launches (offline).
+**The read-out** stands under the pause button and is renewed twice a second. A screenshot of it is worth more
+than any description.
 
-### Frame rate and heat
+| Line | What it says | As it should be |
+| --- | --- | --- |
+| `FPS 60 · 60 Hz · worst 18 ms` | frames a second, what the screen can do, the longest frame just now | the first two alike, the third below 34 |
+| `CPU 4.2 ms avg · 6.8 p95` | what the game itself needs for a frame | under 9 on an iPhone 14 |
+| `MAIN 96 draws (131 all) · 512k tris` | how much is drawn | under 200 draws, under 900k |
+| `TIER medium auto · PR 1.50 (0.75–1.50)` | the quality in use, and how sharp the picture is (from … to …) | a phone starts on medium; the nearer to 1.50, the better |
+| `AUTO from medium · PR ↓3 ↑1 · min 0.95 · tier ↓1` | what the game has given up so far to stay smooth | best if it never appears |
+| `LOAD menu 2.6 s · play 5.9 s · shaders async` | how long loading took; it goes ten seconds after one can play | under 3 and under 8 on an iPhone 12 |
+| `VIEW`, `WIN`, `VV`, `SAFE` | what the browser believes the screen to be | `VIEW`, `canvas`, `WIN` and `VV` alike, once the phone lies still |
 
-To see numbers, open <https://lasseastrup.github.io/SwingingGame/?stats=1> in Safari (the Home
-Screen app starts without the option). A read-out under the pause button shows the frame rate, the
-display's refresh rate and worst frame, frame CPU, draw calls and triangles, the graphics tier and
-pixel ratio (and what Auto has changed), and for 10 s after loading, when the menu showed and when
-the game became playable. A screenshot of it is the most useful thing to send back.
+## Part one: in Safari
 
-- [ ] Free Swing for 10 minutes. Does it stay smooth? Note any stutter and when it happens (diving,
-  swinging between towers, on the night side, after a few minutes).
-- [ ] Does the phone get hot? How much battery do 10 minutes take?
-- [ ] Settings → Graphics: try Low, Medium and High, and note which feel smooth.
+### 1. Loading (2 minutes)
 
-### Touch
+- [ ] Open the address with the phone upright. There is a picture at once, and a card asks for the phone to be
+  turned.
+- [ ] Turn it. The menu comes, with a planet turning beside it. **Do not press anything yet:** does the planet
+  turn evenly while the city is still being built?
+- [ ] When the `LOAD` line has both numbers: screenshot.
+- [ ] Reload the page. Is it quicker, and by how much?
 
-- [ ] The left half fires from the left hand and the right half from the right. A press always
-  answers: a line, or a fizzle at the hand.
-- [ ] A tap zips, holding both is a double swing, pressing both together is a slingshot. Are taps
-  read as taps and holds as holds?
-- [ ] Releasing on the upswing: can you feel the sweet spot (the chime, the flash)?
-- [ ] Steering: alternate to go straight, hold one side to turn. Can you go where you want?
-- [ ] The edges: near the notch or Dynamic Island, and the home indicator. Any missed touches, or
-  system gestures (Control Centre, the home swipe) getting in the way?
-- [ ] Both landscape orientations work. Portrait shows the "turn your phone" card and pauses.
+### 2. Memory (2 minutes)
 
-### Sound
+When a phone runs out of memory, the page reloads by itself, or Safari says that a problem occurred
+repeatedly, or the picture freezes and the pause screen comes up. If any of it happens, note what you did just
+before.
 
-- [ ] Sound starts on the first touch. The music builds as flow rises; effects are clear over it.
-- [ ] Anything too loud, harsh, repetitive or missing?
+- [ ] Garage: turn the car round, open every shelf, try on a few hats. Back to the menu.
+- [ ] Map, Album, and back.
+- [ ] Courses → *Avenue Run*, drive a little, pause → Photo, take a picture. Back to the menu.
+- [ ] *Planet 5150* in the corner: roll the die and make another planet, wait for its city, have a look at it,
+  then go back to 5150.
 
-### Interruptions
+### 3. Frame rate (3 minutes)
 
-- [ ] Switch to another app and back; lock and unlock the phone. The game pauses, resumes cleanly,
-  and the sound comes back.
-- [ ] Settings and progress survive closing the app.
+- [ ] Courses → *Avenue Run*: half a minute down the longest street, driving and swinging. Screenshot.
+- [ ] The same by night, between the towers:
+  <https://lasseastrup.github.io/SwingingGame/?stats=1&unlock=all&tod=night>, Courses → *Downtown Slalom*.
+  Screenshot.
+- [ ] Once more, a quarter of a minute each, with *Low* and with *High*: pause → Settings → Picture → Quality.
+  Which of them are smooth? Is *Low* still good to look at? Then back to *Auto*.
+- [ ] Where does it stumble: in the dive from the menu, in fast turns, when many people are about, at the
+  first of something?
 
-### Feel: the most important part
+If it is slow, the read-out says why: `CPU` far over 9 is the game's own work, `CPU` low and `FPS` low is the
+picture.
 
-- [ ] The first minute: can you swing without knowing anything? Does the tutorial teach it?
-- [ ] After ten minutes: are you getting faster? Do perfect releases feel rewarding?
-- [ ] The camera: any discomfort, disorientation, or clipping into buildings?
-- [ ] Anything that looks broken: buildings, streets, the city's edge where the streets meet the countryside and the shore.
+### 4. Sound (1 minute)
+
+- [ ] Reload the page. It is quiet until the first touch, and then there is sound: at the first try?
+- [ ] Ringer switch off: a web page should fall silent. On again: it is back.
+- [ ] Go to another app and return. Lock the phone and unlock it. Each time the game has paused, and the sound
+  is back after *Resume*. If you can, let somebody call you.
+
+### 5. Safe areas (half a minute)
+
+- [ ] Drive with the notch or the island on the left, then on the right. The picture goes under it, and
+  nothing to press or read does.
+- [ ] No black bars, no strip of page at an edge. The whole car is in the picture, a little below the middle.
+
+### 6. Rotation (half a minute)
+
+This was broken the first time a phone met this game, in October: after turning it, the car stood below the
+screen.
+
+- [ ] Turn the phone upright in the middle of a swing. The game pauses and the card is there. Turn it back:
+  the pause screen waits, and after *Resume* the car is where it belongs.
+- [ ] Turn it from one side to the other, quickly, three times. Still right? Screenshot if not, with the
+  read-out.
+
+## Part two: from the Home Screen
+
+Without the read-out: the app starts without what was added to the address.
+
+### 7. Installing (1 minute)
+
+- [ ] In Safari, Share → **Add to Home Screen**, and start the game from there. The icon is right and the name
+  is *Car With Arms?*. There are no browser bars. It lies on its side by itself, or asks to be turned.
+- [ ] Is what you did in Safari still there (a medal, money), or does the game begin afresh? Either will do,
+  but nobody knows which it is.
+- [ ] Leave it on the menu for a minute, with the network on: it is putting itself away for offline use.
+
+### 8. Offline (1 minute)
+
+- [ ] Close the game altogether (swipe it away). Aeroplane mode on, Wi-Fi off. Start it: the menu comes, and a
+  course can be driven, with sound.
+- [ ] Network on again. (Without it people are silent until you have heard them once, and have subtitles.)
+
+### 9. Controls (along the way)
+
+- [ ] The stick appears where the left thumb lands, also at the very edge. No page swipes back, nothing is
+  selected or magnified, and nothing zooms when you hammer on it.
+- [ ] HAND and SLAP lie under the right thumb without looking. Steer, hold HAND and tap SLAP, all at once:
+  nothing sticks, nothing gets lost.
+- [ ] The Control Centre and the home bar stay out of the way while you play.
+- [ ] Is a press answered at once? Taps are read as taps, holds as holds?
+
+### 10. The story's first minutes (8 minutes)
+
+Best with somebody who has never seen the game, and without a word from you. If the game remembers you,
+Settings → Comfort → *Forget everything* makes it new.
+
+- [ ] Close the game, start it, and press *Play* as soon as the menu is there, before the city is ready. What
+  comes first: the commercial, as it should, or the city?
+- [ ] The commercial runs without stumbling, and the voice fits the picture. Then there is one button, on its
+  own. Do they press it?
+- [ ] The fall, the title, the street. Do they know where to drive? How long until the first high five?
+- [ ] Fourteen hands: does it feel like a clap? Do they find out that SLAP can be held?
+- [ ] The cat on the roof: do they get up there? How many tries, how long, and what do they say?
+- [ ] The front page, the phone call. Then, without a word from anybody: do they find the person with the
+  **?**
+- [ ] Can one hear every word over the music and the engine? Read every subtitle in time? Is a face ever
+  hidden behind something?
+- [ ] When do they laugh?
+
+At the end:
+
+- [ ] The battery's percentage. Is the phone warm, or hot? Did the picture get coarser or slower towards the
+  end?
 
 ## What to send back
 
-- The iPhone model and the iOS version.
-- How smooth it felt on each graphics setting, with a screenshot of the `?stats=1` read-out.
-- The three things that felt worst and the three that felt best.
-- Screenshots of anything broken.
+Copy this, and leave out what you did not get to.
+
+```text
+Phone, iOS:
+Battery before / after, warm or hot:
+LOAD menu / play, first time and second:
+FPS and TIER: Avenue Run / night / low / high:
+Reloaded, froze or lost its picture (after what):
+Sound: at the first touch / after another app / after locking:
+Screen or rotation wrong (screenshot):
+Installed: name, icon, began afresh or not:
+Offline: started or not, what was missing:
+Story: where they got stuck, where they laughed, minutes until the cat was home:
+The three worst things:
+The three best things:
+```
+
+Whoever gets this back: what has now been checked comes off the list in [`PLAN.md`](PLAN.md) §11, and what was
+found goes on it.

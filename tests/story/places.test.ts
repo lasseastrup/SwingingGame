@@ -1,6 +1,6 @@
 /** The location scout, sent into the real city. */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { newGroundSample, newSphereContact } from '../../src/contracts/world';
+import { newGroundSample, newSphereContact, OBJECT_IDS, type WorldQuery } from '../../src/contracts/world';
 import { Places } from '../../src/story/places';
 import { buildHeadlessCity } from '../../src/modes/bot/world';
 import { addScaled, dot, len, scale, v3 } from '../../src/sim/vec';
@@ -76,5 +76,33 @@ describe('places', () => {
     const w = places.water([300, 100]);
     if (w) expect(places.query.groundAt(w.point, g).water).toBe(true);
     console.log(JSON.stringify({ needle: needle.height, crane: places.landmark('crane')?.height, square: sq, meadow: [m.x, m.z], water: w && [w.x, w.z], roofs: places.roofs.length }));
+  });
+
+  it('does not look at the sky through a palm', () => {
+    const from = places.spot(0, 0).point;
+    const r = len(from);
+    const up = scale(v3(), from, 1 / r);
+    const aside = places.spot(0, 0).ahead;
+    const dir = v3();
+    addScaled(dir, scale(dir, up, Math.sin(0.6)), aside, Math.cos(0.6));
+    const city = places.query;
+    // Eleven metres of palm in the way, which no ray knows about.
+    const palm = addScaled(v3(), scale(v3(), from, (r + 11) / r), aside, 14);
+    const wooded: WorldQuery = {
+      raycast: () => false,
+      collideSphere: city.collideSphere.bind(city),
+      groundAt: city.groundAt.bind(city),
+      anchorFeaturesNear(_center, _radius, out) {
+        Object.assign(out[0], { position: palm, normal: up, kind: 'tree', objectId: OBJECT_IDS.COUNTRYSIDE });
+        return 1;
+      },
+    };
+    const eye = new Places(places.layout, wooded).clearView(from, dir, 2.2);
+    const to = { x: palm.x - eye.x, y: palm.y - eye.y, z: palm.z - eye.z };
+    const along = dot(to, dir);
+    expect(along < 0 || Math.sqrt(Math.max(0, dot(to, to) - along * along)) > 6.8).toBe(true);
+    // And where nothing grows it looks from where one stands.
+    const open = new Places(places.layout, { ...wooded, anchorFeaturesNear: () => 0 }).clearView(from, dir, 2.2);
+    expect(len(open) - r).toBeCloseTo(2.2, 3);
   });
 });

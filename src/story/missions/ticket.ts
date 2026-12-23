@@ -370,7 +370,8 @@ function remark(k: Stage, sent: number): void {
 function* clampomatic(k: Stage, norm: Actor): Flow {
   const near = k.places.chart(k.hero.at);
   const track = Track.of(ringRoad(k.places, near));
-  const escort = new Escort(k, track, 36, 0, 30);
+  // In the lanes and not down the middle: that is planted, and Norm stands as high up as the trees.
+  const escort = new Escort(k, track, 36, 5.4, 30);
   const machine = k.piece('clampomatic', escort.spot());
   const body = k.body('clamp', { x: 2.7, y: 2.6, z: 4.4 });
   const p = v3();

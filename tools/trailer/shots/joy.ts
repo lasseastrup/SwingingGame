@@ -8,7 +8,7 @@ import { around } from '../../../src/story/camera';
 import { skyward } from '../../../src/story/missions/kit';
 import { homeOf, onTheWay } from '../../../src/story/missions/nana';
 import { BAR, BEAT, END, FPS } from '../grid.mjs';
-import { above, addScaled, beside, clock, copy, cross, empty, frames, hand, lerpV, light, normalize, projectOnPlane, put, rotateAround, scale, sub, upAt, v3, type Spot, type Stage } from '../kit';
+import { above, addScaled, beside, clock, copy, cross, empty, frames, hand, heard, lerpV, light, normalize, projectOnPlane, put, rotateAround, scale, sub, upAt, v3, type Spot, type Stage } from '../kit';
 import { roof } from './moon';
 import { forever, type FilmShot } from './shot';
 
@@ -66,6 +66,7 @@ export const JOY: Record<string, FilmShot> = {
     lead: LEAD,
     frames: BAR + SPARE,
     *play(k) {
+      heard(k, LEAD, [[4, 'bell', 0.9], [10, 'bell', 0.9], [30, 'moo', 0.9]]);
       const now = clock(k, -LEAD);
       const { at, way } = roof(k);
       const up = upAt(at.point);
@@ -170,6 +171,7 @@ export const JOY: Record<string, FilmShot> = {
     lead: LEAD,
     frames: HALF + SPARE,
     *play(k) {
+      heard(k, LEAD, [[-1, 'hug', 1], [5, 'crowdAww', 0.5]]);
       const { gate, place, back } = herGate(k);
       light(k, gate, 18.2);
       const nana = put(k, 'nana', place(0.2, 0));
@@ -196,6 +198,7 @@ export const JOY: Record<string, FilmShot> = {
     lead: LEAD,
     frames: HALF + SPARE,
     *play(k) {
+      heard(k, LEAD, [[0, 'crowdCheer', 0.8], [14, 'crowdClap', 0.9]]);
       const now = clock(k, -LEAD);
       const at = k.places.spot(-8, 26, 0.3, -0.95);
       light(k, at, 20.4);
@@ -228,6 +231,7 @@ export const JOY: Record<string, FilmShot> = {
     lead: LEAD,
     frames: HALF + SPARE,
     *play(k) {
+      heard(k, LEAD, [[6, 'crowdCheer', 0.4]]);
       const { at, way } = roof(k);
       const up = upAt(at.point);
       const eye = beside(at.point, way, -5.4, 2.0, -1.5, v3());
@@ -259,6 +263,7 @@ export const JOY: Record<string, FilmShot> = {
     lead: LEAD,
     frames: HALF + SPARE,
     *play(k) {
+      heard(k, LEAD, [[1, 'boing', 0.45], [15, 'boing', 0.45]]);
       const { gate, place, back } = herGate(k);
       light(k, gate, 17.4);
       const mark = place(4.2, 0.4, back);
@@ -284,6 +289,7 @@ export const JOY: Record<string, FilmShot> = {
     lead: LEAD,
     frames: HALF + SPARE,
     *play(k) {
+      heard(k, LEAD, [[0, 'moonStir', 0.7]]);
       // Down her road, where the credits end too.
       const spot = onTheWay(k.places, homeOf(k.places), 700);
       const up = upAt(spot.point);

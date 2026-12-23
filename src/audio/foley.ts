@@ -142,6 +142,8 @@ export const FOLEY = {
   boingBig: f(-13, 4, 8, 0.12, 0.08),
   bellDing: f(-14, 2, 8, 0.25, 0.08),
   dingDong: f(-15, 1, 8, 0.16, 0.5),
+  // Many at a time, and no two at the same moment.
+  firework: f(-13, 6, 8, 0.3, 0.07, 0.12),
   timerTick: ui(-24, 1, 7, 0.1),
   timerWarn: ui(-18, 1, 9, 0.2),
   countBeep: ui(-15, 1, 9, 0.2),
@@ -202,7 +204,7 @@ export const FOLEY_IDS = Object.keys(FOLEY) as FoleyId[];
 export const FOLEY_LOOPS = ['murmur', 'engine-mouth', 'engine-kazoo', 'engine-purr', 'engine-sewing', 'engine-spaceship'] as const;
 
 /** The packs every game needs, in the order they are fetched. Horns and engines come with the loadout. */
-export const FOLEY_PACKS = ['hands', 'things', 'people', 'story', 'big', 'crowd', 'street'] as const;
+export const FOLEY_PACKS = ['hands', 'things', 'people', 'story', 'big', 'crowd', 'street', 'sky'] as const;
 
 const SETTING = volumeToDb(DEFAULT_SETTINGS.sfxVolume);
 
