@@ -5,7 +5,7 @@
  */
 import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry } from 'three';
 import { INK, KIND, NODE, REST } from './layout';
-import { Shape, type BakedShape } from './shape';
+import { Shape, type BakedShape, type V3 } from './shape';
 
 /** How a fragment is painted (aSkin.y). */
 export const MODE = {
@@ -19,7 +19,18 @@ export const MODE = {
   skirt: 7,
   /** Lit from inside (windows, lamps, the Professor's bulb). */
   glow: 8,
+  /** Knitted: stripes of the vertex's ink and the next one in the palette, in ribs. */
+  knit: 9,
 } as const;
+
+export interface ClothPoint {
+  p: V3;
+  node: number;
+  node2?: number;
+  blend?: number;
+  ink?: number;
+  ao?: number;
+}
 
 export class PuppetGeometryBuilder {
   private readonly position: number[] = [];
@@ -124,6 +135,119 @@ export class PuppetGeometryBuilder {
       const r = ring(1, 1 + k / cap, MODE.bare, inkBare);
       join(last, r);
       last = r;
+    }
+    return this;
+  }
+
+  /**
+   * A free hose (a tail, a scarf, a sleeve): rings at `[position along it, thickness]`, thickness
+   * times the radius the CPU gives it. A ring of thickness 0 closes an end.
+   */
+  free(limb: number, sides: number, rings: readonly (readonly [number, number])[], ink: number, mode: number = MODE.plain, gloss = 0.25): this {
+    let last = -1;
+    for (const [w, k] of rings) {
+      const base = this.vertices;
+      for (let s = 0; s < sides; s++) {
+        const f = (s / sides) * Math.PI * 2;
+        const p = [Math.cos(f) * k, Math.sin(f) * k, 0];
+        this.vertex(p, 0, p, 0, [KIND.hose, limb, 1, w], [ink, mode, gloss, 1]);
+      }
+      if (last >= 0) {
+        for (let s = 0; s < sides; s++) {
+          const s1 = (s + 1) % sides;
+          this.quad(last + s, last + s1, base + s1, base + s);
+        }
+      }
+      last = base;
+    }
+    return this;
+  }
+
+  /**
+   * Something stuck on a hose (a plaster on a knee): from `t0` to `t1` along its bare part, `half` rad
+   * to either side of `angle` (0: the outside of the bend, which on a leg is the front of the knee).
+   */
+  patch(limb: number, t0: number, t1: number, angle: number, half: number, ink: number, proud = 1.1, gloss = 0.1): this {
+    const U = 6;
+    const V = 4;
+    const base = this.vertices;
+    for (let j = 0; j <= V; j++) {
+      for (let i = 0; i <= U; i++) {
+        const u = (i / U) * 2 - 1;
+        const v = (j / V) * 2 - 1;
+        // The edges tuck in under the skin; round corners.
+        const edge = Math.max(Math.abs(u), Math.abs(v));
+        const k = edge > 0.99 ? 0.94 : proud;
+        const round = 1 - 0.12 * Math.max(0, Math.abs(u) - 0.5) * 2;
+        const f = angle + u * half + Math.PI / 2;
+        const p = [Math.cos(f) * k, Math.sin(f) * k, 0];
+        this.vertex(p, 0, [Math.cos(f), Math.sin(f), 0], 0, [KIND.hose, limb, 1, (t0 + t1) / 2 + ((t1 - t0) / 2) * v * round], [ink, MODE.plain, gloss, 1]);
+      }
+    }
+    const W = U + 1;
+    for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) this.quad(base + j * W + i, base + j * W + i + 1, base + (j + 1) * W + i + 1, base + (j + 1) * W + i);
+    return this;
+  }
+
+  /**
+   * Cloth: a sheet given by a function of u and v (0–1 each), with an inside and a rim. `at` says
+   * where a point is, and on which nodes it hangs. `closed`: u runs all the way round.
+   */
+  cloth(nu: number, nv: number, at: (u: number, v: number) => ClothPoint, o: { ink: number; lining?: number; mode?: number; gloss?: number; thick?: number; closed?: boolean; flip?: boolean }): this {
+    const W = o.closed ? nu : nu + 1;
+    const pts: ClothPoint[] = [];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i < W; i++) pts.push(at(i / nu, j / nv));
+    const nrm = new Float32Array(pts.length * 3);
+    const P = (i: number, j: number) => pts[Math.min(nv, Math.max(0, j)) * W + (o.closed ? (i + W) % W : Math.min(W - 1, Math.max(0, i)))].p;
+    const sign = o.flip ? -1 : 1;
+    for (let j = 0; j <= nv; j++) {
+      for (let i = 0; i < W; i++) {
+        const a = P(i + 1, j);
+        const b = P(i - 1, j);
+        const c = P(i, j + 1);
+        const d = P(i, j - 1);
+        const ux = a[0] - b[0], uy = a[1] - b[1], uz = a[2] - b[2];
+        const vx = c[0] - d[0], vy = c[1] - d[1], vz = c[2] - d[2];
+        const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+        const l = (Math.hypot(x, y, z) || 1) * sign;
+        nrm.set([x / l, y / l, z / l], (j * W + i) * 3);
+      }
+    }
+    const thick = o.thick ?? 0.012;
+    const layer = (inside: boolean): number => {
+      const base = this.vertices;
+      pts.forEach((q, k) => {
+        const n = [nrm[k * 3], nrm[k * 3 + 1], nrm[k * 3 + 2]];
+        const s = inside ? -thick : 0;
+        this.vertex([q.p[0] + n[0] * s, q.p[1] + n[1] * s, q.p[2] + n[2] * s], 0, inside ? [-n[0], -n[1], -n[2]] : n, 0,
+          [KIND.node, q.node, q.node2 ?? q.node, q.blend ?? 0], [inside ? (o.lining ?? o.ink) : (q.ink ?? o.ink), o.mode ?? MODE.plain, o.gloss ?? 0.1, (q.ao ?? 1) * (inside ? 0.62 : 1)]);
+      });
+      return base;
+    };
+    const out = layer(false);
+    const inn = layer(true);
+    const n = o.closed ? nu : nu;
+    const put = (a: number, b: number, c: number, d: number, turned: boolean) => (turned ? this.quad(a, d, c, b) : this.quad(a, b, c, d));
+    for (let j = 0; j < nv; j++) {
+      for (let i = 0; i < n; i++) {
+        const i1 = o.closed ? (i + 1) % W : i + 1;
+        const A = j * W + i, B = j * W + i1, C = (j + 1) * W + i1, D = (j + 1) * W + i;
+        put(out + A, out + B, out + C, out + D, sign < 0);
+        put(inn + A, inn + B, inn + C, inn + D, sign > 0);
+      }
+    }
+    // The rim: inside and outside joined round the edges.
+    const seam = (a: number, b: number, turned: boolean) => put(out + a, inn + a, inn + b, out + b, turned);
+    for (let i = 0; i < n; i++) {
+      const i1 = o.closed ? (i + 1) % W : i + 1;
+      seam(i, i1, sign < 0);
+      seam(nv * W + i, nv * W + i1, sign > 0);
+    }
+    if (!o.closed) {
+      for (let j = 0; j < nv; j++) {
+        seam(j * W, (j + 1) * W, sign > 0);
+        seam(j * W + W - 1, (j + 1) * W + W - 1, sign < 0);
+      }
     }
     return this;
   }

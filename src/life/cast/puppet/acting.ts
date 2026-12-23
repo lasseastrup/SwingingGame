@@ -726,7 +726,7 @@ function knit(p: Float32Array, a: number, c: Cue): void {
 function hang(p: Float32Array, a: number, c: Cue): void {
   const t = c.clock * 3.1 + c.seed * 11;
   for (const right of [false, true]) {
-    hand(p, a, right, 0.075, 1.53, 0.03, 0.02, right ? 0.5 : 0.5, -0.22);
+    hand(p, a, right, 0.085, 1.74, 0.03, 0.02, 0.5, -0.16);
     fingers(p, a, right, 0.1, 0.75, 0.8, 0.5, 1.12);
     elbow(p, a, right, 0.0, 0.3);
   }
