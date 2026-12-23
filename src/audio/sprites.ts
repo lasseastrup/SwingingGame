@@ -29,8 +29,8 @@ interface Manifest {
 export const SPRITES = manifestJson as unknown as Manifest;
 export const SPRITE_RATE = SPRITES.rate;
 
-/** Buffers kept ready to play (bytes): about half a minute, more than ever sounds at once. */
-const KEEP_BYTES = 3e6;
+/** Buffers kept ready to play (bytes): a quarter of a minute, more than is played again and again. */
+const KEEP_BYTES = 2e6;
 /** Samples turned to 16 bits before giving the frame back. */
 const CHUNK = 1 << 17;
 const TRIES = 3;

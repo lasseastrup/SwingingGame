@@ -329,7 +329,7 @@ the music's pitch in the key, samples the heap while `update()` runs, and writes
 - **CPU**: filters update at k-rate; three convolvers. The car's loops are always running (silent ones
   too: they cost little, and starting sources per frame would allocate); its update is about 3 µs and
   schedules automation only when a value moved enough to hear.
-- **Memory**, with every cache full: the bank 21 MB, the workshop's packs 18 (as 16 bits) and 3 of
+- **Memory**, with every cache full: the bank 21 MB, the workshop's packs 19 (as 16 bits) and 2 of
   buffers made from them, the band 11, speech 5, reverbs 2: about 60 MB. `info().held` says what it is.
 - **What it costs** the audio thread, live: about what the prototype's sound did, a third of it the reverbs.
   A render ahead of time costs more, because every note of it is there from the beginning.
