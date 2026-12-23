@@ -37,9 +37,8 @@ describe('crisp', () => {
     const part = new Float32Array(20);
     crisp(x, 30, 20, part);
     expect([...part]).toEqual([...whole.subarray(30, 50)]);
-    const ints = new Int16Array(4).fill(16384);
     const out = new Float32Array(2);
-    crisp(ints, 1, 2, out, 1 / 32768);
+    crisp(new Float32Array(4).fill(2), 1, 2, out, 0.25);
     expect([...out]).toEqual([0.5, 0.5]);
     crisp(x, 0, 64, x);
     expect([...x]).toEqual([...whole]);

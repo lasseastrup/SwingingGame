@@ -10,7 +10,6 @@
  * Decoders disagree about how much of an MP3's run-in they keep, by up to a thousand samples. Every
  * pack starts with a click: the bank finds it and counts from there.
  */
-import { crisp } from './crisp';
 import manifestJson from './sfxManifest.json';
 import { offlineContextClass, type OfflineContextClass } from './synth/render';
 
@@ -129,7 +128,13 @@ export class SpriteBank {
     }
     const [start, length] = t;
     const buf = ctx.createBuffer(pack.pcm.length, length, SPRITE_RATE);
-    for (let c = 0; c < pack.pcm.length; c++) crisp(pack.pcm[c], start + pack.shift, length, buf.getChannelData(c), 1 / 32768);
+    for (let c = 0; c < pack.pcm.length; c++) {
+      const from = pack.pcm[c];
+      const out = buf.getChannelData(c);
+      const o = start + pack.shift;
+      const n = Math.min(length, from.length - o);
+      for (let i = 0; i < n; i++) out[i] = from[o + i] / 32768;
+    }
     this.ready.set(key, buf);
     this.readyBytes += bytesOf(buf);
     for (const [k, b] of this.ready) {
