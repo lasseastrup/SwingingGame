@@ -40,7 +40,7 @@ export const PACKS = {
  * ear calls loud is body. Doing it here, once and well, leaves the game's limiter nothing to do.
  */
 export const PUSH = {
-  fiveSoft: 4, five: 7, fivePerfect: 7,
+  fiveSoft: 5, five: 8.5, fivePerfect: 10,
   slapPerson: 5, slapWall: 3, slapSign: 4, slapCar: 5, slapClamp: 4, slapProp: 3, trickBail: 3, caught: 3, dropped: 3,
   bin: 5, cone: 5, mailbox: 4, newsbox: 5, bench: 3, cafeChair: 3, cafeTable: 3, planter: 4, melon: 3, crate: 6, cardboardBox: 4, barrier: 5,
   sign: 3, parkingMeter: 3, barrel: 5, football: 5, drum: 4, clamp: 3, balloon: 5, pizzaBox: 3, mattress: 3,
