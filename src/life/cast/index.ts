@@ -14,6 +14,7 @@ import { Human, type Style } from './human';
 import { Badge, MARKS } from './marks';
 import { PERSON, anybody } from './parts/anybody';
 import { BO, bo } from './parts/bo';
+import { BYSTANDER_MODELS } from './parts/bystanders';
 import { CAT, cat } from './parts/cat';
 import { COW, cow } from './parts/cow';
 import { LEGS, Strider } from './parts/legs';
@@ -27,6 +28,7 @@ import { PERIGEE, perigee } from './parts/perigee';
 import { PIP, pip } from './parts/pip';
 import { Player, type Part } from './player';
 import { Troupe, type ModelSource } from './troupe';
+import { hypot } from './puppet/hypot';
 
 /** Everybody who is built like a person. */
 const PEOPLE: Partial<Record<CastId, (o: ActorOptions) => Style>> = {
@@ -44,7 +46,7 @@ const PEOPLE: Partial<Record<CastId, (o: ActorOptions) => Style>> = {
 const BEASTS: Partial<Record<CastId, (o: ActorOptions) => Creature>> = { cat, cow };
 
 /** What to sew while nobody is waiting, the ones that are needed first first. */
-const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, MAYOR, OLIVE, PERIGEE, BO, PERSON, CAT, COW, LEGS, NANA, NORM_OPEN, MAYOR_BARE, NANA_KNITTING, MOON_ZS, MOON_ARMS];
+const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, MAYOR, OLIVE, PERIGEE, BO, PERSON, CAT, COW, LEGS, NANA, ...BYSTANDER_MODELS, NORM_OPEN, MAYOR_BARE, NANA_KNITTING, MOON_ZS, MOON_ARMS];
 
 /** Metres from the camera: full detail; a shadow; at all. */
 const NEAR = 34;
@@ -110,7 +112,7 @@ export function createCast(ctx: LifeContext): Cast {
       const s = p.stand;
       const half = p.part.tall * 0.5;
       const x = s.x + s.ux * half - c.x, y = s.y + s.uy * half - c.y, z = s.z + s.uz * half - c.z;
-      const d = Math.hypot(x, y, z);
+      const d = hypot(x, y, z);
       if (p.part.afloat) {
         // As large as it is, it is seen from anywhere, and from standing on it.
         p.part.show(p, troupe, d < p.part.tall * 7, false, true);

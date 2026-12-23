@@ -85,7 +85,7 @@ function shot(of: (typeof SHOTS)[number]): string {
 const shots: string[] = [];
 
 /** `share` of what a while of playing brings: 0 an empty album, 1 a good start, 2 all of it. */
-export function fakeAlbum(share = 1, cuttings = share >= 2 ? 10 : share >= 1 ? 5 : 0, photos = share >= 2 ? 24 : Math.round(7 * share)): AlbumView {
+export function fakeAlbum(share = 1, cuttings = share >= 2 ? 10 : Math.round(5 * Math.min(1, share)), photos = share >= 2 ? 24 : Math.round(7 * share)): AlbumView {
   const facts: Facts = {
     stat: (what) => (STATS[what] ?? 0) * share,
     done: (mission) => share >= 1 && ['arms', 'pizza', 'hat'].includes(mission),

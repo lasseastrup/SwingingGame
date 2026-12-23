@@ -7,7 +7,9 @@ import type { ControlScheme, CueId, GameEvent, Hand, PlayerSnapshot, Progress, S
 import { css } from './styles';
 import { MetaView, type MetaScreen } from './meta';
 import { StoryView } from './story';
+import { DAILY } from './copy/daily';
 import { daysLine, sheetOf, todayOf } from './daily';
+import { watchDevice } from './device';
 import { h } from './dom';
 import { Hud, type HudStick, type InputDevice } from './hud';
 import { unit, type ControlsLayout } from './hud/layout';
@@ -88,7 +90,7 @@ export interface UI {
     setStick(stick: HudStick, actionHeld: boolean): void;
     /** The SLAP button, down or up. */
     setSlap(down: boolean): void;
-    /** What the player is using, for the glyphs: thumbs, a keyboard, a gamepad (`InputController.lastDevice`). */
+    /** What the player is using, for the glyphs: thumbs, a keyboard, a gamepad. The interface finds out by itself, until it is told. */
     setInput(device: InputDevice): void;
     /** Where the stick and the two buttons are drawn (CSS px), for the input layer to feel them there. */
     readonly buttons: Readonly<ControlsLayout>;
@@ -344,6 +346,13 @@ class UIShell implements UI {
       },
     };
     const hud = this.hudView;
+    const holding = (device: InputDevice) => {
+      if (device === hud.device) return;
+      hud.setInput(device);
+      this.placeStory();
+    };
+    const unwatch = watchDevice(holding);
+    this.cleanups.push(unwatch);
     this.hud = {
       // The HUD keeps the last info it was given: the pause screen reads the mode and tallies from it.
       update: (s, info) => hud.update(s, info),
@@ -353,9 +362,8 @@ class UIShell implements UI {
       setStick: (stick, held) => hud.setStick(stick, held),
       setSlap: (down) => hud.setSlap(down),
       setInput: (device) => {
-        if (device === hud.device) return;
-        hud.setInput(device);
-        this.placeStory();
+        unwatch();
+        holding(device);
       },
       get buttons() {
         return hud.buttons;
@@ -787,8 +795,9 @@ class UIShell implements UI {
     else this.cb.onPhotoOpen?.();
   }
 
-  private openResults(d: ResultsData): void {
-    this.resultsScreen.set(d, d.challenge.daily ? daysLine(this.prefs.progress.stats) : undefined);
+  /** `again`: today's course had been driven before. */
+  private openResults(d: ResultsData, again = false): void {
+    this.resultsScreen.set(d, !d.challenge.daily ? undefined : again ? DAILY.again : daysLine(this.prefs.progress.stats));
     this.ui('open');
     this.setStack(['play', 'results']);
   }
@@ -800,10 +809,12 @@ class UIShell implements UI {
     const rec = recordChallengeResult(this.prefs.progress, challenge, time);
     this.prefs.saveProgress();
     this.refreshMenu();
+    // The game counts today after this.
+    const again = todayOf(this.prefs.progress.stats).done;
     const next = nextChallenge(list, challengeId);
     const nextOpen = next !== null && (this.unlockAll || isChallengeUnlocked(list, list.indexOf(next), this.prefs.progress));
     const data: ResultsData = { challenge, time, medal: rec.medal, best: rec.best, newBest: rec.newBest, next: nextOpen ? next : null };
-    this.openResults(data);
+    this.openResults(data, again);
     return data;
   }
 

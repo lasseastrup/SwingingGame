@@ -3,12 +3,13 @@
  * that points to it. A mission is a big question mark, because nobody here is sure about you.
  */
 import type { WaypointView } from '../../contracts/story';
-import { newArrowPlacement, placeAngle, type ArrowZones } from '../arrow';
+import { ARROW_GEOMETRY, newArrowPlacement, placeAngle, type ArrowZones } from '../arrow';
 import { glove } from '../art/glove';
 import { INK, placed, star } from '../art/ink';
 import { h, text } from '../dom';
 import { formatDistance } from '../format';
 import { layoutWord, letterSprite, PAINTS, STICKER_SHAPE } from '../lettering/word';
+import { giveWay } from './layout';
 
 const MAX = 10;
 /** The middle of a pin stands this far above its place (px, on a phone). */
@@ -48,7 +49,7 @@ class Pin {
   private readonly nameEl: HTMLElement;
   id = '';
   private kind = '';
-  private s = { on: false, x: NaN, y: NaN, edge: false, under: false, a: NaN, d: -1, label: '' };
+  private s = { on: false, x: NaN, y: NaN, edge: false, under: false, behind: false, a: NaN, d: -1, label: '' };
 
   constructor() {
     this.face = h('div', { class: 'hw__face' });
@@ -58,7 +59,8 @@ class Pin {
     this.el = h('div', { class: 'hw', 'aria-hidden': 'true' }, h('div', { class: 'hw__bob' }, this.beak, this.face), h('div', { class: 'hw__dist' }, this.dist), this.nameEl);
   }
 
-  show(w: WaypointView, x: number, y: number, angle: number, edge: boolean, under: boolean): void {
+  /** `under` a hint it goes out; `behind` another pin it says nothing. */
+  show(w: WaypointView, x: number, y: number, edge: boolean, under: boolean, behind: boolean): void {
     const s = this.s;
     if (w.kind !== this.kind) {
       this.kind = w.kind;
@@ -77,6 +79,10 @@ class Pin {
       s.under = under;
       this.el.classList.toggle('is-under', under);
     }
+    if (behind !== s.behind) {
+      s.behind = behind;
+      this.el.classList.toggle('is-behind', behind);
+    }
     x = Math.round(x * 2) / 2;
     y = Math.round(y * 2) / 2;
     if (x !== s.x || y !== s.y) {
@@ -85,7 +91,7 @@ class Pin {
       this.el.style.transform = `translate(${x}px,${y}px)`;
     }
     if (edge) {
-      const a = Math.round(angle * 50) / 50;
+      const a = Math.round(w.angle * 50) / 50;
       if (a !== s.a) {
         s.a = a;
         this.beak.style.transform = `rotate(${a}rad)`;
@@ -120,11 +126,20 @@ export class Waypoints {
   private readonly pins: Pin[] = [];
   private readonly place = newArrowPlacement();
   private zones: ArrowZones | null = null;
+  private rem = 10;
   /** What a hint covers, grown by a pin's own size. */
   private cover: Box | null = null;
+  /** This frame's pins, where they stand, how far they have to point, and which give way to another. */
+  private readonly row: Pin[] = [];
+  private readonly x = new Float32Array(MAX);
+  private readonly y = new Float32Array(MAX);
+  private readonly away = new Float32Array(MAX);
+  private readonly under = new Uint8Array(MAX);
+  private readonly gives = new Uint8Array(MAX);
 
   setZones(z: ArrowZones): void {
     this.zones = z;
+    this.rem = (z.reach / ARROW_GEOMETRY.reach) * 10;
   }
 
   /** Pins go out under a hint: half of one looking out from behind it is worse than none. */
@@ -132,7 +147,7 @@ export class Waypoints {
     this.cover = b;
   }
 
-  private under(x: number, y: number): boolean {
+  private covered(x: number, y: number): boolean {
     const c = this.cover;
     return c !== null && x > c.x0 && x < c.x1 && y > c.y0 && y < c.y1;
   }
@@ -163,10 +178,19 @@ export class Waypoints {
         }
         pin.id = w.id;
       }
-      if (w.offScreen && this.zones) {
-        placeAngle(w.angle, this.zones, this.place);
-        pin.show(w, this.place.x, this.place.y, w.angle, true, this.under(this.place.x, this.place.y));
-      } else pin.show(w, w.x, w.y, 0, false, this.under(w.x, w.y - RAISED));
+      this.row[i] = pin;
+      const edge = w.offScreen && this.zones !== null;
+      if (edge) placeAngle(w.angle, this.zones!, this.place);
+      const x = (this.x[i] = edge ? this.place.x : w.x);
+      const y = (this.y[i] = edge ? this.place.y : w.y);
+      const under = this.covered(x, edge ? y : y - RAISED);
+      this.under[i] = under ? 1 : 0;
+      // One that has gone out has nothing to say to its neighbours.
+      this.away[i] = under ? 1e9 : w.distance;
+    }
+    giveWay(n, this.x, this.y, this.away, this.rem, this.gives);
+    for (let i = 0; i < n; i++) {
+      this.row[i].show(list[i], this.x[i], this.y[i], list[i].offScreen && this.zones !== null, this.under[i] === 1, this.gives[i] === 1);
     }
   }
 }

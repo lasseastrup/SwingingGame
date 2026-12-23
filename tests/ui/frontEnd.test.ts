@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { FINE, FINISHED_FINE, MENU_FINE } from '../../src/ui/copy/fine';
 import { TIPS } from '../../src/ui/copy/tips';
-import { nearest, type Box } from '../../src/ui/nav';
+import type { Edges } from '../../src/ui/dom';
+import { nearest } from '../../src/ui/nav';
 import { roadPlace } from '../../src/ui/screens/results';
 
 describe('the small print', () => {
@@ -36,7 +37,7 @@ describe('the small print', () => {
 });
 
 describe('moving the focus', () => {
-  const box = (x: number, y: number, w = 40, h = 20): Box => ({ x0: x, y0: y, x1: x + w, y1: y + h });
+  const box = (x: number, y: number, w = 40, h = 20): Edges => ({ x0: x, y0: y, x1: x + w, y1: y + h });
 
   it('goes to the neighbour on the same line before a closer one off it', () => {
     const list = [box(100, 0), box(50, 60), box(0, 100)];

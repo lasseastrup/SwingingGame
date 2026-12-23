@@ -209,6 +209,8 @@ export default function uiScene(ctx: SandboxContext): void {
   const scheme = params.get('controls') === 'hands' ? 'hands' : 'stick';
   input.setScheme(scheme);
   ui.hud.setControls(scheme);
+  // Pictures show the thumbs' controls unless asked, whatever the browser says it has.
+  ui.hud.setInput((params.get('input') ?? 'touch') as 'touch' | 'keys' | 'pad');
 
   const resultsFor = (medal: Medal | 'none', daily = false) => {
     const c = daily ? { ...fakeDaily(), medalTimes: FAKE_CHALLENGES[1].medalTimes } : FAKE_CHALLENGES[1];

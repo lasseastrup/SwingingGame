@@ -109,7 +109,6 @@ export class AlbumScreen {
   private spread = 0;
   private perPage = 6;
   /** Lines of numbers on a page. */
-  private rows = ROWS;
   private flip: { end(): void } | null = null;
   private opened: Opened | null = null;
   private timers: number[] = [];
@@ -167,8 +166,7 @@ export class AlbumScreen {
     this.el.classList.toggle('is-tall', tall);
     let page: string | undefined;
     this.chapters = chaptersOf((view.stickers as readonly Sticker[]).map((s) => ({ page: s.page ?? (page = CHAPTERS[s.id] ?? page) })));
-    this.rows = tall ? ROWS + 2 : ROWS;
-    this.pages = albumPages(view.stickers.length, this.chapters, view.stats.length, this.perPage, this.rows, {
+    this.pages = albumPages(view.stickers.length, this.chapters, view.stats.length, this.perPage, ROWS, {
       cuttings: view.clippings.length,
       photos: view.photos.length,
       cuttingsToAPage: tall ? 3 : 2,
@@ -368,7 +366,7 @@ export class AlbumScreen {
           { class: 'al__numbers' },
           h('dl', null, ...v.stats.slice(p.from, p.to).map((s) => h('div', null, h('dt', null, s.label), h('i'), h('dd', null, s.value)))),
           // A page of numbers with room at the end gets a chart: numbers people like even more.
-          p.from > 0 && p.to - p.from <= this.rows - CHART_ROWS ? pie() : null,
+          p.from > 0 && p.to - p.from <= ROWS - CHART_ROWS ? pie() : null,
         ),
       );
     } else if (p.kind === 'blank') {

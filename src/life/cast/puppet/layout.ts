@@ -125,6 +125,8 @@ export const PRINT = {
   patches: 16,
   /** A coupé: its glass, its trim and its doors. */
   coupe: 17,
+  /** One broad band round the chest. */
+  band: 18,
 } as const;
 
 /** What a vertex is (aPart.x): how the shader places it. */

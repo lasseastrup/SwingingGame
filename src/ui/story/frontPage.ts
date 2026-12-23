@@ -6,9 +6,9 @@
 import { paintAt, type Ctx } from '../art/canvas';
 import { sleepingCat } from '../art/menuArt';
 import { camera } from '../art/props';
-import { ASLEEP, CAPTIONS, EARS, pickFiller, sumOf } from '../copy/paper';
+import { ASLEEP, CAPTIONS, EARS, pickFiller, sumOf, type FillerItem } from '../copy/paper';
 import { h } from '../dom';
-import { fitText, measureType } from '../fit';
+import { fitText, linesAt, measureType } from '../fit';
 import { formatCount } from '../format';
 
 /** The page, in em. */
@@ -16,6 +16,10 @@ export const PAGE = { w: 58, h: 37 };
 /** Room beside it for what is said about it: buttons, and what is new in the garage. */
 export const MARGIN = 14;
 const WORDS_W = PAGE.w - 4;
+/** The column beside the photograph (`.np__col`, in em): how wide its text is, and what an item takes up. */
+const NEWS = { w: 14.6, type: 1.16, line: 1.485, head: 2.133, between: 1.72, most: 3 };
+/** How far down the list to look for one that still fits: any further, and the shortest would be in every paper. */
+const LOOK = 12;
 /** Numbers of the paper that came out before anybody had arms. */
 const BEFORE = 4010;
 
@@ -40,6 +44,23 @@ export function pageEm(v: { w: number; h: number; left: number; right: number })
   return Math.min(24, (v.h - 14) / (PAGE.h + 0.6), (w - 24) / (PAGE.w + MARGIN + 1));
 }
 
+/** What else there is today: as many of this page's items as the column has the height for (em). */
+export function otherNews(key: string, high: number): FillerItem[] {
+  const measure = measureType(700);
+  const list = pickFiller(key, 0, LOOK).map((item) => ({ item, takes: NEWS.head + linesAt(item.body, NEWS.w / NEWS.type, measure) * NEWS.line }));
+  // The first leaves room for a second, if any of them does.
+  const first = list.find((i) => i.takes <= high / 2) ?? list.reduce((a, b) => (b.takes < a.takes ? b : a));
+  const out = [first.item];
+  let left = high - first.takes;
+  for (const i of list) {
+    if (out.length === NEWS.most) break;
+    if (i === first || i.takes + NEWS.between > left) continue;
+    left -= i.takes + NEWS.between;
+    out.push(i.item);
+  }
+  return out;
+}
+
 /** The same page every time it is opened: everything on it goes by the headline. */
 export function frontPage(p: FrontPage): HTMLElement {
   const n = sumOf(p.headline);
@@ -47,9 +68,9 @@ export function frontPage(p: FrontPage): HTMLElement {
   const head = fitText(p.headline.toUpperCase(), { w: WORDS_W, h: 7.9 }, { max: 5.8, min: 2, leading: 0.98, lines: 2 }, measureType(900));
   const title = h('h1', { class: 'np__head' }, ...head.lines.map((l) => h('span', null, l)));
   title.style.fontSize = `${head.size.toFixed(2)}em`;
-  const tall = PAGE.h - 13.2 - head.lines.length * head.size * 0.98 - 3.6;
-  // A short headline leaves room for more news.
-  const items = pickFiller(p.headline, 0, tall > 14.5 ? 3 : 2);
+  // What the masthead, the headline and the line under it leave.
+  const under = linesAt(p.subhead, WORDS_W / 1.62, measureType(700));
+  const cols = PAGE.h - 11.24 - head.size * (0.16 + head.lines.length * 0.98) - 1.86 * under;
   return h(
     'div',
     { class: 'np__paper' },
@@ -60,8 +81,8 @@ export function frontPage(p: FrontPage): HTMLElement {
     h(
       'div',
       { class: 'np__cols' },
-      h('figure', null, h('div', { class: 'np__photo' }, newsprint(p.photo, 36, tall)), h('figcaption', null, p.photo ? CAPTIONS[(n >> 2) % CAPTIONS.length] : ASLEEP)),
-      h('div', { class: 'np__col' }, ...items.map((i) => h('div', { class: 'np__item' }, h('h2', null, i.head), h('p', null, i.body)))),
+      h('figure', null, h('div', { class: 'np__photo' }, newsprint(p.photo, 36, cols - 1.6)), h('figcaption', null, p.photo ? CAPTIONS[(n >> 2) % CAPTIONS.length] : ASLEEP)),
+      h('div', { class: 'np__col' }, ...otherNews(p.headline, cols).map((i) => h('div', { class: 'np__item' }, h('h2', null, i.head), h('p', null, i.body)))),
     ),
   );
 }
