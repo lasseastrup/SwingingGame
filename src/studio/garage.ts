@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { DEFAULT_LOADOUT, type CosmeticSlot, type EyesId, type GlovesId, type HatId, type Loadout, type PaintId, type WheelsId } from '../contracts/cosmetics';
 import type { FaceMood, HeroGesture } from '../contracts/story';
-import { capsule, smin } from '../character/clay';
+import { type Slices, capsule, smin } from '../character/clay';
 import { EYES } from '../character/hero/eyewear';
 import { HATS } from '../character/hero/hats';
 import { KIND, type Look, placed } from '../character/hero/mesh';
@@ -44,17 +44,24 @@ const FILL: Shot['fill'] = [0x8a8078, 0x72665c, 0x4a3a2c, 0.86];
 const shot = (s: Omit<Shot, 'lamps' | 'fill'>): Shot => ({ lamps: LIGHTS, fill: FILL, ...s });
 
 /** Which side of the car each framing wants to see (rad about up; 0 faces the camera's side of the room). */
-const SIDE: Record<string, number> = { home: 0.42, paint: 0.62, gloves: 0.1, hat: 0.3, eyes: 0.12, wheels: 1.02, trail: 2.55 };
+const SIDE: Record<string, number> = {
+  home: 0.42, paint: 0.62, gloves: 0.1, hat: 0.3, eyes: 0.12, wheels: 1.02,
+  // (Away from the shelves, which have the left half of the screen, and past us: that is where trails go.)
+  trail: -2.68,
+};
 
 const SHOTS: Record<string, Shot> = {
   home: shot({ eye: [0.9, 1.45, 7.2], look: [0, 1.22, 0], focus: [0, 0.8, 0.6], fov: 31, range: 3.5, blur: 0.5, hand: 0.25 }),
   paint: shot({ eye: [0.7, 1.2, 6.6], look: [0, 0.72, 0], focus: [0, 0.7, 0.8], fov: 23, range: 3, blur: 0.55, hand: 0.2 }),
   gloves: shot({ eye: [0.35, 1.35, 6.2], look: [0, 0.98, 0.8], focus: [0, 0.95, 1.4], fov: 25, range: 2.2, blur: 0.6, hand: 0.2 }),
-  hat: shot({ eye: [0.7, 1.85, 6.1], look: [0, 1.2, 0], focus: [0, 1.4, 0], fov: 24, range: 2, blur: 0.6, hand: 0.2 }),
+  hat: shot({ eye: [0.7, 2.0, 6.1], look: [0, 1.42, 0], focus: [0, 1.4, 0], fov: 27, range: 2, blur: 0.6, hand: 0.2 }),
   eyes: shot({ eye: [0.3, 0.98, 5.0], look: [0, 0.74, 0.9], focus: [0, 0.7, 1.2], fov: 19, range: 1.4, blur: 0.65, hand: 0.2 }),
   wheels: shot({ eye: [0.4, 0.62, 5.4], look: [0, 0.52, 0], focus: [0, 0.4, 0.8], fov: 20, range: 2, blur: 0.6, hand: 0.2, steer: 0.35 }),
-  trail: shot({ eye: [0.6, 1.5, 6.6], look: [0, 0.8, 0.2], focus: [0, 0.7, 1], fov: 26, range: 3, blur: 0.5, hand: 0.2 }),
+  trail: shot({ eye: [0.1, 1.55, 6.9], look: [0.1, 0.8, 0.2], focus: [0, 0.7, 1], fov: 26, range: 3, blur: 0.5, hand: 0.2 }),
 };
+
+/** The slots there is something to see of. */
+const NOTICED = ['paint', 'gloves', 'hat', 'eyes', 'wheels', 'trail'] as const;
 
 type Turn = readonly [HeroGesture | null, number, FaceMood, number];
 /** What it thinks of things. Everything else it simply likes. */
@@ -108,6 +115,7 @@ export class GarageSet implements StageSet {
   private readonly rig = new CarRig();
   private readonly dust: Dust;
   private readonly trail = new StudioTrail();
+  readonly also: readonly THREE.Object3D[];
   private framing = 'home';
   private yaw = 0.42;
   private turning = 0;
@@ -119,12 +127,18 @@ export class GarageSet implements StageSet {
   private readonly queue: { at: number; f: () => void }[] = [];
   private liked = 0;
 
-  constructor(private readonly lot: Backlot) {
+  /** The garage, built a few milliseconds at a time. */
+  static *built(lot: Backlot): Slices<GarageSet> {
+    return new GarageSet(lot, yield* build());
+  }
+
+  private constructor(private readonly lot: Backlot, geometry: THREE.BufferGeometry) {
     this.root.name = 'garage';
-    this.mesh = riggedMesh('studio-garage', build(), lot.material, this.rig);
+    this.mesh = riggedMesh('studio-garage', geometry, lot.material, this.rig);
     this.mesh.frustumCulled = false;
     this.dust = new Dust(lot.light, 160);
     this.root.add(this.mesh);
+    this.also = [this.dust.points, this.trail.root];
   }
 
   enter(): void {
@@ -149,7 +163,7 @@ export class GarageSet implements StageSet {
     lot.light.beam(from.set(-6.6, 3.15, 1.0), to.set(-2.2, 0, 0.35), 0.62);
     lot.light.uBeamLight.value.setRGB(2.4, 1.45, 0.72);
     lot.light.uDawnLight.value.setRGB(0, 0, 0);
-    lot.world.add(this.dust.points, this.trail.root);
+    lot.world.add(...this.also);
     this.trail.clear();
     this.dust.points.visible = true;
     this.dust.uMuch.value = 0.6;
@@ -210,18 +224,23 @@ export class GarageSet implements StageSet {
   /** Something has been put on it. */
   private notice(): void {
     const now = this.lot.hero.loadout;
-    for (const slot of ['paint', 'gloves', 'hat', 'eyes', 'wheels', 'trail'] as const) {
-      const id = now[slot];
-      if (id === this.worn[slot]) continue;
-      (this.worn as unknown as Record<string, string>)[slot] = id;
-      // A look first, then the opinion.
-      this.queue.length = 0;
-      this.lot.act(null, 0, 'surprised', 0.35);
-      const turn = OPINIONS[slot]?.[id] ?? LIKES[this.liked++ % LIKES.length];
-      this.after(slot === 'paint' ? 0.45 : 0.28, () => this.perform(turn));
-      if (slot === 'paint' && id === 'beige') this.after(3.1, () => this.perform(['shrug', 2, 'sad', 4]));
-      this.pendantRate += 0.35;
+    let news: (typeof NOTICED)[number] | null = null;
+    for (const slot of NOTICED) {
+      if (now[slot] === this.worn[slot]) continue;
+      (this.worn as unknown as Record<string, string>)[slot] = now[slot];
+      // Trying one thing on takes off what was tried before it: of two changes at once, the one the
+      // shelf is about is the news.
+      if (!news || slot === this.framing) news = slot;
     }
+    if (!news) return;
+    const id = now[news];
+    // A look first, then the opinion.
+    this.queue.length = 0;
+    this.lot.act(null, 0, 'surprised', 0.35);
+    const turn = OPINIONS[news]?.[id] ?? LIKES[this.liked++ % LIKES.length];
+    this.after(news === 'paint' ? 0.45 : 0.28, () => this.perform(turn));
+    if (news === 'paint' && id === 'beige') this.after(3.1, () => this.perform(['shrug', 2, 'sad', 4]));
+    this.pendantRate += 0.35;
   }
 
   private pose(dt: number): void {
@@ -271,11 +290,12 @@ const to = new THREE.Vector3();
 const cloth = (color: number, weave = 0): Look => ({ kind: KIND.cloth, color, param: weave });
 const paint = (color: number, gloss = 0.3): Look => ({ color, gloss });
 
-function build(): THREE.BufferGeometry {
+function* build(): Slices<THREE.BufferGeometry> {
   const k = new Kit();
   const { steel, black, timber, white, rubber, brass } = STUFF;
   const { x: X, back: Z, h: H, front: F } = ROOM;
   k.at(B.room);
+  yield;
 
   // Walls: planks, painted green to the height of a wing and cream above it, by two people.
   const planks = 26;
@@ -299,6 +319,7 @@ function build(): THREE.BufferGeometry {
   }
   k.box(2 * X, 0.05, F - Z, 0, H + 0.02, (F + Z) / 2, paint(0x6b4a30, 0.1));
   for (let i = 0; i < 6; i++) k.box(2 * X, 0.24, 0.16, 0, H - 0.12, Z + 1.0 + i * 1.75, paint(0x7c5636, 0.14));
+  yield;
 
   // The window: four panes of late afternoon, and a cactus that has been given a glove.
   k.at(B.room, -X, 2.32, 0.5, ACROSS);
@@ -310,6 +331,7 @@ function build(): THREE.BufferGeometry {
   k.rod([0.55, -0.68, 0.2], [0.55, -0.2, 0.2], 0.085, cloth(0x4a9a5c), 12);
   k.tube([[0.55, -0.5, 0.2], [0.72, -0.5, 0.2], [0.75, -0.42, 0.2], [0.75, -0.28, 0.2]], 0.05, cloth(0x4a9a5c), 9);
   glove(k, 0.75, -0.29, 0.2, 0.5, 0xfff6e6, Math.PI);
+  yield;
 
   // The turntable: chequer plate in a ring of bulbs, and a crank nobody has to turn.
   k.at(B.table);
@@ -332,6 +354,7 @@ function build(): THREE.BufferGeometry {
     const a = (i / 28) * 2 * Math.PI;
     k.turned([[0.03, 0], [0.026, 0.022], [0, 0.032]], Math.sin(a) * 1.97, 0.03, Math.cos(a) * 1.97, i % 2 ? glow(0xffd27a, 0.7) : glow(0xff8f6b, 0.6), 8);
   }
+  yield;
 
   // The name of the place.
   k.at(B.room, 0.15, 3.36, Z + 0.1);
@@ -339,6 +362,7 @@ function build(): THREE.BufferGeometry {
   k.text('OPEN ARMS', 0.4, 0.045, 0, 0.1, 0.08, glow(0xff6fa8, 1), 0, 0, 0, { tube: true });
   k.text('PAINT, WHEELS, HATS AND CUDDLES', 0.1, 0.017, 0, -0.27, 0.05, glow(0x7fe6ff, 0.8), 0, 0, 0, { tube: true });
   for (const s of [-1, 1]) k.cable([[s * 1.6, -0.3, 0.02], [s * 1.9, -0.55, 0.0], [s * 2.0, -1.2, -0.02]], 0.012, black);
+  yield;
 
   // Pegs for the hats, a rail for the spectacles.
   for (let i = 0; i < WALL_HATS.length; i++) {
@@ -350,6 +374,7 @@ function build(): THREE.BufferGeometry {
   k.at(B.room, 3.2, 2.93, Z + 0.05);
   k.box(1.5, 0.24, 0.03, 0, 0, 0, paint(0x7c4a28, 0.25));
   k.text('ONE AT A TIME', 0.1, 0.02, 0, 0, 0.018, paint(0xfff3dc));
+  yield;
 
   // The board of tools: whoever painted the outlines had seen tools, from close by.
   k.at(B.room, -3.0, 1.98, Z + 0.06);
@@ -368,6 +393,7 @@ function build(): THREE.BufferGeometry {
   k.rod([0.58, -0.24, 0.05], [0.63, -0.24, 0.05], 0.008, paint(0xffc23d), 6).rod([0.63, -0.24, 0.05], [0.7, -0.24, 0.05], 0.003, steel, 4);
   k.text('TOOLS', 0.11, 0.022, -1.18, 0.55, 0.018, ink);
   k.text('(LIFE SIZE)', 0.08, 0.015, 0.62, -0.5, 0.018, ink);
+  yield;
 
   // Under it a bench with drawers, a vice, a mug, and nothing that would fix a car.
   k.at(B.room, -3.0, 0, Z + 0.42);
@@ -379,6 +405,7 @@ function build(): THREE.BufferGeometry {
   k.turned([[0, 0], [0.05, 0], [0.052, 0.1], [0.044, 0.1], [0.042, 0.02], [0, 0.02]], 0.1, 0.94, 0.12, paint(0x6cc5ff, 0.6), 14);
   k.turned([[0, 0], [0.3, 0], [0.33, 0.02], [0.33, 0.19], [0.3, 0.21], [0, 0.21]], 0.95, 0.46, 0.02, paint(0xffc23d, 0.4), 18);
   k.box(1.0, 0.04, 0.6, 0.95, 0.44, 0, timber);
+  yield;
 
   // Paint, on a shelf by the window: every colour there is, and the other one.
   k.at(B.room, -X + 0.36, 0, -1.75, ACROSS);
@@ -388,17 +415,20 @@ function build(): THREE.BufferGeometry {
   cans.forEach((id, i) => can(k, -0.92 + (i % 5) * 0.45, i < 5 ? 1.0 : 0.44, 0.02, PAINTS[id].base, i));
   can(k, 0.96, 0.44, 0.02, PAINTS.beige.base, 1);
   k.text('NO', 0.12, 0.028, 0.96, 0.6, 0.19, paint(0xd3202e));
+  yield;
 
   // The line of gloves.
   k.at(B.room);
   const line: [number, number, number][] = [];
   for (let i = 0; i <= 16; i++) line.push(lineAt(i / 16, v).toArray() as [number, number, number]);
   k.tube(line, 0.008, { color: 0xf4efe2, gloss: 0.1 }, 5, { caps: false });
-  LINE_GLOVES.forEach((id, i) => {
+  for (const [i, id] of LINE_GLOVES.entries()) {
     k.at(B.gloves + i, 0, -0.04, 0);
     glove(k, 0, 0, 0, 0.92, LINE_COLORS[i], 0, id === 'wool' || id === 'paws' ? 1 : 0);
     k.box(0.02, 0.09, 0.03, -0.045, 0.01, 0, timber, 0, 0, 0.12).box(0.02, 0.09, 0.03, 0.055, 0.01, 0, timber, 0, 0, -0.1);
-  });
+    yield;
+  }
+  yield;
 
   // The rocking chair, and what somebody is knitting in it: something with two sleeves.
   k.at(B.chair);
@@ -429,6 +459,7 @@ function build(): THREE.BufferGeometry {
   k.at(B.room);
   k.m.stock(new THREE.SphereGeometry(0.11, 14, 10), B.room, cloth(0x2fc4b2, 1), placed(-3.1, 0.11, 1.75));
   k.cable([[-3.1, 0.08, 1.75], [-3.2, 0.012, 1.95], [-3.5, 0.012, 1.85], [-3.55, 0.012, 1.6], [-3.62, 0.3, 1.35]], 0.007, cloth(0x2fc4b2));
+  yield;
 
   // A board with the only number that matters here.
   k.at(B.room, 4.5, 0, -1.55, -1.05);
@@ -436,6 +467,7 @@ function build(): THREE.BufferGeometry {
   k.at(B.room, X - 0.06, 2.35, 0.2, -ACROSS);
   k.box(1.7, 0.95, 0.04, 0, 0, 0, paint(0x204a42, 0.2));
   k.text('DAYS WITHOUT', 0.13, 0.024, 0, 0.27, 0.024, paint(0xfff3dc)).text('A HIGH FIVE', 0.13, 0.024, 0, 0.08, 0.024, paint(0xfff3dc)).text('0', 0.28, 0.055, 0, -0.24, 0.024, paint(0xffc23d));
+  yield;
 
   // A lamp on a cord, in the corner; it knows when something has been put on.
   k.at(B.pendant);
@@ -447,16 +479,25 @@ function build(): THREE.BufferGeometry {
   flightCase(k, 1.1, 0.62, 0.7, 0, 'SPARE HILLS');
   k.at(B.room, 4.72, 0.62, 1.0, -0.6);
   for (let i = 0; i < 3; i++) k.m.lathe([[0.2, -0.09], [0.34, -0.09], [0.37, -0.05], [0.37, 0.05], [0.34, 0.09], [0.2, 0.09]], 20, B.room, rubber, k.placedAt(placed(0.02 * i, 0.1 + i * 0.19, 0.01 * i)));
+  yield;
 
   // What can be worn, as it is worn.
-  WALL_HATS.forEach((id, i) => HATS[id].build(k.m, { base: B.hats + i, tip: B.hats + i, spin: B.hats + i }, 1));
-  WALL_WHEELS.forEach((id, i) => buildWheel(k.m, id, B.wheels + i));
-  WALL_EYES.forEach((id, i) => {
+  for (const [i, id] of WALL_HATS.entries()) {
+    HATS[id].build(k.m, { base: B.hats + i, tip: B.hats + i, spin: B.hats + i }, 1);
+    yield;
+  }
+  for (const [i, id] of WALL_WHEELS.entries()) {
+    buildWheel(k.m, id, B.wheels + i);
+    yield;
+  }
+  for (const [i, id] of WALL_EYES.entries()) {
     // (Built for the face's own bones; on the shelf all of a pair hangs on one.)
     const first = k.m.vertices;
     EYES[id].build?.(k.m, 1);
     for (let q = first * 4; q < k.m.si.length; q++) k.m.si[q] = B.eyes + i;
-  });
+    yield;
+  }
+  yield;
   return k.build('studio-garage');
 }
 
