@@ -178,6 +178,12 @@ export class PostChain {
     const w = this.width, h = this.height, q = this.quality;
     const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1);
     this.scene.setSize(w, h);
+    // Three.js tells the depth texture its new size only when the scene's target is next set up. The clouds
+    // are drawn before that and have this texture bound: it would be allocated for good at its old size, the
+    // scene's framebuffer would never be complete again, and the picture would stay black.
+    const depth = this.scene.depthTexture!.image as { width: number; height: number };
+    depth.width = w;
+    depth.height = h;
     this.pictureRT.setSize(w, h);
     // What a tier (or the weather, or the lens) does not use stays a single pixel until it does.
     const lit = q.contact.slices > 0 || q.beams > 0;
@@ -188,7 +194,7 @@ export class PostChain {
     this.dome.uniforms.uCloudTexel.value.set(1 / cw, 1 / ch);
     if (this.wetRT.width > 1) this.wetRT.setSize(hw, hh);
     if (this.softRT.width > 1) this.softRT.setSize(hw, hh);
-    if (q.bloom) this.bloom.setSize(w, h, 6);
+    this.bloom.setSize(w, h, q.bloom ? 6 : 0);
 
     this.contact.uniforms.uTexel.value.set(1 / w, 1 / h, 1 / hw, 1 / hh);
     this.contact.uniforms.uContact.value.set(q.contact.slices, q.contact.steps, 3.6, 1.7);

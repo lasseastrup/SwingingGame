@@ -12,10 +12,12 @@
 //    the lowest ratio: the ratio goes to its floor, then the tier drops; (c) a CPU-bound one (CDP's
 //    CPU throttling, or iOS Low Power Mode's 30 Hz): a lower resolution does not help, so the
 //    adapter undoes its step and holds, and drops no tier.
-// 3. Low, Medium and High switched live in Settings, three times round, in play: no reload, no new shader
+// 3. The four tiers switched live in Settings, three times round, in play: no reload, no new shader
 //    programs (every tier shares them), no growth in geometries, textures or the JS heap, and the
 //    longest frame of each switch (the GPU drained before each frame: software rendering's
-//    back-pressure is not the main thread's).
+//    back-pressure is not the main thread's). After every switch, and then after a step of the
+//    resolution and a rotation of the screen, the first frame is looked at: how light it is on
+//    average (0 is black), and what the GPU complains of (0: nothing).
 // 4. Frame pacing: the real loop at the menu for a few seconds with the world's drawing left out, so
 //    frames keep up with the display. The game time each frame advanced as the app takes it now
 //    (whole refresh intervals from requestAnimationFrame's timestamps, app/framePacer.ts) and as it
@@ -149,6 +151,20 @@ export async function run(h) {
     const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
     const snapshot = () => ({ programs: r.info.programs?.length ?? 0, geometries: r.info.memory.geometries, textures: r.info.memory.textures, heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null });
     const out = [];
+    // The picture as it was just drawn, in 49 places.
+    const px = new Uint8Array(4);
+    const look = () => {
+      app.step(1 / 60, performance.now());
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      let sum = 0;
+      for (let y = 1; y < 8; y++) {
+        for (let x = 1; x < 8; x++) {
+          gl.readPixels((w * x) >> 3, (h * y) >> 3, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          sum += px[0] + px[1] + px[2];
+        }
+      }
+      return { size: `${w}x${h}`, light: Math.round(sum / 147), error: gl.getError() };
+    };
     r.setAnimationLoop(null);
     try {
       // Through the dive at once (its 2.8 s).
@@ -156,12 +172,14 @@ export async function run(h) {
         app.stateTime = 2.8;
         app.step(1 / 60, performance.now());
       }
-      for (const tier of ['low', 'medium', 'high', 'low', 'medium', 'high', 'low', 'medium', 'high']) {
+      const round = ['low', 'medium', 'high', 'ultra'];
+      for (const tier of [...round, ...round, ...round]) {
         gl.finish();
         const before = snapshot();
         const t0 = performance.now();
         sb.settings({ quality: tier });
         const settingsMs = performance.now() - t0;
+        const first = look();
         let worst = 0;
         let frames = 0;
         for (let i = 0; i < 6; i++) {
@@ -172,14 +190,28 @@ export async function run(h) {
           frames++;
           await sleep(10);
         }
-        out.push({ tier, settingsMs: Math.round(settingsMs), frames, worstFrameMs: Math.round(worst), applied: app.world.quality.tier === tier, before, after: snapshot() });
+        out.push({ tier, settingsMs: Math.round(settingsMs), frames, worstFrameMs: Math.round(worst), applied: app.world.quality.tier === tier, first, before, after: snapshot() });
       }
+      // A step of the resolution as Auto takes it, and a screen turned on its side and back.
+      const box = app.container.style, resized = {};
+      const ratio = r.getPixelRatio();
+      r.setPixelRatio(ratio * 0.7);
+      app.resize();
+      resized['a lower resolution'] = look();
+      r.setPixelRatio(ratio);
+      box.width = `${app.container.clientHeight}px`;
+      app.resize();
+      resized['another shape'] = look();
+      box.width = '';
+      app.resize();
+      resized['back again'] = look();
+      return { out, resized, reloaded: window.__qualityMarker === undefined };
     } finally {
       app.last = performance.now();
       r.setAnimationLoop((time) => app.frame(time));
     }
-    return { out, reloaded: window.__qualityMarker === undefined };
   });
   h.log(`3. live switches (no reload: ${!switches.reloaded}):`);
-  for (const s of switches.out) h.log(`   -> ${s.tier}: applied ${s.applied}, Settings call ${s.settingsMs} ms, longest of the next ${s.frames} frames ${s.worstFrameMs} ms; programs ${s.before.programs} -> ${s.after.programs}, geometries ${s.before.geometries} -> ${s.after.geometries}, textures ${s.before.textures} -> ${s.after.textures}, heap ${s.before.heapMB} -> ${s.after.heapMB} MB`);
+  for (const s of switches.out) h.log(`   -> ${s.tier}: applied ${s.applied}, Settings call ${s.settingsMs} ms, longest of the next ${s.frames} frames ${s.worstFrameMs} ms; programs ${s.before.programs} -> ${s.after.programs}, geometries ${s.before.geometries} -> ${s.after.geometries}, textures ${s.before.textures} -> ${s.after.textures}, heap ${s.before.heapMB} -> ${s.after.heapMB} MB; the first picture ${s.first.size}, light ${s.first.light}, GL error ${s.first.error}`);
+  for (const [name, s] of Object.entries(switches.resized)) h.log(`   ${name}: ${s.size}, light ${s.light}, GL error ${s.error}`);
 }

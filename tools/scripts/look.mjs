@@ -18,6 +18,8 @@
  * is the last shot of the credits: straight at the sun from over a meadow, at h o'clock there.
  * `photo: "HEADLINE"` on a shot also photographs it as the story does, saves that as <name>-photo.png
  * and puts it on the city's screens for the shots after it; `at: { screen: n }` stands before one.
+ * `passes: true` (or PASSES=1 for all) logs what each pass of the frame took and how many pixels it drew:
+ * the GPU is waited for after every one, so they add up to more than the frame, and compare with each other.
  * TOD, LOOK (JSON) and QUALITY give the defaults for every shot. `read: ["litBlurRT"]` also saves
  * those targets of the post chain, as <name>-<target>.png (their alpha as <name>-<target>-a.png).
  */
@@ -66,7 +68,7 @@ export async function run(h) {
       await sb('ff', s.heroTime ?? 1.2, 60, false);
     }
     const at = { ...(s.view || !s.at ? (VIEWS[s.view] ?? VIEWS.street) : {}), ...(s.at ?? {}) };
-    const ms = await h.page.evaluate(draw, { at, look: { ...defaults.look, ...(s.look ?? {}) }, settle: s.settle ?? 0, keep: !!s.keep });
+    const { ms, passes } = await h.page.evaluate(draw, { at, look: { ...defaults.look, ...(s.look ?? {}) }, settle: s.settle ?? 0, keep: !!s.keep, passes: s.passes ?? !!process.env.PASSES });
     await h.shot(s.name);
     for (const target of s.read ?? []) {
       const out = process.argv.indexOf('--out');
@@ -80,7 +82,7 @@ export async function run(h) {
       const url = await h.page.evaluate(photograph, s.photo);
       writeFileSync(join(resolve(out > 0 ? process.argv[out + 1] : 'shots/game'), `${s.name}-photo.png`), Buffer.from(url.split(',')[1], 'base64'));
     }
-    h.log(s.name, `${Math.round(ms)} ms`);
+    h.log(s.name, `${Math.round(ms)} ms${passes ? `, ${passes}` : ''}`);
   }
   h.log(JSON.stringify(await h.page.evaluate(() => {
     const { app } = window.__sandbox;
@@ -135,7 +137,7 @@ function readTarget(name) {
 }
 
 /** In the page: set the look, stand the camera where `at` says and draw one frame. */
-async function draw({ at, look, settle, keep }) {
+async function draw({ at, look, settle, keep, passes }) {
   const chart = await import('/src/world/chart.ts');
   const { newLook } = await import('/src/contracts/look.ts');
   const app = window.__sandbox.app;
@@ -260,5 +262,27 @@ async function draw({ at, look, settle, keep }) {
   const t0 = performance.now();
   step(1 / 60);
   sync();
-  return performance.now() - t0;
+  const ms = performance.now() - t0;
+  if (!passes) return { ms };
+  // The same frame again, waiting after every pass. (The shadows are drawn before the chain begins.)
+  const chain = world.planet.chain, render = chain.render, took = {};
+  let t = 0;
+  const lap = (name) => {
+    sync();
+    const now = performance.now();
+    took[name] = (took[name] ?? 0) + now - t;
+    t = now;
+  };
+  chain.render = function (...a) {
+    lap('shadows');
+    return render.apply(this, a);
+  };
+  chain.onPass = lap;
+  t = performance.now();
+  step(1 / 60);
+  delete chain.render;
+  chain.onPass = null;
+  const size = `${chain.scene.width}x${chain.scene.height}, targets ${(chain.bytes / 1e6).toFixed(0)} MB, world ${app.world.stats().gpuMB} MB`;
+  const main = world.mainPass;
+  return { ms, passes: `${size}, ${main.mainCalls} draws, ${Math.round(main.mainTriangles / 1000)}k: ${Object.entries(took).map(([k, v]) => `${k} ${v.toFixed(0)}${chain.passes[k] ? ` (${(chain.passes[k] / 1e6).toFixed(2)}M)` : ''}`).join(', ')}` };
 }
