@@ -242,7 +242,7 @@ export class Hud {
   }
 
   setPrompt(p: PromptView | null): void {
-    this.prompt.set(p);
+    if (!this.prompt.set(p)) return;
     this.controls.hint(p?.button ?? null);
     this.el.classList.toggle('has-prompt', p !== null);
     this.cover();
