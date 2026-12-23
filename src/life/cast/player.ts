@@ -23,6 +23,8 @@ export interface Part {
   readonly tall: number;
   /** The palm it would hold up, likewise. */
   readonly reach: number;
+  /** Metres of hat over what `head` calls the top of the head: marks float over that. */
+  readonly over?: number;
   /** Radius of the shade under it (m), 0 for none. */
   readonly shade: number;
   /** Work out and write the pose for this frame, then say where the palm and the crown are (`p.palmAt`, `p.headAt`, world space). */

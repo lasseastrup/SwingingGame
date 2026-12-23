@@ -27,6 +27,8 @@ export interface Style {
   readonly seed?: number;
   /** Top of whatever is on the head, over the neck (m, head space), for marks and cameras. */
   readonly crown?: number;
+  /** More hat over that (m, head space). */
+  readonly over?: number;
   /** Rolls along without legs. */
   readonly glides?: boolean;
   readonly push?: number;
@@ -55,6 +57,7 @@ export class Human implements Part {
   readonly reach: number;
   readonly shade: number;
   readonly push?: number;
+  readonly over: number;
   /** Metres per metre of the puppet. */
   readonly size: number;
   readonly pose = new Float32Array(POSE_SIZE);
@@ -69,6 +72,7 @@ export class Human implements Part {
     this.size = b.scale;
     this.crown = style.crown ?? (REST.headUp + REST.headH) * look.head[1] + 0.03;
     this.tall = (REST.neckY + b.legs + b.trunk + this.crown) * b.scale;
+    this.over = (style.over ?? 0) * b.scale;
     this.reach = 1.55 * b.scale;
     this.shade = style.shade ?? 0.36 * b.scale;
     this.push = style.push;
