@@ -30,7 +30,7 @@ export const SLOT_INDEX: Record<SlotName, number> = { hair: 0, hat: 1, prop: 2, 
 
 const hairInk = (s: Shape, gloss = 0.35) => s.on(NODE.head).ink(INK.hair, gloss);
 /** A cap of hair: the back and top of the head, tilted so that the face stays clear. */
-const cap = (s: Shape, o: { fat?: number; tilt?: number; from?: number; rings?: number; y?: number; z?: number; wide?: number; hem?: (angle: number) => number } = {}) => {
+export const cap = (s: Shape, o: { fat?: number; tilt?: number; from?: number; rings?: number; y?: number; z?: number; wide?: number; hem?: (angle: number) => number } = {}) => {
   const fat = o.fat ?? 0.026;
   return s.blob({
     at: [0, HY + (o.y ?? 0.012), o.z ?? -0.014],
@@ -44,7 +44,8 @@ const cap = (s: Shape, o: { fat?: number; tilt?: number; from?: number; rings?: 
     hem: o.hem,
   });
 };
-const front = (a: number, width = 1) => Math.exp(-((a / width) ** 2));
+/** 1 at the front of a hem, fading to the sides. */
+export const front = (a: number, width = 1) => Math.exp(-((a / width) ** 2));
 
 export const HAIR: Record<string, Maker> = {
   buzz: (s) => {
