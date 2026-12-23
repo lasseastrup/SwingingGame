@@ -228,6 +228,7 @@ export function shellClay(cell: number): ClayMesh {
       mirror: true,
       occluder: carBulk,
       aoReach: 0.42,
+      flow: cell < 0.04 ? 5 : 1,
     });
     trueArches(m, cell);
     shellMesh.set(cell, m);

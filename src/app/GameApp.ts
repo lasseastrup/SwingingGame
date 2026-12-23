@@ -32,7 +32,7 @@ import { Finds, placeGloves, type LostGlove } from '../meta/finds';
 import { Play } from '../play';
 import { FlightView } from '../play/view';
 import { STORY, Story } from '../story';
-import type { Elsewhere, StoryHost, StudioSet } from '../story/host';
+import type { Elsewhere, StoryHost } from '../story/host';
 import { SetPieces } from '../story/sets';
 import { Places } from '../story/places';
 import { Robot } from '../story/robot';
@@ -49,7 +49,7 @@ import { FramePacer } from './framePacer';
 import { Orbit } from './orbit';
 import { PhotoMode } from './photo';
 import { QualityControl } from './quality';
-import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, WorldRuntime } from './runtime';
+import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, StudioRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
 import { seamOf, type Seam } from './uiSeam';
 
@@ -74,6 +74,8 @@ export interface GameAppOptions {
   /** The canvas, under the interface. */
   createRenderer(container: HTMLElement, quality: QualityControl): THREE.WebGLRenderer;
   createViews(settings: Settings): Views;
+  /** The commercial's set and the garage, for the car in `views`. */
+  createStudio?(renderer: THREE.WebGLRenderer, views: Views): StudioRuntime | null;
   /** A world for a seed: resolves when the planet can be drawn; the city follows (`playable`). */
   loadWorld(seed: number, renderer: THREE.WebGLRenderer, settings: Settings, quality: GameQuality, progress: ProgressFn): Promise<WorldRuntime>;
   createSim(world: PlayableWorld, settings: Settings): SimRuntime;
@@ -213,6 +215,7 @@ export class GameApp {
   frameCount = 0;
   /** The harness's fast-forward: frames run in full but are not drawn (`h.ff`). */
   private skipDraw = false;
+  private lens: ((pose: CameraPose, dt: number) => void) | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -273,6 +276,7 @@ export class GameApp {
     this.renderer.info.autoReset = false;
     this.input = new InputController(container, { ignore: (t) => this.ui.isUiTarget(t) });
     this.views = options.createViews(this.settings);
+    this.studio = options.createStudio?.(this.renderer, this.views) ?? null;
     this.dress();
 
     this.installHooks();
@@ -393,6 +397,8 @@ export class GameApp {
     if (token !== this.loadToken) return;
     if (character) character.root.visible = true;
     this.warmUp();
+    // The commercial comes first in a new game, and nothing in it may stall.
+    if (this.story && !this.ui.progress.get().story.opened) this.studio?.precompile(this.renderer, ['advert']);
     this.hooks.playable = true;
     this.hooks.info.playableAt ??= performance.now();
     if (this.wantPlay && this.state === 'menu') {
@@ -453,7 +459,7 @@ export class GameApp {
     const host: StoryHost = {
       sim,
       play,
-      places: new Places(playable.layout, playable.query),
+      places: new Places(playable.layout, playable.query, playable.poles),
       query,
       bodies,
       traffic: life.traffic,
@@ -576,8 +582,14 @@ export class GameApp {
     this.views.audio?.applyLoadout?.(l);
   }
 
-  /** The advert's set (none yet: the story goes straight to the sky). */
-  private readonly studio: StudioSet | null = null;
+  /** The commercial's set and the garage; while somebody is in it, it is drawn instead of the world. */
+  private readonly studio: StudioRuntime | null;
+
+  /** The car on the set: the story directs it there as it does in the city. */
+  private onSet(dt: number): void {
+    if (this.playing) this.views.character?.act?.(this.playing.acts.out);
+    this.studio!.update(dt);
+  }
 
   /**
    * Draw the start of play once, hidden under the menu's frame (both render in one animation
@@ -910,16 +922,27 @@ export class GameApp {
         vdt = this.runPlay(sim, world, input, dt, now);
       }
       t1 = performance.now();
-      this.poseHero(sim, vdt, sim.alpha);
+      const filming = this.studio?.active ?? false;
+      if (filming) this.onSet(vdt);
+      else this.poseHero(sim, vdt, sim.alpha);
       sim.cameraPose(this.pose);
       this.story?.view(dt, this.pose);
-      world.applyCamera(this.camera, this.pose, 'street');
-      this.poseEffects(sim, vdt, sim.alpha);
-      this.story?.present();
-      if (this.playing) this.flights.update(this.playing.throws);
-      this.sets?.update(dt);
-      t2 = performance.now();
-      world.update(dt, this.camera, this.pose, sim.current.position);
+      this.lens?.(this.pose, dt);
+      if (filming) {
+        this.story?.present();
+        t2 = performance.now();
+      } else {
+        world.applyCamera(this.camera, this.pose, 'street');
+        this.poseEffects(sim, vdt, sim.alpha);
+        this.story?.present();
+        if (this.playing) this.flights.update(this.playing.throws);
+        this.sets?.update(dt);
+        t2 = performance.now();
+        world.update(dt, this.camera, this.pose, sim.current.position);
+      }
+    } else if (this.studio?.active) {
+      const input = this.input.poll();
+      if (this.state === 'pause' && input.pause && !this.ui.rotate.blocked && this.ui.screen === 'pause') this.resume();
     } else {
       // Paused, or a challenge's results: the world holds still under the screen.
       const input = this.input.poll();
@@ -942,7 +965,10 @@ export class GameApp {
       this.ui.update(this.state === 'play' ? dt : 0, sim.current, this.hudInfo);
     }
     const t4 = performance.now();
-    if (!this.skipDraw) world.render(this.renderer, this.camera, dt);
+    if (!this.skipDraw) {
+      if (this.studio?.active) this.studio.render(this.renderer);
+      else world.render(this.renderer, this.camera, dt);
+    }
     const t5 = performance.now();
 
     prof.total = t5 - t0;
@@ -1362,6 +1388,7 @@ export class GameApp {
     this.camera.updateProjectionMatrix();
     this.orbitMeasureIn = 0;
     this.world?.resize(w, h, this.renderer.getPixelRatio());
+    this.studio?.resize(w, h, this.renderer.getPixelRatio());
   }
 
   /** The CPU time (ms) of the last frames, oldest first (up to 300). */
@@ -1525,6 +1552,10 @@ export class GameApp {
       }
       return this.state;
     };
+    /** For the film camera (tools/film.mjs): frames that nobody will see need not be drawn. */
+    h.drawing = (on: boolean) => void (this.skipDraw = !on);
+    /** A camera of one's own: told of every frame's view before it is used, and free to change it; null gives it back. */
+    h.lens = (fn: ((pose: CameraPose, dt: number) => void) | null) => void (this.lens = fn);
     h.live = () => {
       this.last = performance.now();
       this.renderer.setAnimationLoop((time) => this.frame(time));

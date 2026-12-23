@@ -36,6 +36,7 @@ export const disguise: Mission = {
   title: { lead: 'CAR WITH', word: 'DISGUISE?', line: 'title.disguise', colour: 'mustard', finePrint: 'There is no car in this picture.' },
   giver: { who: 'norm' },
   where: (p) => p.kerb(street(p), 8, 'right', 0.2),
+  hour: 10.8,
   place: 'A perfectly normal street',
   reward: { fans: 50_000, bolts: 400 },
   front: { headline: 'VEHICLE FAILS TEST, SAVES MELONS', subhead: 'Inspector “saw it, and wrote it down”' },

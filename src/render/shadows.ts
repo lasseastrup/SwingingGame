@@ -9,7 +9,7 @@
  * every building, hill and tree, which was fine once per setting and is not with a sun that moves. So it
  * is drawn a *slice* of the casters a frame into a second map, for where the light will be by the time
  * it is shown, and dissolved in when it is whole: a steady trickle of draws, and no frame that stalls.
- * When the picture cuts (a snap, the first frame) all of it is drawn at once.
+ * When the picture cuts and the light is somewhere else (and for the first frame) all of it is drawn at once.
  *
  * At nightfall the same maps are handed over to the Moon: they are redrawn from where it stands while
  * the sun, gone from the streets by then, fades out.
@@ -23,6 +23,10 @@ const SLICE_LAYER = 4;
 const SLICE_TRIANGLES = 90_000;
 /** A light that has moved this far (radians) wants a new map of the planet. */
 const STALE = (0.25 * Math.PI) / 180;
+/** One that has moved this far at a cut wants it there and then: anything less, nobody sees. */
+const JUMP = (1.5 * Math.PI) / 180;
+/** A light that turns faster than this (radians a second) is being wound on: the slices hurry. A day on `cycle` is 0.0087. */
+const FAST = 0.015;
 
 export interface ShadowSettings {
   /** The planet-wide map, texels a side. */
@@ -100,7 +104,7 @@ export interface ShadowFrame {
   /** Where the hero is (world units), or null: no maps round it. `ahead`: the way the camera looks. */
   focus: THREE.Vector3 | null;
   ahead: THREE.Vector3;
-  /** A cut: finish everything this frame. */
+  /** A cut: if the light has jumped, finish everything this frame. */
   snap: boolean;
 }
 
@@ -183,17 +187,15 @@ export class SunShadows {
       this.next = -1;
       this.frontDir.set(0, 0, 0);
     }
-    const all = this.everything || frame.snap;
     // Where the light is now, and where it will be when a map begun now is in the middle of its use.
     const light = frame.night ? frame.moon : frame.sun;
-    if (all) {
-      const swap = this.everything || this.frontDir.angleTo(light) > 1e-4 || this.moon !== frame.night;
-      if (swap) {
-        this.begin(renderer, light, frame.night);
-        while (this.next >= 0) this.slice(renderer, scene);
-        this.show();
-        u.uShadowFade.value = 1;
-      }
+    const fast = Math.abs(frame.rate) > FAST;
+    // (Casters that have changed are drawn from the start again as well: `gather` has forgotten the light.)
+    if (this.everything || (frame.snap && (this.moon !== frame.night || this.lag(light) > JUMP))) {
+      this.begin(renderer, light, frame.night);
+      while (this.next >= 0) this.slice(renderer, scene);
+      this.show();
+      u.uShadowFade.value = 1;
       if (this.everything) {
         // The other map must exist too: a shadow sampler bound to none fails every draw.
         this.begin(renderer, light, frame.night);
@@ -204,9 +206,9 @@ export class SunShadows {
       // One slice every other frame while the sun crawls, more when it is being wound on.
       this.wait -= 1;
       if (this.wait <= 0) {
-        const fast = Math.abs(frame.rate) > 0.05 || this.backMoon !== this.moon || this.frontDir.lengthSq() === 0;
-        for (let i = fast ? 3 : 1; i > 0 && this.next >= 0; i--) this.slice(renderer, scene);
-        this.wait = fast ? 1 : 2;
+        const hurry = fast || this.backMoon !== this.moon || this.frontDir.lengthSq() === 0;
+        for (let i = hurry ? 3 : 1; i > 0 && this.next >= 0; i--) this.slice(renderer, scene);
+        this.wait = hurry ? 1 : 2;
       }
       if (this.next < 0) {
         const other = this.backMoon !== this.moon;
@@ -215,10 +217,9 @@ export class SunShadows {
         u.uShadowFade.value = other ? 1 : 0;
       }
     } else if (u.uShadowFade.value < 1) {
-      const fast = Math.abs(frame.rate) > 0.05;
       u.uShadowFade.value = Math.min(1, u.uShadowFade.value + Math.max(dt, 1 / 120) / (fast ? 0.12 : 0.6));
     } else {
-      const ahead = frame.night ? 0 : frame.rate * (Math.abs(frame.rate) > 0.05 ? 0.15 : 1.1);
+      const ahead = frame.night ? 0 : frame.rate * (fast ? 0.15 : 1.1);
       this.target.copy(light).applyAxisAngle(AXIS, -ahead);
       if (this.moon !== frame.night || this.frontDir.lengthSq() === 0 || this.frontDir.angleTo(this.target) > STALE) {
         this.begin(renderer, this.target, frame.night);

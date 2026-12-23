@@ -63,7 +63,8 @@ let server = null;
 let baseUrl = args.url;
 if (!baseUrl) {
   const { createServer } = await import('vite');
-  server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
+  // No hot reload: whoever edits the source meanwhile would otherwise take the page away in mid-script.
+  server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, watch: null } });
   await server.listen();
   baseUrl = server.resolvedUrls.local[0];
 }

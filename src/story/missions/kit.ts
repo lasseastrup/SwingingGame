@@ -156,6 +156,17 @@ export function ringRoad(p: Places, near: Point2): StreetLine {
   return best ?? p.stretch(near, 200).street;
 }
 
+/** A solid box standing there, `half` its size: something to run into, and to park on. */
+export function block(k: Stage, foot: Vec3, ahead: Vec3, half: Vec3, kind: DynamicBody['kind'] = 'platform'): DynamicBody {
+  const body = k.body(kind, half);
+  const up = upAt(foot);
+  copy(body.up, up);
+  normalize(body.forward, projectOnPlane(body.forward, ahead, up));
+  cross(body.right, body.forward, up);
+  addScaled(body.position, foot, up, half.y);
+  return body;
+}
+
 /** Something that hangs in the air over a place and will not keep quite still: a solid box, `half` its size. */
 export function hover(k: Stage, kind: DynamicBody['kind'], half: Vec3, foot: Vec3, ahead: Vec3, o: { bob?: number; drift?: number } = {}): { foot: Vec3; ahead: Vec3; body: DynamicBody } {
   const body = k.body(kind, half);

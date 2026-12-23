@@ -13,10 +13,10 @@ import { Dangle } from '../puppet/dangle';
 import { MODE, PuppetGeometryBuilder } from '../puppet/geometry';
 import { baseLook } from '../puppet/look';
 import { INK, LIMB, NODE, REST } from '../puppet/layout';
-import { P, nodePoint, nodes, pivotNode, setNode, toBody, writeNode } from '../puppet/rig';
+import { P, nodePoint, pivotNode, setNode, writeNode } from '../puppet/rig';
 import { Shape, curve, type V3 } from '../puppet/shape';
 import { cap, front } from '../puppet/wardrobe';
-import { body, lock, onHead } from './kit';
+import { body, lock, onHead, pole } from './kit';
 
 const { sin, cos, max, min } = Math;
 const HY = REST.headUp;
@@ -104,7 +104,6 @@ export const PIP: ModelSource = {
 };
 
 const at = { x: 0, y: 0, z: 0 };
-const foot = { x: 0, y: 0, z: 0 };
 
 export function pip(o: ActorOptions): Style {
   const look = baseLook();
@@ -172,18 +171,9 @@ export function pip(o: ActorOptions): Style {
       pivotNode(NODE.a, NODE.head, 0, HY + 0.26, -0.07, 0, lick.f * 2.6 - lick.u * 1.2, -lick.l * 2.6, 1);
       writeNode(out, r, NODE.a);
       // The sign: through the left hand, its foot on the ground unless it is being waved.
-      const o = NODE.handL * 12;
-      const hx = nodes[o + 1] * 0.085 + nodes[o + 2] * 0.03 + nodes[o + 3];
-      const hy = nodes[o + 5] * 0.085 + nodes[o + 6] * 0.03 + nodes[o + 7];
-      const hz = nodes[o + 9] * 0.085 + nodes[o + 10] * 0.03 + nodes[o + 11];
       const lean = 0.05 * sin(pl.cue.clock * (3 + 5 * raised)) * (0.35 + raised);
-      setNode(NODE.b, hx, hy, hz, 0.12, 0.03 + 0.4 * h.pose[P.hipPitch] - 0.42 * min(1, pl.v), -0.13 + lean, 1);
-      if (leaning) setNode(NODE.b, 0.245, 0.64, 0.02, 0.15, -0.04, -0.07, 1);
-      if (raised < 0.05) {
-        // Standing on the ground: slide it through the hand so its foot does.
-        toBody(pl.stand.x, pl.stand.y, pl.stand.z, foot);
-        nodes[NODE.b * 12 + 7] = foot.y + 0.66;
-      }
+      if (leaning) setNode(NODE.b, 0.245, 0.64, 0.02, 0.15, -0.04, -0.07);
+      else pole(NODE.b, pl.stand, raised, 0.66, 0.12, 0.03 + 0.4 * h.pose[P.hipPitch] - 0.42 * min(1, pl.v), -0.13 + lean);
       writeNode(out, r, NODE.b);
     },
   };

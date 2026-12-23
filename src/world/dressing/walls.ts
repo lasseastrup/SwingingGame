@@ -7,6 +7,7 @@ import {
   T_EXT, bayLayout, blankAt, corners, edgeInfo, facadeSpan, floorBase, floorH, fpAt, groundKind, miter, styleAt, tierGeo, tiers, winSpec,
   type StoreyBuilding,
 } from '../../vendor/storey/storey.js';
+import { shopBays, shopLook } from '../buildings/facade';
 import { windowSeed } from '../buildings/windows';
 import type { V3 } from './builder';
 
@@ -99,16 +100,15 @@ export interface ShopUnit {
   /** The middle of its door's bay. */
   door: number;
   bays: number;
-  /** Which of the facade shader's shop paints it wears (facade.ts FC_SHOPS). */
-  hash: number;
+  /** What is in its window (facade.ts DISPLAYS), and which of the shop paints it wears. */
+  display: number;
+  paint: number;
 }
 
 /** The shops the facade shader draws along a ground-floor wall (facade.ts): two or three bays each, the first a door. */
 export function shopsOf(w: Wall, building: number): ShopUnit[] {
   if (!w.bays || w.k0 !== 0) return [];
-  const seed = windowSeed(building, w.edge, 0);
-  const f = Math.fround(seed * 0.0137) % 1;
-  const bays = f >= 0.55 ? 3 : 2;
+  const seed = windowSeed(building, w.edge, 0), bays = shopBays(seed);
   const out: ShopUnit[] = [];
   for (let u = 0; u * bays < w.bays; u++) {
     const j0 = u * bays, j1 = Math.min(w.bays, j0 + bays);
@@ -119,21 +119,10 @@ export function shopsOf(w: Wall, building: number): ShopUnit[] {
       x1: w.start + c * w.bay,
       door: bayAt(w, w.reversed ? w.bays - 1 - j0 : j0),
       bays: j1 - j0,
-      hash: shaderHash(u + 1, seed * 0.173),
+      ...shopLook(seed, u),
     });
   }
   return w.reversed ? out.reverse() : out;
-}
-
-/** The facade shader's `fcHash`, near enough for picking a colour. */
-function shaderHash(x: number, y: number): number {
-  const fr = (v: number) => v - Math.floor(v);
-  let a = fr(x * 0.1031), b = fr(y * 0.1031), c = fr(x * 0.1031);
-  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
-  a += d;
-  b += d;
-  c += d;
-  return fr((a + b) * c);
 }
 
 /** The corners of an outline that stand out, for drainpipes and cornices: indices into it. */

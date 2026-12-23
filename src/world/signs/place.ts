@@ -4,13 +4,14 @@
  * from the building's own walls (../dressing/walls.ts).
  */
 import type { DistrictId } from '../../contracts/city';
+import { DISPLAYS } from '../buildings/facade';
 import { FACE, KIND, type Dresser, type Rect } from '../dressing/builder';
 import { onWall } from '../dressing/facades';
 import type { Site } from '../dressing/site';
 import { bayAt, shopsOf, storeysOf, type ShopUnit, type Storey, type Wall } from '../dressing/walls';
 import { SIGN_ATLAS, paintOf, rectOf } from './atlas';
 import type { SignDecks } from './deck';
-import { SHOPS } from './jokes';
+import { BLADES, SHOPS } from './jokes';
 
 const IRON = 0x2b3338;
 
@@ -34,8 +35,10 @@ export function signStreet(s: Site, decks: SignDecks): void {
       const units = shopsOf(w, s.index);
       units.forEach((u, i) => {
         const named = rng.chance(NAMED[s.district]);
-        if (named) board(d, w, u, f, decks.shops[s.district].deal(), rng.next());
-        if (rng.chance(named ? 0.28 : 0.6)) hanging(d, w, i % 2 ? u.x1 - 0.3 : u.x0 + 0.3, f.h - 1.2, decks.blades.deal());
+        // What it is called, and the picture outside, go with what is in the window.
+        const goods = DISPLAYS[u.display];
+        if (named) board(d, w, u, f, decks.shops[s.district].deal((k) => SHOPS[k].sells?.includes(goods) ?? true), rng.next());
+        if (rng.chance(named ? 0.28 : 0.6)) hanging(d, w, i % 2 ? u.x1 - 0.3 : u.x0 + 0.3, f.h - 1.2, decks.blades.deal((k) => BLADES[k].sells.includes(goods)));
       });
     } else if (s.district === 'harbour' && w.edge === 0) {
       // A warehouse says what it is once, high up over its doors.

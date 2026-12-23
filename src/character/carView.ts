@@ -73,11 +73,12 @@ export class CarView implements CharacterView, HeroPoints {
   readonly worn: Worn;
   /** What it wears now. */
   readonly loadout: Loadout = { ...DEFAULT_LOADOUT };
-  private readonly fine: boolean;
+  private fine: boolean;
   private readonly aerial = new Dangle(4.2, 0.09, 0.011, 0.42);
   private readonly plate = new Dangle(5.5, 0.12, 0.012, 0.3);
   private readonly lastPos = new THREE.Vector3();
-  private acting: HeroActing | null = null;
+  /** The directions it is following (null: none yet). */
+  acting: HeroActing | null = null;
   private shownLoad = '';
   private shownCount = 0;
   private dressed = false;
@@ -169,6 +170,19 @@ export class CarView implements CharacterView, HeroPoints {
       this.face.posh = form.posh ? 1 : 0;
     }
     Object.assign(now, l);
+  }
+
+  /**
+   * Meshes fine enough for a lens a metre away (the studio), or the game's own again. Built the first
+   * time (a tenth of a second on a desk, most of one on a phone) and kept after that.
+   */
+  closeup(on: boolean): void {
+    if (on === this.fine) return;
+    this.fine = on;
+    this.dressed = false;
+    this.shownLoad = '';
+    this.meshes.body.geometry = bodyGeometry(on);
+    this.applyLoadout({ ...this.loadout });
   }
 
   update(prev: PlayerSnapshot, next: PlayerSnapshot, alpha: number, dt: number): void {

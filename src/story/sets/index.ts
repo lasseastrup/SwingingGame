@@ -30,6 +30,7 @@ type Build = (t: Toy) => void;
 /** Every shape by name; `letter:A` and `wreckage:3` are made to order. */
 const SHAPES: Record<string, Build> = {
   podium: models.podium,
+  lectern: models.lectern,
   deliveryBay: models.deliveryBay,
   hat: (t) => models.hat(t),
   smallHat: (t) => models.hat(t, true),
