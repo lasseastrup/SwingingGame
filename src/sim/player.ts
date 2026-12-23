@@ -158,6 +158,8 @@ const CORNER_SIDE = 0.9;
 const CORNER_DEEP = 1.2;
 const CORNER_LEAN = 0.3;
 const CORNER_RATE = 10;
+/** How steeply a car that comes straight at a wall goes up it at first, though the thumb says along (1: 45°). */
+const BANK_RISE = 0.45;
 /** Letting go this long after the arm did so by itself still counts as in time (s). */
 const LATE = 0.15;
 /** The best part of an arc never begins sooner than this after its bottom (°): from lower down, nothing is thrown. */
@@ -2249,25 +2251,14 @@ export class Player {
   private wallSteer(a: Vec3, dt: number): void {
     const T = this.tuning;
     const n = this.wallNormal;
+    const means = this.wayOnWall();
     const climbs = this.climbs();
     addScaled(a, a, n, climbs ? -HAND_ADHESION : -WALL_ADHESION);
-    set(this.wallWay, 0, 0, 0);
-    if (this.stickAmount <= 0 || !this.stickAlong()) return;
-    const at = -dot(this.stickHere, n);
     const d = this.wallWay;
-    addScaled(d, this.stickHere, n, at);
-    const along = normalize(d, d);
-    if (at > 0) {
-      // Roughly at the wall means straight up it, as roughly along a street means the street.
-      const off = Math.atan2(along, at);
-      const means = off * smoothstep(0.4 * T.stickSnap * DEG, 1.5 * T.stickSnap * DEG, off);
-      set(d, d.x * Math.sin(means), d.y * Math.sin(means), d.z * Math.sin(means));
-      addScaled(d, d, this.up, Math.cos(means));
-      if (climbs) this.mindCorners(d, 1 - smoothstep(20 * DEG, 45 * DEG, means), dt);
+    if (dot(d, d) < 0.5) return;
+    if (climbs) {
+      this.mindCorners(d, 1 - smoothstep(20 * DEG, 45 * DEG, means), dt);
       normalize(d, d);
-    } else if (along < 0.1) {
-      set(d, 0, 0, 0);
-      return;
     }
     if (dot(this.v, d) < this.climbPace()) addScaled(a, a, d, T.wallAccel * this.stickAmount);
     // Its wheels turn it that way, as they would on a road, and what speed it has comes round with it.
@@ -2280,6 +2271,32 @@ export class Player {
     addScaled(across, d, way, -same);
     normalize(across, across);
     addScaled(a, a, across, Math.min(T.wallTurn, (speed * Math.acos(clamp(same, -1, 1))) / WALL_STRAIGHTEN) * this.stickAmount);
+  }
+
+  /**
+   * Where the thumb wants to go on the wall the car is at, into `wallWay` (a unit vector along the wall; nothing
+   * when the thumb is let go or points off it). Toward the wall is up it, along the wall is along it. Returns how
+   * far that is off straight up (rad).
+   */
+  private wayOnWall(): number {
+    const T = this.tuning;
+    const n = this.wallNormal;
+    const d = set(this.wallWay, 0, 0, 0);
+    if (this.stickAmount <= 0 || !this.stickAlong()) return Math.PI / 2;
+    const at = -dot(this.stickHere, n);
+    addScaled(d, this.stickHere, n, at);
+    const along = normalize(d, d);
+    if (at <= 0) {
+      if (along < 0.1) set(d, 0, 0, 0);
+      return Math.PI / 2;
+    }
+    // Roughly at the wall means straight up it, as roughly along a street means the street.
+    const off = Math.atan2(along, at);
+    const means = off * smoothstep(0.4 * T.stickSnap * DEG, 1.5 * T.stickSnap * DEG, off);
+    set(d, d.x * Math.sin(means), d.y * Math.sin(means), d.z * Math.sin(means));
+    addScaled(d, d, this.up, Math.cos(means));
+    normalize(d, d);
+    return means;
   }
 
   /**
@@ -3318,10 +3335,10 @@ export class Player {
   }
 
   /**
-   * The stick's car meets a wall: its wheels are on it, and what speed it had into the wall takes it up
-   * the wall as a ramp would, so there is no way to hit a wall that ends a run. (As a ramp would: turned
-   * upward, not added to a climb it already has, or touching walls would be a way to fly.) A line it hung
-   * from lets go.
+   * The stick's car meets a wall: its wheels are on it, and what speed it had into the wall goes where the
+   * thumb points on it: up it as on a ramp, or along it as round a banked corner, so there is no way to hit a
+   * wall that ends a run. (As a ramp would: turned, not added to what it already does that way, or touching
+   * walls would be a way to fly.) A line it hung from lets go.
    */
   private takeWall(into: number): void {
     const d = this.t0;
@@ -3333,9 +3350,17 @@ export class Player {
         this.tellLetGo();
       } else this.dropLine(rope);
     }
+    this.wayOnWall();
     projectOnPlane(d, this.preV, this.wallNormal);
-    const climb = dot(d, this.up);
-    addScaled(this.v, d, this.up, rampUp(climb, into) - climb);
+    const way = this.t1;
+    if (dot(this.wallWay, this.wallWay) < 0.5) copy(way, this.up);
+    else {
+      // The harder it comes at the wall, the higher up the bank it goes before it has come round.
+      addScaled(way, this.wallWay, this.up, (BANK_RISE * into) / (into + len(d) + 1));
+      normalize(way, way);
+    }
+    const has = dot(d, way);
+    addScaled(this.v, d, way, rampUp(has, into, WALL_UP / Math.max(0.2, dot(way, this.up))) - has);
     this.supported = false;
     this.startWallRun(false);
     // Right under a ledge, perhaps.
@@ -3715,9 +3740,9 @@ export class Player {
   private readonly ropePair: readonly [Rope, Rope] = [this.left, this.right];
 }
 
-/** What a climb (m/s) becomes when this much speed meets a wall: it turns upward, as on a ramp, and is not added to a climb there was. */
-function rampUp(climb: number, into: number): number {
-  const ramp = Math.min(WALL_UP, 0.85 * into);
+/** What a climb (m/s) becomes when this much speed meets a wall: it turns that way, as on a ramp, and is not added to a climb there was. */
+function rampUp(climb: number, into: number, most = WALL_UP): number {
+  const ramp = Math.min(most, 0.85 * into);
   return climb > 0 ? Math.hypot(climb, ramp) : climb + ramp;
 }
 

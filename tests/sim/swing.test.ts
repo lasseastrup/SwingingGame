@@ -574,6 +574,29 @@ describe('a wall is a road (DESIGN §3.7)', () => {
     expect(count(told2, 'stumble')).toBe(0);
   });
 
+  it('is a banked curve: thrown at it with the thumb along it, the car comes round and goes that way', () => {
+    // Out of a corner taken too fast, say: nearly square into the front, the thumb down the street.
+    for (const [heading, stick] of [[70, 0], [60, 10], [110, 0]] as const) {
+      const sim = inTheCity(-600, 14, 0, heading * DEG, 28, stick * DEG);
+      let from = -1;
+      let h = 0;
+      run(sim, 4, [], (s, now) => {
+        if (now.some((e) => e.type === 'wallrunStart')) {
+          from = s.time;
+          h = s.snapshot.altitude;
+        }
+        return from >= 0 && s.time - from > 0.6;
+      });
+      const { x, y, z } = sim.snapshot.velocity;
+      const p = localToChart(sim.snapshot.position.x, sim.snapshot.position.y, sim.snapshot.position.z, new THREE.Vector3());
+      const d = toward(p.x, p.z, 0);
+      const what = `${heading}°, the thumb at ${stick}°`;
+      expect(from, what).toBeGreaterThan(0);
+      expect(x * d.x + y * d.y + z * d.z, what).toBeGreaterThan(14);
+      expect(sim.snapshot.altitude - h, what).toBeLessThan(9);
+    }
+  });
+
   it('turns the car up as a ramp does and gives it nothing: whatever it had before, it has no more after', () => {
     let met = 0;
     for (const heading of [25, 45, 65, 90]) {
