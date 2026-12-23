@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
+import { type InstancedBufferGeometry, Vector3 } from 'three';
+import { LOOK } from '../../src/fx/looks';
 import { play } from './helpers';
 
 /**
@@ -21,10 +22,17 @@ describe('dust', () => {
       (f) => {
         if (f.events.some((e) => e.type === 'landed')) landed = true;
         const fx = f.fx!;
-        const n = fx.particles.count;
-        most = Math.max(most, n);
-        const size = fx.particles.mesh.geometry.getAttribute('iSize').array as Float32Array;
-        for (let i = 0; i < n; i++) largest = Math.max(largest, size[i]);
+        const { numbers, stride, material, mesh } = fx.particles;
+        const now = material.uniforms.uNow.value as number;
+        let puffs = 0;
+        for (let k = 0; k < (mesh.geometry as InstancedBufferGeometry).instanceCount * stride; k += stride) {
+          // Alive (born at 3, for 7 seconds), and a puff (16: the look). Half-widths at 8 and 9.
+          const age = now - numbers[k + 3];
+          if (age < 0 || age >= numbers[k + 7] || numbers[k + 16] % 64 !== LOOK.puff) continue;
+          puffs++;
+          largest = Math.max(largest, numbers[k + 8], numbers[k + 9]);
+        }
+        most = Math.max(most, puffs);
         // The helper's chase camera: 6 m behind the hero, 2 m up.
         cam.copy(f.hero.frame.position).addScaledVector(f.hero.frame.forward, -6).addScaledVector(f.hero.frame.up, 2);
         const d = cam.distanceTo(f.hero.frame.position);
@@ -39,7 +47,7 @@ describe('dust', () => {
     // A landing at street level kicks up at most 16 puffs (plus the odd footstep's).
     expect(most).toBeLessThanOrEqual(20);
     expect(most).toBeGreaterThan(4);
-    // Never more than 0.7 m across (iSize is a half-size, in metres).
+    // Never more than 0.7 m across.
     expect(largest).toBeLessThanOrEqual(0.35);
   });
 });

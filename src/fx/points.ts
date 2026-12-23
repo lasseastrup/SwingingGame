@@ -21,4 +21,8 @@ export interface HeroPoints {
   gripPoint(hand: Hand, out: Vector3): Vector3;
   /** The exhaust's mouth and the unit direction it blows (a boost's flames); absent for a biped. */
   exhaust?(point: Vector3, dir: Vector3): void;
+  /** Whether that hand is out to be seen: not tucked away, not given to somebody. Left out: always. */
+  hasHand?(hand: Hand): boolean;
+  /** How brightly its headlamps burn, 0 by day … 1. Left out: it has none. */
+  lamps?(): number;
 }

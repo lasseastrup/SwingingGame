@@ -19,6 +19,7 @@ import type { HeroActing } from '../contracts/story';
 import type { CharacterView } from '../contracts/systems';
 import type { Vec3 } from '../contracts/world';
 import type { HeroPoints } from '../fx/points';
+import { planetLighting } from '../render/litMaterial';
 import { Actor } from './actor';
 import { type ArmOptions, CarArms } from './arms';
 import { CAR } from './carModel';
@@ -179,6 +180,7 @@ export class CarView implements CharacterView, HeroPoints {
   closeup(on: boolean): void {
     if (on === this.fine) return;
     this.fine = on;
+    if (on) this.setRain(0);
     this.dressed = false;
     this.shownLoad = '';
     this.meshes.body.geometry = bodyGeometry(on);
@@ -198,6 +200,7 @@ export class CarView implements CharacterView, HeroPoints {
     }
     this.first = false;
     this.lastPos.copy(f.position);
+    this.weather();
     const { pose, actor } = this;
     actor.update(f, pose, this.acting, dt);
     pose.update(f, actor.wishes, dt);
@@ -286,7 +289,23 @@ export class CarView implements CharacterView, HeroPoints {
     dir.copy(this.pose.forward).negate();
   }
 
+  hasHand(hand: Hand): boolean {
+    const a = this.acting;
+    return !a || (a.arms > 0.4 && !(hand === 'left' ? a.leftGone : a.rightGone));
+  }
+
+  lamps(): number {
+    // Under a cardboard box they light the inside of a cardboard box.
+    return this.acting?.disguise ? 0 : this.face.shining;
+  }
+
   // -------------------------------------------------------------------------------------------
+
+  /** It notices rain by itself: wipers on. (Not on the Moon, and not indoors.) */
+  private weather(): void {
+    const u = this.fine ? null : planetLighting()?.uniforms;
+    if (u) this.setRain((u.uAway.value as THREE.Vector4).w > 0 ? 0 : (u.uWeather.value as THREE.Vector4).x);
+  }
 
   /** An arm bursting out of its window throws the car the other way. */
   private recoil(): void {
