@@ -19,6 +19,7 @@
  * `play: s` is no fixed view: the game goes on for s seconds (`stick: [x, y]` held) and its own camera
  * shows where the car is by then. It starts with a fall from the sky, or at `from: [x, y, z, yaw]` (chart
  * metres and degrees, as `at`).
+ * `aurora: 0…1` lights the northern sky (no field of the look asks for it).
  * `photo: "HEADLINE"` on a shot also photographs it as the story does, saves that as <name>-photo.png
  * and puts it on the city's screens for the shots after it; `at: { screen: n }` stands before one.
  * `passes: true` (or PASSES=1 for all) logs what each pass of the frame took and how many pixels it drew:
@@ -53,7 +54,7 @@ export const VIEWS = {
 
 export async function run(h) {
   const sb = (fn, ...a) => h.sandbox(fn, ...a);
-  await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 90000 });
+  await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 600000 });
   const defaults = { tod: process.env.TOD || 'golden', look: process.env.LOOK ? JSON.parse(process.env.LOOK) : {}, quality: process.env.QUALITY };
   await sb('settings', { tutorialDone: true, timeOfDay: defaults.tod });
   await sb('play');
@@ -98,6 +99,7 @@ export async function run(h) {
       continue;
     }
     const at = { ...(s.view || !s.at ? (VIEWS[s.view] ?? VIEWS.street) : {}), ...(s.at ?? {}) };
+    await h.page.evaluate((k) => void (window.__sandbox.app.world.planet.aurora = k), s.aurora ?? 0);
     const { ms, passes } = await h.page.evaluate(draw, { at, look: { ...defaults.look, ...(s.look ?? {}) }, settle: s.settle ?? 0, keep: !!s.keep, passes: s.passes ?? !!process.env.PASSES });
     await h.shot(s.name);
     for (const target of s.read ?? []) {

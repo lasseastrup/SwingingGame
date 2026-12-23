@@ -549,7 +549,7 @@ export class GameWorld implements WorldRuntime {
         const useFar = !hidden && !!twin && d > ROAD_FAR;
         if (twin) twin.visible = useFar;
         if (useFar) hidden = true;
-      } else if (!hidden && c.kind !== 'paint') hidden = d > FURNITURE_FAR[c.kind];
+      } else if (!hidden && c.kind !== 'paint') hidden = d > FURNITURE_FAR[c.kind] * this.quality.reach;
       if (hidden !== c.hidden) {
         c.hidden = hidden;
         if (hidden) c.object.layers.disable(0);
@@ -647,7 +647,7 @@ export class GameWorld implements WorldRuntime {
     this.planet.still = this.photos.length > 0;
     this.planet.render(renderer, camera, dt);
     // The drawing buffer is only there until the browser shows it: photographs are taken now.
-    for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
+    if (this.planet.still) for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
   }
 
   get signs(): CitySigns | null {
