@@ -22,8 +22,12 @@ import { mapClamp, type MusicCueId, type SfxId } from './mix';
  */
 export type CueKind = 'sfx' | 'foley' | 'music' | 'honk' | 'horn' | 'gust' | 'hush' | 'musicAction';
 
-/** What a cue asks the soundtrack to do. `derail`: the band falls apart. `cut`: the needle is off the record. */
-export type MusicAction = 'none' | 'accent' | 'resolve' | 'duck' | 'derail' | 'cut';
+/**
+ * What a cue asks the soundtrack to do. `derail`: the band falls apart. `cut`: the needle is off the
+ * record. `slam`, `answer`, `titleOut`: a title's words land, its question mark hits the ground, it
+ * leaves. `five`, `cheer`: the finale holds its breath, and everybody jumps up.
+ */
+export type MusicAction = 'none' | 'accent' | 'resolve' | 'duck' | 'derail' | 'cut' | 'slam' | 'answer' | 'titleOut' | 'five' | 'cheer';
 
 /** Whose horn, for `honk`. */
 export const HONK = { car: 0, tiny: 1, big: 2, boat: 3, icecream: 4 } as const;
@@ -50,7 +54,8 @@ export interface Cue {
   delay: number;
   /**
    * Cue-specific: the streak for a chime, 1 or 2 (the last one) for sparks and rings, the flow
-   * level for an accent, the depth of a duck or a hush in dB, a gust's strength 0–1, whose horn.
+   * level for an accent, the depth of a duck or a hush in dB, a gust's or a slam's strength 0–1,
+   * whose horn.
    */
   value: number;
   /** Cue-specific duration (s): how long a duck or a hush holds. */
@@ -140,9 +145,7 @@ const MOMENT: Readonly<Partial<Record<CueId, FoleyId>>> = {
   paperShuffle: 'paperShuffle',
   lightsOn: 'lightsOn',
   curtainFall: 'curtainFall',
-  titleOut: 'titleOut',
   questionFall: 'questionFall',
-  questionBounce: 'questionBounce',
   questionAppear: 'questionAppear',
   moonStir: 'moonStir',
   moonBlink: 'moonBlink',
@@ -177,8 +180,6 @@ const MOMENT: Readonly<Partial<Record<CueId, FoleyId>>> = {
   stamp: 'stampDown',
 };
 
-/** The title's second half lands this long after its first (s): CAR WITH, ARMS? */
-export const TITLE_GAP = 0.35;
 /** After the giant high five: silence, then the wave (s). */
 export const GIANT_SILENCE = 1.15;
 
@@ -536,8 +537,20 @@ function moment(id: CueId, position: Vec3 | null, strength: number): void {
       action('duck', -14, 4);
       break;
     case 'titleSlam':
-      foley('titleOne', null, gain);
-      foley('titleTwo', null, gain, 1, TITLE_GAP);
+      // The card calls each of its landings: CAR WITH at a little over half, the word at full
+      // strength. A card with nothing to prove only sets its word down.
+      if (strength <= 0.3) foley('titleOne', null, -15);
+      else if (strength < 0.59) foley('titleOne', null, -1);
+      else foley('titleTwo', null, mapClamp(strength, 0.6, 1, -2, 0));
+      action('slam', strength);
+      break;
+    case 'titleOut':
+      foley('titleOut', null, gain);
+      action('titleOut', 0);
+      break;
+    case 'questionBounce':
+      foley('questionBounce', null, gain);
+      action('answer', 0);
       break;
     case 'moonWake':
       foley('moonWake', null, gain);
@@ -551,6 +564,7 @@ function moment(id: CueId, position: Vec3 | null, strength: number): void {
       h.value = -70;
       h.hold = GIANT_SILENCE;
       foley('giantWave', null, gain, 1, GIANT_SILENCE);
+      action('five', 0);
       break;
     }
     case 'gust':
@@ -560,6 +574,7 @@ function moment(id: CueId, position: Vec3 | null, strength: number): void {
     case 'crowdCheer':
       foley('cheer', position, gain);
       foley('clap', position, gain, 1, 0.25);
+      action('cheer', 0);
       break;
     case 'honk':
       honk(HONK.car, position, gain);

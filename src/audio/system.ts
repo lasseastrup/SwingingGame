@@ -22,11 +22,14 @@ import { FOLEY_PACKS, type FoleyId } from './foley';
 import { FoleyPlayer, type Ears } from './foleyplayer';
 import { buildMixGraph, type MixGraph } from './graph';
 import { Intensity } from './intensity';
-import { MUSIC_CUE_IDS, PAUSE, SFX_IDS, SFX_MIX, STEMS, dbToGain, volumeToGain, type MusicCueId, type SfxId } from './mix';
+import { MUSIC_CUE_IDS, PAUSE, SFX_IDS, SFX_MIX, SPEECH_DUCK, STEMS, TITLE_DUCK, dbToGain, volumeToGain, type MusicCueId, type SfxId } from './mix';
 import { MusicPlayer } from './music';
 import { SmoothParam, duck, glide } from './params';
+import { pieceOf } from './score/pieces';
+import { Rack } from './score/rack';
+import { STOCK, Soundtrack, type NowPlaying, type SceneName } from './score/soundtrack';
 import { SfxPlayer } from './sfxplayer';
-import { SpriteBank } from './sprites';
+import { SPRITES, SpriteBank } from './sprites';
 import { SoundBank, type BankStats } from './synth/bank';
 import type { OfflineContextClass } from './synth/render';
 import { TONIC, chimeHarmony, isChordTone, nextChimeMidi, pickVoicing, voicingCandidates, type Chord } from './theory';
@@ -58,8 +61,10 @@ export interface AudioSystemOptions {
   offlineContext?: BaseAudioContext;
   /** The clock for `offlineContext` (s). */
   timeSource?: () => number;
-  /** Use these workshop sounds instead of fetching them (offline renders share one bank). */
+  /** Use these workshop sounds, these instruments, this cast instead of fetching them (offline renders share them). */
   sprites?: SpriteBank;
+  rack?: Rack;
+  voice?: SpeechPlayer;
 }
 
 export interface AudioInfo {
@@ -68,6 +73,8 @@ export interface AudioInfo {
   sampleRate: number;
   baseLatency: number;
   chord: string;
+  /** What plays: 'adaptive' or a piece of the score, its section, the bar in it. */
+  music: NowPlaying;
   bar: number;
   beat: number;
   style: MusicStyle;
@@ -78,9 +85,10 @@ export interface AudioInfo {
   /** The car: revs 0–1 (1.15 boosting), the engine's firing frequency (Hz), its gain, the slide. */
   engine: { rpm: number; hz: number; gain: number; slide: number };
   bank: BankStats;
-  /** The workshop's packs that have arrived, and the audio held in all (bytes): bank, packs, voices. */
+  /** The workshop's packs that have arrived, and the audio held in all (bytes): bank, packs, band, voices. */
   packs: string[];
   memory: number;
+  held: Readonly<Record<'bank' | 'packs' | 'band' | 'voices', number>>;
 }
 
 /** The audio system the app drives, plus what the sandbox and the shell need besides the contract. */
@@ -91,10 +99,13 @@ export interface GameAudio extends AudioSystem {
   readonly state: AudioState;
   readonly context: AudioContext | null;
   readonly graph: MixGraph | null;
+  /** The adaptive music, and the director who decides when it plays and when the band does. */
   readonly music: MusicPlayer | null;
+  readonly soundtrack: Soundtrack | null;
   /** The cast. Speaks (silently) even without a context: the story runs on its clock. */
   readonly voice: SpeechPlayer;
   readonly sprites: SpriteBank;
+  readonly rack: Rack;
   /**
    * The contract's `update`, and where the listener is: the camera's position and right-hand side in
    * the simulation's frame. With it, whatever happens somewhere is heard from there.
@@ -115,30 +126,34 @@ export function createAudioSystem(options: AudioSystemOptions = {}): GameAudio {
 const SOUND_INDEX = Object.fromEntries([...SFX_IDS, ...MUSIC_CUE_IDS].map((id, i) => [id, i])) as Record<SfxId | MusicCueId, number>;
 const GESTURES = ['pointerup', 'touchend', 'click', 'keydown'] as const;
 /**
- * What each scene is made of: the soundtrack's style, how much of the street is heard, how much of the
- * car. In pause the scene underneath goes on, muffled, without the car: an engine left running while
- * the world holds still would only drone.
+ * How much of the street is heard in each scene, and how much of the car; the music is the
+ * soundtrack's business. In pause the scene underneath goes on, muffled, without the car: an engine
+ * left running while the world holds still would only drone.
  */
-const SCENES: Readonly<Record<Exclude<AudioScene, 'pause'>, { style: MusicStyle; street: number; car: number }>> = {
-  menu: { style: 'menu', street: 0, car: 0 },
-  play: { style: 'play', street: 1, car: 1 },
-  challenge: { style: 'challenge', street: 1, car: 1 },
-  results: { style: 'results', street: 0.5, car: 0 },
+const SCENES: Readonly<Record<SceneName, { street: number; car: number }>> = {
+  menu: { street: 0, car: 0 },
+  play: { street: 1, car: 1 },
+  challenge: { street: 1, car: 1 },
+  results: { street: 0.5, car: 0 },
   // A studio, whatever it is painted to look like.
-  advert: { style: 'menu', street: 0, car: 0 },
-  title: { style: 'play', street: 0.4, car: 0.4 },
-  dialogue: { style: 'menu', street: 0.8, car: 0.5 },
-  errand: { style: 'play', street: 1, car: 1 },
-  chase: { style: 'challenge', street: 1, car: 1 },
-  sneak: { style: 'menu', street: 1, car: 0.8 },
-  boss: { style: 'challenge', street: 0.8, car: 1 },
-  float: { style: 'menu', street: 1, car: 0.8 },
-  moon: { style: 'menu', street: 1, car: 0.5 },
-  sad: { style: 'menu', street: 0.8, car: 0.8 },
-  finale: { style: 'challenge', street: 1, car: 1 },
-  credits: { style: 'play', street: 0, car: 0 },
-  garage: { style: 'menu', street: 0, car: 0 },
+  advert: { street: 0, car: 0 },
+  title: { street: 0.25, car: 0.2 },
+  dialogue: { street: 0.8, car: 0.5 },
+  errand: { street: 1, car: 1 },
+  chase: { street: 1, car: 1 },
+  sneak: { street: 1, car: 0.8 },
+  boss: { street: 0.8, car: 1 },
+  float: { street: 1, car: 0.8 },
+  moon: { street: 1, car: 0.5 },
+  sad: { street: 0.8, car: 0.8 },
+  finale: { street: 0.8, car: 0.5 },
+  credits: { street: 0, car: 0.5 },
+  garage: { street: 0, car: 0 },
 };
+/** How busy the band is at each energy of the driving (`intensity.ts`): idling, going, flowing, flying. */
+const BUSY = [0.3, 0.3, 0.6, 0.85, 1] as const;
+/** The band's packs, most wanted first. */
+const BAND_PACKS = Object.keys(SPRITES.packs).filter((p) => p.startsWith('band-'));
 const OPEN = 20000;
 
 class AudioSystemImpl implements GameAudio {
@@ -146,8 +161,10 @@ class AudioSystemImpl implements GameAudio {
   readonly ready: Promise<void>;
   graph: MixGraph | null = null;
   music: MusicPlayer | null = null;
+  soundtrack: Soundtrack | null = null;
   readonly voice: SpeechPlayer;
   readonly sprites: SpriteBank;
+  readonly rack: Rack;
   private ctx: BaseAudioContext | null = null;
   private readonly offline: boolean;
   private readonly timeSource: (() => number) | null;
@@ -172,7 +189,7 @@ class AudioSystemImpl implements GameAudio {
   private lastMiss = -Infinity;
   private readonly intensity = new Intensity();
   private scene: AudioScene = 'menu';
-  private beforePause: Exclude<AudioScene, 'pause'> = 'menu';
+  private beforePause: SceneName = 'menu';
   private musicVolume = DEFAULT_SETTINGS.musicVolume;
   private sfxVolume = DEFAULT_SETTINGS.sfxVolume;
   private readonly listener: AudioListenerState = {
@@ -222,11 +239,20 @@ class AudioSystemImpl implements GameAudio {
         this.car?.attach();
       };
     this.ready = this.bank.ready;
-    this.voice = new SpeechPlayer({ offlineClass: o.offlineClass });
+    this.voice = o.voice ?? new SpeechPlayer({ offlineClass: o.offlineClass });
+    this.voice.onLine = (id) => {
+      if (this.isRunning()) this.soundtrack?.speaking(id, this.now());
+    };
+    this.voice.onRelease = () => {
+      // The game goes on after a pause. A story tells nobody which scene it was in: it has not changed.
+      if (this.scene === 'pause') this.setScene(this.beforePause);
+    };
     this.sprites = o.sprites ?? new SpriteBank({ offlineClass: o.offlineClass });
     this.sprites.onPack = (name) => this.onPack(name);
+    // Without packs to fetch there is no band either (tests, mostly).
+    this.rack = o.rack ?? new Rack({ offlineClass: o.offlineClass, fetch: o.sprites ? null : undefined });
     // The menu first: the workshop's sounds are fetched when the bank has stopped working.
-    if (!o.sprites) void this.ready.then(() => (this.disposed ? undefined : this.sprites.loadAll([...FOLEY_PACKS, `horn-${this.hornId}`])));
+    if (!o.sprites) void this.ready.then(() => this.stockUp());
     this.offline = !!o.offlineContext;
     this.timeSource = o.timeSource ?? null;
     if (o.offlineContext) {
@@ -304,7 +330,8 @@ class AudioSystemImpl implements GameAudio {
 
   setScene(scene: AudioScene): void {
     try {
-      if (scene === this.scene) return;
+      // A second title right after another starts over; every other scene goes on.
+      if (scene === this.scene && scene !== 'title') return;
       const prev = this.scene;
       if (scene === 'pause' && prev !== 'pause') this.beforePause = prev;
       this.scene = scene;
@@ -341,7 +368,10 @@ class AudioSystemImpl implements GameAudio {
 
   onEvent(e: GameEvent): void {
     try {
+      if (e.type === 'missionStart') this.soundtrack?.mission(e.id);
       if (!this.graph || !this.isRunning()) return;
+      // On the way home the car has no arms: there is nothing to miss with.
+      if (e.type === 'lineFizzled' && this.soundtrack?.current === 'sad') return;
       const n = cuesForEvent(e, this.cues);
       for (let i = 0; i < n; i++) this.cue(this.cues[i]);
     } catch (err) {
@@ -388,8 +418,9 @@ class AudioSystemImpl implements GameAudio {
       // The Moon leaning in takes the street's edges away: at her full pull only what is low is left.
       const lift = Math.min(1, Math.max(0, l.lift ?? 0));
       this.lift?.set(OPEN * Math.pow(0.1, lift), now, this.clock);
-      this.amb?.update(step, l, now, this.clock, SCENES[this.under()].street);
-      this.car?.update(step, l, now, this.clock, this.scene === 'pause' ? 0 : SCENES[this.scene].car);
+      const around = SCENES[this.soundtrack?.current ?? this.under()];
+      this.amb?.update(step, l, now, this.clock, around.street);
+      this.car?.update(step, l, now, this.clock, this.scene === 'pause' ? 0 : around.car);
     } catch (e) {
       this.warn(e);
     }
@@ -429,12 +460,14 @@ class AudioSystemImpl implements GameAudio {
     const pos = this.music?.position(now) ?? { bar: 0, beat: 0 };
     const layers: Record<string, number> = {};
     for (const s of STEMS) layers[s] = this.music?.target(s) ?? 0;
+    const held = { bank: this.bank.stats.bytes, packs: this.sprites.memory, band: this.rack.memory, voices: this.voice.memory.bytes };
     return {
       state: this.state,
       scene: this.scene,
       sampleRate: ctx?.sampleRate ?? 0,
       baseLatency: (ctx as AudioContext | null)?.baseLatency ?? 0,
-      chord: this.music?.chordAt(now).name ?? TONIC.name,
+      chord: this.chordAt(now).name,
+      music: this.soundtrack?.playing(now) ?? { music: '', section: 0, bar: 0 },
       bar: pos.bar,
       beat: pos.beat,
       style: this.music?.composer.currentStyle ?? 'menu',
@@ -450,7 +483,8 @@ class AudioSystemImpl implements GameAudio {
       },
       bank: this.bank.stats,
       packs: this.sprites.held,
-      memory: this.bank.stats.bytes + this.sprites.memory + this.voice.memory.bytes,
+      memory: held.bank + held.packs + held.band + held.voices,
+      held,
     };
   }
 
@@ -461,6 +495,7 @@ class AudioSystemImpl implements GameAudio {
     this.timer = null;
     this.context?.close().catch(noop);
     this.sprites.dispose();
+    this.rack.dispose();
     this.ctx = null;
     this.graph = null;
   }
@@ -506,7 +541,13 @@ class AudioSystemImpl implements GameAudio {
       sfxVolume: volumeToGain(this.sfxVolume),
     });
     this.graph = g;
-    this.music = new MusicPlayer(ctx, g.music, g.musicSend, this.bank, this.seed, SCENES[this.under()].style);
+    // The adaptive music has faders of its own: the band takes its place in the story.
+    const out = ctx.createGain();
+    out.connect(g.music);
+    const send = ctx.createGain();
+    send.connect(g.musicSend);
+    this.music = new MusicPlayer(ctx, out, send, this.bank, this.seed);
+    this.soundtrack = new Soundtrack(ctx, g.music, g.musicSend, g.music.gain, this.music, [out.gain, send.gain], this.rack, this.seed, this.under());
     this.world = new SfxPlayer(ctx, g.world, g.worldSend, 40, 28);
     this.ui = new SfxPlayer(ctx, g.ui, null, 12, 9);
     this.foley = new FoleyPlayer(ctx, this.world, this.ui, this.sprites, this.seed);
@@ -521,6 +562,19 @@ class AudioSystemImpl implements GameAudio {
     // Keeps the music scheduled when the game loop stops calling update() (a stall, a menu that
     // does not tick). update() itself does the scheduling whenever it runs.
     if (!this.offline) this.timer = setInterval(() => this.idlePump(), 50);
+  }
+
+  /**
+   * Fetch everything the game plays, in the order it is likely to be missed: the titles' slams, which
+   * come unannounced; what the player does; the rest of the band; and then the first scenes there are.
+   */
+  private async stockUp(): Promise<void> {
+    if (this.disposed) return;
+    for (const name of STOCK) await this.rack.prepare(pieceOf(name), true);
+    await this.sprites.loadAll([...FOLEY_PACKS, `horn-${this.hornId}`]);
+    await this.rack.fetchAll(BAND_PACKS);
+    if (this.disposed) return;
+    for (const scene of ['advert', 'dialogue'] as const) await this.soundtrack?.expect(scene);
   }
 
   /** A pack of the workshop's has arrived (or the graph has, after it). */
@@ -562,7 +616,8 @@ class AudioSystemImpl implements GameAudio {
     const g = this.graph;
     if (!g) return;
     const now = this.now();
-    if (this.scene !== 'pause') this.music?.setStyle(SCENES[this.under()].style);
+    if (this.scene !== 'pause') this.soundtrack?.setScene(this.scene, now);
+    this.voice.makeRoom(this.scene === 'title' ? TITLE_DUCK : SPEECH_DUCK);
     const paused = this.scene === 'pause';
     if (paused || prev === 'pause' || initial) {
       const tc = paused ? 0.1 : 0.15;
@@ -575,19 +630,24 @@ class AudioSystemImpl implements GameAudio {
   }
 
   /** The scene, or the one the pause is laid over. */
-  private under(scene: AudioScene = this.scene): Exclude<AudioScene, 'pause'> {
+  private under(scene: AudioScene = this.scene): SceneName {
     return scene === 'pause' ? this.beforePause : scene;
   }
 
   /** Start the music if it has not started, update its layers, schedule what is due. */
   private tickMusic(now: number): void {
-    const m = this.music;
-    if (!m || !this.isRunning()) return;
-    if (!m.running) m.start(now + 0.12);
-    const scene = this.under();
-    if (this.intensity.update(scene, this.listener, this.clock)) m.setTargets(this.intensity.targets, now);
-    m.energy = this.intensity.energy;
-    m.pump(now);
+    const { music, soundtrack } = this;
+    if (!music || !soundtrack || !this.isRunning()) return;
+    soundtrack.begin(now);
+    if (this.intensity.update(soundtrack.style, this.listener, this.clock)) music.setTargets(this.intensity.targets, now);
+    music.energy = this.intensity.energy;
+    soundtrack.drive(BUSY[this.intensity.energy] ?? 1, now);
+    soundtrack.pump(now);
+  }
+
+  /** What anything that has to be in tune is in tune with. */
+  private chordAt(t: number): Chord {
+    return this.soundtrack?.chordAt(t) ?? TONIC;
   }
 
   private idlePump(): void {
@@ -641,7 +701,7 @@ class AudioSystemImpl implements GameAudio {
         this.foley?.play(c.foley, now, c.gainDb, c.pan, c.position, c.rate, c.delay, c.take);
         return;
       case 'honk':
-        this.foley?.honk(c.value, this.music?.chordAt(now + c.delay) ?? TONIC, now, c.gainDb, c.position, c.delay);
+        this.foley?.honk(c.value, this.chordAt(now + c.delay), now, c.gainDb, c.position, c.delay);
         return;
       case 'horn':
         // At a near miss, but never twice in ten seconds: a joke told once.
@@ -658,9 +718,46 @@ class AudioSystemImpl implements GameAudio {
         this.amb?.gust(c.value, now);
         return;
       case 'musicAction':
-        if (c.action === 'accent') this.music?.accent();
-        else if (c.action === 'resolve') this.music?.resolve();
-        else if (c.action === 'duck' && this.graph) duck(this.graph.musicDuck.gain, now, dbToGain(c.value), c.hold);
+        this.act(c, now);
+        return;
+    }
+  }
+
+  /** What a cue does to the soundtrack. */
+  private act(c: Cue, now: number): void {
+    const s = this.soundtrack;
+    switch (c.action) {
+      case 'accent':
+        this.music?.accent();
+        return;
+      case 'resolve':
+        this.music?.resolve();
+        return;
+      case 'duck':
+        if (this.graph) duck(this.graph.musicDuck.gain, now, dbToGain(c.value), c.hold);
+        return;
+      case 'derail':
+        s?.pop(now);
+        return;
+      case 'cut':
+        s?.cut(now);
+        return;
+      case 'slam':
+        s?.slam(c.value, now);
+        return;
+      case 'answer':
+        s?.answer(now);
+        return;
+      case 'titleOut':
+        s?.titleOut(now);
+        return;
+      case 'five':
+        s?.giantFive(now);
+        return;
+      case 'cheer':
+        s?.cheer(now);
+        return;
+      case 'none':
         return;
     }
   }
@@ -696,7 +793,7 @@ class AudioSystemImpl implements GameAudio {
 
   /** The perfect-release chime: on the current chord, one step higher per perfect in a row. */
   private chime(streak: number, now: number): void {
-    const chord = this.music?.chordAt(now) ?? TONIC;
+    const chord = this.chordAt(now);
     const midi = nextChimeMidi(chord, streak, streak <= 1 ? -1 : this.lastChime);
     this.lastChime = midi;
     this.bell('chime', 'bell', midi, 1, 0, 0.15, now);
@@ -706,7 +803,7 @@ class AudioSystemImpl implements GameAudio {
 
   /** A spark: a quick arpeggio up the current chord; the last spark runs further. */
   private spark(value: number, gainDb: number, delay: number, now: number): void {
-    const chord = this.music?.chordAt(now + delay) ?? TONIC;
+    const chord = this.chordAt(now + delay);
     const count = value >= 2 ? 7 : 4;
     const vel = dbToGain(gainDb);
     let m = 79;
@@ -719,7 +816,7 @@ class AudioSystemImpl implements GameAudio {
 
   /** A ring: the current chord as a bright stab; the last ring lands on the tonic. */
   private ringChord(value: number, now: number): void {
-    const chord = value >= 2 ? TONIC : (this.music?.chordAt(now) ?? TONIC);
+    const chord = value >= 2 ? TONIC : (this.chordAt(now));
     let cands = this.voicings.get(chord);
     if (!cands) this.voicings.set(chord, (cands = voicingCandidates(chord, 4, 62, 79)));
     pickVoicing(cands, null, 70, this.voicing);

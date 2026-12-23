@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CueId, GameEvent, GameEventType, SlapHit } from '../../src/contracts/game';
 import type { PropKind, VehicleKind } from '../../src/contracts/life';
 import type { CarryId } from '../../src/contracts/story';
-import { CHARGE_RATE, GIANT_SILENCE, HONK, MAX_CUES, SILENT_EVENTS, TITLE_GAP, cuesForEvent, newCue, type Cue } from '../../src/audio/eventmap';
+import { CHARGE_RATE, GIANT_SILENCE, HONK, MAX_CUES, SILENT_EVENTS, cuesForEvent, newCue, type Cue } from '../../src/audio/eventmap';
 import { FOLEY_IDS, RING_ROOTS, type FoleyId } from '../../src/audio/foley';
 import { SFX_IDS, SFX_MIX } from '../../src/audio/mix';
 import { inKey } from '../../src/audio/theory';
@@ -98,6 +98,7 @@ const NEW: GameEvent[] = [
     { type: 'caught', item, position: p, good: false },
   ]),
   ...CUES.map((cue): GameEvent => ({ type: 'cue', cue, position: p })),
+  { type: 'cue', cue: 'titleSlam', strength: 0.55 },
   ...[0.1, 0.5, 0.95].flatMap((quality) => [1, 5, 10, 23].map((chain): GameEvent => ({ type: 'highFive', hand: 'left', position: p, quality, chain }))),
   ...[1, 5, 12].map((links): GameEvent => ({ type: 'chain', label: 'x', points: 10, links, multiplier: 2 })),
   ...[1, 5, 12].map((links): GameEvent => ({ type: 'chainBanked', fans: 10, links, multiplier: 2 })),
@@ -190,12 +191,20 @@ describe('event → sound map', () => {
     expect(bump(12)).toBe(true);
   });
 
-  it('slams the title twice, and leaves a silence after the giant high five', () => {
-    const slam = cues({ type: 'cue', cue: 'titleSlam' });
-    expect(slam.map((c) => [c.foley, c.delay])).toEqual([
-      ['titleOne', 0],
-      ['titleTwo', TITLE_GAP],
-    ]);
+  it('slams a title as hard as its card asks, and tells the music', () => {
+    const slam = (strength: number): Cue[] => cues({ type: 'cue', cue: 'titleSlam', strength });
+    const sound = (c: Cue[]): Cue => c.find((x) => x.kind === 'foley')!;
+    // CAR WITH; the word; a card with nothing to prove.
+    expect(sound(slam(0.55)).foley).toBe('titleOne');
+    expect(sound(slam(1)).foley).toBe('titleTwo');
+    expect(sound(slam(0.6)).foley).toBe('titleTwo');
+    expect(sound(slam(0.2)).gainDb).toBeLessThan(sound(slam(0.55)).gainDb - 10);
+    for (const s of [0.2, 0.55, 0.6, 1]) expect(slam(s).find((c) => c.action === 'slam')?.value).toBe(s);
+    expect(cues({ type: 'cue', cue: 'questionBounce', strength: 1 }).map((c) => c.action)).toContain('answer');
+    expect(cues({ type: 'cue', cue: 'titleOut', strength: 1 }).map((c) => c.action)).toContain('titleOut');
+  });
+
+  it('leaves a silence after the giant high five', () => {
     const giant = cues({ type: 'cue', cue: 'giantFive' });
     const hush = giant.find((c) => c.kind === 'hush')!;
     expect(hush.value).toBeLessThan(-50);
