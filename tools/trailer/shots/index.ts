@@ -2,7 +2,9 @@
 import { COMMERCIAL } from './commercial';
 import { FIVES } from './fives';
 import { FLYING } from './flying';
+import { SKY, THERE } from './moon';
+import { SCOUT } from './scout';
 import type { FilmShot } from './shot';
 import { TOWN } from './town';
 
-export const SHOTS: Record<string, FilmShot> = { ...COMMERCIAL, ...FLYING, ...FIVES, ...TOWN };
+export const SHOTS: Record<string, FilmShot> = { ...COMMERCIAL, ...FLYING, ...FIVES, ...TOWN, ...SKY, ...THERE, ...SCOUT };
