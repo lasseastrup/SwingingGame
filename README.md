@@ -111,7 +111,7 @@ MISSION=pizza DONE=arms EVERY=3 FOR=120 node tools/shoot.mjs game --size 1280x64
   --query quality=medium --script tools/scripts/story.mjs --out shots/pizza
 
 # Film, frame by frame, however long a frame takes: into film/, by way of ffmpeg
-SHOTS=canyon node tools/film.mjs tools/trailer/take.mjs --size 640x360 --quality medium
+SHOTS=dive node tools/film.mjs tools/trailer/take.mjs --size 640x360 --quality medium
 ```
 
 Every tool explains itself in its header. Where things are:
