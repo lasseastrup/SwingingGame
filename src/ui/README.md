@@ -127,6 +127,7 @@ Checks through real touches (`node tools/shoot.mjs ui --touch --no-shot --query 
 | `play.mjs` | `screen=results&medal=gold&backdrop=none&controls=hands` | Retry, Next, Menu; the whole two-hands tutorial |
 | `rotate.mjs` | `screen=hud&backdrop=none` | the portrait card pauses; turning back leaves pause up |
 | `keys.mjs` | `show=menu&backdrop=none` (without `--touch`) | every page of the menu with arrow keys, then with a pad: the focus is always on it, in sight, and comes home |
+| `cost.mjs` | `show=hud&backdrop=none&insets=notch` | script, style and layout per frame, state by state; nothing is laid out but changed numbers |
 | `contrast.mjs` | `show=menu&backdrop=downtown&insets=notch` | every text on every page against what is behind it, at least 4.5 : 1 |
 | `hand.mjs` | `show=hud` | "Give a hand": a prompt's button beats the skip layer |
 | `screens.mjs` | (add `--size`) | every plain screen, with and without a notch |
