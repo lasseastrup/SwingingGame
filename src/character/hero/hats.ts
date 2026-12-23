@@ -12,7 +12,7 @@ import type { HatId } from '../../contracts/cosmetics';
 import { mulberry32 } from '../../core/rng';
 import { type Clay, ball, capsule, egg, smax, smin, smoothstep } from '../clay';
 import { DECAL } from './decals';
-import { HeroMesh, KIND, type Look, type LookAt, type WeighAt, mixHex, placed, rounded } from './mesh';
+import { grain, HeroMesh, KIND, type Look, type LookAt, type WeighAt, mixHex, placed, rounded } from './mesh';
 
 export interface HatBones {
   base: number;
@@ -67,7 +67,7 @@ const CAT = { coat: 0x232a47, white: 0xfbf7ee, pink: 0xf08a98, eye: 0xf0b429, ti
 
 /** Mister Business: a dinner jacket of a cat, sitting like a loaf, in a tie. Also carried about. */
 export function buildCat(m: HeroMesh, b: HatBones, S: number, at?: THREE.Matrix4): void {
-  const cell = 0.03 / Math.sqrt(S);
+  const cell = grain(0.0345, 0.0212, S);
   const place = (x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx): THREE.Matrix4 => {
     const p = placed(x, y, z, rx, ry, rz, sx, sy, sz);
     return at ? p.premultiply(at) : p;
@@ -136,7 +136,7 @@ export function buildCat(m: HeroMesh, b: HatBones, S: number, at?: THREE.Matrix4
 
 /** She got on by herself. */
 function buildCow(m: HeroMesh, b: HatBones, S: number): void {
-  const cell = 0.047 / Math.sqrt(S);
+  const cell = grain(0.054, 0.0332, S);
   const white = 0xfdfaf2;
   const dark = 0x2a2230;
   const pink = 0xf6a9ae;
@@ -218,7 +218,7 @@ function buildNest(m: HeroMesh, b: HatBones, S: number): void {
       d = smin(d, capsule(px * 0.55, py, pz, 0, 0.1, -0.1, 0, 0.16, -0.24, 0.032, 0.02), 0.03);
       return smin(d, egg(Math.abs(px) - 0.09, py - 0.105, pz + 0.03, 0.028, 0.06, 0.1), 0.012);
     };
-    m.clay(f, { min: [-0.16, -0.03, -0.3], max: [0.16, 0.34, 0.16], cell: 0.03 / Math.sqrt(S), mirror: true, aoReach: 0.08 }, bone, (px, py, pz, _nx, _ny, nz, out) => {
+    m.clay(f, { min: [-0.16, -0.03, -0.3], max: [0.16, 0.34, 0.16], cell: grain(0.036, 0.0212, S), mirror: true, aoReach: 0.08 }, bone, (px, py, pz, _nx, _ny, nz, out) => {
       Object.assign(out, cloth(coat, 2));
       if (pz > 0 && py < 0.19 && nz > 0.2 && Math.abs(px) < 0.075) out.color = chest;
     }, at);
@@ -416,7 +416,7 @@ function buildChef(m: HeroMesh, b: HatBones, S: number): void {
     d = smin(d, Math.max(r - 0.272, Math.abs(y - 0.24) - 0.06), 0.05);
     return d + 0.006 * Math.sin(a * 14) * smoothstep(0.42, 0.25, y);
   };
-  m.clay(puff, { min: [-0.5, 0.17, -0.5], max: [0.5, 0.74, 0.5], cell: 0.05 / Math.sqrt(S), aoReach: 0.12 }, byHeight(b.base, b.tip, 0.2, 0.4), white);
+  m.clay(puff, { min: [-0.5, 0.17, -0.5], max: [0.5, 0.74, 0.5], cell: grain(0.056, 0.0354, S), aoReach: 0.12 }, byHeight(b.base, b.tip, 0.2, 0.4), white);
 }
 
 function buildCowboy(m: HeroMesh, b: HatBones, S: number): void {
@@ -579,9 +579,10 @@ function buildHalo(m: HeroMesh, b: HatBones, S: number): void {
 }
 
 function buildUmbrella(m: HeroMesh, b: HatBones, S: number): void {
-  const R = 0.72;
+  // (A short stick: from the chase camera a tall one hangs exactly where the road is going.)
+  const R = 0.68;
   const n = 8;
-  const top = 1.12;
+  const top = 0.76;
   const at = (a: number, v: number, o: THREE.Vector3): void => {
     const f = Math.abs(((a / (Math.PI * 2)) * n + 100.5) % 1 - 0.5) * 2;
     // Tight along the ribs, scooped out between them.
@@ -602,8 +603,8 @@ function buildUmbrella(m: HeroMesh, b: HatBones, S: number): void {
     at(a0, 1, p);
     m.stock(new THREE.SphereGeometry(0.014, 6, 5), b.tip, steel, placed(p.x, p.y, p.z));
   }
-  m.stock(new THREE.CylinderGeometry(0.013, 0.013, 1.12, 7), byHeight(b.base, b.tip, 0, 0.8), steel, placed(0, 0.57, 0));
-  m.stock(new THREE.ConeGeometry(0.02, 0.09, 8), b.tip, steel, placed(0, 1.16, 0));
+  m.stock(new THREE.CylinderGeometry(0.013, 0.013, top, 7), byHeight(b.base, b.tip, 0, 0.55), steel, placed(0, top / 2 + 0.01, 0));
+  m.stock(new THREE.ConeGeometry(0.02, 0.09, 8), b.tip, steel, placed(0, top + 0.04, 0));
   // Strapped to a sandbag, because it says rain.
   m.stock(new THREE.SphereGeometry(0.16, 12 * S, 8 * S), b.base, cloth(0xc9a56a, 5), placed(0, 0.05, 0, 0, 0, 0, 1.25, 0.5, 1));
 }
@@ -681,7 +682,7 @@ function buildWig(m: HeroMesh, b: HatBones, S: number): void {
     d = smin(d, capsule(x, y, z, -0.22, 0.27, 0.42, 0.24, 0.33, 0.4, 0.14, 0.1), 0.04);
     return d + 0.011 * Math.sin(Math.atan2(x, z) * 13 + y * 9) * smoothstep(0, 0.2, y);
   };
-  m.clay(f, { min: [-0.66, -0.13, -0.68], max: [0.66, 1.0, 0.62], cell: 0.066 / Math.sqrt(S), aoReach: 0.25 }, byHeight(b.base, b.tip, 0.3, 0.8), strand);
+  m.clay(f, { min: [-0.66, -0.13, -0.68], max: [0.66, 1.0, 0.62], cell: grain(0.077, 0.0467, S), aoReach: 0.25 }, byHeight(b.base, b.tip, 0.3, 0.8), strand);
   // Ribbon, bow at the back.
   const pink = cloth(0xff4f9a);
   m.sheet((u, v, o) => {
@@ -718,7 +719,8 @@ function buildTinfoil(m: HeroMesh, b: HatBones, S: number): void {
   }
   const flat = g.toNonIndexed();
   flat.computeVertexNormals();
-  const foil = plain(0xe6ebf0, 0.8, 1);
+  // (Not all metal: it is crumpled too finely to mirror anything but its own whiteness.)
+  const foil = plain(0xf4f3f0, 0.68, 0.7);
   m.stock(flat, b.base, foil);
   // A brim pinched out of the same sheet, and an aerial for good measure.
   const rim = new THREE.TorusGeometry(0.405, 0.035, 5, 22 * S).rotateX(Math.PI / 2);

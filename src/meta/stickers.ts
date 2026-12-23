@@ -188,6 +188,7 @@ const PAGES: readonly Row[] = [
   ['trophy', 'Nothing Left to Prove', 'Become Bigger Than the Moon.', (f) => share(f.level, 8), CORAL, { rare: true, id: 'top' }],
   ['flag', 'Course Correction', 'Win a medal. Any medal.', (f) => share(f.medals, 1), TEAL],
   ['stopwatch', 'Time Off', 'Win 3 gold medals.', (f) => share(f.golds, 3), MUSTARD],
+  ['dog', 'Walkies', 'Drive the course of the day on 5 different days.', count('days', 5), GRASS],
   ['medal', 'Heavy Neck', 'Win 8 medals.', (f) => share(f.medals, 8), CORAL],
 
   // ---- Having things

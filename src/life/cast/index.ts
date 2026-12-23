@@ -14,9 +14,13 @@ import { Human, type Style } from './human';
 import { Badge, MARKS } from './marks';
 import { PERSON, anybody } from './parts/anybody';
 import { BO, bo } from './parts/bo';
+import { BYSTANDER_MODELS } from './parts/bystanders';
 import { CAT, cat } from './parts/cat';
 import { COW, cow } from './parts/cow';
+import { LEGS, Strider } from './parts/legs';
 import { MAYOR, MAYOR_BARE, mayor } from './parts/mayor';
+import { Moon, Quarry } from './parts/moon';
+import { MOON_ARMS, MOON_ZS } from './parts/moon/arms';
 import { NANA, NANA_KNITTING, nana } from './parts/nana';
 import { NORM, NORM_OPEN, norm } from './parts/norm';
 import { OLIVE, olive } from './parts/olive';
@@ -24,6 +28,7 @@ import { PERIGEE, perigee } from './parts/perigee';
 import { PIP, pip } from './parts/pip';
 import { Player, type Part } from './player';
 import { Troupe, type ModelSource } from './troupe';
+import { hypot } from './puppet/hypot';
 
 /** Everybody who is built like a person. */
 const PEOPLE: Partial<Record<CastId, (o: ActorOptions) => Style>> = {
@@ -41,7 +46,7 @@ const PEOPLE: Partial<Record<CastId, (o: ActorOptions) => Style>> = {
 const BEASTS: Partial<Record<CastId, (o: ActorOptions) => Creature>> = { cat, cow };
 
 /** What to sew while nobody is waiting, the ones that are needed first first. */
-const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, MAYOR, OLIVE, PERIGEE, BO, PERSON, CAT, COW, NANA, NORM_OPEN, MAYOR_BARE, NANA_KNITTING];
+const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, MAYOR, OLIVE, PERIGEE, BO, PERSON, CAT, COW, LEGS, NANA, ...BYSTANDER_MODELS, NORM_OPEN, MAYOR_BARE, NANA_KNITTING, MOON_ZS, MOON_ARMS];
 
 /** Metres from the camera: full detail; a shadow; at all. */
 const NEAR = 34;
@@ -58,14 +63,17 @@ export function createCast(ctx: LifeContext): Cast {
   const floor = new Floor(ctx);
   const troupe = new Troupe(TRUNK);
   const { root } = troupe;
+  const quarry = new Quarry();
+  root.add(quarry.sample);
   const players = new Set<Player>();
   let count = 0;
 
   function partOf(who: CastId, o: ActorOptions): Part {
+    if (who === 'legs') return new Strider(o, troupe);
+    if (who === 'moon') return new Moon(o, troupe, quarry);
     const beast = BEASTS[who];
     if (beast) return new Beast(beast(o), troupe);
-    const style = PEOPLE[who] ?? anybody;
-    return new Human(style({ seed: STANDINS[who], ...o }), troupe);
+    return new Human((PEOPLE[who] ?? anybody)(o), troupe);
   }
 
   // The story keeps these without the system they belong to: no `this` anywhere.
@@ -104,14 +112,20 @@ export function createCast(ctx: LifeContext): Cast {
       const s = p.stand;
       const half = p.part.tall * 0.5;
       const x = s.x + s.ux * half - c.x, y = s.y + s.uy * half - c.y, z = s.z + s.uz * half - c.z;
-      const d = Math.hypot(x, y, z);
+      const d = hypot(x, y, z);
+      if (p.part.afloat) {
+        // As large as it is, it is seen from anywhere, and from standing on it.
+        p.part.show(p, troupe, d < p.part.tall * 7, false, true);
+        continue;
+      }
       if (d > FAR) continue;
       // Behind the camera only the shadow is of any interest.
       const lit = d < p.part.tall * 2.5 + 4 || x * w.x + y * w.y + z * w.z > d * 0.25;
       p.part.show(p, troupe, d < NEAR, d < SHADOW, lit);
     }
     for (const p of players) (p.badge as Badge).update(dt, p, f);
-    troupe.end();
+    // The Moon's ground comes last: whoever is on their way there takes a while.
+    if (!troupe.end()) quarry.dig(2);
   }
 
   return {
@@ -123,10 +137,9 @@ export function createCast(ctx: LifeContext): Cast {
     update,
     dispose() {
       for (const p of [...players]) remove(p);
+      quarry.dispose();
       troupe.dispose();
     },
   };
 }
 
-/** Until somebody has a body of their own, somebody else stands in. */
-const STANDINS: Record<CastId, number> = { pip: 5, nana: 9, mayor: 21, norm: 33, perigee: 17, legs: 12, olive: 25, bo: 29, cat: 2, cow: 3, moon: 1, person: 1 };

@@ -4,17 +4,24 @@
  *   as it lies on the ground: pools under the lamps, by night;
  * - **how high the roofs stand** round about, so a deep street sees a strip of sky and a roof all of it.
  *
+ * A second one beside it (`roofs`) holds the light of whatever shines on the roofs, and how high the floor is that it
+ * lies on: strings of bulbs, lamps by doors, letters. Few parts of the chart have two roofs over them.
+ *
  * Thousands of lamps cost one texture lookup this way, on every tier. The map is worked out on the main
  * thread a few milliseconds a frame once the city is there (and again when lights are added), so
  * nothing waits for it.
  */
 import * as THREE from 'three';
-import { CITY_MAP_HALF, CITY_MAP_HEIGHT } from './shaders/light';
+import { CITY_MAP_HALF, CITY_MAP_HEIGHT, ROOF_MAP_HEIGHT } from './shaders/light';
 
 /** Texels a side: two metres each. */
 const SIZE = 640;
-/** The brightest light the map holds (1 = as bright as a white wall in open shade by day). */
-export const GLOW_MOST = 2.4;
+/**
+ * What the map's light never quite reaches (1 = as bright as a white wall in open shade by day). A lamp, two
+ * shop windows and a screen over the same metres of asphalt add up, but the eye gives way: under all of them
+ * a street is still a dark one.
+ */
+export const GLOW_MOST = 1.7;
 /** Main-thread time a frame while it is being made (ms). */
 const SLICE_MS = 2.5;
 
@@ -24,8 +31,10 @@ export interface GlowLight {
   z: number;
   /** How high it hangs (m): the higher, the wider and fainter its pool. */
   height: number;
-  /** The light on the ground right under it (linear, 0…2.4): a street lamp is about 1. */
+  /** The light on the ground right under it (linear): a street lamp is about 1. */
   color: readonly [number, number, number];
+  /** It stands on a roof this high (m), `height` over that: it lights what is up there, and not the street. */
+  floor?: number;
 }
 
 /** A building's footprint and roof: `matrix` takes its own metres (x, z) to the chart. */
@@ -37,7 +46,10 @@ export interface RoofBox {
 
 export class CityGlow {
   readonly texture: THREE.DataTexture;
+  /** The light on the roofs, and in alpha how high the floors are that it lies on. */
+  readonly roofTexture: THREE.DataTexture;
   private readonly data = new Uint8Array(SIZE * SIZE * 4);
+  private readonly roofData = new Uint8Array(SIZE * SIZE * 4);
   private readonly lights: GlowLight[] = [];
   private roofs: RoofBox[] = [];
   private work: Generator<void> | null = null;
@@ -46,12 +58,16 @@ export class CityGlow {
   ready = false;
 
   constructor() {
-    const t = new THREE.DataTexture(this.data, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
-    t.name = 'city-glow';
-    t.minFilter = t.magFilter = THREE.LinearFilter;
-    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-    t.needsUpdate = true;
-    this.texture = t;
+    const map = (data: Uint8Array<ArrayBuffer>, name: string): THREE.DataTexture => {
+      const t = new THREE.DataTexture(data, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+      t.name = name;
+      t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+      t.needsUpdate = true;
+      return t;
+    };
+    this.texture = map(this.data, 'city-glow');
+    this.roofTexture = map(this.roofData, 'roof-glow');
   }
 
   /** Hang more lights over the streets (shop fronts, neon). The map takes them in over the next frames. */
@@ -72,7 +88,7 @@ export class CityGlow {
     while (performance.now() - t0 < SLICE_MS) {
       if (this.work.next().done) {
         this.work = null;
-        this.texture.needsUpdate = true;
+        this.texture.needsUpdate = this.roofTexture.needsUpdate = true;
         this.ready = true;
         break;
       }
@@ -96,12 +112,13 @@ export class CityGlow {
   private *make(): Generator<void> {
     const n = SIZE;
     const metre = n / (2 * CITY_MAP_HALF);
-    const light = new Float32Array(n * n * 3);
+    const street = new Float32Array(n * n * 3), above = new Float32Array(n * n * 3), floors = new Float32Array(n * n);
     let count = 0;
     for (const l of this.lights) {
       const cx = (l.x + CITY_MAP_HALF) * metre - 0.5;
       const cz = (l.z + CITY_MAP_HALF) * metre - 0.5;
-      const h = Math.max(l.height, 2.5) * metre;
+      const up = l.floor !== undefined, light = up ? above : street;
+      const h = Math.max(l.height, up ? 1.8 : 2.5) * metre;
       // Beyond four times its height a lamp gives nothing worth having: fade it out by there.
       const r = h * 4;
       const x0 = Math.max(0, Math.ceil(cx - r)), x1 = Math.min(n - 1, Math.floor(cx + r));
@@ -113,6 +130,8 @@ export class CityGlow {
           const fade = 1 - d2 / 16;
           const v = (fade * fade) / ((1 + d2) * Math.sqrt(1 + d2));
           const o = (x + z * n) * 3;
+          // Where the light of two roofs meets, the floor is the one's that gives more of it.
+          if (up && l.color[0] * v >= light[o]) floors[x + z * n] = l.floor!;
           light[o] += l.color[0] * v;
           light[o + 1] += l.color[1] * v;
           light[o + 2] += l.color[2] * v;
@@ -138,16 +157,21 @@ export class CityGlow {
         [a, b] = [b, a];
       }
     }
-    const out = this.data;
-    for (let i = 0; i < n * n; i++) {
-      for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(255 * Math.sqrt(Math.min(1, light[i * 3 + k] / GLOW_MOST)));
-      out[i * 4 + 3] = Math.round(255 * Math.min(1, a[i] / CITY_MAP_HEIGHT));
-      if (i % 60000 === 59999) yield;
+    for (const [out, light, heights, most] of [[this.data, street, a, CITY_MAP_HEIGHT], [this.roofData, above, floors, ROOF_MAP_HEIGHT]] as const) {
+      for (let i = 0; i < n * n; i++) {
+        // (All three colours by as much: many warm lamps are no whiter than one.)
+        const o = i * 3, sum = Math.max(light[o], light[o + 1], light[o + 2]) / GLOW_MOST;
+        const share = 1 / Math.sqrt(1 + sum * sum);
+        for (let k = 0; k < 3; k++) out[i * 4 + k] = Math.round(255 * Math.sqrt((light[o + k] * share) / GLOW_MOST));
+        out[i * 4 + 3] = Math.round(255 * Math.min(1, heights[i] / most));
+        if (i % 60000 === 59999) yield;
+      }
     }
   }
 
   dispose(): void {
     this.texture.dispose();
+    this.roofTexture.dispose();
     this.work = null;
   }
 }

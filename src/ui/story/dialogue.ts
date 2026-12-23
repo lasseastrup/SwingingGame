@@ -5,7 +5,7 @@
  * loud it is this frame, and when the phone rings.
  */
 import type { SpeakerId, SubtitleView, VoiceChannel } from '../../contracts/story';
-import { CALLING } from '../copy/calls';
+import { CALLING, STILL_THERE } from '../copy/calls';
 import { h, text } from '../dom';
 import { balance, measureType } from '../fit';
 import { bake, clamp01, kick, release, ring, sample, span, ease, type Baked } from '../motion';
@@ -95,6 +95,7 @@ export class Dialogue {
   private written = '';
   private idle = 0;
   private ringer = 0;
+  private waits = 0;
   private lampStep = -1;
   private loud = 0;
   /** Room for the plate (px), and the interface's rem. */
@@ -130,6 +131,7 @@ export class Dialogue {
     this.el.style.left = `${left.toFixed(0)}px`;
     this.el.style.right = `${right.toFixed(0)}px`;
     this.room = Math.max(200, width - left - right);
+    this.el.style.setProperty('--room', `${this.room.toFixed(0)}px`);
     this.rem = rem;
   }
 
@@ -208,6 +210,10 @@ export class Dialogue {
       this.name.data = line.name;
       this.write(written ? line.text : '…', !fresh || !this.on);
       if (!fresh && !other && !this.hooks.reduced()) kick(this.faceBox, NOD);
+    } else if (fresh || other) {
+      // Somebody else had the strip for a moment. Whoever is on the phone is still there.
+      this.name.data = CALLING[who]?.name ?? who;
+      this.write(STILL_THERE[this.waits++ % STILL_THERE.length], false);
     }
     if (fresh) this.enter(mode);
     if (line && mode === 'radio' && (fresh || this.ringer !== 0) && !this.hooks.reduced()) {

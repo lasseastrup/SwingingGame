@@ -924,7 +924,9 @@ export class Birds {
     set(l, up.y * f.z - up.z * f.y, up.z * f.x - up.x * f.z, up.x * f.y - up.y * f.x);
     if (unit(l) < 0.05) set(l, 1, 0, 0);
     set(u, f.y * l.z - f.z * l.y, f.z * l.x - f.x * l.z, f.x * l.y - f.y * l.x);
-    const cr = Math.cos(q.rear), sr = Math.sin(q.rear), cb = Math.cos(q.bank), sb = Math.sin(q.bank);
+    // Reared up, but never on its tail: that would be a rocket.
+    const rear = Math.min(q.rear, Math.max(0, 0.92 - Math.asin(clamp(dot(f, up), -1, 1))));
+    const cr = Math.cos(rear), sr = Math.sin(rear), cb = Math.cos(q.bank), sb = Math.sin(q.bank);
     const fx = f.x * cr + u.x * sr, fy = f.y * cr + u.y * sr, fz = f.z * cr + u.z * sr;
     set(u, u.x * cr - f.x * sr, u.y * cr - f.y * sr, u.z * cr - f.z * sr);
     set(f, fx, fy, fz);

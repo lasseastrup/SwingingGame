@@ -24,28 +24,35 @@ export class GpuTimer {
   private readonly waiting: WebGLQuery[] = [];
   private readonly free: WebGLQuery[] = [];
   private wait = EVERY;
+  private lost = false;
 
   private constructor(
     private readonly gl: WebGL2RenderingContext,
-    private readonly ext: TimerExt,
-  ) {}
+    private ext: TimerExt,
+  ) {
+    gl.canvas.addEventListener('webglcontextlost', () => void (this.lost = true));
+  }
 
   /** A timer for this renderer, or null where nobody tells. */
   static of(renderer: THREE.WebGLRenderer): GpuTimer | null {
     const gl = renderer.getContext() as WebGL2RenderingContext;
-    const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExt | null;
+    const ext = extension(gl);
     return ext ? new GpuTimer(gl, ext) : null;
   }
 
   /** Once a frame, always at the same point of it. */
   tick(): void {
-    const { gl, ext } = this;
-    if (gl.isContextLost()) {
-      // Queries go down with their context.
+    const { gl } = this;
+    if (this.lost) {
+      // Queries go down with their context, and the one that comes back has to be asked for its clock again.
       this.open = null;
       this.waiting.length = this.free.length = 0;
-      return;
+      const again = gl.isContextLost() ? null : extension(gl);
+      if (!again) return;
+      this.ext = again;
+      this.lost = false;
     }
+    const { ext } = this;
     if (this.open) {
       gl.endQuery(ext.TIME_ELAPSED_EXT);
       this.waiting.push(this.open);
@@ -67,4 +74,8 @@ export class GpuTimer {
       if (this.open) gl.beginQuery(ext.TIME_ELAPSED_EXT, this.open);
     }
   }
+}
+
+function extension(gl: WebGL2RenderingContext): TimerExt | null {
+  return gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExt | null;
 }

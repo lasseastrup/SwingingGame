@@ -7,6 +7,9 @@ import type { ControlScheme, CueId, GameEvent, Hand, PlayerSnapshot, Progress, S
 import { css } from './styles';
 import { MetaView, type MetaScreen } from './meta';
 import { StoryView } from './story';
+import { DAILY } from './copy/daily';
+import { daysLine, sheetOf, todayOf } from './daily';
+import { watchDevice } from './device';
 import { h } from './dom';
 import { Hud, type HudStick, type InputDevice } from './hud';
 import { unit, type ControlsLayout } from './hud/layout';
@@ -87,7 +90,7 @@ export interface UI {
     setStick(stick: HudStick, actionHeld: boolean): void;
     /** The SLAP button, down or up. */
     setSlap(down: boolean): void;
-    /** What the player is using, for the glyphs: thumbs, a keyboard, a gamepad (`InputController.lastDevice`). */
+    /** What the player is using, for the glyphs: thumbs, a keyboard, a gamepad. The interface finds out by itself, until it is told. */
     setInput(device: InputDevice): void;
     /** Where the stick and the two buttons are drawn (CSS px), for the input layer to feel them there. */
     readonly buttons: Readonly<ControlsLayout>;
@@ -164,7 +167,13 @@ class UIShell implements UI {
   /** What the menu came from, so that it only makes an entrance when it has one to make. */
   private before: ScreenName = 'none';
   private readonly menuScreen = new MenuScreen();
-  private readonly challengesScreen = new ChallengesScreen();
+  private readonly challengesScreen = new ChallengesScreen({
+    cue: (cue, strength) => this.cb.onEvent?.({ type: 'cue', cue, strength }),
+    calm: () => this.reduced,
+    daySeen: () => this.prefs.daySeen,
+    dayStamped: () => this.prefs.dayStamped,
+    seeDay: (day, stamped) => this.prefs.seeDay(day, stamped),
+  });
   private readonly settingsScreen: SettingsScreen;
   private readonly newPlanetScreen: NewPlanetScreen;
   private creditsScreen: CreditsScreen | null = null;
@@ -220,28 +229,32 @@ class UIShell implements UI {
       style: 'position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;padding:var(--sa-t) var(--sa-r) var(--sa-b) var(--sa-l)',
     });
     this.root = h('div', { class: 'ps-ui' });
+    const view = () => {
+      const i = measureInsets(this.probe);
+      const { width, height } = this.viewSize();
+      return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
+    };
     this.story = new StoryView({
       cue: (cue, strength) => this.cb.onEvent?.({ type: 'cue', cue, strength }),
       reduced: () => this.root.classList.contains('is-reduced'),
-      view: () => {
-        const i = measureInsets(this.probe);
-        const { width, height } = this.viewSize();
-        return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
-      },
+      view,
       written: () => this.prefs.settings.subtitles,
+      edition: () => this.prefs.progress.story.done.length,
       mark: (what, on) => this.root.classList.toggle(what, on),
     }, this.hudView);
     const cue = (id: CueId, strength: number) => this.cb.onEvent?.({ type: 'cue', cue: id, strength });
     this.meta = new MetaView(this.hudView, {
       cb: this.cb,
       prefs: this.prefs,
-      open: (name, el) => {
+      open: (name, el, fill) => {
         if (!this.views[name]) {
           this.views[name] = { el };
           this.pages.append(el);
         }
-        if (!this.stack.includes(name)) this.push(name);
-        else this.nav.point();
+        if (!this.stack.includes(name)) return this.push(name, fill);
+        fill();
+        // What had the focus may have been replaced.
+        if (this.screen === name) this.nav.renew();
       },
       shut: (name) => {
         if (!this.stack.includes(name)) return;
@@ -256,6 +269,7 @@ class UIShell implements UI {
       banner: (on) => this.root.classList.toggle('is-banner', on),
       sync: () => this.nav.sync(),
       toast: (text) => this.toast(text),
+      view,
     });
     this.tutorialView = new TutorialView(this.root);
     this.nav = new Nav(this.root, { layer: () => this.layer(), back: () => this.goBack() });
@@ -332,6 +346,13 @@ class UIShell implements UI {
       },
     };
     const hud = this.hudView;
+    const holding = (device: InputDevice) => {
+      if (device === hud.device) return;
+      hud.setInput(device);
+      this.placeStory();
+    };
+    const unwatch = watchDevice(holding);
+    this.cleanups.push(unwatch);
     this.hud = {
       // The HUD keeps the last info it was given: the pause screen reads the mode and tallies from it.
       update: (s, info) => hud.update(s, info),
@@ -341,9 +362,8 @@ class UIShell implements UI {
       setStick: (stick, held) => hud.setStick(stick, held),
       setSlap: (down) => hud.setSlap(down),
       setInput: (device) => {
-        if (device === hud.device) return;
-        hud.setInput(device);
-        this.placeStory();
+        unwatch();
+        holding(device);
       },
       get buttons() {
         return hud.buttons;
@@ -501,7 +521,8 @@ class UIShell implements UI {
 
   // -------------------------------------------------------------------------------------------
 
-  private sync(): void {
+  /** The screens follow the stack; `fill` puts something on the one that has just come up. */
+  private sync(fill?: () => void): void {
     const top = this.screen;
     if (top === 'credits' && !this.creditsScreen) {
       // Seventeen portraits: drawn when somebody wants to see them.
@@ -520,6 +541,7 @@ class UIShell implements UI {
     this.hudView.setVisible(top === 'play');
     if (top !== 'newplanet' && document.activeElement === this.newPlanetScreen.input) this.newPlanetScreen.input.blur();
     this.before = top;
+    fill?.();
     this.nav.sync();
   }
 
@@ -527,7 +549,8 @@ class UIShell implements UI {
   private layer(): HTMLElement | null {
     if (this.blocked || this.loaderView.visible) return null;
     if (this.dialog.open) return this.dialog.el;
-    if (this.story.paper.open) return this.story.paper.el;
+    // A pause may be put over the front page.
+    if (this.story.paper.open && this.screen === 'play') return this.story.paper.el;
     const own = isMeta(this.screen) ? this.meta.layer(this.screen) : null;
     return own ?? this.views[this.screen]?.el ?? null;
   }
@@ -539,7 +562,7 @@ class UIShell implements UI {
       this.nav.sync();
       return true;
     }
-    if (this.story.paper.open) return true;
+    if (this.story.paper.open && this.screen === 'play') return true;
     if ((SUBSCREENS.has(this.screen) || isMeta(this.screen)) && this.stack.length > 1) {
       this.back();
       return true;
@@ -547,23 +570,23 @@ class UIShell implements UI {
     return false;
   }
 
-  /** Whether news can be shown now: not over a scene, a card, a front page or a menu, and rather not over a voice. */
+  /** Whether news can be shown now: not over a scene, a card, a front page or a menu, and rather not over a voice or a big word. */
   private quiet(): 'yes' | 'talk' | 'no' {
     const c = this.root.classList;
     if (this.screen !== 'play' || this.blocked || this.loaderView.visible) return 'no';
     if (c.contains('is-title') || c.contains('is-cinema') || c.contains('is-paper') || c.contains('is-asked')) return 'no';
-    return this.story.speaking ? 'talk' : 'yes';
+    return this.story.speaking || this.hudView.shouts.busy ? 'talk' : 'yes';
   }
 
   private get reduced(): boolean {
     return this.root.classList.contains('is-reduced');
   }
 
-  private push(screen: ScreenName): void {
+  private push(screen: ScreenName, fill?: () => void): void {
     if (this.screen === screen) return;
     this.stack.push(screen);
     this.ui('open');
-    this.sync();
+    this.sync(fill);
   }
 
   private onClick(e: MouseEvent): void {
@@ -772,8 +795,9 @@ class UIShell implements UI {
     else this.cb.onPhotoOpen?.();
   }
 
-  private openResults(d: ResultsData): void {
-    this.resultsScreen.set(d);
+  /** `again`: today's course had been driven before. */
+  private openResults(d: ResultsData, again = false): void {
+    this.resultsScreen.set(d, !d.challenge.daily ? undefined : again ? DAILY.again : daysLine(this.prefs.progress.stats));
     this.ui('open');
     this.setStack(['play', 'results']);
   }
@@ -785,10 +809,12 @@ class UIShell implements UI {
     const rec = recordChallengeResult(this.prefs.progress, challenge, time);
     this.prefs.saveProgress();
     this.refreshMenu();
+    // The game counts today after this.
+    const again = todayOf(this.prefs.progress.stats).done;
     const next = nextChallenge(list, challengeId);
     const nextOpen = next !== null && (this.unlockAll || isChallengeUnlocked(list, list.indexOf(next), this.prefs.progress));
     const data: ResultsData = { challenge, time, medal: rec.medal, best: rec.best, newBest: rec.newBest, next: nextOpen ? next : null };
-    this.openResults(data);
+    this.openResults(data, again);
     return data;
   }
 
@@ -809,8 +835,12 @@ class UIShell implements UI {
   }
 
   private refreshMenu(): void {
-    const c = medalCounts(this.prefs.progress, this.challengesScreen.items);
-    this.menuScreen.setMedals(c.gold + c.silver + c.bronze);
+    const { items } = this.challengesScreen;
+    const c = medalCounts(this.prefs.progress, items);
+    const now = new Date();
+    const today = todayOf(this.prefs.progress.stats, now);
+    const waiting = !today.done && items.some((i) => i.daily);
+    this.menuScreen.setMedals(c.gold + c.silver + c.bronze, waiting ? { number: sheetOf(now).number, fresh: this.prefs.daySeen !== today.day } : null);
   }
 
   private applyMotion(): void {

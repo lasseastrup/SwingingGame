@@ -129,8 +129,9 @@ class Builder {
       else this.tri(bottom[j], bottom[i], p1, part);
     }
     if (!caps) return;
-    for (let i = 1; i < sides - 1; i++) this.tri(bottom[0], bottom[i + 1], bottom[i], part);
-    if (top) for (let i = 1; i < sides - 1; i++) this.tri(top[0], top[i], top[i + 1], part);
+    // SWING: the caps face out. They faced in, and from the street one saw the sky between a palm's segments.
+    for (let i = 1; i < sides - 1; i++) this.tri(bottom[0], bottom[i], bottom[i + 1], part);
+    if (top) for (let i = 1; i < sides - 1; i++) this.tri(top[0], top[i + 1], top[i], part);
   }
 
   /** Conifer tier: a star-shaped cone with drooping tips and a hollow underside. */

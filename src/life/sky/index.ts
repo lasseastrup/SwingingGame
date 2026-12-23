@@ -21,7 +21,7 @@ import type { GameQuality } from '../../render/quality';
 import { GROUND_RADIUS } from '../../world/chart';
 import { Atlas } from '../kit/atlas';
 import { Later } from '../kit/slices';
-import { LOOK, ToyBatch } from '../kit/toyBatch';
+import { LOOK, ToyBatch, layShape } from '../kit/toyBatch';
 import { toyShared } from '../kit/toyMaterial';
 import { townOf } from '../town';
 import { armsGeometry } from '../traffic/models/index';
@@ -97,27 +97,21 @@ export class CitySky implements SkyLifeSystem {
     this.ship.course = yield* layCourse(query);
     const homes = yield* moor(layout, query, seed);
     homes.forEach((home, kind) => this.balloons.push(new Balloon(bodies, home, kind, seed, (how, speed, at) => this.touched('balloon', how, speed, at))));
-    const shape = function* (make: (detail: number) => BufferGeometry, reach = 1): Generator<void, number> {
-      const versions = [];
-      for (const d of [0, 1, 2]) {
-        versions.push(make(d));
-        yield;
-      }
-      return batch.addShape(versions, reach);
-    };
-    const hulls = [];
-    for (const d of [0, 1, 2]) hulls.push(yield* buildBlimp(d));
+    // The coarse ones first here too, and each a part at a time.
+    const hulls: BufferGeometry[] = [];
+    for (const d of [2, 1, 0]) hulls.unshift(yield* buildBlimp(d));
+    yield;
     this.shapes.blimp = batch.addShape(hulls, 6);
     yield;
-    this.shapes.arms = yield* shape(armsGeometry, 6);
-    this.shapes.flame = yield* shape(flameGeometry, 3.5);
+    this.shapes.arms = yield* layShape(batch, armsGeometry, 6);
+    this.shapes.flame = yield* layShape(batch, flameGeometry, 3.5);
     const silks: number[] = [];
-    for (let kind = 0; kind < homes.length; kind++) silks.push(yield* shape((d) => balloonGeometry(d, kind), 3.5));
+    for (let kind = 0; kind < homes.length; kind++) silks.push(yield* layShape(batch, (d) => balloonGeometry(d, kind), 3.5));
     const birds = {
-      sitting: yield* shape((d) => birdGeometry('pigeon', d)),
-      flying: yield* shape((d) => birdGeometry('pigeonFlying', d)),
-      gull: yield* shape((d) => birdGeometry('gull', d), 1.6),
-      feather: yield* shape((d) => birdGeometry('feather', d)),
+      sitting: yield* layShape(batch, (d) => birdGeometry('pigeon', d)),
+      flying: yield* layShape(batch, (d) => birdGeometry('pigeonFlying', d)),
+      gull: yield* layShape(batch, (d) => birdGeometry('gull', d), 1.6),
+      feather: yield* layShape(batch, (d) => birdGeometry('feather', d)),
     };
     this.shapes.pigeon = birds.sitting;
     const town = yield* townOf(layout, seed);

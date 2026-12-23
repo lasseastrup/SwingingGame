@@ -1,0 +1,107 @@
+# The picture
+
+Light, sky, air, weather, the Moon in the sky and everything between the scene and the canvas (VISION §7, §8).
+`PlanetWorld` (`src/world/planet/`) owns the frame: it follows the look, moves the sun, has the shadow maps drawn and
+runs the chain. `src/app/world.ts` feeds it the camera and the hero.
+
+| File | What |
+| --- | --- |
+| `shaders/light.ts` | `LIGHT_GLSL`: the light every surface is lit by, the shadow lookups, the weather on surfaces. |
+| `litMaterial.ts` | The material factory for everything that is not the planet itself. |
+| `air.ts` | What the air does to light, worked out once into two small tables (in a worker) and read everywhere. |
+| `look.ts`, `sunClock.ts`, `grade.ts` | What the look asks for, on its way there; what time it is; how that is exposed and coloured. Plain numbers, tested in Node. |
+| `shadows.ts` | The planet-wide map, drawn a slice a frame as the sun moves and dissolved into the last one, and the two squares round the hero. |
+| `cityGlow.ts` | A map of the city from above: lamplight on the ground, and how high the roofs stand. |
+| `sky/` | The dome (stars, sun, cirrus, rainbow, aurora), the clouds, the Moon and where it stands. |
+| `precipitation.ts` | Rain and snow in the air: one instanced draw. |
+| `post/` | The passes: `PostChain.ts` says what runs when, and its header why in that order. |
+| `quality.ts`, `gpuTimer.ts` | The tiers, and how Auto moves between them. |
+
+## The look
+
+`WorldRuntime.look` (`contracts/look.ts`) may be written by anyone at any time; the picture glides there, or takes it at
+once with `snap`: set it where the hour, the weather or the Moon jump. A cut of the camera alone needs nothing: a view that
+is not where its own movement was taking it (`post/shutter.ts`) starts afresh without streaks, with the eye used to its
+light and the lens (`exposure` … `focusRange`) as the look has it, while the rain and the hour go on gliding.
+
+| Field | What it does | Good values |
+| --- | --- | --- |
+| `hour` | Solar time at the city; the sun goes there the short way round. Written every frame it is a clock wound by hand. | 7.4 morning, 13 noon, 17 golden, 18.4 sunset, 23 night |
+| `rain` | Streaks, splashes, rings, a closing sky. At 0.15–0.4 with a low sun: a shower, and a rainbow opposite the sun. | 0.25 shower, 0.7 rain, 1 downpour |
+| `wet` | Dark, mirroring streets, puddles from 0.3, walls that drip. Outlasts the rain (soaks in 2 s, dries in 7). | 0.6 after a shower, 1 |
+| `snow` | Flakes, and snow that settles on what faces up. | 0.4 falling, 1 lying deep |
+| `fog` | 0.3 haze, 0.6 the skyline goes, 1 the far side of the street is a guess. | up to 0.8 in play |
+| `wind` | Drives the clouds, leans the rain, raises the sea (whitecaps from 0.7). | 0.2, 0.8 a storm |
+| `moonSize` | 1 as astronomy has it … 12 a quarter of the sky. `moonToward` places it, `moonStays` keeps it there from space. | per chapter |
+| `moonFace` | From 0.05 two seas might be eyes; 0.3 a suspicion; 1 a face. `moonEyes` opens them (it blinks fast), `moonArms` waves. From 0.2 on the clouds, the cirrus and the haze make way for it, all of them at 0.9 (or as soon as it has arms). | 0…1 |
+| `exposure`, `contrast`, `saturation` | On top of the hour's grade. | 0.8…1.3 |
+| `warmth` | −1 cold … 1 warm. | ±0.3 |
+| `vignette`, `grain` | The lens darkens to its corners; grain sits in the middle tones. | 0.2…0.5, 0…0.4 |
+| `fringe` | A pulse: write 1, it is gone in half a second. | 0.4 boost, 1 crash |
+| `motionBlur` | How long the shutter is open: 1 is 1/60 s at any frame rate, 180° of a film's 30 frames a second (all of a frame at 60; 2 is 360° at 30). High and Ultra. The car stays sharp wherever it is in the picture, and what is about it in the middle streaks less than the rim. | 0.5 in play, 1 for films |
+| `bloom` | On top of the hour's. | 0.7…1.6 |
+| `blur`, `focus`, `focusRange` | Depth of field; nothing is drawn for it at 0. | 0.4…1; metres |
+| `filter` | The photo filters, in the last pass's second build. | |
+
+Not in the look: `PlanetWorld.aurora` (0…1, by night), `heroSize` (metres: how big a ball the focus is to the soft shadow
+round it; 0 when it is not the hero), and what the app tells it by itself: `setWake(position, velocity)` when the focus skims
+the sea, and `shaded` when it stands in the shade by day, for which the eye opens.
+
+## Light, and how bright things are
+
+Light is linear and relative to the sun's own on a white wall (about 2). A surface has a **key** light (the sun, or the
+Moon once the night is deep; it casts the shadows) and a **fill** (sky by the normal, the ground's bounce, the lamps).
+The share of a pixel's light that is fill goes into alpha: contact shadows darken only that.
+
+What glows, before exposure: ordinary lit windows **1–2**, neon and screens **3–6**, headlights **4–8**. The bloom picks up
+what is brighter than a sunlit wall, so a white façade does not glow and a sign does. A thing that should light the street
+round it as well gets a light in the city's map: `planet.cityGlow.addLights([{ x, z, height, color }])`.
+
+A material of one's own is `createLitMaterial()` with an `onBeforeCompile`: the light is put in after the caller's hook,
+and `planetLighting()` says whether there is any. A `ShaderMaterial` takes `planetLighting().uniforms` and `.defines`,
+includes `LIGHT_GLSL` after `NOISE_GLSL`, and does as the planet's trees do (`vendor/tinyplanet/render/materials/props.ts`):
+
+```glsl
+Light light = lightAt(p, n, sunShadowMap(p, n));          // p: world space
+float shine = weatherOn(albedo, p, n, groundUp(p), light.open);
+vec3 fill = albedo * light.fill;
+vec3 col = albedo * directOn(light, n) + fill;
+gl_FragColor = vec4(col, dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4));
+```
+
+`skyRadiance(dir, up, horizon)` is the sky for a reflection, `sunLightAt(p, n)` the sun for a highlight, `cityGlow(…)` the
+lamps, and `groundUp(p)` straight up, on the planet or on the Moon while the story is there (`uPlanetCenter` is not).
+
+## Tiers
+
+The same programs everywhere: a tier is uniforms, counts and sizes, so changing it compiles nothing.
+
+| | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| Pixel ratio, multisamples | 0.6–1, none | 0.75–1.5, 2 | 1–2, 4 | 1–2, 4 |
+| Shadow maps: planet, hero (two squares) | 1024, 512 | 2048, 1024 | 2048, 2048 | 4096, 4096 |
+| Clouds (size, steps) | ¼, 20 | 0.3, 28 | 0.4, 38 | ½, 56 |
+| Contact shadows, beams | – | 2×2, 5 | 2×3, 9 | 3×5, 16 |
+| Reflections in the wet | sky, lamps, walls | 11 steps | 15 | 20 |
+| Bloom, motion blur (taps at most) | –, – | yes, – | yes, 8 | yes, 20 |
+| Street furniture drawn, against `app/world.ts` | 0.8 | 1 | 1 | 1.7 |
+
+Passes of a dry street: clouds, scene, composite and film on Low; on the others two more at half size for the contact
+shadows and the beams, and nine to eleven ever smaller ones for the bloom. Rain adds one at half size, depth of field
+another while something is blurred. Before them come the shadow maps: the hero's every frame, a slice of the planet's
+while the sun moves. Phones pay for every change of target in memory traffic, so the multisamples are thrown away as soon
+as they are resolved, the screen's light is kept in bytes, and no target needs more than half floats (iOS has no others).
+
+## Things that bite
+
+- Under the clouds they are drawn before the scene, above them after it (`PostChain.render`): check a change from both.
+- A target's depth texture gets its new size when the target is next bound. The clouds read it before that, so
+  `sizeTargets()` sets it by hand; without it every resize blackens the street.
+- A shadow sampler that nothing is bound to fails the draw: `shadows.ts` always binds a map that has been drawn.
+- `smoothstep(a, b, x)` with a > b is undefined in GLSL: some phones give 0.
+
+## Looking at it
+
+`tools/scripts/look.mjs` shoots fixed views at any hour, weather and tier (its header has the options), `quality.mjs`
+switches tiers, sizes and orientation in play and checks the picture after every change, `perf.mjs` counts draws and
+milliseconds, `moon.mjs` walks the Moon.

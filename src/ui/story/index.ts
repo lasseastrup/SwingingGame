@@ -12,6 +12,8 @@ import { Newspaper } from './newspaper';
 export interface StoryHooks extends Omit<TitleHooks, 'active'> {
   /** The cast's words are to be written (the subtitles setting). */
   written(): boolean;
+  /** How many missions have been in the paper. */
+  edition(): number;
   /** Mark the interface's root while the stage belongs to the story. */
   mark(what: 'is-title' | 'is-cinema' | 'is-paper' | 'is-asked' | 'is-fine', on: boolean): void;
 }
@@ -44,6 +46,8 @@ export class StoryView implements StoryUI {
   /** The strip stands between the thumbs: `left` and `right` are what they need (px). */
   layout(width: number, left: number, right: number, rem: number): void {
     this.voices.layout(width, left, right, rem);
+    this.el.style.setProperty('--left', `${left.toFixed(0)}px`);
+    this.el.style.setProperty('--right', `${right.toFixed(0)}px`);
     this.paper.layout();
   }
 
@@ -68,8 +72,10 @@ export class StoryView implements StoryUI {
     this.hud.setTalk(this.voices.speaking);
   }
   finePrint(line: string | null): void {
-    this.curtain.finePrint(line);
-    this.hooks.mark('is-fine', line !== null);
+    // Marked first: how much room it has depends on it.
+    this.hooks.mark('is-fine', !!line);
+    const height = this.curtain.finePrint(line);
+    if (height) this.el.style.setProperty('--fine', `${height}px`);
   }
   cinema(on: boolean, skip?: () => void): void {
     this.bars.set(on, skip);

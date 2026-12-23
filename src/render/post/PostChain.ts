@@ -32,6 +32,7 @@ import { compositeMaterial, type CompositeUniforms } from './composite';
 import { FILTERS, filmMaterials, type FilmUniforms } from './film';
 import { ScreenPass, renderTarget } from './pass';
 import { rayUniforms, updateRays, type RayUniforms } from './rays';
+import type { Shutter } from './shutter';
 import { blurMaterial, contactMaterial, type BlurUniforms, type ContactUniforms } from './screenLight';
 import { wetMaterial, type WetUniforms } from './wet';
 
@@ -53,13 +54,16 @@ export interface ChainFrame {
   /** Where the hero is (world units) and how large a ball it is to the light round it; size 0: nobody there. */
   hero: THREE.Vector3;
   heroSize: number;
-  /** Real seconds since the last picture. */
-  dt: number;
+  /** Where the view was a moment ago, and how much of the way from there to here is in the picture. */
+  shutter: Shutter;
   /** Whether the street's beams are worth looking for: a key light that casts shadows. */
   beams: boolean;
   /** No motion blur in this one: a photograph. */
   still: boolean;
 }
+
+/** How far round the hero's middle motion blur leaves everything sharp (metres). */
+const HERO_REACH = 1.9;
 
 export class PostChain {
   readonly rays: RayUniforms = rayUniforms();
@@ -106,7 +110,7 @@ export class PostChain {
     const defines = { SUN_SHADOWS: 1 };
     this.dome = new SkyDome(light, this.rays, this.screen.triangle, defines);
     this.airOver = this.dome.uniforms.uAirOver;
-    this.clouds = cloudMaterial(light, this.rays, this.airOver, defines);
+    this.clouds = cloudMaterial(light, this.rays, this.dome.uniforms, defines);
     this.contact = contactMaterial(light, this.rays, defines);
     this.blur = blurMaterial(this.rays);
     this.wet = wetMaterial(light, this.rays, defines);
@@ -211,7 +215,8 @@ export class PostChain {
     const q = this.quality;
     const look = f.look;
     const screen = this.screen;
-    updateRays(this.rays, camera, look.cut);
+    updateRays(this.rays, camera, true);
+    this.rays.uViewProjLast.value.copy(f.shutter.last);
     const w = this.width, h = this.height;
     for (const k in this.passes) this.passes[k] = 0;
 
@@ -299,9 +304,16 @@ export class PostChain {
 
     // --- Film -------------------------------------------------------------------------------------
     fu.uTime.value = f.time % 100;
-    // The shutter is open for a fixed time, whatever the frame rate: about a 60th of a second at 1.
-    const shutter = look.cut || f.still || q.motionTaps === 0 ? 0 : look.motionBlur * Math.min(1.4, 0.0145 / Math.max(f.dt, 0.004));
-    fu.uMotion.value.set(shutter, f.subject > 0 ? f.subject : 0, 2.5 * f.metre, q.motionTaps);
+    const open = f.still || q.motionTaps === 0 ? 0 : f.shutter.open(look.motionBlur);
+    fu.uMotion.value.set(open, f.subject > 0 ? f.subject : 0, 2.5 * f.metre, q.motionTaps);
+    // The hero is a car and what it holds: about this far round its middle.
+    const body = f.subject > 0 && f.heroSize > 0 ? HERO_REACH * f.metre : 0;
+    this.tmp.copy(f.hero).sub(camera.position);
+    fu.uSubject.value.set(this.tmp.x, this.tmp.y, this.tmp.z, body);
+    if (body > 0) {
+      this.tmp.copy(f.hero).project(camera);
+      fu.uDisc.value.set(this.tmp.x * 0.5 + 0.5, this.tmp.y * 0.5 + 0.5, (0.75 * p[5] * body) / f.subject);
+    }
     const g = f.grade;
     fu.uLift.value.set(g.lift[0], g.lift[1], g.lift[2]);
     fu.uGamma.value.set(g.gamma[0], g.gamma[1], g.gamma[2]);

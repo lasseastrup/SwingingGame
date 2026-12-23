@@ -1,8 +1,13 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { chainHeat, chainScale } from '../../src/ui/hud/chain';
 import { needleAngle } from '../../src/ui/hud/cluster';
 import { countdown } from '../../src/ui/hud/objective';
+import { twoLines } from '../../src/ui/format';
 import { promptParts } from '../../src/ui/hud/prompt';
+import { ONE_LINE } from '../../src/ui/hud/shout';
+import { glyphFor } from '../../src/ui/lettering/glyphs';
 
 describe('the speedometer', () => {
   it('runs evenly to its last number and then ever slower into the question mark', () => {
@@ -53,5 +58,29 @@ describe('the card and the hints', () => {
     expect(promptParts('Hold HAND to grab')).toEqual([{ text: 'Hold ' }, { text: 'HAND', control: 'hand' }, { text: ' to grab' }]);
     expect(promptParts('SLAP it')).toEqual([{ text: 'SLAP', control: 'slap' }, { text: ' it' }]);
     expect(promptParts('Handle with care')).toEqual([{ text: 'Handle with care' }]);
+  });
+
+  it('breaks a long hint near its middle, and leaves a short one alone', () => {
+    expect(twoLines('High five', 18)).toBe('High five');
+    expect(twoLines('SLAP to throw it to them', 18)).toBe('SLAP to throw\nit to them');
+    expect(twoLines('Incomprehensibilities', 18)).toBe('Incomprehensibilities');
+    expect(twoLines('NOT KNOWN AT THIS ADDRESS', 14)).toBe('NOT KNOWN AT\nTHIS ADDRESS');
+    expect(twoLines('THE MOON HAS GOT YOU', 14)).toBe('THE MOON\nHAS GOT YOU');
+  });
+});
+
+describe('shouts', () => {
+  it('has the letters for all that the story shouts, and never a line too long to read in a second', () => {
+    const story = join(import.meta.dirname, '../../src/story');
+    const said = readdirSync(story, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.ts'))
+      .flatMap((f) => readFileSync(join(story, f), 'utf8').split('\n'))
+      .filter((l) => /\bshout\(|^\s*won: /.test(l))
+      .flatMap((l) => [...l.matchAll(/'([^'a-z]{2,})'/g)].map((m) => m[1]));
+    expect(said.length).toBeGreaterThan(30);
+    for (const text of said) {
+      for (const ch of text) if (ch !== ' ') expect(glyphFor(ch), `${ch} in ${text}`).not.toBeNull();
+      for (const line of twoLines(text, ONE_LINE).split('\n')) expect(line.length, text).toBeLessThanOrEqual(ONE_LINE);
+    }
   });
 });

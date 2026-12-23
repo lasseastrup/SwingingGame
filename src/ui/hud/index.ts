@@ -9,9 +9,10 @@
 import type { ControlScheme, GameEvent, Hand, PlayerSnapshot } from '../../contracts/game';
 import type { HudMetaView } from '../../contracts/meta';
 import type { ObjectiveView, PromptView, WaypointView } from '../../contracts/story';
-import { arrowZones, newArrowPlacement, placeArrow, type ArrowZones } from '../arrow';
+import { arrowZones, besideFives, newArrowPlacement, placeArrow, type ArrowZones } from '../arrow';
 import { blocking, h } from '../dom';
 import { kmh } from '../format';
+import { lerp } from '../motion';
 import type { Insets } from '../safeArea';
 import { newHudInfo, type HudInfo } from '../types';
 import { ChainType } from './chain';
@@ -22,7 +23,7 @@ import { controlsLayout, unit, type ControlsLayout } from './layout';
 import { ObjectiveCard } from './objective';
 import { PromptBubble } from './prompt';
 import { Shouts, type ShoutTone } from './shout';
-import { Waypoints } from './waypoints';
+import { Waypoints, type Box } from './waypoints';
 
 export type { HudStick, InputDevice } from './controls';
 
@@ -52,6 +53,10 @@ export class Hud {
   private told: ObjectiveView | null = null;
   private fromMode = false;
   private zones: ArrowZones = arrowZones(844, 390, { left: 0, top: 0, right: 0, bottom: 0 });
+  /** The left edge of the pins' track, with nobody counting there and beside the hand that does; and where between them it is (0 … 1). */
+  private leftEdge = { free: 0, beside: 0, at: 0 };
+  /** And its bottom edge: where it is with nothing said there, and how far up it has moved (px). */
+  private bottomEdge = { free: 0, lift: 0 };
   /** Somebody is speaking along the bottom: pins and hints keep above them. */
   private talk = false;
   private place: ControlsLayout = controlsLayout(844, 390, { left: 0, top: 0, right: 0, bottom: 0 });
@@ -104,6 +109,7 @@ export class Hud {
     this.el.dataset.device = d;
     this.controls.setDevice(d);
     this.prompt.setDevice(d);
+    this.cover();
   }
 
   get device(): InputDevice {
@@ -138,19 +144,26 @@ export class Hud {
     this.controls.place(this.place, width);
     this.rezone();
     this.shouts.layout(width, height);
+    this.cover();
   }
 
   setTalk(on: boolean): void {
     if (on === this.talk) return;
     this.talk = on;
     this.el.classList.toggle('is-talk', on);
-    this.rezone();
+    // The hint has moved up as well.
+    this.cover();
   }
 
   private rezone(): void {
     const { w, h: height, insets } = this.size;
     const z = arrowZones(w, height, insets);
-    if (this.talk) z.bottom = Math.max(z.cy, z.bottom - 8.4 * unit(w, height));
+    const e = this.leftEdge;
+    e.free = z.left;
+    e.beside = besideFives(z);
+    z.left = lerp(e.free, e.beside, e.at);
+    this.bottomEdge.free = z.bottom;
+    z.bottom = Math.max(z.cy, z.bottom - this.bottomEdge.lift);
     this.zones = z;
     this.waypoints.setZones(z);
     this.modePins.setZones(z);
@@ -180,10 +193,34 @@ export class Hud {
     this.mode(info);
     if (!this.hasMeta) this.cluster.sparksOnly(info.mode === 'free' ? info.sparks : -1, info.sparksTotal, performance.now());
 
+    this.makeRoom();
     const p = placeArrow(info.target, this.zones, this.placement);
     this.modePin.angle = p.angle;
     this.modePin.distance = info.target.distance;
     this.modePins.set(this.modeList, p.show ? 1 : 0);
+  }
+
+  /**
+   * The pins at the left edge move over for the hand that counts high fives, those at the bottom move up
+   * for whoever is speaking and for a hint in the middle; and back again.
+   */
+  private makeRoom(): void {
+    const e = this.leftEdge;
+    const to = this.fives.counting ? 1 : 0;
+    if (e.at !== to) {
+      e.at = this.glide(e.at, to, 0.01);
+      this.zones.left = lerp(e.free, e.beside, e.at);
+    }
+    const b = this.bottomEdge;
+    const up = ((this.talk ? 8.4 : 0) + (this.prompt.inMiddle ? 6.8 : 0)) * unit(this.size.w, this.size.h);
+    if (b.lift !== up) {
+      b.lift = this.glide(b.lift, up, 0.5);
+      this.zones.bottom = Math.max(this.zones.cy, b.free - b.lift);
+    }
+  }
+
+  private glide(at: number, to: number, near: number): number {
+    return this.reduced || Math.abs(to - at) < near ? to : at + (to - at) * 0.16;
   }
 
   /** Fame, bolts, the chain, the streak (`ui.meta.hud`). */
@@ -240,9 +277,23 @@ export class Hud {
   }
 
   setPrompt(p: PromptView | null): void {
-    this.prompt.set(p);
+    if (!this.prompt.set(p)) return;
     this.controls.hint(p?.button ?? null);
     this.el.classList.toggle('has-prompt', p !== null);
+    this.cover();
+  }
+
+  /** The pins hear where the hint is: measured when it changes, not every frame. */
+  private cover(): void {
+    let box: Box | null = null;
+    if (this.prompt.current) {
+      const r = this.prompt.el.getBoundingClientRect();
+      const o = this.el.getBoundingClientRect();
+      const m = 2.4 * unit(this.size.w, this.size.h);
+      if (r.width > 0) box = { x0: r.left - o.left - m, y0: r.top - o.top - m, x1: r.right - o.left + m, y1: r.bottom - o.top + m };
+    }
+    this.waypoints.setCover(box);
+    this.modePins.setCover(box);
   }
 
   // -------------------------------------------------------------------------------------------

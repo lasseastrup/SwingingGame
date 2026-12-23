@@ -11,8 +11,9 @@ import { DOGS, styleId } from '../cast/puppet/wardrobe';
 import { standAt, wrap, stand, DO, type Citizen } from './citizen';
 import type { Crowd } from './Crowd';
 import type { CrowdRenderer } from './render';
+import { hypot } from '../cast/puppet/hypot';
 
-const { sin, cos, min, max, hypot, abs, exp, PI } = Math;
+const { sin, cos, min, max, abs, exp, PI } = Math;
 
 const COATS: [number, number][] = [
   [0xc98f56, 0xf3e6cf], [0x4b3630, 0xc98a55], [0xf2ede2, 0x5d463c], [0xa9a39b, 0xece7dd], [0x3a3336, 0xf2ede2], [0xb5613f, 0xf3e6cf], [0xe8d3ac, 0xb98a5c],
@@ -149,7 +150,7 @@ export class DogPack {
     setNode(NODE.hips, 0, m.high * (1 - cos(back)) - m.long * 0.45 * s * 0.5, -m.long * 0.16 * s, 0.06 * sin(w) * run, back, 0.04 * sin(w) * run);
     const front = sin(-back) * m.long * 0.5 * 0.8;
     const lx = m.fat * 0.55, lz = m.long * 0.62;
-    const swing = 0.75 * run;
+    const swing = 0.58 * run;
     setNode(NODE.handL, lx, m.high + front * 0.25, lz, 0, -swing * sin(w), 0);
     setNode(NODE.handR, -lx, m.high + front * 0.25, lz, 0, swing * sin(w), 0);
     setNode(NODE.footL, lx, m.high - 0.4 * m.high * s, -lz, 0, swing * sin(w) - 1.15 * s, 0);

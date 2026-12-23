@@ -5,6 +5,7 @@ import type { Medal } from '../../contracts/game';
 import { glove } from '../art/glove';
 import { draw, placed, svg as drawing } from '../art/ink';
 import { carSide } from '../art/props';
+import { DAILY } from '../copy/daily';
 import { FINE } from '../copy/fine';
 import { blocking, button, h, svg, text } from '../dom';
 import { formatDelta, formatTime, formatTimeShort } from '../format';
@@ -72,19 +73,20 @@ export class ResultsScreen {
     );
   }
 
-  set(d: ResultsData): void {
+  /** `days` is what there is to say about the course of the day. */
+  set(d: ResultsData, days?: string): void {
     this.data = d;
     const kind = d.medal ?? 'none';
     this.medalBox.dataset.medal = kind;
     this.medalBox.innerHTML = d.medal ? bigMedal(d.medal) : noMedal();
-    this.kicker.data = `${kindLabel(d.challenge.kind)} · ${d.medal ? MEDAL_WORD[d.medal] : 'Finished'}`;
+    this.kicker.data = `${d.challenge.daily ? DAILY.kind : kindLabel(d.challenge.kind)} · ${d.medal ? MEDAL_WORD[d.medal] : 'Finished'}`;
     this.name.data = d.challenge.name;
     this.time.data = formatTime(d.time);
     this.newBest.style.display = d.newBest ? '' : 'none';
     // The next medal up is the one to chase (none after gold).
     const target = MEDALS[(d.medal ? MEDALS.indexOf(d.medal) : -1) + 1];
     const chase = target && !d.newBest ? `Best ${formatTime(d.best)} (${formatDelta(d.time - d.best)}). ` : '';
-    this.line.textContent = chase + LINE[kind];
+    this.line.textContent = chase + (days ?? LINE[kind]);
 
     const t = d.challenge.medalTimes;
     const car = h('span', { class: 'rs__car' });

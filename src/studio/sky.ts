@@ -55,7 +55,8 @@ void main() {
   vec3 o = uPlanet.xyz;
   float b = dot(o, d), D = b * b - dot(o, o) + uPlanet.w * uPlanet.w;
   float miss = sqrt(max(dot(o, o) - b * b, 0.0)) - uPlanet.w;
-  if (b > 0.0) c += vec3(0.35, 0.6, 1.0) * exp(-max(miss, 0.0) / 34.0) * (0.35 + 0.75 * side) * step(0.0, miss);
+  // (The air goes on behind the edge, or there would be a dark line where the planet begins.)
+  if (b > 0.0) c += vec3(0.35, 0.6, 1.0) * exp(-max(miss, 0.0) / 34.0) * (0.35 + 0.75 * side);
   if (b > 0.0 && D > 0.0) {
     vec3 P = d * (b - sqrt(D)) - o;
     vec3 n = P / uPlanet.w;

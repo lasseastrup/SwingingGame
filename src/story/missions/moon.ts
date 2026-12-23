@@ -7,6 +7,7 @@
 import type { DynamicBody, VehicleKind } from '../../contracts/life';
 import type { Actor } from '../../contracts/story';
 import type { Vec3 } from '../../contracts/world';
+import { moonHeight } from '../../life/cast/moonShape';
 import { moonUp } from '../../render/sky/moonRig';
 import { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, rotateAround, scale, sub, v3 } from '../../sim/vec';
 import { RoundWorld, type Relief } from '../../world/roundWorld';
@@ -174,6 +175,9 @@ function* goodLuck(k: Stage, perigee: Actor, at: Spot, moonward: Vec3): Flow {
       };
       k.camera.cut(low(9.6, 0.9, 4, 55, 0.9));
       for (const a of friends) a.play('lookUp');
+      // Beside the car, not behind it: a telescope growing out of its roof is one thing too many.
+      const hers = k.places.floor(beside(at.point, way, 1.4, 0, 4.4, v3()), way);
+      perigee.place(hers.point, hers.ahead);
       perigee.play('lookUp');
       yield* k.wait(4.6);
       yield* k.say('climb.goodLuck');
@@ -187,8 +191,15 @@ function* goodLuck(k: Stage, perigee: Actor, at: Spot, moonward: Vec3): Flow {
       k.camera.cut(k.overCar(friends[1], -1, { fov: 46 }));
       k.cue('crowdCheer', at.point);
       yield* k.wait(1.4);
-      k.camera.cut(low(6.4, -0.6, 34, 50, 0));
-      k.hero.gesture('stretch', 2);
+      // Both hands up, and it is all up from here: the car, the tower, and what is looking down it.
+      k.camera.cut((t, out) => {
+        beside(at.point, way, -4.7 + 0.12 * t, 0.42, -0.35, out.position);
+        addScaled(out.target, out.position, skyward(out.position, way, 45), 60);
+        copy(out.up, upAt(out.position));
+        out.fov = 80 - 5 * smooth(t / 4);
+      });
+      k.hero.gesture('stretch', 3.4);
+      yield* k.wait(1.5);
       yield* titleOf(k, moon);
     },
     { release: 0.5 },
@@ -323,14 +334,22 @@ function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
       k.look({ moonSize: 0, snap: true });
       const heart = addScaled(v3(), from, moonward, TOUCH + BALL * 0.97);
       const other = k.actor('moon', { point: heart, ahead: scale(v3(), moonward, -1), x: 0, z: 0 }, { scale: BALL });
-      const view = overThere(moonward, side);
+      // (The bus is not in the middle of the world: what goes through both of them is the way to the Moon's heart.)
+      const line = copy(v3(), heart);
+      normalize(line, line);
+      const view = overThere(line, side);
       other.place(heart, view.face, view.up);
       other.play('faint');
+      // Aimed at the middle of the two, from the clouds on the far side of the one (740 m) to the far side
+      // of the other (330, with what rises from it), as far off as a picture of 16:9 needs to have both.
+      const off = 4000;
+      const across = cross(v3(), view.up, view.toward);
+      const near = dot(heart, view.toward);
+      const middle = (a: number) => (off * (a + 330 - 740) + 740 * near) / (2 * off - near);
+      const aim = addScaled(v3(), scale(v3(), across, middle(dot(heart, across))), view.up, middle(dot(heart, view.up)));
       k.camera.cut((t, out) => {
-        const f = smooth(t / 6);
-        scale(out.target, moonward, 1144 + 60 * f);
-        addScaled(out.target, out.target, view.up, -150);
-        addScaled(out.position, out.target, view.toward, 3000 - 120 * f);
+        copy(out.target, aim);
+        addScaled(out.position, aim, view.toward, off * (1.02 - 0.05 * smooth(t / 6)));
         copy(out.up, view.up);
         out.fov = 34;
       });
@@ -353,7 +372,7 @@ function overThere(moonward: Vec3, side: Vec3): { toward: Vec3; up: Vec3; face: 
   const along = projectOnPlane(v3(), moonward, toward);
   normalize(along, along);
   const over = cross(v3(), toward, along);
-  const a = 0.245;
+  const a = 0.17;
   const up = addScaled(v3(), scale(v3(), along, Math.sin(a)), over, Math.cos(a));
   // It faces the town, and us a little.
   const face = addScaled(v3(), scale(v3(), moonward, -0.72), toward, 0.7);
@@ -364,8 +383,8 @@ function overThere(moonward: Vec3, side: Vec3): { toward: Vec3; up: Vec3; face: 
 // ---------------------------------------------------------------------------------------------
 // The Moon
 
-/** Its relief, until somebody has seen it from near by. */
-const RELIEF: Relief = () => 1;
+/** Its relief: what is drawn is made from the same function, so the wheels stand on what one sees. */
+const RELIEF: Relief = moonHeight;
 
 /** The Moon as a place: a ball that looks home. Everything here is reckoned from its middle. */
 class Luna {

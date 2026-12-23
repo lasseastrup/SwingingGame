@@ -7,6 +7,7 @@
  * strips where a line is wanted. Then the light flickers, and there is a studio round it.
  */
 import * as THREE from 'three';
+import type { Slices } from '../character/clay';
 import { Backdrop } from './canvas';
 import { STAGE } from './floor';
 import { LAMPS, type Lamp } from './light';
@@ -261,6 +262,7 @@ export class AdvertSet implements StageSet {
   readonly backdrop: Backdrop;
   readonly sky: Sky;
   readonly dust: Dust;
+  readonly also: readonly THREE.Object3D[];
   /** Seconds since each thing began; −1: it has not. */
   private sweep = -1;
   private lit = -1;
@@ -274,13 +276,19 @@ export class AdvertSet implements StageSet {
   private tilt = 0;
   private readonly done = new Set<string>();
 
-  constructor(private readonly lot: Backlot) {
+  /** The set, built a few milliseconds at a time. */
+  static *built(lot: Backlot): Slices<AdvertSet> {
+    return new AdvertSet(lot, yield* Scenery.built(lot.material));
+  }
+
+  private constructor(private readonly lot: Backlot, scenery: Scenery) {
     this.root.name = 'advert';
-    this.scenery = new Scenery(lot.material);
+    this.scenery = scenery;
     this.backdrop = new Backdrop(lot.light, STAGE);
     this.sky = new Sky(lot.light);
     this.dust = new Dust(lot.light);
     this.root.add(this.scenery.mesh, this.backdrop.mesh);
+    this.also = [this.sky.mesh, this.dust.points];
     this.scenery.onHit = (hard) => {
       lot.camera.shake += hard;
       lot.noise('thud', hard);
@@ -306,7 +314,7 @@ export class AdvertSet implements StageSet {
     this.scenery.reset();
     this.scenery.stands(lot.floor);
     this.backdrop.hang();
-    lot.world.add(this.sky.mesh, this.dust.points);
+    lot.world.add(...this.also);
     this.reveal(false);
   }
 

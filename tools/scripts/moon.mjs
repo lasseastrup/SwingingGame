@@ -34,6 +34,11 @@ export async function run(h) {
   const sb = (fn, ...a) => h.sandbox(fn, ...a);
   await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 90000 });
   await sb('settings', { tutorialDone: true, timeOfDay: 'golden', ...(process.env.QUALITY ? { quality: process.env.QUALITY } : {}) });
+  // (A new game opens with the commercial; this one has seen it.)
+  await h.page.evaluate(() => {
+    const { story } = window.__sandbox.app;
+    if (story) story.host.progress.opened = true;
+  });
   await sb('play');
   await sb('ff', 3.2, 30, false);
   await h.page.addStyleTag({ content: '* { visibility: hidden !important; } canvas { visibility: visible !important; }' });

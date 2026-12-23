@@ -348,7 +348,9 @@ vec3 fcRoom(vec2 o, vec3 v, vec3 size, vec4 win, vec3 s, float h1, float h2, flo
   float tx = ((v.x < 0.0 ? -0.5 : 0.5) * size.x - o.x) / fcNz(v.x);
   float ty = ((v.y < 0.0 ? 0.0 : size.y) - o.y) / fcNz(v.y);
   float tz = size.z / v.z;
-  float t = min(tz, min(tx, ty));
+  // (A pane may reach higher than the ceiling: a level look at that strip must not end behind the glass, where the
+  // daylight below would grow without bounds, a line of white fire along every tower at the height of the eye.)
+  float t = max(min(tz, min(tx, ty)), 0.0);
   vec3 p = vec3(o, 0.0) + v * t;
   vec3 paint = FC_PAINTS[int(h1 * 7.99)];
   vec3 a;
@@ -597,6 +599,9 @@ vec3 facadeShade(vec3 N, vec3 V) {
       // Glass, and what is behind it.
       float glass = back * (1.0 - bars);
       float share = windowShare(night);
+      // Offices have their lights on long before the sun is gone: on the shady side of a tower they show all afternoon.
+      int kindOf = (bits >> 6) & 3;
+      if (kindOf == 0 && !shops) share = max(share, 0.15 * smoothstep(0.62, 0.16, dot(U, FC_SUN)) * smoothstep(0.02, 0.1, more.w));
       vec3 dim = sParam(2).rgb;
       vec3 seen;
       bool wide = (bits & 256) != 0 && !shops;
@@ -610,8 +615,13 @@ vec3 facadeShade(vec3 N, vec3 V) {
       float occ = windowOccupancy(seed, fl);
       vec3 farLamp = mix(windowMean(share), mix(windowMean(share * occ), lamp, sharpU), sharpV);
       if (shops) { lamp = vec3(1.0, 0.72, 0.42) * (0.20 + 0.58 * night) * (0.75 + 0.5 * hq); farLamp = lamp * 0.75; }
-      vec3 farSeen = dim * (0.10 + 0.14 * day) + farLamp * 0.95;
-      if (shops) {
+      vec3 farSeen = dim * (0.10 + 0.14 * day) * (0.7 + 0.6 * r3) + farLamp * 0.95;
+      if (!shops) {
+        // Blinds and curtains, as much of each window as they cover (below): what tells one from the next in a wall of glass.
+        float drawn = kindOf == 0 ? (r2 < 0.55 ? 0.0 : fract(r2 * 7.0) * 0.72) : (r2 < 0.16 ? 0.25 + 4.0 * r2 : (r2 < 0.80 ? 0.30 : 0.0));
+        vec3 fabric = kindOf == 0 ? vec3(0.72, 0.70, 0.64) : FC_PAINTS[int(r3 * 7.99)] * 0.55 + 0.33;
+        farSeen = mix(farSeen, fabric * (day * vec3(0.30, 0.33, 0.38) + farLamp * 0.62), drawn * min(sharpU, sharpV));
+      } else {
         // From afar the display is a flat picture of itself: every shop keeps its own colours down the whole street.
         float over = (x + (inUnit + 0.5 - 0.5 * bays) * bay) / (bays * bay) + 0.5;
         float blur = clamp(log2(max(f.x / (bays * bay), f.y / h) * 128.0), 0.0, 5.0);
@@ -621,7 +631,6 @@ vec3 facadeShade(vec3 N, vec3 V) {
       if (detail > 0.0 && glass > 0.0) {
         float bigW = shops ? bays * bay : (wide ? 2.0 * bay : bay);
         float mid = shops ? (inUnit + 0.5 - 0.5 * bays) * bay : (wide ? (mod(bi, 2.0) - 0.5) * bay : 0.0);
-        int kindOf = (bits >> 6) & 3;
         vec2 tiles = shops ? vec2(display, 1.0) : (more.y > 1.5 && !gates ? ${range(R.lobby)} : (kindOf == 0 ? ${range(R.office)} : (kindOf == 1 ? ${range(R.home)} : ${range(R.workshop)})));
         float depth = shops ? 2.3 : (more.y > 1.5 && !gates ? 6.5 : (kindOf == 0 ? 5.0 : 3.6));
         vec3 size = vec3(bigW, h - 0.3, depth);

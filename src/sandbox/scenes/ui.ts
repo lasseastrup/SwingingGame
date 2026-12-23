@@ -31,7 +31,7 @@ import { browserStore, STORAGE_KEYS, saveProgress } from '../../ui/storage';
 import { fakeMap } from '../../ui/dev/fakeMap';
 import { FakeCamera } from '../../ui/dev/fakePhoto';
 import { fakeAlbum } from '../../ui/dev/fakeStickers';
-import { FAKE_CHALLENGES, FakeGame, fakeGarage, fakeProgress } from '../../ui/dev/fake';
+import { FAKE_CHALLENGES, FakeGame, fakeDaily, fakeGarage, fakeProgress } from '../../ui/dev/fake';
 import { Workbench, backdropFor } from '../../ui/dev/workbench';
 import { parseInsets } from '../../ui/safeArea';
 import type { GameEvent, Medal, Settings } from '../../contracts/game';
@@ -202,18 +202,20 @@ export default function uiScene(ctx: SandboxContext): void {
       },
       onEvent: () => log.uiEvents++,
     },
-    { challenges: FAKE_CHALLENGES, seed: 1, version: '0.1.0' },
+    { challenges: [fakeDaily(), ...FAKE_CHALLENGES], seed: 1, version: '0.1.0' },
   );
   const input = new InputController(ctx.container, { ignore: (t) => ui.isUiTarget(t) });
   const bench = new Workbench(ui, params, camera);
   const scheme = params.get('controls') === 'hands' ? 'hands' : 'stick';
   input.setScheme(scheme);
   ui.hud.setControls(scheme);
+  // Pictures show the thumbs' controls unless asked, whatever the browser says it has.
+  ui.hud.setInput((params.get('input') ?? 'touch') as 'touch' | 'keys' | 'pad');
 
-  const resultsFor = (medal: Medal | 'none') => {
-    const c = FAKE_CHALLENGES[1];
+  const resultsFor = (medal: Medal | 'none', daily = false) => {
+    const c = daily ? { ...fakeDaily(), medalTimes: FAKE_CHALLENGES[1].medalTimes } : FAKE_CHALLENGES[1];
     const time = medal === 'none' ? 92.31 : medal === 'bronze' ? 81.06 : medal === 'silver' ? 63.18 : 52.74;
-    return { challenge: c, time, medal: medal === 'none' ? null : medal, best: Math.min(time, 63.4), newBest: time < 63.4, next: FAKE_CHALLENGES[2] };
+    return { challenge: c, time, medal: medal === 'none' ? null : medal, best: Math.min(time, 63.4), newBest: time < 63.4, next: daily ? null : FAKE_CHALLENGES[2] };
   };
 
   const open = (s: SandboxScreen | string, o: Record<string, unknown> = {}) => {
@@ -245,7 +247,7 @@ export default function uiScene(ctx: SandboxContext): void {
         break;
       case 'results':
         ui.show('play');
-        ui.results.open(resultsFor(((o.medal ?? params.get('medal')) as Medal | 'none' | null) ?? 'gold'));
+        ui.results.open(resultsFor(((o.medal ?? params.get('medal')) as Medal | 'none' | null) ?? 'gold', Boolean(o.daily)));
         paused = true;
         break;
       default:

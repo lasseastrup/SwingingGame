@@ -126,8 +126,8 @@ export function treeGeometry(detail = 1): THREE.BufferGeometry {
 }
 
 /**
- * The tree's own touches on the lit material: leaves out of the ground's noise tile, and a crown that sways
- * (the planet's clock, so a recording and a replay sway alike).
+ * The tree's own touches on the lit material: leaves out of the ground's noise tile, a crown that sways
+ * (the planet's clock, so a recording and a replay sway alike), and in some crowns little lamps, by night.
  */
 export function treeCompile(noise: { value: THREE.Texture | null }): (shader: THREE.WebGLProgramParametersWithUniforms) => void {
   return (shader) => {
@@ -139,7 +139,8 @@ export function treeCompile(noise: { value: THREE.Texture | null }): (shader: TH
         `#include <common>
 uniform float uTime;
 attribute float aBark;
-varying vec4 vLeaf;`,
+varying vec4 vLeaf;
+flat varying float vStrung;`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -154,20 +155,25 @@ vLeaf = vec4(position, aBark);
   transformed.y += (1.0 - aBark) * 0.05 * sin(uTime * 2.3 + phase + position.x * 1.7 + position.z * 1.3);
 #endif`,
       )
-      // The instance's colour is the leaves' alone.
+      // The instance's colour is the leaves' alone, and with two more in its blue it says that the tree is strung with lamps.
       .replace(
         '#include <color_vertex>',
         `#include <color_vertex>
+vStrung = 0.0;
 #ifdef USE_INSTANCING_COLOR
-  vColor.rgb = mix(vColor.rgb, color.rgb, aBark);
+  vec3 leaves = instanceColor.rgb;
+  vStrung = step(1.5, leaves.b);
+  leaves.b -= 2.0 * vStrung;
+  vColor.rgb = color.rgb * mix(leaves, vec3(1.0), aBark);
 #endif`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-uniform sampler2D uGround;
-varying vec4 vLeaf;`,
+${planetLighting() ? '#define TREE_NIGHT\n' : ''}uniform sampler2D uGround;
+varying vec4 vLeaf;
+flat varying float vStrung;`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -178,6 +184,19 @@ varying vec4 vLeaf;`,
   float leaf = (l1.a + l2.a) * 0.5, clump = (l1.g + l2.g) * 0.5;
   float leaves = 0.80 + 0.62 * (leaf - 0.35) + 0.55 * (clump - 0.5);
   diffuseColor.rgb *= mix(leaves, 0.82 + 0.36 * l1.g, vLeaf.w);
+#ifdef TREE_NIGHT
+  if (vStrung > 0.5) {
+    float dark = clamp((0.03 - dot(normalize(vLitWorldPos - uPlanetCenter), uSunDir)) / 0.18, 0.0, 1.0);
+    // A lamp somewhere in every block of leaves this size: those near the skin of the crown show. Further off than
+    // they can be told apart they spread out and fade, so nothing sparkles that should not.
+    vec3 q = vLeaf.xyz / 0.58, cell = floor(q);
+    float h = fract(sin(dot(cell, vec3(12.99, 78.23, 37.72))) * 43758.55);
+    float seen = length(fwidth(q)), r = clamp(seen, 0.17, 0.5);
+    float lamp = (1.0 - smoothstep(r * 0.3, r, distance(q - cell, 0.32 + 0.36 * fract(h * vec3(17.3, 57.1, 113.7))))) * min(1.0, 0.03 / (r * r)) * (1.0 - vLeaf.w);
+    lamp *= 0.85 + 0.15 * sin(uTime * 1.9 + h * 40.0);
+    totalEmissiveRadiance += (vec3(1.0, 0.62, 0.26) * (6.5 * lamp) + diffuseColor.rgb * vec3(1.0, 0.68, 0.36) * 0.30) * dark;
+  }
+#endif
 }`,
       );
   };

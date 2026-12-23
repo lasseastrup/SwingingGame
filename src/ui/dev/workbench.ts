@@ -7,7 +7,8 @@ import { CATALOGUE } from '../../meta/catalogue';
 import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
 import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } from '../../contracts/story';
 import type { UI } from '../index';
-import { fakeGarage } from './fake';
+import { dayOf } from '../../modes/daily';
+import { fakeDaily, fakeGarage } from './fake';
 import { fakeMap } from './fakeMap';
 import type { FakeCamera } from './fakePhoto';
 import { fakeAlbum } from './fakeStickers';
@@ -97,6 +98,7 @@ export class Workbench {
   /** Every frame of the sandbox. */
   tick(): void {
     if (this.live) this.ui.meta.hud(this.meta);
+    if (this.points.length > 0) this.ui.story.waypoints(this.points, this.points.length);
     if (this.voice === null) return;
     const t = performance.now() / 1000;
     this.ui.story.voiceLevel(this.voice >= 0 ? this.voice : Math.max(0, Math.sin(t * 13) * 0.5 + Math.sin(t * 31) * 0.4 + 0.2));
@@ -162,6 +164,9 @@ export class Workbench {
       release: { button: 'hand', action: 'release', text: 'Let go at the bottom' },
       give: { button: 'hand', action: 'tap', text: 'Give a hand' },
       text: { text: 'Look up' },
+      // The longest that the story has for either button.
+      throw: { button: 'slap', action: 'tap', text: 'SLAP to throw it to them' },
+      grab: { button: 'hand', action: 'hold', text: 'Hold HAND to grab something' },
     };
     this.ui.story.prompt(P[which] ?? null);
   }
@@ -171,10 +176,12 @@ export class Workbench {
     const hgt = window.innerHeight;
     const at = (id: string, kind: WaypointView['kind'], x: number, y: number, distance: number, label?: string): WaypointView => ({ id, kind, x: x * w, y: y * hgt, offScreen: false, angle: 0, distance, label });
     const off = (id: string, kind: WaypointView['kind'], angle: number, distance: number): WaypointView => ({ id, kind, x: 0, y: 0, offScreen: true, angle, distance });
-    this.points =
-      which === 'off'
-        ? [off('a', 'mission', Math.PI, 420), off('b', 'objective', -0.35, 85), off('c', 'course', 2.2, 1240), off('d', 'person', -2.2, 40), off('e', 'glove', 0.12, 215)]
-        : [at('a', 'mission', 0.62, 0.42, 42, 'Chef Olive'), at('b', 'objective', 0.36, 0.5, 118), at('c', 'course', 0.27, 0.36, 260, 'Midtown Weave'), at('d', 'person', 0.45, 0.6, 12), at('e', 'glove', 0.7, 0.62, 65)];
+    if (which === 'off') this.points = [off('a', 'mission', Math.PI, 420), off('b', 'objective', -0.35, 85), off('c', 'course', 2.2, 1240), off('d', 'person', -2.2, 40), off('e', 'glove', 0.12, 215)];
+    // Friends at large: two of them the same way off, twice, and two in the same place in the street.
+    else if (which === 'crowd')
+      this.points = [off('a', 'person', Math.PI, 40), off('b', 'person', 3.05, 95), off('c', 'person', 2.2, 120), off('d', 'mission', 2.12, 640), at('e', 'person', 0.55, 0.44, 30, 'Norm'), at('f', 'person', 0.585, 0.43, 62, 'Nana')];
+    else
+      this.points = [at('a', 'mission', 0.62, 0.42, 42, 'Chef Olive'), at('b', 'objective', 0.36, 0.5, 118), at('c', 'course', 0.27, 0.36, 260, 'Midtown Weave'), at('d', 'person', 0.45, 0.6, 12), at('e', 'glove', 0.7, 0.62, 65)];
     this.ui.story.waypoints(this.points, this.points.length);
   }
 
@@ -312,15 +319,20 @@ export class Workbench {
       }
       case 'album': {
         // `seen` keeps the old ones where they are; without it everything is new.
-        const view = fakeAlbum(num(o.share, 1));
+        const view = fakeAlbum(num(o.share, 1), o.cuttings === undefined ? undefined : num(o.cuttings, 0), o.photos === undefined ? undefined : num(o.photos, 0));
         const keep = num(o.fresh, 0);
         const got = view.stickers.filter((s) => s.earned);
         if (o.fresh !== undefined) this.ui.prefs.seeStickers(got.slice(0, got.length - keep).map((s) => s.id));
         this.ui.meta.album(view);
         // From the first page, wherever it was left.
         for (let i = 0; i < 40; i++) this.ui.root.querySelector<HTMLElement>('.al__turn--prev:not([hidden])')?.click();
-        for (let i = 0; i < num(o.turns, 0); i++) this.ui.root.querySelector<HTMLElement>('.al__turn--next')?.click();
+        const next = () => this.ui.root.querySelector<HTMLElement>('.al__turn--next')?.click();
+        for (let i = 0; o.page && i < 40 && !this.ui.root.querySelector(`.al__page--${String(o.page)}`); i++) next();
+        for (let i = 0; i < num(o.turns, 0); i++) next();
         if (o.open) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.al__half .as[data-id="${String(o.open)}"]`)?.click(), 750);
+        for (const kind of ['cutting', 'photo']) {
+          if (o[kind] !== undefined) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.al__half [data-action="album-${kind}"][data-n="${String(o[kind])}"]`)?.click(), 750);
+        }
         return true;
       }
       case 'map': {
@@ -347,6 +359,26 @@ export class Workbench {
         if (o.tool) press(`.ph__tool[data-id="${String(o.tool)}"]`);
         if (o.dial) press(`.ph__dial[data-id="${String(o.dial)}"]`);
         if (o.take) press('.ph__shutter');
+        return true;
+      }
+      case 'challenges':
+      case 'menu': {
+        // `run` days in a row, `done` today or not (`stamped`: and seen so), last looked `away` days ago.
+        const today = dayOf(new Date());
+        const { stats, bestTimes, medals } = this.ui.progress.get();
+        const { id } = fakeDaily();
+        const done = Boolean(o.done);
+        if (o.run !== undefined || o.done !== undefined) Object.assign(stats, { dayRun: num(o.run, 3), dayLast: done ? today : today - 1 });
+        delete bestTimes[id];
+        delete medals[id];
+        if (done) {
+          bestTimes[id] = 49.37;
+          medals[id] = 'silver';
+        }
+        if (o.away !== undefined) this.ui.prefs.seeDay(today - num(o.away, 0), Boolean(o.stamped));
+        this.ui.progress.save();
+        this.ui.show(name === 'menu' ? 'none' : 'menu');
+        this.ui.show(name);
         return true;
       }
       case 'calm':

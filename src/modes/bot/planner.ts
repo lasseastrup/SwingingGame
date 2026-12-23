@@ -13,8 +13,11 @@
  * where it ended up with the course's goal (`goals.ts`). It makes the best first move and thinks
  * again when that move is done. Its limits keep it human: one move at a time, zips at most about
  * twice a second, decisions no faster than every 0.12 s.
+ *
+ * With the stick (`scheme: 'stick'`) it has one button and a direction: every move is made with the
+ * thumb somewhere, straight for where the course goes on or to one side of it.
  */
-import type { GameEvent, Hand } from '../../contracts/game';
+import type { ControlScheme, GameEvent, Hand } from '../../contracts/game';
 import type { Vec3 } from '../../contracts/world';
 import type { Bot } from '../../sim/bots';
 import type { Simulation } from '../../sim/simulation';
@@ -29,10 +32,14 @@ export interface Move {
   hand: Hand;
   /** Hold time (s); for `wait`, how long to wait; unused by `sweet`. */
   dur: number;
+  /** With the stick: where it points meanwhile (planet-local, unit). */
+  dir?: Vec3;
 }
 
 export interface PlannerOptions {
   goal: PlanGoal;
+  /** Two hands unless told otherwise. */
+  scheme?: ControlScheme;
   /** Every try runs this long after the decision (s). */
   horizon?: number;
   /** Shortest time between two zips (s). */
@@ -50,6 +57,9 @@ const SWEET_MAX = 2.5;
 const WAIT = 0.12;
 const STUMBLE = 40;
 const HANDS: readonly Hand[] = ['left', 'right'];
+/** With the stick: how far to either side of the way the thumb goes (rad), at first and afterwards. */
+const AIMS_FIRST = [0, -0.45, 0.45, -1.1, 1.1];
+const AIMS_NEXT = [0, -0.6, 0.6];
 
 interface Running {
   move: Move;
@@ -66,6 +76,7 @@ export class PlannerBot implements Bot {
   decisions = 0;
   /** Simulation steps run while trying moves. */
   trySteps = 0;
+  private readonly scheme: ControlScheme;
   private readonly horizon: number;
   private readonly zipGap: number;
   private readonly log: ((line: string) => void) | null;
@@ -84,6 +95,7 @@ export class PlannerBot implements Bot {
   constructor(o: PlannerOptions) {
     this.goal = o.goal;
     this.state = o.goal.initial;
+    this.scheme = o.scheme ?? 'hands';
     this.horizon = o.horizon ?? 3.2;
     this.zipGap = o.zipGap ?? 0.45;
     this.log = o.log ?? null;
@@ -121,7 +133,7 @@ export class PlannerBot implements Bot {
     const t0 = sim.time;
     let best: Move | null = null;
     let bestScore = -Infinity;
-    for (const first of this.moves(sim, true, this.lastZip)) {
+    for (const first of this.open(sim, true, this.lastZip, this.state)) {
       s1.load(sim);
       this.reward.value = 0;
       begin(s1.sim, first, this.r1);
@@ -132,7 +144,7 @@ export class PlannerBot implements Bot {
       else {
         s1.refreshAim();
         const zip = first.kind === 'zip' ? s1.sim.time : this.lastZip;
-        for (const next of this.moves(s1.sim, false, zip)) {
+        for (const next of this.open(s1.sim, false, zip, state)) {
           s2.load(s1.sim);
           this.reward.value = 0;
           begin(s2.sim, next, this.r2);
@@ -183,6 +195,51 @@ export class PlannerBot implements Bot {
   }
   private readonly prev2: Vec3 = { x: 0, y: 0, z: 0 };
 
+  private open(sim: Simulation, first: boolean, lastZip: number, state: number): Move[] {
+    return this.scheme === 'stick' ? this.thumbs(sim, first, lastZip, state) : this.moves(sim, first, lastZip);
+  }
+
+  /** The same with a stick and one button. */
+  private thumbs(sim: Simulation, first: boolean, lastZip: number, state: number): Move[] {
+    const s = sim.snapshot;
+    const to = this.goal.lead(s, state, this.hint, this.to);
+    const p = s.position;
+    const u = s.up;
+    let x = to.x - p.x;
+    let y = to.y - p.y;
+    let z = to.z - p.z;
+    const up = x * u.x + y * u.y + z * u.z;
+    x -= up * u.x;
+    y -= up * u.y;
+    z -= up * u.z;
+    let l = Math.hypot(x, y, z);
+    // Right under it: carry on.
+    if (l < 1) [x, y, z, l] = [s.heading.x, s.heading.y, s.heading.z, 1];
+    x /= l;
+    y /= l;
+    z /= l;
+    // To the right of that.
+    const rx = y * u.z - z * u.y;
+    const ry = z * u.x - x * u.z;
+    const rz = x * u.y - y * u.x;
+    const hangs = s.targetLeft.valid || s.targetRight.valid;
+    const zips = sim.time - lastZip >= this.zipGap;
+    const out: Move[] = [];
+    for (const a of first ? AIMS_FIRST : AIMS_NEXT) {
+      const c = Math.cos(a);
+      const n = Math.sin(a);
+      const dir = { x: x * c + rx * n, y: y * c + ry * n, z: z * c + rz * n };
+      out.push({ kind: 'wait', hand: 'left', dur: first ? 0.18 : 0.35, dir });
+      if (Math.abs(a) > 1) continue;
+      if (zips) out.push({ kind: 'zip', hand: 'left', dur: 0.08, dir });
+      if (!hangs) continue;
+      for (const dur of first ? HOLDS_FIRST : a === 0 ? HOLDS_NEXT : []) out.push({ kind: 'swing', hand: 'left', dur, dir });
+      out.push({ kind: 'sweet', hand: 'left', dur: 0, dir });
+    }
+    return out;
+  }
+  private readonly to: Vec3 = { x: 0, y: 0, z: 0 };
+
   /** The moves open to the hero now. */
   private moves(sim: Simulation, first: boolean, lastZip: number): Move[] {
     const s = sim.snapshot;
@@ -214,6 +271,15 @@ function begin(sim: Simulation, m: Move, r: Running): void {
   r.t0 = sim.time;
   r.released = false;
   const now = sim.inputClockNow();
+  if (m.dir) {
+    sim.setStick(m.dir, 1);
+    r.released = m.kind !== 'sweet';
+    r.end = sim.time + (m.kind === 'sweet' ? SWEET_MAX : m.dur);
+    if (m.kind === 'wait') return;
+    sim.pushAction({ kind: 'press', time: now });
+    if (r.released) sim.pushAction({ kind: 'release', time: now + m.dur * 1000 });
+    return;
+  }
   switch (m.kind) {
     case 'wait':
       r.end = sim.time + m.dur;
@@ -247,12 +313,14 @@ function tick(sim: Simulation, r: Running): boolean {
   if (!r.released) {
     const s = sim.snapshot;
     const held = sim.time - r.t0;
-    const rope = r.move.hand === 'left' ? s.left : s.right;
+    // With one button, whichever hand took it.
+    const rope = r.move.dir ? (s.left.active ? s.left : s.right) : r.move.hand === 'left' ? s.left : s.right;
     const T = sim.tuning;
     const sweet = (T.perfectMin + T.perfectMax) / 2 - 2;
     const attached = rope.active && rope.phase === 'attached';
     if ((attached && held >= T.minSwingTime + 0.02 && s.swingAngle >= sweet * DEG) || held >= SWEET_MAX || (!rope.active && held > 0.3)) {
-      sim.pushInput({ hand: r.move.hand, kind: 'release', time: sim.inputClockNow() });
+      if (r.move.dir) sim.pushAction({ kind: 'release', time: sim.inputClockNow() });
+      else sim.pushInput({ hand: r.move.hand, kind: 'release', time: sim.inputClockNow() });
       r.released = true;
       r.end = sim.time;
     }

@@ -1,88 +1,42 @@
 {
-  "note": "Written by `node tools/modes/medals.mjs --write`: the planner bot's time per course on the city of seed 5150 (standard assist). Medal times are gold = ceil(time), silver = ceil(1.25 × time), bronze = ceil(1.6 × time). Entries with \"estimate\": true were not finished by a bot and come from the course length at an assumed speed.",
+  "note": "Written by `node tools/modes/medals.mjs --write`: what the planner bot needed for each course (s) on the city of seed 5150 with standard assist, with the stick and with two hands. src/modes/challenges.ts makes the medal times from the slower of the two.",
   "seed": 5150,
   "assist": "standard",
   "courses": {
     "rings-avenue": {
-      "seconds": 12.89,
-      "estimate": false,
-      "reference": {
-        "lengthM": 319,
-        "skilledBot": "0 of 6 in 120 s",
-        "masher": "2 of 6 in 120 s"
-      }
+      "hands": 12.89,
+      "stick": 19.44
     },
     "flow-level3": {
-      "seconds": 11.84,
-      "estimate": false,
-      "reference": {
-        "lengthM": 1303,
-        "skilledBot": "0 of 1 in 120 s",
-        "masher": "0 of 1 in 120 s"
-      }
+      "hands": 11.86,
+      "stick": 10.15
     },
     "rings-corners": {
-      "seconds": 17.73,
-      "estimate": false,
-      "reference": {
-        "lengthM": 432,
-        "skilledBot": "1 of 6 in 120 s",
-        "masher": "0 of 6 in 120 s"
-      }
+      "hands": 21.05,
+      "stick": 16.07
     },
     "rings-oldtown": {
-      "seconds": 12.21,
-      "estimate": false,
-      "reference": {
-        "lengthM": 325,
-        "skilledBot": "1 of 6 in 120 s",
-        "masher": "1 of 6 in 120 s"
-      }
+      "hands": 14.54,
+      "stick": 15.43
     },
     "flow-perfect10": {
-      "seconds": 29.71,
-      "estimate": false,
-      "reference": {
-        "lengthM": 1303,
-        "skilledBot": "0 of 1 in 120 s",
-        "masher": "0 of 1 in 120 s"
-      }
+      "hands": 29.87,
+      "stick": 12.92
     },
     "rings-slalom": {
-      "seconds": 40.33,
-      "estimate": false,
-      "reference": {
-        "lengthM": 495,
-        "skilledBot": "0 of 8 in 121 s",
-        "masher": "0 of 8 in 121 s"
-      }
+      "hands": 26.27,
+      "stick": 33.22
     },
     "summit": {
-      "seconds": 42.03,
-      "estimate": true,
-      "reference": {
-        "lengthM": 196,
-        "skilledBot": "0 of 1 in 240 s",
-        "masher": "0 of 1 in 240 s"
-      }
+      "stick": 47.05
     },
     "rings-ring": {
-      "seconds": 57.48,
-      "estimate": false,
-      "reference": {
-        "lengthM": 621,
-        "skilledBot": "1 of 7 in 172 s",
-        "masher": "0 of 7 in 172 s"
-      }
+      "hands": 45.08,
+      "stick": 26.65
     },
     "circuit": {
-      "seconds": 42.92,
-      "estimate": false,
-      "reference": {
-        "lengthM": 1285,
-        "skilledBot": "5 of 9 in 129 s",
-        "masher": "2 of 9 in 129 s"
-      }
+      "hands": 42.71,
+      "stick": 49.78
     }
   }
 }

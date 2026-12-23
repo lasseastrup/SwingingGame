@@ -3,22 +3,12 @@
  * who has been playing for a while behind them.
  */
 import { DEFAULT_LOADOUT } from '../../contracts/cosmetics';
-import type { AlbumView, StickerView } from '../../contracts/meta';
+import type { TimeOfDay } from '../../contracts/game';
+import type { AlbumView, PhotoFilter, PhotoFrame } from '../../contracts/meta';
 import { STICKERS, stickerView, type Facts } from '../../meta/stickers';
+import { drawPhotoFrame, PHOTO_INFO } from '../photo/frames';
+import { drawSample } from '../photo/scene';
 import { newProgress } from '../storage';
-
-/** Where each chapter begins, by the sticker it begins with. */
-const CHAPTERS: Record<string, string> = {
-  five: 'Hands',
-  swing: 'Getting about',
-  backflip: 'Tricks',
-  bus: 'Vehicles',
-  cone: 'Things that were standing there',
-  advert: 'The story',
-  cat: 'Being somewhere',
-  newspaper: 'Being somebody',
-  bolt: 'Having things',
-};
 
 const STATS: Record<string, number> = {
   fives: 412, fivesInARow: 31, perfectFives: 7, fastFives: 3, slaps: 862, 'vehicle.slap': 19, longestJazz: 4, 'trick.jazz': 44, 'five.pip': 3, 'five.nana': 1, 'five.mayor': 1, 'five.norm': 1, 'fivesIn.mittens': 11,
@@ -44,12 +34,58 @@ const NUMBERS: AlbumView['stats'] = [
   { label: 'Benches', value: '27' },
   { label: 'Vehicles patted', value: '19' },
   { label: 'Things delivered', value: '9' },
+  { label: 'People in the street seen to', value: '7' },
+  { label: 'Courses of the day', value: '4' },
   { label: 'Times the horn was necessary', value: '58' },
   { label: 'Times it was necessary', value: '0' },
 ];
 
+const BACKDROP = (name: string): string => `/src/ui/dev/backdrops/${name}.jpg`;
+
+/** The missions' front pages, in the order of the story; at one of them the photographer was asleep. */
+const FRONTS: readonly [id: string, headline: string, subhead: string, picture: string | null][] = [
+  ['arms', 'CAR HAS ARMS, SAY ALL', 'Cat “satisfied with the arrangement”', 'oldtown'],
+  ['pizza', 'PIZZA ARRIVES HOT; RESIDENTS SUSPICIOUS', 'Crane operator: “Finally, a restaurant that looks up”', 'warm'],
+  ['hat', 'MAYOR SPEAKS SENSE AT LAST', 'Promises more benches; has grown wheels', null],
+  ['legs', 'CAR BEATS CAR', 'Loser “was strolling”', 'downtown'],
+  ['ticket', 'DEPARTMENT CLAMPS SELF', '“That was the whole budget,” says man in coat', 'oldtown'],
+  ['cow', 'COWS DOWN', 'Farmer: “They do that.” Professor: “They do not.”', 'warm'],
+  ['disguise', 'VEHICLE FAILS TEST, SAVES MELONS', 'Inspector “saw it, and wrote it down”', 'downtown'],
+  ['friends', 'MAN HAS WHEELS', '“We thought he knew,” says everybody', 'warm'],
+  ['moon', 'MOON HAS ARMS', 'Car has not', 'night'],
+  ['nana', 'CAR WITH ARMS.', 'Question mark found; cat sitting on it', 'oldtown'],
+];
+
+/** The player's pictures: some of the world, and some that only have to look like many. */
+const SHOTS: readonly (string | [hour: TimeOfDay, filter: PhotoFilter, frame: PhotoFrame])[] = [
+  'warm',
+  ['golden', 'none', 'polaroid'],
+  'downtown',
+  ['night', 'noir', 'none'],
+  ['day', 'comic', 'stickers'],
+  'oldtown',
+  ['morning', 'none', 'postcard'],
+  ['golden', 'none', 'wanted'],
+  'night',
+  ['day', 'none', 'advert'],
+  ['day', 'newspaper', 'frontpage'],
+];
+
+function shot(of: (typeof SHOTS)[number]): string {
+  if (typeof of === 'string') return BACKDROP(of);
+  const c = document.createElement('canvas');
+  c.width = 640;
+  c.height = 360;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  drawSample(ctx, c.width, c.height, of[0], of[1]);
+  drawPhotoFrame(ctx, c.width, c.height, of[2], PHOTO_INFO);
+  return c.toDataURL('image/jpeg', 0.9);
+}
+
+const shots: string[] = [];
+
 /** `share` of what a while of playing brings: 0 an empty album, 1 a good start, 2 all of it. */
-export function fakeAlbum(share = 1): AlbumView {
+export function fakeAlbum(share = 1, cuttings = share >= 2 ? 10 : Math.round(5 * Math.min(1, share)), photos = share >= 2 ? 24 : Math.round(7 * share)): AlbumView {
   const facts: Facts = {
     stat: (what) => (STATS[what] ?? 0) * share,
     done: (mission) => share >= 1 && ['arms', 'pizza', 'hat'].includes(mission),
@@ -66,7 +102,11 @@ export function fakeAlbum(share = 1): AlbumView {
   };
   const p = newProgress();
   p.stickers = STICKERS.filter((s) => share >= 2 || s.needs(facts) >= 1).map((s) => s.id);
-  let page = '';
-  const stickers: (StickerView & { page: string })[] = STICKERS.map((s) => ({ ...stickerView(s, p, facts), page: (page = CHAPTERS[s.id] ?? page) }));
-  return { stickers, stats: NUMBERS };
+  const newest = new Date(2026, 11, 23, 18, 5).getTime();
+  return {
+    stickers: STICKERS.map((s) => stickerView(s, p, facts)),
+    stats: NUMBERS,
+    clippings: FRONTS.slice(0, cuttings).map(([id, headline, subhead, picture], i) => ({ id, chapter: i + 1, headline, subhead, picture: picture && BACKDROP(picture) })),
+    photos: Array.from({ length: photos }, (_, i) => ({ id: `photo-${i}`, picture: (shots[i % SHOTS.length] ??= shot(SHOTS[i % SHOTS.length])), at: newest - i * 40_117_000 })),
+  };
 }

@@ -10,12 +10,14 @@ import type { Object3D } from 'three';
 import type { Actor, ActorGesture, ActorOptions, CastId } from '../../contracts/story';
 import type { LifeFocus } from '../../contracts/life';
 import type { Vec3 } from '../../contracts/world';
+import { Aside } from './aside';
 import { newCue, type Cue } from './puppet/acting';
 import { newStand, type Stand } from './puppet/rig';
 import type { Floor } from './floor';
 import type { Troupe } from './troupe';
+import { hypot } from './puppet/hypot';
 
-const { hypot, min, max, abs, sqrt, exp, sin, cos, atan2, PI } = Math;
+const { min, max, abs, sqrt, exp, sin, cos, atan2, PI } = Math;
 
 /** What a character is made of, and how it moves. One for each actor. */
 export interface Part {
@@ -37,7 +39,11 @@ export interface Part {
   readonly push?: number;
   /** Turns as it stands to look at things, or only its eyes and head move. */
   readonly turns?: boolean;
+  /** A world of its own: it is placed by its middle, and there is no floor under it. */
+  readonly afloat?: boolean;
   limb?(side: 'left' | 'right', grown: number): void;
+  /** Not to be seen, for now (parts with meshes of their own). */
+  hide?(): void;
   release(t: Troupe): void;
 }
 
@@ -115,9 +121,10 @@ export class Player implements Actor {
   private readonly palmOff: Vec3;
   private readonly headOff: Vec3;
 
+  private readonly aside: Aside;
   private readonly q: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly w: Vec3 = { x: 0, y: 0, z: 0 };
-  readonly focus: { hero: Vec3; speed: number; night: number; lift: number } = { hero: { x: 0, y: 0, z: 0 }, speed: 0, night: 0, lift: 0 };
+  readonly focus: { hero: Vec3; heading: Vec3; camera: Vec3; speed: number; night: number; lift: number } = { hero: { x: 0, y: 0, z: 0 }, heading: { x: 0, y: 0, z: 1 }, camera: { x: 0, y: 0, z: 0 }, speed: 0, night: 0, lift: 0 };
   limb?: (side: 'left' | 'right', grown: number) => void;
 
   constructor(
@@ -128,6 +135,7 @@ export class Player implements Actor {
     private readonly floor: Floor,
     readonly badge: Mark,
   ) {
+    this.aside = new Aside(who);
     this.palmOff = { x: 0, y: part.reach, z: 0.2 };
     this.headOff = { x: 0, y: part.tall, z: 0 };
     if (part.limb) this.limb = (side, grown) => part.limb!(side, grown);
@@ -151,9 +159,9 @@ export class Player implements Actor {
       this.up.x = up.x / l;
       this.up.y = up.y / l;
       this.up.z = up.z / l;
-    } else this.raise(this.floor.settle(at));
+    } else if (!this.part.afloat) this.raise(this.floor.settle(at));
     // A jump to somewhere else is a cut; anything less is being carried along.
-    if (far > 3.5) {
+    if (far > (this.part.afloat ? this.part.tall : 3.5)) {
       this.cut = true;
       this.turn = this.turnV = 0;
     }
@@ -251,10 +259,17 @@ export class Player implements Actor {
     see.hero.x = f.position.x;
     see.hero.y = f.position.y;
     see.hero.z = f.position.z;
+    see.heading.x = f.heading.x;
+    see.heading.y = f.heading.y;
+    see.heading.z = f.heading.z;
+    see.camera.x = f.camera.x;
+    see.camera.y = f.camera.y;
+    see.camera.z = f.camera.z;
     see.speed = f.speed;
     see.night = f.night;
     see.lift = f.lift;
     if (!this.visible) {
+      if (this.shown) this.part.hide?.();
       this.shown = false;
       if (this.going && dt > 0) this.travel(dt);
       return;
@@ -272,11 +287,19 @@ export class Player implements Actor {
     if (this.going) this.travel(dt);
     else this.v = max(0, this.v - dt * 12);
     this.look(dt, cut);
+    this.lift();
+    const { aside } = this;
+    const hopped = aside.air > 0;
+    aside.update(dt, this.at, this.up, this.upright, cut, f);
+    if (!this.leap) {
+      this.air = aside.air;
+      if (hopped && !aside.air) this.landed = 0;
+    }
     this.frame();
     this.part.act(this, dt, cut);
     this.inward(this.palmAt, this.palmOff);
     this.inward(this.headAt, this.headOff);
-    this.root.position.set(this.at.x, this.at.y, this.at.z);
+    this.root.position.set(this.stand.x, this.stand.y, this.stand.z);
   }
 
   /** What it looks at, and how it turns to it. */
@@ -342,6 +365,7 @@ export class Player implements Actor {
 
   private travel(dt: number): void {
     const { at, goal, q } = this;
+    if (this.part.afloat) return this.glide(dt);
     const r = hypot(at.x, at.y, at.z);
     const rg = hypot(goal.x, goal.y, goal.z);
     // The way there, level.
@@ -441,6 +465,21 @@ export class Player implements Actor {
     this.spring(left, rg);
   }
 
+  /** Through space, straight there, slowing down in time. */
+  private glide(dt: number): void {
+    const { at, goal } = this;
+    const x = goal.x - at.x, y = goal.y - at.y, z = goal.z - at.z;
+    const d = hypot(x, y, z);
+    this.v = min(this.v + 0.4 * this.pace * dt, this.pace, 0.02 * this.pace + 0.8 * d);
+    const k = d > 1e-3 ? min(1, (this.v * dt) / d) : 1;
+    at.x += x * k;
+    at.y += y * k;
+    at.z += z * k;
+    if (k < 1) return;
+    this.going = false;
+    this.arrived = true;
+  }
+
   private spring(far: number, r1: number): void {
     const r0 = hypot(this.at.x, this.at.y, this.at.z);
     const rise = r1 - r0;
@@ -482,7 +521,7 @@ export class Player implements Actor {
 
   /** Up, when nobody has said otherwise. */
   private lift(): void {
-    if (!this.upright) return;
+    if (!this.upright || this.part.afloat) return;
     const { at, up } = this;
     const l = hypot(at.x, at.y, at.z) || 1;
     up.x = at.x / l;
@@ -519,9 +558,10 @@ export class Player implements Actor {
     w.z /= l;
     const lx = up.y * w.z - up.z * w.y, ly = up.z * w.x - up.x * w.z, lz = up.x * w.y - up.y * w.x;
     const c = cos(this.turn), n = sin(this.turn);
-    s.x = at.x;
-    s.y = at.y;
-    s.z = at.z;
+    const { off, hop } = this.aside;
+    s.x = at.x + off.x + up.x * hop;
+    s.y = at.y + off.y + up.y * hop;
+    s.z = at.z + off.z + up.z * hop;
     s.ux = up.x;
     s.uy = up.y;
     s.uz = up.z;

@@ -135,11 +135,12 @@ void main() {
   float spark = a2 / (PI * dd * dd) * (0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0)) / (4.0 * max(nv, 0.25));
   col += light.key * min(spark * max(dot(N, uKeyDir), 0.0), 6.0);
   // And the glitter: here and there a ripple too small to draw stands just right for a moment. Its
-  // points keep their size on the screen: they come from ever larger noise with distance.
+  // points keep their size on the screen: they come from ever larger noise with distance, patch by patch
+  // (pixel by pixel, two sizes would make a chequerboard of every point).
   float tilt = dot(H, up);
   float likely = exp(-(1.0 / max(tilt * tilt, 0.05) - 1.0) / (0.05 + 0.07 * wind)) * (1.0 - smoothstep(450.0, 1000.0, dist));
   if (likely > 0.002) {
-    float size = exp2(floor(log2(max(dist, 9.0) / 9.0) + ditherNoise(gl_FragCoord.xy)));
+    float size = exp2(floor(log2(max(dist, 9.0) / 9.0) + fine.x + 0.5));
     vec3 at = m / size;
     float a = textureLod(uFlow, at * 1.9 + t * vec3(0.33, -0.26, 0.29), 0.0).x;
     float b = textureLod(uFlow, at.yzx * 2.3 - t * vec3(0.27, 0.31, -0.24), 0.0).y;

@@ -42,6 +42,20 @@ export function balance(text: string, n: number, width: Measure): string[] {
   return out;
 }
 
+/** How many lines a text takes in a column this wide (at size 1), broken wherever the browser would break it. */
+export function linesAt(text: string, wide: number, width: Measure): number {
+  let lines = 1;
+  let line = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const longer = line ? `${line} ${word}` : word;
+    if (line && width(longer) > wide) {
+      lines++;
+      line = word;
+    } else line = longer;
+  }
+  return lines;
+}
+
 export interface FitOptions {
   max: number;
   min?: number;
@@ -70,7 +84,8 @@ let ctx: CanvasRenderingContext2D | null | undefined;
 export function measureType(weight: 700 | 900 = 900): Measure {
   if (ctx === undefined) ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
   const c = ctx;
-  if (!c) return (s) => s.length * 0.6;
+  // Headlines are heavy capitals, the rest is mostly small letters.
+  if (!c) return (s) => s.length * (weight === 900 ? 0.6 : 0.5);
   return (s) => {
     c.font = `${weight} 100px Handover, sans-serif`;
     return c.measureText(s).width / 100;

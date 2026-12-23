@@ -1,7 +1,8 @@
 /**
  * The sticker album (VISION §5): a book that lies open. Its pages turn, with a finger, a swipe, an arrow
  * or the shoulder buttons; what was earned since last time is stuck in while the player watches; a tap
- * takes a sticker up close, with what it was for or what it still wants.
+ * takes a sticker up close, with what it was for or what it still wants. Behind the stickers it holds
+ * what the paper said about the car, and the player's own photographs (`scraps.ts`).
  */
 import type { AlbumView, StickerView } from '../../contracts/meta';
 import type { CueId } from '../../contracts/game';
@@ -9,13 +10,17 @@ import { area, disc, fine, marks, part } from '../art/ink';
 import { art } from '../art/menuArt';
 import { placeSvg, stickerSvg } from '../art/stickers';
 import { FINE } from '../copy/fine';
-import { BLANK_PAGES, OWNER, PAGE_HEADS, SMALL_ADS } from '../copy/album';
-import { blocking, h, svg } from '../dom';
+import { BLANK_PAGES, CHAPTERS, CUTTINGS, OWNER, PAGE_HEADS, SMALL_ADS, SNAPS, UP_CLOSE } from '../copy/album';
+import { CAMERA } from '../copy/photo';
+import { blocking, button, h, svg } from '../dom';
 import { icon } from '../icons';
 import { PAINTS, STICKER_SHAPE, wordArt } from '../lettering/word';
 import { play, release, sample, kick } from '../motion';
+import { canShare, printButtons, savePrint, sharePrint, type Print } from '../photo/print';
 import { backButton } from '../screens/parts';
-import { CHART_ROWS, albumPages, chaptersOf, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage, type Chapter } from './albumPages';
+import { pageEm } from '../story/frontPage';
+import { CHART_ROWS, albumPages, chaptersOf, spreadOf, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage, type Chapter } from './albumPages';
+import { Pictures, cutting, room, snap, snapLines, waiting, wholePage, wholePrint } from './scraps';
 
 export interface AlbumHooks {
   cue(id: CueId, strength: number): void;
@@ -24,6 +29,11 @@ export interface AlbumHooks {
   /** Stickers the player has already seen in the album; the rest get stuck in while they watch. */
   seen(id: string): boolean;
   see(ids: readonly string[]): void;
+  /** The screen (px) and what of it is behind a notch. */
+  view(): { w: number; h: number; left: number; right: number };
+  /** Something has been put over the book: the keys go with it. */
+  sync(): void;
+  toast(text: string): void;
 }
 
 /** A sticker may say which page of the album it belongs to; without that they are stuck in one after the other. */
@@ -31,8 +41,12 @@ type Sticker = StickerView & { page?: string };
 /** The name of a sticker that is still a riddle: its place must not give it away either. */
 const SECRET = '???';
 
+type Scrap = 'cutting' | 'photo';
+/** What is held up close: a sticker, or number `n` of the front pages or photographs. */
+type Opened = { kind: 'sticker'; s: StickerView; from: HTMLElement | null } | { kind: Scrap; n: number; from: HTMLElement | null };
+
 /** Numbers to a page. */
-const ROWS = 10;
+const ROWS = 12;
 const PLACE = '#f4e5c4';
 const PLACE_LINE = '#dcc592';
 const SHADOW = '#dcc594';
@@ -95,12 +109,24 @@ export class AlbumScreen {
   private spread = 0;
   private perPage = 6;
   /** Lines of numbers on a page. */
-  private rows = ROWS;
   private flip: { end(): void } | null = null;
-  private opened: { s: StickerView; from: HTMLElement | null } | null = null;
+  private opened: Opened | null = null;
   private timers: number[] = [];
   private swipe: { id: number; x: number; y: number } | null = null;
   private swiped = false;
+
+  private readonly pictures = new Pictures();
+  /** What is written under each photograph. */
+  private lines: string[] = [];
+  /** Beside a front page or a photograph: what can be done with it, putting it back, and its neighbours. */
+  private readonly stage = h('div', { class: 'al__stage' });
+  private readonly deeds = h('div', { class: 'al__deeds' });
+  private readonly which = h('b');
+  private readonly pager: HTMLElement;
+  private readonly acts: HTMLElement;
+  private print: Print | null = null;
+  /** Pictures take a moment to come: a later wish overtakes an earlier one. */
+  private wish = 0;
 
   constructor(private readonly hooks: AlbumHooks) {
     const turner = (way: 'prev' | 'next', label: string) => {
@@ -114,23 +140,39 @@ export class AlbumScreen {
     this.book.append(h('div', { class: 'al__board' }), this.numbers, ...this.halves, h('div', { class: 'al__spine' }), ...this.turners);
     this.el = blocking(h('section', { class: 'ps-screen al', 'data-screen': 'album', role: 'dialog', 'aria-label': 'Sticker album' }, this.book, backButton(), this.close));
     this.close.hidden = true;
-    this.book.addEventListener('pointerdown', (e) => {
-      this.swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
-      this.swiped = false;
-    });
-    this.book.addEventListener('pointerup', (e) => this.swiping(e));
-    this.book.addEventListener('pointercancel', () => (this.swipe = null));
+    const step = (way: 'prev' | 'next', label: string) => {
+      const b = blocking(h('button', { type: 'button', class: `ps-btn ps-btn--icon ps-press al__step al__step--${way}`, 'data-action': 'album-step', 'data-page': way, 'aria-label': label }));
+      b.append(icon('back'));
+      return b;
+    };
+    this.pager = h('div', { class: 'al__pager' }, step('prev', UP_CLOSE.before), this.which, step('next', UP_CLOSE.after));
+    this.acts = h('div', { class: 'al__acts' }, this.deeds, button('album-shut', UP_CLOSE.shut, { variant: 'teal' }), this.pager);
+    for (const el of [this.book, this.close]) {
+      el.addEventListener('pointerdown', (e) => {
+        this.swipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        this.swiped = false;
+      });
+      el.addEventListener('pointerup', (e) => this.swiping(e));
+      el.addEventListener('pointercancel', () => (this.swipe = null));
+    }
   }
 
   show(view: AlbumView): void {
+    this.shut(true);
     const first = this.view === null;
     this.view = view;
     const tall = window.innerHeight / window.innerWidth > 0.66;
     this.perPage = tall ? 9 : 6;
     this.el.classList.toggle('is-tall', tall);
-    this.chapters = chaptersOf(view.stickers as readonly Sticker[]);
-    this.rows = tall ? ROWS + 3 : ROWS;
-    this.pages = albumPages(view.stickers.length, this.chapters, view.stats.length, this.perPage, this.rows);
+    let page: string | undefined;
+    this.chapters = chaptersOf((view.stickers as readonly Sticker[]).map((s) => ({ page: s.page ?? (page = CHAPTERS[s.id] ?? page) })));
+    this.pages = albumPages(view.stickers.length, this.chapters, view.stats.length, this.perPage, ROWS, {
+      cuttings: view.clippings.length,
+      photos: view.photos.length,
+      cuttingsToAPage: tall ? 3 : 2,
+      photosToAPage: tall ? 6 : 4,
+    });
+    this.lines = snapLines(view.photos);
     const last = this.pages.length / 2 - 1;
     const fresh = view.stickers.findIndex((s) => s.earned && !this.hooks.seen(s.id));
     if (fresh >= 0) this.spread = spreadOfSticker(this.pages, fresh);
@@ -145,14 +187,15 @@ export class AlbumScreen {
     this.shut(true);
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
+    this.pictures.clear();
   }
 
-  /** What has the keys: a sticker held up close, or the book. */
+  /** What has the keys: whatever is held up close, or the book. */
   get layer(): HTMLElement {
     return this.opened ? this.close : this.el;
   }
 
-  /** Back, once: puts down the sticker that is held up. False when there is none. */
+  /** Back, once: puts down what is held up. False when nothing is. */
   escape(): boolean {
     if (!this.opened) return false;
     this.shut();
@@ -170,8 +213,19 @@ export class AlbumScreen {
     } else if (action === 'album-open') {
       // The end of a swipe is not a tap.
       if (!this.swiped) this.look(el);
-    } else if (action === 'album-shut') this.shut();
-    else return false;
+    } else if (action === 'album-cutting' || action === 'album-photo') {
+      if (!this.swiped) void this.hold(action === 'album-photo' ? 'photo' : 'cutting', Number(el.dataset.n), el);
+    } else if (action === 'album-step') {
+      this.step(el.dataset.page === 'prev' ? -1 : 1);
+    } else if (action === 'album-save') {
+      if (this.print) savePrint(this.print, el, this.hooks.reduced());
+      this.hooks.cue('stamp', 0.7);
+    } else if (action === 'album-share') {
+      this.hooks.tap();
+      if (this.print) void sharePrint(this.print).then((ok) => ok || this.hooks.toast(CAMERA.alone));
+    } else if (action === 'album-shut') {
+      if (!this.swiped) this.shut();
+    } else return false;
     return true;
   }
 
@@ -198,7 +252,7 @@ export class AlbumScreen {
     // The keys begin on the page, not on the way out of it.
     this.book.querySelector('[data-default]')?.removeAttribute('data-default');
     this.book.querySelector('.al__half :is(.as.is-new, .ac)')?.setAttribute('data-default', '');
-    if (!this.book.querySelector('[data-default]')) this.book.querySelector('.al__half .as')?.setAttribute('data-default', '');
+    if (!this.book.querySelector('[data-default]')) this.book.querySelector('.al__half :is(.as, .ct, .sn)[data-action]')?.setAttribute('data-default', '');
     this.stickIn();
   }
 
@@ -282,12 +336,13 @@ export class AlbumScreen {
   private swiping(e: PointerEvent): void {
     const s = this.swipe;
     this.swipe = null;
-    if (!s || s.id !== e.pointerId || this.opened) return;
+    if (!s || s.id !== e.pointerId || this.opened?.kind === 'sticker') return;
     const dx = e.clientX - s.x;
     if (Math.abs(dx) < 36 || Math.abs(dx) < Math.abs(e.clientY - s.y) * 1.3) return;
     this.swiped = true;
     window.setTimeout(() => (this.swiped = false), 60);
-    this.turn(dx < 0 ? 1 : -1);
+    if (this.opened) this.step(dx < 0 ? 1 : -1);
+    else this.turn(dx < 0 ? 1 : -1);
   }
 
   private page(index: number): HTMLElement {
@@ -311,12 +366,21 @@ export class AlbumScreen {
           { class: 'al__numbers' },
           h('dl', null, ...v.stats.slice(p.from, p.to).map((s) => h('div', null, h('dt', null, s.label), h('i'), h('dd', null, s.value)))),
           // A page of numbers with room at the end gets a chart: numbers people like even more.
-          p.from > 0 && p.to - p.from <= this.rows - CHART_ROWS ? pie() : null,
+          p.from > 0 && p.to - p.from <= ROWS - CHART_ROWS ? pie() : null,
         ),
       );
     } else if (p.kind === 'blank') {
       const b = BLANK_PAGES[p.which % BLANK_PAGES.length];
       el.append(h('div', { class: 'al__blank' }, h('b', null, b.title), h('span', null, b.line)));
+    } else if (p.kind === 'cuttings') {
+      const side = index % 2 ? 'r' : 'l';
+      const tall = this.perPage > 6;
+      for (let n = p.from; n < p.to; n++) el.append(cutting(v.clippings[n], n - p.from, n, side, tall, this.pictures, this.hooks.reduced()));
+      // The story goes on: so will the paper.
+      if (p.to - p.from < (tall ? 3 : 2)) el.append(room(p.to - p.from, p.to, side, tall));
+    } else if (p.kind === 'photos') {
+      if (v.photos.length === 0) el.append(waiting());
+      for (let n = p.from; n < p.to; n++) el.append(snap(v.photos[n], this.lines[n], n - p.from, n, this.perPage > 6));
     } else if (p.kind === 'contents') el.append(this.contents());
     else this.owner(el);
     return el;
@@ -330,6 +394,10 @@ export class AlbumScreen {
       const c = this.chapters[p.chapter];
       const full = this.got(c) === c.to - c.from;
       return h('p', { class: `al__head is-title${c.name.length > 18 ? ' is-long' : ''}` }, c.name, full ? h('i', null, OWNER.full) : null);
+    }
+    if (p.kind === 'cuttings' || p.kind === 'photos') {
+      const words = p.kind === 'cuttings' ? CUTTINGS : SNAPS;
+      return p.from === 0 ? h('p', { class: 'al__head is-title' }, words.title) : h('p', { class: 'al__head' }, words.heads[index % words.heads.length]);
     }
     return h('p', { class: 'al__head' }, p.kind === 'stats' ? OWNER.figures : PAGE_HEADS[index % PAGE_HEADS.length]);
   }
@@ -356,7 +424,10 @@ export class AlbumScreen {
       const s = v.stickers.slice(c.from, c.to).find((x) => x.earned);
       return row(spreadOfSticker(this.pages, c.from), s ? stickerSvg(s) : placeSvg(v.stickers[c.from], PLACE, PLACE_LINE), c.name, got === of ? `All ${of}` : `${got} of ${of}`, got / of);
     });
-    if (v.stats.length) rows.push(row(spreadOfStats(this.pages), stickerSvg({ art: 'stopwatch', colour: '#ff9ec4' }), OWNER.stats, OWNER.some, -1));
+    if (v.clippings.length) rows.push(row(spreadOf(this.pages, 'cuttings'), stickerSvg({ art: 'newspaper', colour: '#9fdcff' }), CUTTINGS.title, CUTTINGS.count(v.clippings.length), -1));
+    rows.push(row(spreadOf(this.pages, 'photos'), stickerSvg({ art: 'camera', colour: '#ffcf3f' }), SNAPS.title, SNAPS.count(v.photos.length), -1));
+    // The ribbon over this page leads there as well: the first to go when the list gets long.
+    if (v.stats.length && rows.length < 12) rows.push(row(spreadOfStats(this.pages), stickerSvg({ art: 'stopwatch', colour: '#ff9ec4' }), OWNER.stats, OWNER.some(v.stats.length), -1));
     return h('div', { class: 'al__contents', 'data-rows': rows.length > 10 ? 'many' : 'few' }, ...rows);
   }
 
@@ -401,7 +472,7 @@ export class AlbumScreen {
     const s = this.view?.stickers.find((x) => x.id === from.dataset.id);
     if (!s) return;
     this.hooks.tap();
-    this.opened = { s, from };
+    this.opened = { kind: 'sticker', s, from };
     const n = this.view!.stickers.indexOf(s) + 1;
     const art = h('div', { class: 'al__big' });
     art.innerHTML = s.earned ? stickerSvg(s, { shadow: '#0b1030' }) : placeSvg(this.known(s), '#3a4688', '#5a68b4');
@@ -431,18 +502,117 @@ export class AlbumScreen {
     const dy = a.top + a.height / 2 - (b.top + b.height / 2);
     play(art, [{ transform: `translate(${dx}px,${dy}px) scale(${k})` }, { transform: 'none' }], 460, 'cubic-bezier(.3,1.5,.5,1)');
     play(card, [{ opacity: 0, transform: 'translateX(-4rem) rotate(-6deg)' }, { opacity: 1, offset: 0.4 }, { opacity: 1, transform: 'none' }], 420, 'cubic-bezier(.3,1.4,.5,1)');
-    if (s.earned) this.timers.push(window.setTimeout(() => this.opened?.s === s && this.shine(art, s.id), 380));
+    if (s.earned) this.timers.push(window.setTimeout(() => this.opened?.kind === 'sticker' && this.opened.s === s && this.shine(art, s.id), 380));
+  }
+
+  /** A front page or a photograph, whole: up from its place on the page, or in from the side on which its neighbour left. */
+  private async hold(kind: Scrap, n: number, from: HTMLElement | null, way: -1 | 0 | 1 = 0): Promise<void> {
+    const v = this.view!;
+    const wish = ++this.wish;
+    this.hooks.cue('paperShuffle', way ? 0.55 : 0.7);
+    let print: Print | null = null;
+    let thing: HTMLElement;
+    if (kind === 'cutting') thing = await wholePage(v.clippings[n], this.pictures);
+    else {
+      const photo = v.photos[n];
+      thing = await wholePrint(photo, this.lines[n], this.pictures);
+      // To keep it or to show it, it has to be a file.
+      print = await fetch(photo.picture).then(async (r) => ({ url: photo.picture, blob: await r.blob() }), () => null);
+    }
+    if (wish !== this.wish || this.view !== v) return;
+    const first = this.opened === null;
+    this.opened = { kind, n, from };
+    this.print = print;
+    const { stage, acts, close } = this;
+    stage.className = `al__stage al__stage--${kind}`;
+    stage.style.fontSize = kind === 'cutting' ? `${pageEm(this.hooks.view()).toFixed(2)}px` : '';
+    this.deeds.replaceChildren(...(print ? printButtons(print, 'album') : []));
+    const of = (kind === 'cutting' ? v.clippings : v.photos).length;
+    this.which.textContent = `${n + 1}/${of}`;
+    this.pager.hidden = of < 2;
+    acts.dataset.kind = kind;
+    // Showing it round comes first where that is possible, putting it back everywhere else.
+    acts.querySelector('[data-default]')?.removeAttribute('data-default');
+    (print && canShare(print) ? this.deeds.firstElementChild! : acts.querySelector('[data-action="album-shut"]')!).setAttribute('data-default', '');
+    const calm = this.hooks.reduced();
+    const old = way && !calm ? stage.firstElementChild : null;
+    if (old) {
+      const gone = play(old as HTMLElement, [{ transform: 'none' }, { transform: `translateX(${-way * 110}vw) rotate(${-way * 14}deg)` }], 300, 'cubic-bezier(.5,0,.9,.6)', 'forwards');
+      if (gone) gone.onfinish = () => old.remove();
+      else old.remove();
+      stage.append(thing);
+    } else stage.replaceChildren(thing);
+    if (first) {
+      close.replaceChildren(blocking(h('button', { type: 'button', class: 'al__shut', 'data-action': 'album-shut', tabindex: '-1', 'aria-hidden': 'true' })), stage, acts);
+      close.hidden = false;
+      close.classList.remove('is-going');
+      this.el.classList.add('is-close', 'is-whole');
+      this.hooks.sync();
+    }
+    if (calm) play(thing, [{ opacity: 0 }, { opacity: 1 }], 160, 'linear');
+    else if (way) play(thing, [{ transform: `translateX(${way * 110}vw) rotate(${way * 14}deg)` }, { transform: 'none' }], 420, 'cubic-bezier(.2,1.12,.4,1)', 'backwards', 60);
+    else if (from) {
+      play(thing, [{ transform: placeOf(thing, from, kind) }, { transform: 'none' }], 460, 'cubic-bezier(.3,1.32,.5,1)');
+      play(acts, [{ opacity: 0, transform: 'translateX(5rem)' }, { opacity: 0, transform: 'translateX(5rem)', offset: 0.3 }, { opacity: 1, transform: 'none' }], 420, 'cubic-bezier(.3,1.4,.5,1)', 'backwards');
+    }
+  }
+
+  /** The next one, or the one before; the book follows, so that it is put back where it belongs. */
+  private step(way: -1 | 1): void {
+    const o = this.opened;
+    if (!o || o.kind === 'sticker') return;
+    const of = (o.kind === 'cutting' ? this.view!.clippings : this.view!.photos).length;
+    if (of < 2) return;
+    const n = (o.n + way + of) % of;
+    const spread = spreadOf(this.pages, o.kind === 'cutting' ? 'cuttings' : 'photos', n);
+    if (spread !== this.spread) {
+      this.spread = spread;
+      this.lay();
+    }
+    void this.hold(o.kind, n, this.book.querySelector<HTMLElement>(`.al__half [data-action="album-${o.kind}"][data-n="${n}"]`), way);
   }
 
   private shut(quiet = false): void {
-    if (!this.opened) return;
-    const { from } = this.opened;
+    const o = this.opened;
+    if (!o) return;
+    const { close } = this;
     this.opened = null;
-    this.close.hidden = true;
-    this.close.replaceChildren();
-    this.el.classList.remove('is-close');
-    if (quiet) return;
-    this.hooks.tap();
-    from?.focus({ preventScroll: true });
+    this.wish++;
+    this.print = null;
+    this.el.classList.remove('is-close', 'is-whole');
+    const away = () => {
+      close.hidden = true;
+      close.replaceChildren();
+      this.stage.replaceChildren();
+    };
+    if (quiet) return away();
+    if (o.kind === 'sticker') this.hooks.tap();
+    else this.hooks.cue('paperShuffle', 0.45);
+    o.from?.focus({ preventScroll: true });
+    if (this.hooks.reduced() || !o.from?.isConnected) return away();
+    // Back to its place on the page, which has the keys again already.
+    close.classList.add('is-going');
+    const thing = o.kind === 'sticker' ? close.querySelector<HTMLElement>('.al__big')! : (this.stage.lastElementChild as HTMLElement);
+    play(thing, [{ transform: 'none' }, { transform: placeOf(thing, o.from, o.kind) }], 200, 'cubic-bezier(.4,0,.7,.7)', 'forwards');
+    for (const el of close.querySelectorAll<HTMLElement>('.al__card, .al__acts')) play(el, [{ opacity: 1 }, { opacity: 0 }], 110, 'linear', 'forwards');
+    window.setTimeout(() => {
+      if (this.opened || !close.classList.contains('is-going')) return;
+      close.classList.remove('is-going');
+      away();
+    }, 190);
   }
+}
+
+/** The transform that puts what is held up close where it is on the page. */
+function placeOf(thing: HTMLElement, from: HTMLElement, kind: 'sticker' | Scrap): string {
+  const [small, big] = kind === 'sticker' ? [from.querySelector('.as__pic')!, thing] : kind === 'photo' ? [from.querySelector('.sn__film')!, thing.querySelector('.ph__film')!] : [from, thing];
+  const a = small.getBoundingClientRect();
+  const b = big.getBoundingClientRect();
+  const t = thing.getBoundingClientRect();
+  const [ox, oy] = getComputedStyle(thing).transformOrigin.split(' ').map(parseFloat);
+  const k = a.width / b.width;
+  // Scaled about its own origin, the middle of the one has to land on the middle of the other.
+  const x = a.left + a.width / 2 - (t.left + ox) - k * (b.left + b.width / 2 - (t.left + ox));
+  const y = a.top + a.height / 2 - (t.top + oy) - k * (b.top + b.height / 2 - (t.top + oy));
+  return `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${k.toFixed(4)})`;
 }

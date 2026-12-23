@@ -220,7 +220,8 @@ export function olive(o: ActorOptions): Style {
       writeNode(out, r, NODE.e);
       nodePoint(NODE.head, 0, HY - 0.1, 0, at);
       hoops.step(at.x, at.y, at.z, s, dt, cut);
-      for (const [node, x] of [[NODE.b, 1], [NODE.c, -1]] as const) {
+      for (let x = -1; x < 2; x += 2) {
+        const node = x > 0 ? NODE.b : NODE.c;
         attach(node, NODE.head, x * 0.306, HY - 0.1, 0.045, 0, -hoops.f * k * 9, hoops.l * k * 9 - pose[P.headRoll]);
         writeNode(out, r, node);
       }
