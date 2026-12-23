@@ -247,7 +247,7 @@ export function treeColliders(trees: readonly TreePlacement[]): THREE.BufferGeom
   crown.translate(0, TREE_CROWN_Y, 0);
   const trunk = new THREE.CylinderGeometry(TREE_TRUNK_R, TREE_TRUNK_R * 1.2, TREE_CROWN_Y, 6, 1);
   trunk.translate(0, TREE_CROWN_Y / 2 - 0.3, 0);
-  const one = BufferGeometryUtils.mergeGeometries([crown.toNonIndexed(), trunk.toNonIndexed()])!;
+  const one = BufferGeometryUtils.mergeGeometries([crown, trunk.toNonIndexed()])!; // (An icosahedron comes without an index.)
   one.deleteAttribute('uv');
   one.deleteAttribute('normal');
   const base = one.getAttribute('position');

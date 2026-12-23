@@ -11,6 +11,8 @@
  */
 export async function registerServiceWorker(offer: (apply: () => void) => void, url = './sw.js'): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  // Shown inside somebody else's page there is no home screen to start from, and often no worker allowed.
+  if (window.self !== window.top) return null;
   try {
     const registration = await navigator.serviceWorker.register(url);
     let updateRequested = false;
