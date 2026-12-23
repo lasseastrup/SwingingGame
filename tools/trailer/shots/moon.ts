@@ -19,7 +19,7 @@ const HIGH = 18;
 const LARGE = 6;
 
 /** A roof on the far side of the park, with the town in front and that behind the town. */
-function roof(k: Stage): { at: Spot; way: Vec3 } {
+export function roof(k: Stage): { at: Spot; way: Vec3 } {
   const town = k.places.spot(-20, -35);
   const r = k.places.roof([344, -156], { min: 20, max: 40, within: 30 })!;
   const at = k.places.edge(r, -20, -35, 1.6);
@@ -627,9 +627,9 @@ export const THERE: Record<string, FilmShot> = {
         addScaled(out.position, goal, way, -4.5 + 0.3 * e);
         addScaled(out.position, out.position, luna.f, 6.2 - 0.6 * e);
         addScaled(out.position, out.position, across_, -1.1);
-        addScaled(out.target, goal, way, -2.05 + 0.2 * e);
+        addScaled(out.target, goal, way, -2.3 + 0.2 * e);
         copy(out.up, way);
-        out.fov = 47 - 4 * e;
+        out.fov = 50 - 4 * e;
       });
       yield* k.until(() => now() >= TOUCHED);
       k.burst('moondust', addScaled(v3(), goal, way, -0.15), 0.5, scale(v3(), way, -1));

@@ -264,9 +264,11 @@ export class PuppetGeometryBuilder {
    * A hand: a palm on its node and three fingers and a thumb the shader spreads and curls.
    * Hand space: the wrist at the origin, fingers along +y, the palm facing +z; the thumb of the
    * right hand on +x (the puppet's left when the palm faces forward), of the left hand on −x.
+   * With no `detail` at all it is a mitten as long as the fingers.
    */
   hand(right: boolean, segments: number, detail: number, ink: number = INK.skin, palmInk: number = INK.palm, gloss = 0.25): this {
     const node = right ? NODE.handR : NODE.handL;
+    if (detail <= 0) return this.shape(new Shape(1).on(node).ink(ink, gloss).blob({ at: [0, 0.088, 0], r: [0.072, 0.096, 0.036], rings: 4, e: 2.5, ev: 2.3 }), segments);
     const palm = new Shape(detail);
     palm.on(node).ink(ink, gloss).blob({ at: [0, 0.062, 0], r: [0.071, 0.07, 0.036], rings: 7, e: 2.5, ev: 2.3 });
     // The heel of the hand narrows into the arm.
@@ -329,10 +331,10 @@ export class PuppetGeometryBuilder {
         last = b;
       }
     };
-    const near = detail >= 1;
-    loft(near ? [BODY_BOTTOM, 0.366, 0.385, 0.42, 0.47, 0.52] : [BODY_BOTTOM, 0.375, 0.43, 0.52], 1, 0.965);
+    const level = detail >= 1 ? 0 : detail > 0 ? 1 : 2;
+    loft([[BODY_BOTTOM, 0.366, 0.385, 0.42, 0.47, 0.52], [BODY_BOTTOM, 0.375, 0.43, 0.52], [BODY_BOTTOM, 0.385, 0.52]][level], 1, 0.965);
     // The shirt hangs just outside the trousers, and turns in at its hem.
-    loft(near ? [0.488, 0.49, 0.55, 0.62, 0.69, 0.75, 0.81, 0.86, 0.9, 0.93, 0.948, BODY_TOP] : [0.488, 0.49, 0.62, 0.76, 0.86, 0.925, BODY_TOP], 0, 1.03);
+    loft([[0.488, 0.49, 0.55, 0.62, 0.69, 0.75, 0.81, 0.86, 0.9, 0.93, 0.948, BODY_TOP], [0.488, 0.49, 0.62, 0.76, 0.86, 0.925, BODY_TOP], [0.49, 0.62, 0.84, 0.93, BODY_TOP]][level], 0, 1.03);
     return this;
   }
 

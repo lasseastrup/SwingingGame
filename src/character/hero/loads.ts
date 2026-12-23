@@ -303,7 +303,7 @@ export const FLAG_LINKS: readonly number[] = [-0.018, -0.018 - 0.165, -0.018 - 0
 export const loadCount = (id: Exclude<CarryId, 'arm'>, count: number): number => Math.min(LOADS[id].most, Math.max(1, Math.round(Number.isFinite(count) ? count : 1)));
 
 export function buildLoad(id: Exclude<CarryId, 'arm'>, count: number, fine = false): THREE.BufferGeometry {
-  const m = new HeroMesh();
+  const m = new HeroMesh(fine);
   LOADS[id].build(m, loadCount(id, count), fine ? 2 : 1);
   return m.build(`load-${id}-${count}`);
 }

@@ -9,7 +9,7 @@
  *   seed=<n> n=<count>             which citizens, how many
  *   same                           the same citizen all along the line, a step apart: an animation strip
  *   tod=golden|day|morning|night   the light (default golden)
- *   lod=1                          the far level of detail
+ *   lod=1                          the far level of detail (2: the figure at the end of the street)
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
@@ -31,7 +31,7 @@ import { Citizen, DO, perform, wear, type Rows } from '../../life/crowd/citizen'
 import { makePerson } from '../../life/crowd/people';
 import { CrowdRenderer } from '../../life/crowd/render';
 import { signAtlas } from '../../life/crowd/signs';
-import { styleId } from '../../life/cast/puppet/wardrobe';
+import { styleId, type Lod } from '../../life/cast/puppet/wardrobe';
 
 export default async function cast(ctx: SandboxContext): Promise<void> {
   const params = ctx.params;
@@ -78,7 +78,8 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
 
   // People ----------------------------------------------------------------------------------------
   const N = Number(params.get('n') ?? 6);
-  const render = new CrowdRenderer(N, params.get('lod') === '1' ? 0 : N, N, signAtlas());
+  const lod = Math.min(2, Number(params.get('lod') ?? 0)) as Lod;
+  const render = new CrowdRenderer(N, N, N, N, signAtlas());
   dynamic.add(render.root);
   const rows: Rows = { data: render.pose.data, pose: new Float32Array(POSE_SIZE * N), vel: new Float32Array(POSE_SIZE * N) };
   let people: Citizen[] = [];
@@ -129,7 +130,7 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
       const v = c.v / c.build.scale;
       c.phase += (v / stride(v)) * dt;
       perform(c, dt, rows);
-      render.person(c.row, params.get('lod') !== '1');
+      render.person(c.row, lod);
       render.cast(c.row);
       if (c.big) render.extra(c.row, styleId('extra', c.big));
       const p = chartToLocal(c.x, c.y + 0.02, c.z, new THREE.Vector3());

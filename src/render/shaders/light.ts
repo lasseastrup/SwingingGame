@@ -58,6 +58,7 @@ export type LightUniforms = ShadowUniforms & {
   uCityMap: THREE.IUniform<THREE.Texture | null>;
   uRoofMap: THREE.IUniform<THREE.Texture | null>;
   uCityOn: THREE.IUniform<THREE.Vector2>;
+  uHeroLamp: THREE.IUniform<number>;
   uAway: THREE.IUniform<THREE.Vector4>;
 };
 
@@ -86,6 +87,7 @@ export function lightUniforms(): LightUniforms {
     uCityMap: { value: null },
     uRoofMap: { value: null },
     uCityOn: { value: new THREE.Vector2() },
+    uHeroLamp: { value: 0 },
     uAway: { value: new THREE.Vector4(0, 0, 0, 0) },
     ...shadowUniforms(),
   };
@@ -129,6 +131,9 @@ uniform vec4 uMoonGap;
 uniform sampler2D uCityMap;
 uniform sampler2D uRoofMap;
 uniform vec2 uCityOn;
+// By night the hero has a little light of its own, so that one sees what colour it is in the darkest
+// street (0: by day). It is for the hero's material alone: a lantern would put a halo round it.
+uniform float uHeroLamp;
 
 // Another small world, while the story is visiting one (WorldRuntime.visit): its middle, and how far
 // round it things are on it rather than on the planet (squared; 0: nobody is away).

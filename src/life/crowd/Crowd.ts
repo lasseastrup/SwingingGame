@@ -28,7 +28,7 @@ import { CRATE, DO, Citizen, newHero, perform, stand, standAt, wear, wrap, type 
 import { HandDirector } from './director';
 import { DogPack } from './dogs';
 import { Gathering } from './gathering';
-import { PATH, inPolygon, networkSteps, pathPoint, type PathPoint, type WalkNetwork } from './network';
+import { PATH, inPolygon, networkSteps, pathPoint, plantedStrips, type PathPoint, type WalkNetwork } from './network';
 import { makePerson } from './people';
 import { CrowdRenderer } from './render';
 import { signAtlas } from './signs';
@@ -41,26 +41,36 @@ interface Tier {
   people: number;
   /** Kept back for gatherings. */
   reserve: number;
+  /** At most so many in full detail, and in the middle one before the rest are figures. */
   near: number;
+  far: number;
   extras: number;
   dogs: number;
   /** Sight lines checked a frame. */
   rays: number;
+  /** How many cast a shadow at most, the nearest first. */
+  casters: number;
 }
 
 const TIERS: Record<QualityTier, Tier> = {
-  low: { people: 64, reserve: 24, near: 6, extras: 12, dogs: 3, rays: 3 },
-  medium: { people: 84, reserve: 28, near: 8, extras: 16, dogs: 4, rays: 4 },
-  high: { people: 160, reserve: 40, near: 10, extras: 28, dogs: 7, rays: 6 },
-  ultra: { people: 320, reserve: 48, near: 20, extras: 48, dogs: 12, rays: 9 },
+  low: { people: 64, reserve: 24, near: 6, far: 30, extras: 12, dogs: 3, rays: 3, casters: 36 },
+  medium: { people: 84, reserve: 28, near: 8, far: 40, extras: 16, dogs: 4, rays: 4, casters: 48 },
+  high: { people: 160, reserve: 40, near: 10, far: 56, extras: 28, dogs: 7, rays: 6, casters: 80 },
+  ultra: { people: 320, reserve: 48, near: 20, far: 110, extras: 48, dogs: 12, rays: 9, casters: 150 },
 };
 
 /** Beyond this from the hero nobody exists (m). */
 const RIM = 112;
 /** Toy gravity: people come down a little sooner than they should. */
 const GRAVITY = 13;
-/** Full detail this near the camera at most (m). */
+/** Full detail this near the camera at most; from here on a figure will do; and this near they cast a shadow (m). */
 const NEAR = 17;
+const FIGURE = 42;
+const SHADOW = 46;
+
+/** The radius of a circle that holds as many as there is room for: a little smaller while there are more, a little wider while there are fewer. */
+const breathe = (r: number, n: number, room: number, least: number, most: number): number =>
+  n > room ? max(least, r * 0.94) : n < 0.88 * room ? min(most, r * 1.02) : r;
 
 /** What people do when the car goes by: how likely, when nobody knows it, when some do, when everybody does; and how long (s). */
 interface Reaction {
@@ -122,6 +132,8 @@ export class Crowd implements CrowdSystem {
   private readonly lines = new Set<{ zone: Clear; out: Citizen[] }>();
   private readonly groups = new Set<Gathering>();
   private nearR = NEAR;
+  private figureR = FIGURE;
+  private shadowR = SHADOW;
   private turn = 0;
   private rayTurn = 0;
   private circles = 0;
@@ -155,11 +167,16 @@ export class Crowd implements CrowdSystem {
 
   private makeRenderer(old?: CrowdRenderer): CrowdRenderer {
     const t = this.tier;
-    return new CrowdRenderer(t.people + t.reserve + t.dogs, t.near, t.extras, this.signs, old);
+    return new CrowdRenderer(t.people + t.reserve + t.dogs, t.near, t.extras, t.casters, this.signs, old);
   }
 
   private *steps(network: boolean): Generator<void, void> {
-    if (network) this.net = yield* networkSteps(this.ctx.layout);
+    if (network) {
+      const net = (this.net = yield* networkSteps(this.ctx.layout));
+      yield;
+      this.director.strips = net.streets.lines.map((l, i) => (l.kind === 'boulevard' ? plantedStrips(net.streets, i, this.ctx.query, this.hit) : []));
+      yield;
+    }
     const n = this.tier.people + this.tier.reserve;
     const rows = n + this.tier.dogs;
     this.rows = { data: this.render.pose.data, pose: new Float32Array(POSE_SIZE * rows), vel: new Float32Array(POSE_SIZE * rows) };
@@ -1053,8 +1070,10 @@ export class Crowd implements CrowdSystem {
       }
     }
     if (c.soon > 0 && (c.soon -= dt) <= 0) {
-      if (c.soonFor <= 0) c.play('idle');
-      else if (this.idle(c) || c.do === DO.react || c.do === DO.missed) this.excite(c, c.soonPlay, c.soonFor);
+      // The end of a wave in passing, unless they have been called to the kerb since: that hand stays up.
+      if (c.soonFor <= 0) {
+        if (c.do === DO.walk) c.play('idle');
+      } else if (this.idle(c) || c.do === DO.react || c.do === DO.missed) this.excite(c, c.soonPlay, c.soonFor);
     }
     if (c.wantHeed > 0 && !c.fixed) this.eye(c);
     let hurry = c.hurry;
@@ -1548,7 +1567,7 @@ export class Crowd implements CrowdSystem {
   private draw(dt: number): void {
     const { people, hero: h, render } = this;
     render.begin();
-    let near = 0;
+    let near = 0, far = 0, casters = 0;
     for (const c of people) {
       if (!c.on) continue;
       const dx = c.x - h.camX, dy = c.y + c.air + 0.8 - h.camY, dz = c.z - h.camZ;
@@ -1578,12 +1597,16 @@ export class Crowd implements CrowdSystem {
         c.stale = 0;
       }
       if (seen) {
-        const full = d < this.nearR;
-        if (full) near++;
-        render.person(c.row, full);
+        const lod = d < this.nearR ? 0 : d < this.figureR ? 1 : 2;
+        if (lod === 0) near++;
+        else if (lod === 1) far++;
+        render.person(c.row, lod);
         if (c.big && c.pop > 0.1) render.extra(c.row, BIG[c.big]);
       }
-      if (d < 46) render.cast(c.row);
+      if (d < this.shadowR) {
+        casters++;
+        render.cast(c.row);
+      }
       if (d < 70 && seen) {
         // A soft patch under the feet, smaller and fainter the higher they are.
         standAt(c.x, c.y + 0.02, c.z, 0, 1);
@@ -1592,9 +1615,9 @@ export class Crowd implements CrowdSystem {
         render.blob(stand.x - stand.ux * base, stand.y - stand.uy * base, stand.z - stand.uz * base, (0.33 + 0.12 * up) * c.build.scale * c.pop * (c.big === 'wheelchair' || c.big === 'pram' ? 1.4 : 1), 0.5 * (1 - 0.8 * up) * (1 - d / 74));
       }
     }
-    // Let the circle of full detail breathe until it holds as many as there is room for.
-    if (near > this.tier.near) this.nearR = max(3, this.nearR * 0.94);
-    else if (near < this.tier.near - 1) this.nearR = min(NEAR, this.nearR * 1.02);
+    this.nearR = breathe(this.nearR, near, this.tier.near, 3, NEAR);
+    this.figureR = breathe(this.figureR, far, this.tier.far, 12, FIGURE);
+    this.shadowR = breathe(this.shadowR, casters, this.tier.casters, 12, SHADOW);
     this.dogs.update(dt, this, this.rows.data, render);
     render.end();
     if (this.lookDirty) {

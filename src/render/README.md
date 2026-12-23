@@ -44,8 +44,9 @@ light and the lens (`exposure` … `focusRange`) as the look has it, while the r
 | `filter` | The photo filters, in the last pass's second build. | |
 
 Not in the look: `PlanetWorld.aurora` (0…1, by night), `heroSize` (metres: how big a ball the focus is to the soft shadow
-round it; 0 when it is not the hero), and what the app tells it by itself: `setWake(position, velocity)` when the focus skims
-the sea, and `shaded` when it stands in the shade by day, for which the eye opens.
+round it; 0 when it is not the hero: then the hero's own little light by night, `uHeroLamp`, is out too), and what the app
+tells it by itself: `setWake(position, velocity)` when the focus skims the sea, and `shaded` when it stands in the shade by
+day, for which the eye opens.
 
 ## Light, and how bright things are
 

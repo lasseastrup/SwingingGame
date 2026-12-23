@@ -10,7 +10,7 @@ import type { CarryId } from '../../contracts/story';
 import { type Slices, atOnce } from '../clay';
 import { carSlices } from './body';
 import { EYES } from './eyewear';
-import { GLOVE_FINISH, buildHands } from './gloves';
+import { GLOVE_FINISH, buildHands, handsSlices } from './gloves';
 import { HATS } from './hats';
 import { buildBox, buildLoad } from './loads';
 import { HeroMesh } from './mesh';
@@ -118,7 +118,11 @@ export function* closeupSlices(l: Readonly<Loadout>): Slices<void> {
   yield* bodySlices(true);
   wheelsGeometry(l.wheels, true);
   yield;
-  handsGeometry(l.gloves, true);
+  const hands = `hands-${l.gloves}true`;
+  if (!cache.has(hands)) {
+    const made = yield* handsSlices(l.gloves, true);
+    once(hands, () => made);
+  }
   yield;
   hatGeometry(l.hat, true);
   yield;
@@ -128,7 +132,7 @@ export function* closeupSlices(l: Readonly<Loadout>): Slices<void> {
 
 export function wheelsGeometry(id: WheelsId, fine = false): THREE.BufferGeometry {
   return once(`wheels-${id}${fine}`, () => {
-    const m = new HeroMesh();
+    const m = new HeroMesh(fine);
     for (const b of [BONE.wheelFL, BONE.wheelFR, BONE.wheelRL, BONE.wheelRR]) buildWheel(m, id, b, fine);
     return m.build(`hero-wheels-${id}`);
   });
@@ -150,7 +154,7 @@ export function emptyGeometry(): THREE.BufferGeometry {
 export function hatGeometry(id: HatId, fine = false): THREE.BufferGeometry {
   if (id === 'none' || !HATS[id]) return emptyGeometry();
   return once(`hat-${id}${fine}`, () => {
-    const m = new HeroMesh();
+    const m = new HeroMesh(fine);
     HATS[id].build(m, { base: BONE.hat, tip: BONE.hatTip, spin: BONE.hatSpin }, fine ? 2 : 1);
     return m.build(`hero-hat-${id}`);
   });
@@ -160,7 +164,7 @@ export function eyesGeometry(id: EyesId, fine = false): THREE.BufferGeometry {
   const build = EYES[id]?.build;
   if (!build) return emptyGeometry();
   return once(`eyes-${id}${fine}`, () => {
-    const m = new HeroMesh();
+    const m = new HeroMesh(fine);
     build(m, fine ? 2 : 1);
     return m.build(`hero-eyes-${id}`);
   });
