@@ -4,7 +4,8 @@
  *   studio.enter('advert')        the commercial that opens the game; 'garage' for trying things on
  *   studio.shot('wheel')          a cut; shot('wide', 0.9) moves there
  *   studio.cue('sweep')           something happens
- *   studio.set('haze', 0.4, 2)    a dial, turned over so many seconds
+ *   studio.set('shiftX', 0.4, 1)  a dial, turned over so many seconds: `shiftX` and `shiftY` move the
+ *                                 car aside in the picture, for what is laid over the rest of it
  *   studio.leave()                the car goes home
  *   studio.warm(renderer, set)    makes a set ready in the background, a few milliseconds a frame
  *
