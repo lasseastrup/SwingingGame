@@ -117,6 +117,8 @@ export class Crowd implements CrowdSystem {
   private setup: Generator<void, void> | null;
   private filled = false;
   private lookDirty = false;
+  /** Lines from a camera to what it films, and who has made way for them. */
+  private readonly lines = new Set<{ zone: Clear; out: Citizen[] }>();
   private readonly groups = new Set<Gathering>();
   private nearR = NEAR;
   private turn = 0;
@@ -1421,21 +1423,30 @@ export class Crowd implements CrowdSystem {
     // They live on the map, so the line is laid on it too.
     const from = localToChart(a.x, a.y, a.z, { x: 0, y: 0, z: 0 });
     const zone = new Clear(from, localToChart(b.x, b.y, b.z, { x: 0, y: 0, z: 0 }), radius / scaleAt(from.x, from.z));
-    const out: Citizen[] = [];
-    const chest = { x: 0, y: 0, z: 0 };
-    for (const c of this.people) {
-      if (!c.on) continue;
-      chest.x = c.x;
-      chest.y = c.y + c.air + 1.1 * c.build.scale;
-      chest.z = c.z;
-      if (!zone.holds(chest)) continue;
-      c.held++;
-      c.offstage = true;
-      out.push(c);
-    }
+    const line = { zone, out: [] as Citizen[] };
+    this.lines.add(line);
+    this.standAside(this.people);
     return () => {
-      for (const c of out.splice(0)) c.held--;
+      this.lines.delete(line);
+      for (const c of line.out.splice(0)) c.held--;
     };
+  }
+
+  /** Out of every line that is kept clear, whoever of these stands in one: also those who have only just come. */
+  standAside(people: readonly Citizen[]): void {
+    const chest = { x: 0, y: 0, z: 0 };
+    for (const { zone, out } of this.lines) {
+      for (const c of people) {
+        if (!c.on || out.includes(c)) continue;
+        chest.x = c.x;
+        chest.y = c.y + c.air + 1.1 * c.build.scale;
+        chest.z = c.z;
+        if (!zone.holds(chest)) continue;
+        c.held++;
+        c.offstage = true;
+        out.push(c);
+      }
+    }
   }
 
   /** The gathering has gone home. */
