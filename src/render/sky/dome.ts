@@ -149,7 +149,9 @@ void main() {
   float off = length(dir - uSunDir);
   float disc = 1.0 - smoothstep(0.0185 - uPixel, 0.0185 + uPixel, off);
   float limb = sqrt(max(1.0 - off * off / (0.0186 * 0.0186), 0.0));
-  col += uSunColor * seen * disc * (6.0 + 9.0 * limb) * (1.0 - moon.a) * (1.0 - uOvercast);
+  // (Low down one can look at it: an orange with an edge.)
+  float hot = mix(1.0, mix(0.07, 1.0, smoothstep(0.0, 0.3, s)), over);
+  col += uSunColor * seen * disc * (6.0 + 9.0 * limb) * (hot * (1.0 - moon.a) * (1.0 - uOvercast));
   col += sunGlow(dir, e, s) * over;
   col += uSunColor * (0.35 * exp(-off * 30.0) + 0.05 * exp(-off * 7.0)) * (1.0 - over);
 
@@ -159,7 +161,7 @@ void main() {
     float far = -b + sqrt(max(b * b - r * r + 2.9, 0.0));
     vec3 at = (q + dir * far) * 0.42 + uCloudDrift * 0.35;
     vec3 comb = vec3(at.x * 0.55 + at.z * 0.4, at.y * 1.5, at.z * 1.7 - at.x * 0.8);
-    float veil = texture(uNoise, comb).a * 0.62 + texture(uNoise, comb * 3.1 + 0.2).a * 0.38;
+    float veil = texture(uNoise, comb).a * 0.6 + texture(uNoise, comb * 3.1 + 0.2).a * 0.3 + texture(uNoise, comb * 9.3 + 0.7).a * 0.1;
     float thick = smoothstep(0.56, 0.95, veil + 0.1 * (texture(uNoise, at * 0.45).r - 0.5)) * uCirrus * smoothstep(0.0, 0.16, e);
     float toSun = dot(dir, uSunDir);
     float phase = 0.24 + 0.9 * pow(max(0.5 + 0.5 * toSun, 0.0), 6.0) + 1.6 * pow(max(toSun, 0.0), 60.0);

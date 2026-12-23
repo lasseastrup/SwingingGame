@@ -41,6 +41,7 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
     createRenderer: (root, quality) => {
       const renderer = createGameRenderer(root, quality.quality);
       renderer.setPixelRatio(quality.pixelRatio);
+      quality.measure(renderer);
       // Under the interface, which is already in the container.
       root.prepend(renderer.domElement);
       return renderer;

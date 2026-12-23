@@ -619,6 +619,8 @@ export class GameWorld implements WorldRuntime {
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
+    // Whoever takes a photograph holds still for it.
+    this.planet.still = this.photos.length > 0;
     this.planet.render(renderer, camera, dt);
     // The drawing buffer is only there until the browser shows it: photographs are taken now.
     for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
@@ -817,6 +819,10 @@ function crop(from: HTMLCanvasElement, width: number, height: number): HTMLCanva
   const scale = Math.max(width / from.width, height / from.height);
   const w = width / scale;
   const h = height / scale;
-  out.getContext('2d')?.drawImage(from, (from.width - w) / 2, (from.height - h) / 2, w, h, 0, 0, width, height);
+  const c = out.getContext('2d');
+  if (c) {
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(from, (from.width - w) / 2, (from.height - h) / 2, w, h, 0, 0, width, height);
+  }
   return out;
 }
