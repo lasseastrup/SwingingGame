@@ -85,7 +85,8 @@ void main() {
   else if (part == 6) base = uStoneColor;
   else base = uAccentColor;
 
-  float ao = vAO * mix(0.62, 1.0, smoothstep(0.0, 0.3, vHeight));
+  // SWING: clamped. A leaf thinner than a pixel is asked for its shade far beside itself.
+  float ao = clamp(vAO, 0.0, 1.2) * mix(0.62, 1.0, smoothstep(0.0, 0.3, vHeight));
   weatherOn(base, vWorldPos, N, up, light.open); // SWING
   float NdotL = dot(N, L);
   float diff = max(NdotL, 0.0);

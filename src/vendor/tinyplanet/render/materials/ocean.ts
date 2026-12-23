@@ -46,7 +46,9 @@ varying vec4 vData;
 
 void main() {
   float depth = uSeaLevel - vData.x;
-  if (depth < -0.004) discard;
+  // SWING: under dry land there is no sea. Whoever leaves here has land a dozen metres over it; at the waterline
+  // that waits until the end, since how coarse the waves are drawn goes by the pixels next door.
+  if (depth < -0.3) discard;
   float deep = max(depth, 0.0) * uDepthMetres;
 
   vec3 q = vWorldPos - uPlanetCenter;
@@ -165,6 +167,7 @@ void main() {
   float alpha = max(1.0 - exp(-deep * mix(1.5, 0.42, uClarity)), fresnel);
   alpha = max(alpha, foam);
 
+  if (depth < -0.004) discard;
   gl_FragColor = sane(vec4(col, clamp(alpha, 0.0, 1.0)));
 }
 `;
