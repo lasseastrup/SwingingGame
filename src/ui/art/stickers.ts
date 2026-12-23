@@ -456,7 +456,7 @@ const GLYPHS: Record<string, Glyph> = {
   // Getting about
   swing: g('arch', swing, 0.94),
   perfectSwing: g('hex', perfectSwing, 0.94),
-  slingshot: g('disc', slingshot, 0.9, 2),
+  slingshot: g('disc', slingshot, 0.82, 1),
   nearMiss: g('card', nearMiss, 0.9),
   drift: g('hex', () => drift(), 0.9, 2),
   purpleDrift: g('burst', () => drift(true), 0.9, 2),
@@ -543,7 +543,7 @@ const GLYPHS: Record<string, Glyph> = {
 
   // Weather, places and the time of day
   rain: g('disc', rain, 0.86),
-  night: g('arch', night, 0.94),
+  night: g('arch', night, 0.84, -4),
   sunrise: g('disc', sunrise, 0.86, 0),
   rainbow: g('scallop', item('trail', 'rainbow'), 0.9),
   wind: g('hex', item('hat', 'none'), 0.86),

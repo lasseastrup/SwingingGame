@@ -28,6 +28,7 @@ import { buildPlaceholderWorld, groundPoint } from '../../world/placeholder';
 import { InputController } from '../../input';
 import { createUI, standardTutorial, type ScreenName, type UI } from '../../ui';
 import { browserStore, STORAGE_KEYS, saveProgress } from '../../ui/storage';
+import { fakeAlbum } from '../../ui/dev/fakeStickers';
 import { FAKE_CHALLENGES, FakeGame, fakeGarage, fakeProgress } from '../../ui/dev/fake';
 import { Workbench, backdropFor } from '../../ui/dev/workbench';
 import { parseInsets } from '../../ui/safeArea';
@@ -140,6 +141,8 @@ export default function uiScene(ctx: SandboxContext): void {
       // The app's side of what outlasts a run, with nothing behind it.
       onGarageOpen: () => ui.meta.garage(fakeGarage()),
       onGarageClose: () => call('garageClose'),
+      onAlbumOpen: () => ui.meta.album(fakeAlbum()),
+      onAlbumClose: () => call('albumClose'),
       onPreview: (slot, id) => call(`preview:${slot}:${id}`),
       onEquip: (slot, id) => call(`equip:${slot}:${id}`),
       onBuy: (slot, id) => {

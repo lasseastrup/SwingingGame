@@ -23,6 +23,8 @@ export interface KeyValueStore {
 export const STORAGE_KEYS = {
   settings: 'pocketswing.settings',
   progress: 'pocketswing.progress',
+  /** Stickers that have been stuck in while the player watched. */
+  album: 'pocketswing.album',
 } as const;
 
 /** Version of the saved settings envelope. Bump it and add a migration when the meaning of a field changes. */
@@ -212,10 +214,22 @@ export class Preferences {
   readonly settings: Settings;
   progress: Progress;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly stuck: Set<string>;
 
   constructor(readonly store: KeyValueStore | null = browserStore()) {
     this.settings = loadSettings(store);
     this.progress = loadProgress(store);
+    const album = readJson(store, STORAGE_KEYS.album);
+    this.stuck = new Set(Array.isArray(album) ? album.filter((id): id is string => typeof id === 'string') : []);
+  }
+
+  /** Whether this sticker is in the album already, as far as the player has seen. */
+  hasSeenSticker(id: string): boolean {
+    return this.stuck.has(id);
+  }
+  seeStickers(ids: readonly string[]): void {
+    for (const id of ids) this.stuck.add(id);
+    writeJson(this.store, STORAGE_KEYS.album, [...this.stuck]);
   }
 
   /** True when settings and progress are saved on the device. */
@@ -260,6 +274,8 @@ export class Preferences {
   /** Clear medals, best times, sparks and unlocks. Settings are kept. */
   resetProgress(): boolean {
     this.progress = newProgress();
+    this.stuck.clear();
+    writeJson(this.store, STORAGE_KEYS.album, []);
     return this.saveProgress();
   }
 
