@@ -56,6 +56,10 @@ export class StoryView implements StoryUI {
     this.voices.subtitle(line);
     this.hud.setTalk(this.voices.speaking);
   }
+  /** Somebody of the cast has the word. */
+  get speaking(): boolean {
+    return this.voices.speaking;
+  }
   voiceLevel(level: number): void {
     this.voices.voiceLevel(level);
   }

@@ -250,6 +250,8 @@ class UIShell implements UI {
       cue,
       tap: () => this.ui('tap'),
       reduced: () => this.reduced,
+      quiet: () => this.quiet(),
+      banner: (on) => this.root.classList.toggle('is-banner', on),
     });
     this.tutorialView = new TutorialView(this.root);
     this.nav = new Nav(this.root, { layer: () => this.layer(), back: () => this.goBack() });
@@ -265,6 +267,7 @@ class UIShell implements UI {
     this.root.append(
       this.probe,
       this.hudView.el,
+      this.meta.moments.el,
       this.tutorialView.el,
       this.pages,
       this.story.el,
@@ -440,6 +443,7 @@ class UIShell implements UI {
     this.hudView.update(snapshot, info);
     this.tutorialView.update(dt);
     this.story.update();
+    this.meta.update(dt);
   }
 
   onEvent(e: GameEvent): void {
@@ -537,6 +541,14 @@ class UIShell implements UI {
       return true;
     }
     return false;
+  }
+
+  /** Whether news can be shown now: not over a scene, a card, a front page or a menu, and rather not over a voice. */
+  private quiet(): 'yes' | 'talk' | 'no' {
+    const c = this.root.classList;
+    if (this.screen !== 'play' || this.blocked || this.loaderView.visible) return 'no';
+    if (c.contains('is-title') || c.contains('is-cinema') || c.contains('is-paper') || c.contains('is-asked')) return 'no';
+    return this.story.speaking ? 'talk' : 'yes';
   }
 
   private get reduced(): boolean {

@@ -96,25 +96,44 @@ export function bleed(shape: LetterShape): { side: number; bottom: number } {
 
 let ids = 0;
 
-/** The strokes of one path in all its layers. `fill` is the gradient's id. */
-function layers(d: string, shape: LetterShape, paint: LetterPaint, fill: string): string {
+/** One stroke of the pen along a letter: where it is moved to, how wide, in what colour. */
+export interface PenStroke {
+  x: number;
+  y: number;
+  width: number;
+  /** `face` is the gradient from `hi` to `lo`. */
+  colour: string | 'face';
+  alpha: number;
+}
+
+/** The strokes that make a letter, back to front: SVG draws them here, a canvas in `art/canvas.ts`. */
+export function strokesOf(shape: LetterShape, paint: LetterPaint): PenStroke[] {
   const { pen, outline, rim, depth } = shape;
   const ink = paint.ink ?? INK;
-  const s = (y: number, colour: string, width: number, extra = '') =>
-    `<path d="${d}"${y ? ` transform="translate(0 ${f(y)})"` : ''} stroke="${colour}" stroke-width="${f(width)}"${extra}/>`;
-  let out = '';
+  const s = (y: number, colour: string, width: number, alpha = 1, x = 0): PenStroke => ({ x, y, width, colour, alpha });
+  const out: PenStroke[] = [];
   if (rim > 0) {
     const w = pen + 2 * (outline + rim);
     const c = paint.rim ?? '#ffffff';
-    out += s(depth, c, w) + s(depth / 2, c, w) + s(0, c, w);
+    out.push(s(depth, c, w), s(depth / 2, c, w), s(0, c, w));
   }
-  out += s(depth, ink, pen + 2 * outline) + s(depth / 2, ink, pen + 2 * outline) + s(0, ink, pen + 2 * outline);
+  const w = pen + 2 * outline;
+  out.push(s(depth, ink, w), s(depth / 2, ink, w), s(0, ink, w));
   // The side, in two steps so a deep one has no gaps where strokes end.
-  out += s(depth, paint.side, pen) + s(depth * 0.5, paint.side, pen);
+  out.push(s(depth, paint.side, pen), s(depth * 0.5, paint.side, pen));
   // A lower edge in shade, the face a hair above it, and the light along its upper left.
-  out += s(0, paint.lo, pen) + s(0, '#000000', pen, ' stroke-opacity="0.13"') + s(-pen * 0.055, `url(#${fill})`, pen * 0.89);
-  out += `<path d="${d}" transform="translate(${f(-pen * 0.07)} ${f(-pen * 0.17)})" stroke="#ffffff" stroke-opacity="0.42" stroke-width="${f(pen * 0.17)}"/>`;
+  out.push(s(0, paint.lo, pen), s(0, '#000000', pen, 0.13), s(-pen * 0.055, 'face', pen * 0.89), s(-pen * 0.17, '#ffffff', pen * 0.17, 0.42, -pen * 0.07));
   return out;
+}
+
+/** The same as SVG paths. `fill` is the gradient's id. */
+function layers(d: string, shape: LetterShape, paint: LetterPaint, fill: string): string {
+  return strokesOf(shape, paint)
+    .map((s) => {
+      const at = s.x || s.y ? ` transform="translate(${s.x ? f(s.x) : 0} ${f(s.y)})"` : '';
+      return `<path d="${d}"${at} stroke="${s.colour === 'face' ? `url(#${fill})` : s.colour}"${s.alpha < 1 ? ` stroke-opacity="${s.alpha}"` : ''} stroke-width="${f(s.width)}"/>`;
+    })
+    .join('');
 }
 
 function gradient(id: string, paint: LetterPaint): string {
