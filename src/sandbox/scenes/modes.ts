@@ -30,7 +30,7 @@ import { generateCityBuildings } from '../../world/buildings/city';
 import { generateCityPlan } from '../../world/layout/index';
 import { StaticWorldQuery, sphereGround } from '../../world/physics/staticWorld';
 import { StreetIndex } from '../../world/streets';
-import { buildCityRoads, FurnitureView, RoadsView, treeAnchors, treeColliders } from '../../world/roads/index';
+import { buildCityRoads, FurnitureView, RoadsView, furnitureColliders, treeAnchors } from '../../world/roads/index';
 import { generateContent } from '../../world/content/generate';
 import { roofAt } from '../../world/content/sparks';
 import type { Course } from '../../world/content/types';
@@ -57,12 +57,12 @@ export default async function modes(ctx: SandboxContext): Promise<void> {
   ctx.scene.add(roadsView.group);
   const furniture = new FurnitureView(roads.furniture);
   ctx.scene.add(furniture.group);
-  const buildings = await generateCityBuildings(city.layout, { lod: { renderer: ctx.renderer } });
+  const buildings = await generateCityBuildings(city.layout);
   for (const cell of buildings.cells) guardCompileHook(cell.material as THREE.Material);
   ctx.scene.add(buildings.group);
   ctx.scene.add(groundSphere());
   const query = new StaticWorldQuery({
-    colliders: [buildings.colliders, treeColliders(roads.furniture.trees)],
+    colliders: [buildings.colliders, furnitureColliders(roads.furniture)],
     anchors: [...buildings.anchors, ...treeAnchors(roads.furniture.trees)],
     ground: sphereGround(GROUND_RADIUS),
     groundSphereRadius: GROUND_RADIUS,
@@ -269,7 +269,7 @@ export default async function modes(ctx: SandboxContext): Promise<void> {
       }
     }
     ctx.camera.updateMatrixWorld();
-    buildings.lod.update(ctx.camera, ctx.renderer.domElement.height);
+    buildings.lod.update(ctx.camera);
     roadsView.update(ctx.camera.position);
   });
   ctx.hook('view', (name: string) => goView(name));
@@ -277,7 +277,6 @@ export default async function modes(ctx: SandboxContext): Promise<void> {
   ctx.hook('fly', (seconds = 20) => new Promise<void>((resolve) => (flying = { start: performance.now(), seconds, resolve })));
   ctx.hook('play', (maxSeconds?: number) => play(maxSeconds));
   ctx.hook('playAt', (t: number) => playAt(t));
-  ctx.hook('settled', () => buildings.lod.settled());
   const info = () => ({
     course: which,
     cityMs: Math.round(t1 - t0),
@@ -290,17 +289,8 @@ export default async function modes(ctx: SandboxContext): Promise<void> {
   });
   ctx.hook('stats', info);
 
-  // Let the nearest shells stream in before the first screenshot.
-  const t3 = performance.now();
-  await new Promise<void>((resolve) => {
-    const tick = () => {
-      ctx.camera.updateMatrixWorld();
-      buildings.lod.update(ctx.camera, ctx.renderer.domElement.height);
-      if (buildings.lod.settled() || performance.now() - t3 > 15000) resolve();
-      else setTimeout(tick, 50);
-    };
-    tick();
-  });
+  // The pictures behind the windows arrive after the city.
+  await buildings.dressed;
   ctx.ready(info());
 }
 

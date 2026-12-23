@@ -4,24 +4,43 @@
 import * as THREE from 'three';
 import type { CityLayout, Lot } from '../../contracts/city';
 import type { AnchorFeature } from '../../contracts/world';
-import { BuildingLod, type BuildingLodOptions, type ShellSource } from './lod';
-import { BuildingTextures, createMassingMaterial } from './material';
+import type { GlowLight } from '../../render/cityGlow';
+import type { QualityTier } from '../../render/quality';
+import { dressCity } from '../dressing/assemble';
+import { CityDressing, type DressingData } from '../dressing/index';
+import type { RoofPlan } from '../dressing/roofs';
+import type { YardSpot } from '../dressing/yards';
+import { ATLAS_SIZE, type CitySigns } from '../signs/index';
+import { paintAtlas } from '../signs/paint';
+import { BuildingLod, type BuildingLodOptions } from './lod';
+import { BuildingTextures, createMassingMaterial, setFacadeQuality } from './material';
 import { buildCityData, cellKeyOf, unpackAnchors, type BuildingRecord, type CityData } from './massing';
 import { areaCentroid } from './polygon';
 import type { LotPlan } from './lot';
-import { shellJob, type ShellArrays } from './shell';
-import type { ToWorker } from './worker';
+import { paintRooms } from './rooms';
+import type { FromWorker, ToWorker } from './worker';
 
 export interface CityBuildingsOptions {
   /** Build in workers. Default: whenever Workers exist. */
   worker?: boolean;
   /**
-   * How many workers share the city (each takes whole 128 m cells, and later builds its buildings' shells).
-   * Default 1: on the shared 4-core build machine a second worker was slower (each pays its own JIT warm-up);
-   * worth measuring on a phone, where cores are idle while the menu shows.
+   * How many workers share the city (each takes whole 128 m cells). Default 1: on the shared 4-core build machine a
+   * second worker was slower (each pays its own JIT warm-up); worth measuring on a phone, where cores are idle while
+   * the menu shows.
    */
   workers?: number;
   lod?: BuildingLodOptions;
+  /** Default 'high'. */
+  tier?: QualityTier;
+  /** Dress the city: signs, awnings, balconies, rooftops (../dressing). Default true, except in the synchronous build. */
+  dress?: boolean;
+  /** What stands in the squares (../roads/index.ts `furniture.squares`), once it is known: the dressing waits for it. */
+  squares?: Promise<readonly YardSpot[]>;
+  /**
+   * Puts the dressing into the scene (hidden until its program is compiled, say), and hangs its lights over the streets
+   * (render/cityGlow.ts `addLights`). Default: into `group`, and no lights.
+   */
+  place?: (dressing: THREE.Object3D, lights: readonly GlowLight[]) => void;
 }
 
 export interface CityBuildings {
@@ -37,54 +56,145 @@ export interface CityBuildings {
   textures: BuildingTextures;
   /** `ms`: the slowest worker's own time; `wallMs`: from the call to the result, workers' start-up included. */
   stats: CityData['stats'] & { wallMs: number; inWorker: boolean; workers: number; workerMs: number[] };
+  /** What stands on the buildings, and its signs (../signs/README.md): null until `dressed`. */
+  dressing: CityDressing | null;
+  signs: CitySigns | null;
+  /** Resolves once the dressing, the pictures behind the windows and those on the signs are in place (after the city). */
+  dressed: Promise<void>;
+  /** Uniforms and counts only: nothing compiles, nothing is rebuilt. */
+  setQuality(tier: QualityTier): void;
   dispose(): void;
 }
 
+/** How far off a cell's dressing is drawn, and the small things of it, m, unless `lod` says otherwise. */
+const REACH: Record<QualityTier, { nearRange: number; smallRange: number }> = {
+  low: { nearRange: 130, smallRange: 60 },
+  medium: { nearRange: 180, smallRange: 90 },
+  high: { nearRange: 220, smallRange: 110 },
+  ultra: { nearRange: 300, smallRange: 150 },
+};
+
+/** What the buildings need of the city's layout. Without its streets nothing is laid out before the houses. */
+export type BuiltLayout = Pick<CityLayout, 'lots'> & Partial<Pick<CityLayout, 'streets'>>;
+
 /**
- * Generate every lot's building: massings merged per cell, colliders and anchors, with a LOD manager that
- * streams shells in from the same workers. Call `lod.update(camera, drawingBufferHeight)` every frame.
+ * Generate every lot's building: massings merged per cell, colliders and anchors. Call `lod.update(camera, eye)`
+ * every frame.
  */
-export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, opts: CityBuildingsOptions = {}): Promise<CityBuildings> {
+export async function generateCityBuildings(layout: BuiltLayout, opts: CityBuildingsOptions = {}): Promise<CityBuildings> {
   const t0 = performance.now();
   const useWorker = opts.worker ?? typeof Worker !== 'undefined';
   if (!useWorker) {
     const r = buildCityData(layout);
-    return assemble(r.data, new InlineShellSource(r.plans), opts, performance.now() - t0, false, [r.data.stats.ms]);
+    const city = assemble(r.data, opts, performance.now() - t0, false, [r.data.stats.ms]);
+    city.dressed = (async () => {
+      if (opts.dress !== false) {
+        dressWith(city, await dressHere(r.plans, r.roofs, layout.streets, await opts.squares), opts);
+        await signsHere(city.dressing!, opts.tier ?? 'high');
+      }
+      await roomsHere(city.textures);
+    })();
+    return city;
   }
   const n = Math.max(1, Math.min(opts.workers ?? 1, layout.lots.length || 1));
   const groups = shares(layout.lots, n);
   const slotLimit = Math.floor(16384 / groups.length);
   const workers = groups.map(() => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'buildings' }));
-  const owner = new Uint8Array(layout.lots.length);
-  groups.forEach((g, w) => g.forEach((i) => (owner[i] = w)));
   let parts: CityData[];
   try {
     parts = await Promise.all(
-      workers.map(
-        (worker, w) =>
-          new Promise<CityData>((resolve, reject) => {
-            worker.onmessage = (e) => {
-              if (e.data.type === 'city') resolve(e.data.data);
-              else if (e.data.type === 'error') reject(new Error(e.data.message));
-            };
-            worker.onerror = (e) => reject(new Error(e.message));
-            const indices = groups[w];
-            worker.postMessage({
-              type: 'city',
-              lots: indices.map((i) => layout.lots[i]),
-              indices,
-              slotBase: w * slotLimit,
-              slotLimit,
-            } satisfies ToWorker);
-          }),
-      ),
+      workers.map(async (worker, w) => {
+        const indices = groups[w];
+        const m = await ask(worker, { type: 'city', lots: layout.lots, indices, slotBase: w * slotLimit, slotLimit });
+        if (m.type !== 'city') throw new Error('buildings worker: unexpected answer');
+        return m.data;
+      }),
     );
   } catch (err) {
     for (const w of workers) w.terminate();
     throw err;
   }
   const data = mergeCityData(parts, layout.lots.length);
-  return assemble(data, new WorkerShellSource(workers, owner), opts, performance.now() - t0, true, parts.map((p) => p.stats.ms));
+  const city = assemble(data, opts, performance.now() - t0, true, parts.map((p) => p.stats.ms));
+  city.dressed = (async () => {
+    try {
+      if (opts.dress !== false) {
+        const dressing = await ask(workers[0], { type: 'dress', streets: layout.streets ?? [], squares: (await opts.squares) ?? [] });
+        if (dressing.type === 'dress') dressWith(city, dressing.data, opts);
+      }
+      const rooms = await ask(workers[0], { type: 'rooms' });
+      if (rooms.type === 'rooms' && rooms.image) city.textures.setRooms(rooms.image.data, rooms.image.width, rooms.image.height);
+      else await roomsHere(city.textures);
+      if (city.dressing) {
+        const signs = await ask(workers[0], { type: 'signs', size: ATLAS_SIZE[opts.tier ?? 'high'] });
+        if (signs.type === 'signs' && signs.image) city.dressing.setAtlas(signs.image);
+        else await signsHere(city.dressing, opts.tier ?? 'high');
+      }
+    } finally {
+      for (const w of workers) w.terminate();
+    }
+  })();
+  return city;
+}
+
+/** Put a city's dressing in its place. */
+function dressWith(city: CityBuildings, data: DressingData, opts: CityBuildingsOptions): void {
+  const d = new CityDressing(data, opts.tier ?? 'high');
+  d.setRange(city.lod.opts.nearRange, city.lod.opts.smallRange);
+  for (const m of d.near) city.lod.addNear(m);
+  for (const m of d.far) city.lod.addFar(m);
+  if (d.beam) city.lod.addFar(d.beam);
+  city.dressing = d;
+  city.signs = d.signs;
+  if (opts.place) opts.place(d.group, d.glows);
+  else city.group.add(d.group);
+}
+
+/** Work a slice at a time: the thread has frames to draw. */
+async function inSlices<T>(work: Generator<void, T>, ms = 5): Promise<T> {
+  for (;;) {
+    const until = performance.now() + ms;
+    while (performance.now() < until) {
+      const r = work.next();
+      if (r.done) return r.value;
+    }
+    await new Promise((next) => setTimeout(next, 0));
+  }
+}
+
+/** The same without a worker. */
+const dressHere = (plans: readonly LotPlan[], roofs: readonly (RoofPlan | null)[], streets?: CityLayout['streets'], squares?: readonly YardSpot[]): Promise<DressingData> =>
+  inSlices(dressCity({ plans, roofs, streets, squares }));
+
+async function signsHere(dressing: CityDressing, tier: QualityTier): Promise<void> {
+  if (typeof document === 'undefined') return;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = ATLAS_SIZE[tier];
+  await inSlices(paintAtlas(canvas.getContext('2d', { alpha: false })!, canvas.width));
+  dressing.setAtlas(canvas);
+}
+
+/** One question to a worker, and its answer. */
+function ask(worker: Worker, question: ToWorker): Promise<FromWorker> {
+  return new Promise((resolve, reject) => {
+    worker.onmessage = (e: MessageEvent<FromWorker>) => (e.data.type === 'error' ? reject(new Error(e.data.message)) : resolve(e.data));
+    worker.onerror = (e) => reject(new Error(e.message));
+    worker.postMessage(question);
+  });
+}
+
+/** The rooms atlas drawn on this thread, where a worker cannot (and not at all where there is no canvas: Node). */
+async function roomsHere(textures: BuildingTextures): Promise<void> {
+  if (typeof document === 'undefined') return;
+  const image = await inSlices(
+    paintRooms((w, h) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      return c.getContext('2d', { willReadFrequently: true })!;
+    }),
+  );
+  textures.setRooms(image.data, image.width, image.height);
 }
 
 /**
@@ -171,17 +281,17 @@ export function mergeCityData(parts: CityData[], total: number): CityData {
   };
 }
 
-/** The same, synchronously on this thread (tests, tools): shells are built here too, a storey at a time. */
+/** The same, synchronously on this thread (tests, tools). */
 export function generateCityBuildingsSync(layout: Pick<CityLayout, 'lots'>, opts: Omit<CityBuildingsOptions, 'worker'> = {}): CityBuildings {
   const t0 = performance.now();
   const r = buildCityData(layout);
-  return assemble(r.data, new InlineShellSource(r.plans), opts, performance.now() - t0, false, [r.data.stats.ms]);
+  return assemble(r.data, opts, performance.now() - t0, false, [r.data.stats.ms]);
 }
 
-function assemble(data: CityData, source: ShellSource, opts: CityBuildingsOptions, wallMs: number, inWorker: boolean, workerMs: number[]): CityBuildings {
+function assemble(data: CityData, opts: CityBuildingsOptions, wallMs: number, inWorker: boolean, workerMs: number[]): CityBuildings {
   const group = new THREE.Group();
   group.name = 'city-buildings';
-  const textures = new BuildingTextures(data.params, data.paramWidth, data.paramRows, data.records.length);
+  const textures = new BuildingTextures(data.params, data.paramWidth, data.paramRows, data.records);
   const material = createMassingMaterial(textures);
   const cellGroup = new THREE.Group();
   cellGroup.name = 'building-cells';
@@ -221,12 +331,10 @@ function assemble(data: CityData, source: ShellSource, opts: CityBuildingsOption
   }));
   const lod = new BuildingLod(
     group,
-    data.records,
-    data.cells.map((c, i) => ({ mesh: cells[i], members: c.members, sphere: c.sphere, origin: c.origin })),
-    textures,
-    source,
-    opts.lod,
+    data.cells.map((c, i) => ({ mesh: cells[i], sphere: c.sphere, origin: c.origin })),
+    { ...REACH[opts.tier ?? 'high'], ...opts.lod },
   );
+  setFacadeQuality(opts.tier ?? 'high');
   return {
     group,
     cells,
@@ -236,69 +344,21 @@ function assemble(data: CityData, source: ShellSource, opts: CityBuildingsOption
     lod,
     textures,
     stats: { ...data.stats, wallMs, inWorker, workers: workerMs.length, workerMs },
+    dressing: null,
+    signs: null,
+    dressed: Promise.resolve(),
+    setQuality(tier) {
+      setFacadeQuality(tier);
+      Object.assign(lod.opts, REACH[tier], opts.lod);
+      this.dressing?.setRange(lod.opts.nearRange, lod.opts.smallRange);
+      this.signs?.setQuality(tier);
+    },
     dispose() {
-      lod.dispose();
       for (const c of cells) c.geometry.dispose();
       material.dispose();
       textures.dispose();
       colliders.dispose();
+      this.dressing?.dispose();
     },
   };
-}
-
-/** Shells from the buildings workers: each request goes to the worker that built (and keeps) that building. */
-class WorkerShellSource implements ShellSource {
-  onShell: ShellSource['onShell'] = null;
-  constructor(
-    private readonly workers: Worker[],
-    private readonly owner: Uint8Array,
-  ) {
-    for (const worker of workers) {
-      worker.onmessage = (e) => {
-        const m = e.data;
-        if (m.type === 'shell') this.onShell?.(m.shell as ShellArrays | null, m.index, m.lod);
-        else if (m.type === 'error') {
-          console.error(`buildings worker: ${m.message}`);
-          if (m.request) this.onShell?.(null, m.request.index, m.request.lod);
-        }
-      };
-    }
-  }
-  request(index: number, lod: 0 | 1, flat: boolean): void {
-    this.workers[this.owner[index]].postMessage({ type: 'shell', index, lod, flat } satisfies ToWorker);
-  }
-  dispose(): void {
-    for (const w of this.workers) w.terminate();
-  }
-}
-
-/** Shells built on this thread, a storey at a time within a per-frame budget (no worker: tests, tools). */
-export class InlineShellSource implements ShellSource {
-  onShell: ShellSource['onShell'] = null;
-  private readonly queue: [number, 0 | 1, boolean][] = [];
-  private job: { index: number; lod: 0 | 1; it: Generator<void, ShellArrays | null> } | null = null;
-  constructor(private readonly plans: LotPlan[]) {}
-  request(index: number, lod: 0 | 1, flat: boolean): void {
-    this.queue.push([index, lod, flat]);
-  }
-  pump(budgetMs: number): void {
-    const t0 = performance.now();
-    while (performance.now() - t0 < budgetMs) {
-      if (!this.job) {
-        const next = this.queue.shift();
-        if (!next) return;
-        this.job = { index: next[0], lod: next[1], it: shellJob(this.plans[next[0]], next[0], next[1], next[2]) };
-      }
-      const r = this.job.it.next();
-      if (r.done) {
-        const { index, lod } = this.job;
-        this.job = null;
-        this.onShell?.(r.value, index, lod);
-      }
-    }
-  }
-  dispose(): void {
-    this.queue.length = 0;
-    this.job = null;
-  }
 }

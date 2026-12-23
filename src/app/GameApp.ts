@@ -6,28 +6,55 @@
  *               └──── quit ─────┘   results (a challenge's end: Retry, Next or Menu)
  *
  * The menu shows as soon as the planet exists; the city fills in behind it (DESIGN §15.4). Play
- * before the city is ready waits under the loader. Play is Free Swing; a challenge from the list
- * dives to its start instead (workstream H's modes). Per frame in play: input → simulation (fixed
- * steps, then the camera rig) → the mode (sparks, rings, the clock) → the simulation's and the
- * mode's events to audio, hero, effects, the modes' view and the HUD → hero posed between the last
- * two steps → camera placed → effects (which face the camera) → world (shadow focus, LOD, culling)
- * → audio → HUD (with the mode's status and the objective's arrow) → render.
+ * before the city is ready waits under the loader. Play is the story and the city it leaves the
+ * player in (VISION §4, `src/story/`); a challenge from the list dives to its start instead.
+ *
+ * Per frame in play: the player's input, or the story's while it holds the reins → the clock (slow
+ * motion, hit-stops) → the city's life → simulation (fixed steps, then the camera rig) → the mode
+ * (sparks, rings) → the play layer (hands, chain) → the story → hero posed between the last two steps
+ * → camera, the chase's or the story's → effects (which face the camera) → world (shadow focus, LOD,
+ * culling) → audio → HUD → render. Whatever happens on the way is an event in one queue, and every
+ * event goes to everybody (`drain`).
  *
  * The harness drives the game through `window.__sandbox` (the hooks object the sandbox scenes use,
  * so `node tools/shoot.mjs game` works): `ready` once the menu is up, `playable` once Play can dive.
  */
 import * as THREE from 'three';
-import type { ControlScheme, GameEvent, Hand, Settings } from '../contracts/game';
-import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
+import type { CosmeticSlot, Loadout } from '../contracts/cosmetics';
+import type { ControlScheme, GameEvent, Hand, InputFrame, Settings } from '../contracts/game';
+import type { HudMetaView, PhotoInfo } from '../contracts/meta';
+import type { ChallengeDescriptor } from '../contracts/modes';
+import type { AudioEars, AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
+import { createCarried } from '../character';
 import { InputController } from '../input';
+import { CityLife, newLifeFocus } from '../life';
+import { Career, fameView } from '../meta/career';
+import { Finds, placeGloves, type LostGlove } from '../meta/finds';
+import { Play } from '../play';
+import { FlightView } from '../play/view';
+import { STORY, Story } from '../story';
+import type { Elsewhere, StoryHost } from '../story/host';
+import { SetPieces } from '../story/sets';
+import { Places } from '../story/places';
+import { Robot } from '../story/robot';
+import { SilentVoice } from '../story/speech';
 import type { GameQuality } from '../render/quality';
-import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
+import { addDaily, ChallengeMode, dayOf, forgetDays, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
+import { drawPhotoFrame, PHOTO_INFO } from '../ui/photo/frames';
+import { Bodies, LivingWorld } from '../world/bodies';
+import { Underfoot } from '../world/roundWorld';
 import type { CityContent } from '../world/content/types';
+import { ADVERTS, FAME_ADVERTS } from '../world/signs/jokes';
+import { Desk } from './desk';
 import { FramePacer } from './framePacer';
+import { Orbit } from './orbit';
+import { PhotoMode } from './photo';
+import { Pictures } from './pictures';
 import { QualityControl } from './quality';
-import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, WorldRuntime } from './runtime';
+import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, StudioRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
+import { seamOf, type Seam } from './uiSeam';
 
 export type AppState = 'loading' | 'menu' | 'dive' | 'play' | 'pause' | 'results';
 
@@ -50,12 +77,28 @@ export interface GameAppOptions {
   /** The canvas, under the interface. */
   createRenderer(container: HTMLElement, quality: QualityControl): THREE.WebGLRenderer;
   createViews(settings: Settings): Views;
+  /** The commercial's set and the garage, for the car in `views`. */
+  createStudio?(renderer: THREE.WebGLRenderer, views: Views): StudioRuntime | null;
   /** A world for a seed: resolves when the planet can be drawn; the city follows (`playable`). */
   loadWorld(seed: number, renderer: THREE.WebGLRenderer, settings: Settings, quality: GameQuality, progress: ProgressFn): Promise<WorldRuntime>;
   createSim(world: PlayableWorld, settings: Settings): SimRuntime;
 }
 
+/** Which way the car turns for which shelf of the garage, and how far up the picture goes so that the price tag hides nothing of it. */
+const SHELF_SHOTS: Partial<Record<CosmeticSlot, readonly [shot: string, lift: number]>> = {
+  paint: ['paint', 0.1],
+  gloves: ['gloves', 0.2],
+  hat: ['hat', 0.42],
+  eyes: ['eyes', 0.24],
+  wheels: ['wheels', 0.16],
+  trail: ['trail', 0.18],
+};
+const AT_HOME = ['home', 0.24] as const;
+
 const DIVE_SECONDS = 2.8;
+/** How far round and how far up or down a player can look while driving (rad). */
+const LOOK_YAW = 2.5;
+const LOOK_PITCH = 0.55;
 /** A frame longer than this (s) is played as this long: the game slows down rather than skips. */
 const MAX_DT = 0.1;
 
@@ -87,16 +130,54 @@ export class GameApp {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.001, 10);
   readonly ui: UI;
+  /** The story's and the meta-game's part of the interface. */
+  readonly seam: Seam;
   readonly quality: QualityControl;
   readonly views: Views;
   world: WorldRuntime | null = null;
   sim: SimRuntime | null = null;
   private playable: PlayableWorld | null = null;
+  /** Traffic, people, loose things, the sky and the cast (VISION §6). */
+  life: CityLife | null = null;
+  /** The story's stage furniture. */
+  sets: SetPieces | null = null;
+  private readonly lifeFocus = newLifeFocus();
+  /** Seconds until the sound is told again how busy the street is. */
+  private askStreetIn = 0;
+  /** The hands, the chain, what the car carries (VISION §5), and the story it is all in (§4). */
+  playing: Play | null = null;
+  story: Story | null = null;
+  readonly career: Career;
+  /** The garage, the album, the map and the stickers. */
+  readonly desk: Desk;
+  /** Lost gloves and paper billboards. */
+  finds: Finds | null = null;
+  private gloves: readonly LostGlove[] = [];
+  /** What has been thrown and has not landed yet. */
+  private readonly flights = new FlightView((item) => createCarried(item));
+  /**
+   * The world is holding still round the car: on its stand in the garage, or while a picture is being
+   * composed. Over the menu or a pause, whichever it was.
+   */
+  private stand: Orbit | null = null;
+  private photo: PhotoMode | null = null;
+  private readonly pictures = new Pictures();
+  private readonly about = { night: 0, rain: 0 };
+  /** Somebody to play the story while its pictures are looked at (the harness). */
+  private robot: Robot | null = null;
+  /** What has happened and has not been told to everybody yet. */
+  private readonly queue: GameEvent[] = [];
+  private readonly emit = (e: GameEvent): void => void this.queue.push(e);
+  /** The story's say over the controls, and whether it wants the aids to play out of the picture. */
+  private storyControls: ControlScheme | null = null;
+  private staged = false;
+  private readonly metaView: HudMetaView = { fame: fameView(0), bolts: 0, chain: null, fives: 0, sparks: null };
+  private saveIn = 0;
   /** The game modes on this planet: Free Swing (kept for the planet, with its sparks) and the running one. */
   private content: CityContent | null = null;
   private freeSwing: FreeSwingMode | null = null;
   mode: Mode | null = null;
-  /** The controls in play: Free Swing's setting, two hands in a challenge (`updateControls`). */
+  /** The controls in play (`updateControls`). */
   private controls: ControlScheme = 'hands';
   private modesView: ModesView | null = null;
   private readonly modeEvents: GameEvent[] = [];
@@ -109,6 +190,10 @@ export class GameApp {
   private loadToken = 0;
   /** Play was pressed before the city was ready. */
   private wantPlay = false;
+  /** Somebody asked in the settings to be shown the ropes again. */
+  private ropes = false;
+  /** Nothing is left to be made for the garage: going there is a cut. */
+  private garageReady = false;
   private contextLost = false;
 
   private time = 0;
@@ -152,6 +237,9 @@ export class GameApp {
   private readonly profile: FrameProfile = { total: 0, sim: 0, views: 0, world: 0, other: 0, render: 0, calls: 0, triangles: 0, mainCalls: 0, mainTriangles: 0 };
   /** Frames drawn since the start (the ?stats=1 overlay takes the frame rate from it). */
   frameCount = 0;
+  /** The harness's fast-forward: frames run in full but are not drawn (`h.ff`). */
+  private skipDraw = false;
+  private lens: ((pose: CameraPose, dt: number) => void) | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -180,15 +268,43 @@ export class GameApp {
         if (blocked) this.pause();
       },
       onResetProgress: () => this.resetProgress(),
+      onReplayTutorial: () => void (this.ropes = true),
       onEvent: (e) => this.views.audio?.onEvent(e),
+      onBeep: () => this.beep(),
+      onGarageOpen: () => this.desk.openGarage(),
+      onGarageClose: () => this.desk.closeGarage(),
+      onGarageShelf: (slot) => this.desk.shelf(slot),
+      onPreview: (slot, id) => this.desk.preview(slot, id),
+      onEquip: (slot, id) => this.desk.equip(slot, id),
+      onBuy: (slot, id) => this.desk.buy(slot, id),
+      onAlbumOpen: () => this.desk.openAlbum(),
+      onAlbumClose: () => this.desk.closeAlbum(),
+      onMapOpen: () => this.desk.openMap(),
+      onMapClose: () => this.desk.closeMap(),
+      onMapGo: (pin) => this.desk.go(pin),
+      onPhotoOpen: () => this.openPhoto(),
+      onPhotoClose: () => this.closePhoto(),
+      onPhotoChange: (patch) => {
+        this.photo?.change(patch);
+        if (this.photo && this.views.character) this.views.character.root.visible = !this.photo.state.hideHero;
+        if (this.photo) this.seam.meta.photo(this.photo.state, this.photoInfo());
+      },
+      onPhotoMove: (dx, dy, pan, zoom) => this.photo?.move(dx, dy, pan, zoom),
+      onPhotoTake: () => this.takePhoto(),
     });
+    this.seam = seamOf(this.ui);
     this.settings = { ...this.ui.settings.get(), ...this.overrides };
+    this.career = new Career(this.ui.progress.get(), this.emit);
+    void this.pictures.load();
+    this.desk = this.openDesk();
     this.quality = new QualityControl(this.settings.quality);
     this.renderer = options.createRenderer(container, this.quality);
     // Frames count their draw calls and triangles over every pass (shadows, scene, post).
     this.renderer.info.autoReset = false;
     this.input = new InputController(container, { ignore: (t) => this.ui.isUiTarget(t) });
     this.views = options.createViews(this.settings);
+    this.studio = options.createStudio?.(this.renderer, this.views) ?? null;
+    this.dress();
 
     this.installHooks();
     // The view follows the container's size however it learns of a change: the container's own
@@ -269,8 +385,23 @@ export class GameApp {
       return;
     }
     if (token !== this.loadToken) return;
-    this.sim = this.options.createSim(playable, this.settings);
+    // The simulation plays in the static world with everything that moves in it.
+    const bodies = new Bodies();
+    this.underfoot = new Underfoot(playable.query);
+    this.sim = this.options.createSim({ ...playable, query: new LivingWorld(this.underfoot, bodies) }, this.settings);
     this.playable = playable;
+    this.life = new CityLife({
+      seed,
+      layout: playable.layout,
+      query: playable.query,
+      bodies,
+      quality: this.quality.quality,
+      emit: this.emit,
+    });
+    for (const r of this.life.roots) world.dynamicGroup.add(r);
+    this.sets ??= new SetPieces({ atlas: this.quality.quality.tier === 'low' || this.quality.quality.tier === 'medium' ? 1024 : 2048 });
+    world.dynamicGroup.add(this.sets.group, this.flights.root);
+    this.openCity(world, playable, bodies);
     const { character, effects } = this.views;
     if (character) world.dynamicGroup.add(character.root);
     if (effects) world.dynamicGroup.add(effects.root);
@@ -278,7 +409,8 @@ export class GameApp {
     // courses for, and their view (in the dynamic group: it changes with the mode).
     const content = playable.content;
     this.content = content;
-    this.ui.challenges.set(challengesFor(content));
+    this.daily = null;
+    this.tearCalendar();
     this.modesView = new ModesView(content);
     this.modesView.root.visible = false;
     world.dynamicGroup.add(this.modesView.root);
@@ -293,18 +425,24 @@ export class GameApp {
     if (token !== this.loadToken) return;
     if (character) character.root.visible = true;
     this.warmUp();
+    // The commercial comes first in a new game, and nothing in it may stall.
+    if (this.story && !this.ui.progress.get().story.opened) this.studio?.precompile(this.renderer, ['advert']);
     this.hooks.playable = true;
     this.hooks.info.playableAt ??= performance.now();
     if (this.wantPlay && this.state === 'menu') {
       this.wantPlay = false;
       this.ui.loader.hide();
-      this.startDive();
+      // As if it had been pressed now: a new game begins with its commercial, however early that was.
+      this.play();
     }
   }
 
   private async newPlanet(seed: number): Promise<void> {
     if (seed === this.seed && this.world) return;
     this.seed = seed;
+    this.career.count('planets');
+    this.stand = null;
+    this.closePhoto();
     this.wantPlay = false;
     this.ui.menu.setContinue(false);
     const old = this.world;
@@ -314,6 +452,16 @@ export class GameApp {
     this.hooks.playable = false;
     this.views.character?.root.removeFromParent();
     this.views.effects?.root.removeFromParent();
+    this.sets?.group.removeFromParent();
+    this.flights.root.removeFromParent();
+    this.story?.abort();
+    this.story = null;
+    this.finds?.dispose();
+    this.finds = null;
+    this.gloves = [];
+    this.playing = null;
+    this.life?.dispose();
+    this.life = null;
     this.modesView?.root.removeFromParent();
     this.modesView?.dispose();
     this.modesView = null;
@@ -324,6 +472,158 @@ export class GameApp {
     old?.dispose();
     this.ui.loader.show('Shaping a new planet');
     await this.load(seed);
+  }
+
+  /** The play layer and the story in a new city: everything they are given to work with. */
+  private openCity(world: WorldRuntime, playable: PlayableWorld, bodies: Bodies): void {
+    const { life, sim, ui } = this;
+    if (!life || !sim) return;
+    const { audio, effects } = this.views;
+    const query = new LivingWorld(this.underfoot!, bodies);
+    const play = new Play({ query, bodies, crowd: life.crowd, props: life.props, traffic: life.traffic, emit: this.emit }, sim);
+    play.applySettings(this.settings, this.controls);
+    this.playing = play;
+    const projected = new THREE.Vector3();
+    const app = this;
+    const host: StoryHost = {
+      sim,
+      play,
+      places: new Places(playable.layout, playable.query, playable.poles),
+      query,
+      bodies,
+      traffic: life.traffic,
+      crowd: life.crowd,
+      props: life.props,
+      sky: life.sky,
+      cast: life.cast,
+      pieces: this.sets!,
+      look: world.look,
+      ui: this.seam.story,
+      voice: audio?.voice ?? new SilentVoice(),
+      progress: ui.progress.get().story,
+      emit: this.emit,
+      music: (scene) => audio?.setScene(scene),
+      burst: (kind, at, direction, scale) => effects?.burst?.(kind, at, direction, scale),
+      stat: (what) => this.career.stat(what),
+      horn: () => audio?.horn?.(),
+      wear: (outfit) => {
+        this.outfit = outfit;
+        this.dress();
+      },
+      photograph: (w, h) => (this.skipDraw ? Promise.resolve(null) : world.photograph(w, h)),
+      controls: (c) => {
+        this.storyControls = c;
+        this.updateControls();
+      },
+      staging: (on) => {
+        this.staged = on;
+        this.showAids();
+      },
+      studio: this.studio,
+      elsewhere: (place) => this.visit(place),
+      sunward: (out) => {
+        if (world.sunward) return world.sunward(out);
+        copy3(sim.current.up, out);
+        return out;
+      },
+      project: (p, out) => {
+        const v = projected.set(p.x, p.y, p.z).applyMatrix4(world.dynamicGroup.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
+        out.behind = v.z > 0;
+        v.applyMatrix4(this.camera.projectionMatrix);
+        out.x = ((v.x + 1) / 2) * this.viewWidth;
+        out.y = ((1 - v.y) / 2) * this.viewHeight;
+      },
+      get screen() {
+        return { width: app.viewWidth, height: app.viewHeight };
+      },
+    };
+    host.places.survey();
+    this.story = new Story(host, STORY, {
+      mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => {
+        // The gloves somebody knitted are worn home. Everything else waits in the garage.
+        if (m === STORY.missions[STORY.missions.length - 1] && i.slot === 'gloves') this.career.wearIfPlain(i);
+        return { name: i.name, slot: i.slot };
+      }),
+      save: () => {
+        this.dress();
+        ui.progress.save();
+      },
+      news: (photo, headline, m) => {
+        world.signs?.photo(photo, headline);
+        if (photo && m) void this.pictures.front(m.id, photo);
+      },
+      credits: () => void this.career.count('credits'),
+      moment: (m) => this.career.moment(m.id),
+      moments: (id) => this.career.stat(`moment.${id}`),
+    });
+    this.gloves = placeGloves(host.places, playable.content.seed);
+    this.hide();
+  }
+
+  /** The city's lost property and its billboards, less what has been found on this planet. */
+  private hide(): void {
+    const { playing: play, sets, content, world } = this;
+    const { effects } = this.views;
+    if (!play || !sets || !world) return;
+    this.finds?.dispose();
+    const p = this.career.progress;
+    const seed = String(content?.seed ?? this.seed);
+    this.finds = new Finds(
+      {
+        pieces: sets,
+        things: play.hands.things,
+        boards: () => world.signs ?? null,
+        paper: (b) => new THREE.Color((this.career.level / 8 >= b.fame ? FAME_ADVERTS : ADVERTS)[b.advert]?.back ?? '#ece6d8').getHex(),
+        emit: this.emit,
+        burst: (kind, at, direction, scale) => effects?.burst?.(kind, at, direction ?? at, scale),
+        say: (text) => this.caption(text),
+      },
+      this.gloves,
+      { gloves: (p.gloves[seed] ??= []), billboards: (p.billboards[seed] ??= []) },
+    );
+  }
+
+  /** Small letters along the bottom, for as long as it takes to read them. */
+  private captionLeft = 0;
+  private caption(text: string): void {
+    this.seam.story.finePrint(text);
+    this.captionLeft = 2 + text.length * 0.045;
+  }
+
+  /** What is under the wheels: the city, or wherever the story has taken the car. */
+  private underfoot: Underfoot | null = null;
+
+  /**
+   * To another world, or home again. What moves is drawn round that world's centre from now on
+   * (`WorldRuntime.visit`); the city's own life waits where it is.
+   */
+  private visit(place: Elsewhere | null): void {
+    const { life, underfoot } = this;
+    if (!underfoot || (place === null) === !underfoot.away) return;
+    underfoot.go(place?.query ?? null);
+    this.world?.visit?.(place?.centre ?? null);
+    if (life) for (const s of [life.traffic, life.crowd, life.props, life.sky]) s.root.visible = place === null;
+    this.showAids();
+  }
+
+  /** What the story has the car wear, over what the player chose. */
+  private outfit: Partial<Loadout> | null = null;
+
+  /** The car's looks and sounds, as chosen in the garage and overruled by the story; `trying` is only being tried on. */
+  dress(trying: Partial<Loadout> | null = null): void {
+    const l: Loadout = { ...this.career.progress.loadout, ...this.outfit, ...trying };
+    this.views.character?.applyLoadout?.(l);
+    this.views.effects?.applyLoadout?.(l);
+    this.views.audio?.applyLoadout?.(l);
+  }
+
+  /** The commercial's set and the garage; while somebody is in it, it is drawn instead of the world. */
+  private readonly studio: StudioRuntime | null;
+
+  /** The car on the set: the story directs it there as it does in the city. */
+  private onSet(dt: number): void {
+    if (this.playing) this.views.character?.act?.(this.playing.acts.out);
+    this.studio!.update(dt);
   }
 
   /**
@@ -359,13 +659,19 @@ export class GameApp {
     const from = this.state;
     this.state = state;
     this.stateTime = 0;
+    if (state !== 'pause' && state !== 'menu') {
+      this.stand = null;
+      if (this.studio?.current === 'garage') this.studio.leave();
+    }
     const audio = this.views.audio;
     switch (state) {
       case 'loading':
         audio?.setScene('menu');
         break;
       case 'menu':
+        this.tearCalendar();
         if (this.ui.screen !== 'menu') this.ui.show('menu');
+        this.seam.setFinished(this.story?.finished ?? false);
         audio?.setScene('menu');
         this.orbitMeasureIn = 0;
         // The markers and the sparks would be drawn their full size from orbit.
@@ -378,7 +684,16 @@ export class GameApp {
       case 'play':
         this.showPlayViews(true);
         if (this.ui.screen !== 'play') this.ui.show('play');
-        audio?.setScene(this.mode instanceof ChallengeMode ? 'challenge' : 'play');
+        audio?.voice?.pause?.(false);
+        // Coming back from a pause the story's music goes on; it knows what it was.
+        if (from !== 'pause' || !this.story?.busy) audio?.setScene(this.mode instanceof ChallengeMode ? 'challenge' : 'play');
+        if (this.mode === this.freeSwing) this.story?.begin();
+        // With the stick the ropes are the first mission, and whoever asks for them again gets it again.
+        if (this.ropes && this.mode === this.freeSwing && this.controls !== 'hands') {
+          this.ropes = false;
+          const first = this.story?.host.progress.opened ? this.story.first : null;
+          if (first && this.story?.isDone(first.id)) this.story.start(first.id);
+        }
         // The tutorial teaches the two hands: with the stick there is nothing of it to do.
         if (from === 'dive' && !this.settings.tutorialDone && this.sim && this.mode instanceof FreeSwingMode && this.controls === 'hands') {
           const sim = this.sim;
@@ -386,6 +701,7 @@ export class GameApp {
         }
         break;
       case 'pause':
+        audio?.voice?.pause?.(true);
         audio?.setScene('pause');
         break;
       case 'results':
@@ -406,7 +722,11 @@ export class GameApp {
       return;
     }
     if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
-    this.startDive();
+    // The first time there is no city to dive into yet: there is only an advert.
+    if (this.story && !this.story.host.progress.opened) {
+      this.seam.story.fade(1, 0);
+      this.enter('play');
+    } else this.startDive();
   }
 
   /**
@@ -415,7 +735,7 @@ export class GameApp {
    */
   startChallenge(id: string): void {
     const content = this.content;
-    const challenge = content ? createChallenge(id, content, this.ui.progress.get()) : null;
+    const challenge = content ? createChallenge(id, content, this.ui.progress.get(), this.daily) : null;
     if (!challenge || !this.sim) {
       this.ui.toast('That challenge is not ready yet.');
       if (this.state === 'menu' || !this.sim) this.ui.show('menu');
@@ -423,12 +743,28 @@ export class GameApp {
     }
     void this.views.audio?.unlock();
     this.ui.tutorial.stop();
+    this.story?.abort();
     this.setMode(challenge);
     if (this.state === 'menu') this.startDive();
     else {
       this.input.poll();
       this.enter('play');
     }
+  }
+
+  /** The course of the day (`modes/daily.ts`), and which day that is. */
+  private daily: ChallengeDescriptor | null = null;
+  private today = -1;
+
+  /** A new day has a new course, also for those who never close the game. */
+  private tearCalendar(): void {
+    const { content, playable } = this;
+    const day = dayOf(new Date());
+    if (!content || !playable || (this.daily && day === this.today)) return;
+    this.today = day;
+    forgetDays(this.ui.progress.get(), day);
+    this.daily = addDaily(content, playable.layout, playable.query, day);
+    this.ui.challenges.set(challengesFor(content, this.daily));
   }
 
   /** Run `mode`: its view and its start (the hero is put there). */
@@ -439,6 +775,7 @@ export class GameApp {
     this.hudInfo.mode = mode.status.mode;
     const start = mode.start();
     this.sim?.teleport(start.position, start.heading);
+    this.playing?.reset();
   }
 
   private startDive(): void {
@@ -471,11 +808,14 @@ export class GameApp {
     // Free Swing carries on from where the hero is: the menu offers Continue. After a challenge (or
     // a quit during the dive) the next Play starts Free Swing at its start.
     const carryOn = this.mode !== null && this.mode === this.freeSwing && this.state !== 'dive';
+    this.story?.abort();
+    this.playing?.reset();
     if (!carryOn) {
       if (this.freeSwing) this.setMode(this.freeSwing);
       else this.sim.reset();
     }
-    this.ui.menu.setContinue(carryOn);
+    const next = this.story?.next?.title;
+    this.ui.menu.setContinue(carryOn, next && `${next.lead} ${next.word}`);
     if (!uiDone) this.ui.show('menu');
     this.enter('menu');
   }
@@ -483,6 +823,7 @@ export class GameApp {
   /** Pause → Restart: the mode's start again (a challenge's clock and rings reset). */
   restart(): void {
     if (!this.sim || !this.mode) return;
+    this.story?.abort();
     this.setMode(this.mode);
     this.input.poll();
     if (this.ui.screen !== 'play') this.ui.show('play');
@@ -498,6 +839,12 @@ export class GameApp {
     const playable = this.playable;
     if (!content || !playable) return;
     const running = this.mode === this.freeSwing;
+    // The story begins again with the rest, from the next Play.
+    this.story?.abort();
+    this.career.progress = this.ui.progress.get();
+    this.dress();
+    this.hide();
+    if (this.story) Object.assign(this.story.host, { progress: this.ui.progress.get().story });
     this.freeSwing = createFreeSwing(content, this.ui.progress.get(), { spawn: playable.spawn });
     if (running) {
       this.mode = this.freeSwing;
@@ -509,17 +856,27 @@ export class GameApp {
   /** The effects' markers and the modes' sparks and rings: shown in play, hidden from orbit. */
   private showPlayViews(on: boolean): void {
     if (this.views.effects) this.views.effects.root.visible = on;
+    if (this.life) for (const r of this.life.roots) r.visible = on;
     if (this.modesView) this.modesView.root.visible = on;
+    if (on) this.showAids();
+  }
+
+  /** Markers and sparks: out of the picture while a scene is on. */
+  private showAids(): void {
+    const away = this.underfoot?.away ?? false;
+    if (this.modesView) this.modesView.root.visible = !this.staged && !away;
+    this.views.effects?.applySettings(this.staged || away ? { ...this.settings, anchorMarkers: false } : this.settings);
   }
 
   /**
-   * The controls in play (DESIGN §2.4): Free Swing takes the setting, the stick or two hands; a
-   * challenge, whose courses, medal times and tutorial are made for them, always two hands. The
-   * input, the simulation and the HUD all switch together.
+   * The controls in play (DESIGN §2.4): the setting, the stick or two hands, in a challenge as on the
+   * street; the story may have its say in between. The input, the simulation and the HUD all switch
+   * together.
    */
   private updateControls(): void {
-    const c: ControlScheme = this.mode !== null && this.mode === this.freeSwing && this.settings.controls === 'stick' ? 'stick' : 'hands';
+    const c: ControlScheme = (this.mode === this.freeSwing ? this.storyControls : null) ?? this.settings.controls;
     this.controls = c;
+    this.playing?.applySettings(this.settings, c);
     this.input.setScheme(c);
     this.sim?.setControls(c);
     this.ui.hud.setControls(c);
@@ -529,7 +886,10 @@ export class GameApp {
     this.settings = s;
     this.updateControls();
     if (s.quality !== this.quality.level) {
-      if (this.quality.set(s.quality)) this.world?.setQuality(this.quality.quality);
+      if (this.quality.set(s.quality)) {
+        this.world?.setQuality(this.quality.quality);
+        this.life?.setQuality(this.quality.quality);
+      }
       this.applyPixelRatio();
     }
     this.world?.applySettings(s);
@@ -555,9 +915,21 @@ export class GameApp {
     if (this.pacer.raw * 1000 > this.longestFrameMs) this.longestFrameMs = this.pacer.raw * 1000;
     if (this.state === 'menu' || this.state === 'dive' || this.state === 'play') {
       const r = this.quality.frame(this.pacer.raw);
-      if (r === 'tier') this.world?.setQuality(this.quality.quality);
+      if (r === 'tier') {
+        this.world?.setQuality(this.quality.quality);
+        this.life?.setQuality(this.quality.quality);
+      }
       if (r) this.applyPixelRatio();
     }
+  }
+
+  /**
+   * The garage is got ready while somebody looks at the menu or has paused, a little every frame: its
+   * door is on both screens, and behind it are a second's work of clay and a set to be lit.
+   */
+  private openGarage(): void {
+    if (this.garageReady || !this.studio || !this.hooks.playable) return;
+    this.garageReady = this.studio.warm(this.renderer, 'garage', 3);
   }
 
   /** The last frame's timestamp (ms); the harness resets it when it restarts the loop. */
@@ -581,12 +953,22 @@ export class GameApp {
     let t1 = t0;
     let t2 = t0;
 
-    if (this.state === 'menu' || this.state === 'loading' || !sim) {
+    // (While somebody plays, it is the story that has gone in there: a set like the other one.)
+    if (this.studio?.current === 'garage' && this.state !== 'play') {
+      this.input.poll();
+      this.studio.update(dt);
+      t1 = t2 = performance.now();
+    } else if (sim && (this.stand || this.photo) && (this.state === 'menu' || this.state === 'pause')) {
+      this.input.poll();
+      this.holdStill(sim, world, dt);
+      t1 = t2 = performance.now();
+    } else if (this.state === 'menu' || this.state === 'loading' || !sim) {
       this.input.poll(); // presses on the menu's backdrop are not moves
       world.orbitPose(this.time, this.measureOrbitFrame(dt), this.pose);
       world.applyCamera(this.camera, this.pose, 'orbit');
       t1 = t2 = performance.now();
       world.update(dt, this.camera, this.pose, null);
+      this.openGarage();
     } else if (this.state === 'dive') {
       this.input.poll();
       sim.idle(dt);
@@ -604,24 +986,44 @@ export class GameApp {
       world.update(dt, this.camera, this.pose, e > 0.5 ? sim.current.position : null);
       if (t >= 1) this.enter('play');
     } else if (this.state === 'play') {
+      this.driveRobot(dt);
       const input = this.input.poll();
+      let vdt = 0;
       if (input.pause) {
         this.pause();
       } else {
         for (const e of input.events) if (e.kind === 'press') this.ui.hud.press(e.hand);
         if (this.controls === 'stick') this.ui.hud.setStick(this.input.stickView, input.action.down);
-        sim.advance(input, dt, now);
-        this.dispatch(sim.events);
-        this.runMode(sim, dt);
+        // A thumb that misses the drawing still means the button that is drawn nearest to it.
+        const { hand, slap } = this.ui.hud.buttons;
+        this.input.setButtons(hand.x, hand.y, slap.x, slap.y);
+        this.seam.setSlap(input.slap.down);
+        const { look } = this.input;
+        sim.look(look.behind ? Math.PI : -look.x * LOOK_YAW, -look.y * LOOK_PITCH);
+        vdt = this.runPlay(sim, world, input, dt, now);
       }
       t1 = performance.now();
-      const vdt = this.state === 'play' ? dt : 0;
-      this.poseHero(sim, vdt, sim.alpha);
+      const filming = this.studio?.active ?? false;
+      if (filming) this.onSet(vdt);
+      else this.poseHero(sim, vdt, sim.alpha);
       sim.cameraPose(this.pose);
-      world.applyCamera(this.camera, this.pose, 'street');
-      this.poseEffects(sim, vdt, sim.alpha);
-      t2 = performance.now();
-      world.update(dt, this.camera, this.pose, sim.current.position);
+      this.story?.view(dt, this.pose);
+      this.lens?.(this.pose, dt);
+      if (filming) {
+        this.story?.present();
+        t2 = performance.now();
+      } else {
+        world.applyCamera(this.camera, this.pose, 'street');
+        this.poseEffects(sim, vdt, sim.alpha);
+        this.story?.present();
+        if (this.playing) this.flights.update(this.playing.throws);
+        this.sets?.update(dt);
+        t2 = performance.now();
+        world.update(dt, this.camera, this.pose, sim.current.position);
+      }
+    } else if (this.studio?.active) {
+      const input = this.input.poll();
+      if (this.state === 'pause' && input.pause && !this.ui.rotate.blocked && this.ui.screen === 'pause') this.resume();
     } else {
       // Paused, or a challenge's results: the world holds still under the screen.
       const input = this.input.poll();
@@ -631,20 +1033,24 @@ export class GameApp {
       this.poseEffects(sim, 0, sim.alpha);
       t2 = performance.now();
       world.update(0, this.camera, this.pose, sim.current.position);
+      this.openGarage();
     }
     this.modesView?.update(this.state === 'play' || this.state === 'dive' ? dt : 0);
     const t3 = performance.now();
 
     if (this.views.audio) {
       this.updateListener(world, sim, dt);
-      this.views.audio.update(dt, this.listener);
+      this.views.audio.update(dt, this.listener, this.earsAt(sim));
     }
     if (sim && (this.state === 'play' || this.state === 'pause' || this.state === 'results')) {
       this.syncHud(sim);
       this.ui.update(this.state === 'play' ? dt : 0, sim.current, this.hudInfo);
     }
     const t4 = performance.now();
-    world.render(this.renderer, this.camera, dt);
+    if (!this.skipDraw) {
+      if (this.studio?.active) this.studio.render(this.renderer);
+      else world.render(this.renderer, this.camera, dt);
+    }
     const t5 = performance.now();
 
     prof.total = t5 - t0;
@@ -662,10 +1068,231 @@ export class GameApp {
     if (this.frameMs.length > 300) this.frameMs.shift();
   }
 
+  /** One frame of play. Returns how much time passed in the city: less than `dt` in slow motion. */
+  private runPlay(sim: SimRuntime, world: WorldRuntime, input: InputFrame, dt: number, now: number): number {
+    const { playing: play, story, career } = this;
+    const told = story !== null && this.mode === this.freeSwing;
+    const gdt = play ? play.clock.frame(dt) : dt;
+    if (play) play.chain.audience = career.audience;
+    this.updateLife(sim, world, gdt);
+    sim.advance(told ? story.steer(input, now) : input, gdt, now);
+    for (const e of sim.events) this.queue.push(e);
+    this.runMode(sim, gdt);
+    play?.update(gdt);
+    this.drain();
+    this.about.night = this.lifeFocus.night;
+    this.about.rain = world.look.rain;
+    if (told && this.state === 'play') story.update(dt, gdt, this.about);
+    // Nothing is lost or found on the Moon, nor while somebody is talking.
+    if (!this.staged && !this.underfoot?.away) this.finds?.update(gdt, sim.current);
+    career.update(sim.current, gdt, this.about);
+    if (this.freeSwing) career.best('laps', this.freeSwing.stats.laps);
+    this.desk.update(dt);
+    this.drain();
+    if (this.captionLeft > 0 && (this.captionLeft -= dt) <= 0) this.seam.story.finePrint(null);
+    for (const r of career.raised.splice(0)) this.seam.meta.fameUp(r.fame, r.unlocked);
+    if (this.fameShown !== career.level && world.signs) {
+      this.fameShown = career.level;
+      world.signs.fame(career.level / 8);
+    }
+    // Fans trickle in all the time; the phone's storage hears about it now and then.
+    this.saveIn -= dt;
+    if (career.dirty && this.saveIn <= 0) {
+      career.dirty = false;
+      this.saveIn = 10;
+      this.ui.progress.save();
+    }
+    return gdt;
+  }
+
+  /** The fame level the city's adverts are at. */
+  private fameShown = -1;
+
+  /**
+   * The car on its stand, or a picture being composed: the car breathes and poses, the camera goes
+   * round it, and nothing else moves.
+   */
+  private holdStill(sim: SimRuntime, world: WorldRuntime, dt: number): void {
+    this.playing?.acts.update(dt);
+    this.poseHero(sim, dt, sim.alpha);
+    if (this.photo) this.photo.pose(sim.current, this.pose);
+    else if (this.stand) {
+      this.stand.yaw += dt * 0.22;
+      this.stand.pose(sim.current, this.pose);
+    }
+    world.applyCamera(this.camera, this.pose, 'street');
+    this.poseEffects(sim, 0, sim.alpha);
+    world.update(this.photo ? 0 : dt, this.camera, this.pose, sim.current.position);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The garage's stand, photographs, the map's journeys (desk.ts)
+
+  private openDesk(): Desk {
+    const app = this;
+    return new Desk({
+      get meta() {
+        return app.seam.meta;
+      },
+      career: this.career,
+      pictures: this.pictures,
+      save: () => this.ui.progress.save(),
+      emit: (e) => {
+        this.emit(e);
+        // Over the menu nobody else empties the queue.
+        if (this.state !== 'play') this.drain();
+      },
+      dress: (trying) => this.dress(trying),
+      showroom: (on) => {
+        const { studio } = this;
+        this.views.audio?.setScene(on ? 'garage' : this.state === 'menu' ? 'menu' : this.state === 'play' ? 'play' : 'pause');
+        if (studio) {
+          if (on && !studio.active) {
+            studio.enter('garage');
+            // The shelves have the left half of the screen.
+            studio.set('shiftX', 0.46);
+            studio.set('shiftY', AT_HOME[1]);
+            // Whatever was about to happen in the street is out of the picture for now.
+            if (this.state === 'menu') this.showPlayViews(true);
+          } else if (!on && studio.current === 'garage') {
+            studio.leave();
+            if (this.state === 'menu') this.showPlayViews(false);
+          }
+          return;
+        }
+        this.stand = on && this.sim ? new Orbit(this.playable?.query ?? null, { near: 5, far: 9 }) : null;
+        if (this.stand) Object.assign(this.stand, { yaw: 0.7, pitch: 0.17, distance: 6.6, panY: 0.45, fov: 42, shift: 0.2 });
+        if (this.state === 'menu') this.showPlayViews(on);
+      },
+      pose: (side, opinion) => {
+        const { studio } = this;
+        if (studio?.current !== 'garage') return;
+        if (side) {
+          const [shot, lift] = SHELF_SHOTS[side] ?? AT_HOME;
+          studio.shot(shot, 0.7);
+          studio.set('shiftY', lift, 0.7);
+        }
+        if (opinion) studio.cue(opinion);
+      },
+      get missions() {
+        return app.story?.missions ?? [];
+      },
+      get nextMission() {
+        return app.story?.next ?? null;
+      },
+      get places() {
+        return app.story?.host.places ?? null;
+      },
+      get layout() {
+        return app.playable?.layout ?? null;
+      },
+      get content() {
+        return app.content;
+      },
+      get challenges() {
+        return app.content ? challengesFor(app.content, app.daily) : [];
+      },
+      get gloves() {
+        return app.gloves;
+      },
+      get seed() {
+        return app.content?.seed ?? app.seed;
+      },
+      get hero() {
+        return app.sim?.current ?? null;
+      },
+      mission: (id) => {
+        const { story, sim } = this;
+        const m = story?.missions.find((x) => x.id === id);
+        if (!story || !sim || !m) return;
+        if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
+        // The dive from the menu comes down where it begins.
+        if (this.state === 'menu') {
+          const s = m.where(story.host.places);
+          sim.teleport(story.host.places.stand(s), s.ahead);
+        }
+        story.start(id);
+        this.setOff();
+      },
+      course: (id) => {
+        if (this.state !== 'menu') this.ui.show('play');
+        this.startChallenge(id);
+      },
+      travel: (spot) => {
+        const { story, sim } = this;
+        if (!story || !sim) return;
+        story.abort();
+        if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
+        sim.teleport(story.host.places.stand(spot), spot.ahead);
+        this.playing?.reset();
+        this.setOff();
+      },
+    });
+  }
+
+  /** Off the map: a dive from the menu, or straight on from a pause. */
+  private setOff(): void {
+    void this.views.audio?.unlock();
+    if (this.state === 'menu') return this.startDive();
+    this.input.poll();
+    this.ui.show('play');
+    this.enter('play');
+  }
+
+  private beep(): void {
+    this.views.audio?.horn?.();
+    this.career.count('horns');
+  }
+
+  private openPhoto(): void {
+    const { sim, world, playing, playable } = this;
+    if (!sim || !world || !playing || !playable || this.photo) return;
+    this.photo = new PhotoMode(world, playing.acts, playable.query, sim.current, this.state === 'menu' ? sim.cameraPose(this.chase) : this.pose, this.settings.timeOfDay);
+    if (this.state === 'menu') this.showPlayViews(true);
+    this.seam.meta.photo(this.photo.state, this.photoInfo());
+  }
+
+  /** What the frames say: the paper's last headline, in the finder as on the print. */
+  private photoInfo(): PhotoInfo {
+    return { ...PHOTO_INFO, line: this.story?.last?.front.headline ?? PHOTO_INFO.line };
+  }
+
+  private closePhoto(): void {
+    if (!this.photo) return;
+    this.photo.close();
+    this.photo = null;
+    if (this.views.character) this.views.character.root.visible = true;
+    if (this.state === 'menu') this.showPlayViews(false);
+    this.seam.meta.photo(null);
+  }
+
+  private async takePhoto(): Promise<Blob | null> {
+    const { photo, sim } = this;
+    if (!photo || !sim) return null;
+    this.career.count('photos');
+    if (photo.selfie(sim.current, this.pose)) this.career.count('selfies');
+    const picture = await photo.take(drawPhotoFrame, this.photoInfo());
+    // One for the album.
+    if (picture) void this.pictures.photo(picture).catch(() => undefined);
+    return picture;
+  }
+
+  /** The harness's stand-in player, if there is one. */
+  private driveRobot(dt: number): void {
+    const r = this.robot;
+    if (!r) return;
+    r.update(dt);
+    if (r.fingers.hand) this.input.pressAction();
+    else this.input.releaseAction();
+    if (r.fingers.slap) this.input.pressSlap();
+    else this.input.releaseSlap();
+  }
+
   /** The hero between the last two steps, with the suit's trim glowing as night falls. */
   private poseHero(sim: SimRuntime, dt: number, alpha: number): void {
     const character = this.views.character;
     if (!character) return;
+    if (this.playing) character.act?.(this.playing.acts.out);
     character.update(sim.prev, sim.current, alpha, dt);
     if (character.setNightGlow && this.world) {
       const day = this.world.daylightAt(sim.current.position);
@@ -673,21 +1300,62 @@ export class GameApp {
     }
   }
 
+  /**
+   * The city's life, before the simulation steps: moving solids are then where this frame draws them,
+   * and the steps lead up to that. The hero they see is the last frame's.
+   */
+  private updateLife(sim: SimRuntime, world: WorldRuntime, dt: number): void {
+    const life = this.life;
+    if (!life) return;
+    const f = this.lifeFocus;
+    const s = sim.current;
+    copy3(s.position, f.position);
+    copy3(s.velocity, f.velocity);
+    copy3(s.up, f.up);
+    copy3(s.heading, f.heading);
+    f.speed = s.speed;
+    f.supported = s.supported;
+    f.swinging = s.mode === 'swinging' || s.mode === 'slingshot';
+    f.altitude = s.altitude;
+    copy3(this.pose.position, f.camera);
+    const v = this.objective.subVectors(this.pose.target, this.pose.position).normalize();
+    copy3(v, f.cameraForward);
+    f.night = THREE.MathUtils.smoothstep(-world.daylightAt(s.position), -0.1, 0.3);
+    f.fame = this.career.level / 8;
+    f.lift = THREE.MathUtils.clamp((1 - s.gravityScale) / 0.7, 0, 1);
+    f.time += dt;
+    // Away from home only the cast is about: nobody else came along.
+    if (this.underfoot?.away) life.cast.update(dt, f);
+    else life.update(dt, f);
+  }
+
   /** The effects: after the hero (they read its hands and feet) and the camera (they face it). */
   private poseEffects(sim: SimRuntime, dt: number, alpha: number): void {
     this.views.effects?.update(sim.prev, sim.current, alpha, dt, this.camera);
   }
 
-  private dispatch(events: readonly GameEvent[]): void {
+  /** Tell everybody everything that has happened, including what happens on hearing it. */
+  private drain(): void {
     const { audio, character, effects } = this.views;
-    for (const e of events) {
+    const q = this.queue;
+    for (let i = 0; i < q.length; i++) {
+      const e = q[i];
       audio?.onEvent(e);
       character?.onEvent(e);
       effects?.onEvent(e);
+      this.life?.onEvent(e);
       this.ui.onEvent(e);
+      this.playing?.onEvent(e);
+      this.career.onEvent(e);
+      if (this.story?.running) this.story.onEvent(e);
+      // A slap at nothing at all, on the road, is the horn.
+      if (e.type === 'slap' && e.hit === 'air' && this.sim?.current.supported) this.beep();
+      // What a medal or one more glove was waiting for.
+      if (e.type === 'collect' && e.kind === 'glove') this.career.recount();
       if (e.type === 'nearMiss') this.wallProximity = Math.max(this.wallProximity, 1 - e.distance / 2);
       if (this.eventLog.length < 4000) this.eventLog.push(e);
     }
+    q.length = 0;
   }
 
   /**
@@ -701,13 +1369,18 @@ export class GameApp {
     const out = this.modeEvents;
     out.length = 0;
     mode.update(dt, sim.current, sim.events, out);
-    this.dispatch(out);
     for (const e of out) {
+      this.queue.push(e);
       this.modesView?.onEvent(e);
-      if (e.type === 'collect' && this.content) {
+      if (e.type === 'collect' && e.kind === 'spark' && this.content) {
         if (collectSpark(this.ui.progress.get(), this.content.seed, e.id)) this.ui.progress.save();
       } else if (e.type === 'challengeEnd') {
+        const { medals } = this.ui.progress.get();
+        const had = medals[e.id] ?? null;
         this.ui.results.finish(e.id, e.time);
+        this.career.medal(had, medals[e.id] ?? null);
+        if (e.id === this.daily?.id) this.career.day(this.today);
+        this.career.recount();
         this.enter('results');
       }
     }
@@ -716,6 +1389,7 @@ export class GameApp {
   /** The HUD's mode read-outs from the running mode, and the objective's place on the screen. */
   private syncHud(sim: SimRuntime): void {
     const info = this.hudInfo;
+    this.syncMeta();
     const st = this.mode?.status;
     if (!st) return;
     // Sparks, clock, rings, other progress (the Lap's gates) and Free Swing's tallies.
@@ -739,12 +1413,39 @@ export class GameApp {
     t.show = true;
   }
 
+  /** Fame, bolts, the running chain and the high fives in a row. */
+  private syncMeta(): void {
+    const v = this.metaView;
+    const p = this.career.progress;
+    if (v.fame.fans !== p.fans) v.fame = fameView(p.fans);
+    v.bolts = p.bolts;
+    v.chain = this.playing?.chain.view() ?? null;
+    v.fives = this.playing?.hands.fives ?? 0;
+    const st = this.mode?.status;
+    v.sparks = st?.mode === 'free' ? (st.sparks ?? null) : null;
+    this.seam.meta.hud(v);
+  }
+
+  private readonly ears = { position: new THREE.Vector3(), right: new THREE.Vector3() };
+
+  /** The camera's ears. Over the menu and on a set nothing of the city is anywhere in particular. */
+  private earsAt(sim: SimRuntime | null): AudioEars | null {
+    if (!sim || this.state === 'menu' || this.state === 'loading' || this.studio?.active) return null;
+    const { ears, pose } = this;
+    ears.position.copy(pose.position);
+    ears.right.copy(pose.target).sub(pose.position).cross(pose.up).normalize();
+    return ears;
+  }
+
   private updateListener(world: WorldRuntime, sim: SimRuntime | null, dt: number): void {
     const l = this.listener;
     if (!sim || this.state === 'menu' || this.state === 'loading') {
-      l.speed = 0;
+      // Whatever was going on when somebody left for the menu is over: nothing drives, floats or passes by.
+      l.speed = l.wallProximity = l.throttle = l.drift = l.boost = l.lift = 0;
+      l.crowd = l.traffic = 0;
       l.swinging = l.falling = l.diving = false;
-      l.wallProximity = 0;
+      l.grounded = true;
+      this.askStreetIn = 0;
       return;
     }
     const s = sim.current;
@@ -766,6 +1467,14 @@ export class GameApp {
     l.drift = s.drift;
     l.driftLevel = s.driftLevel;
     l.boost = s.boost;
+    l.lift = this.lifeFocus.lift;
+    // Who is about does not change from one frame to the next.
+    this.askStreetIn -= dt;
+    if (this.askStreetIn > 0 || !this.life) return;
+    this.askStreetIn = 0.35;
+    const away = this.underfoot?.away || this.studio?.active;
+    l.crowd = away ? 0 : this.life.crowd.busy?.(s.position, 45);
+    l.traffic = away ? 0 : this.life.traffic.busy?.(s.position, 80);
   }
 
   /** The space right of the menu's column, measured now and then (reading layout every frame is not free). */
@@ -822,6 +1531,7 @@ export class GameApp {
     this.camera.updateProjectionMatrix();
     this.orbitMeasureIn = 0;
     this.world?.resize(w, h, this.renderer.getPixelRatio());
+    this.studio?.resize(w, h, this.renderer.getPixelRatio());
   }
 
   /** The CPU time (ms) of the last frames, oldest first (up to 300). */
@@ -874,6 +1584,7 @@ export class GameApp {
     h.release = (hand: Hand) => this.input.release(hand);
     /** The stick scheme from the harness: the action button, the stick (x right, y up, 0..1), and which controls are in play. */
     h.action = (down: boolean) => (down ? this.input.pressAction() : this.input.releaseAction());
+    h.slap = (down: boolean) => (down ? this.input.pressSlap() : this.input.releaseSlap());
     h.stick = (x: number, y: number) => this.input.holdStick(x, y);
     h.controls = () => this.controls;
     h.snapshot = () => (this.sim ? structuredClone(this.sim.current) : null);
@@ -894,6 +1605,62 @@ export class GameApp {
         turnSpot: c.tutorial.turnSpot !== null,
         saved: (this.ui.progress.get().sparks[String(c.seed)] ?? []).length,
       };
+    };
+    /** The story from the harness: go to a mission, let a robot play it, and see where it is. */
+    h.mission = (id: string, done: string[] = []) => {
+      const story = this.story;
+      if (!story) return false;
+      const p = story.host.progress;
+      p.opened = true;
+      for (const d of done) if (!p.done.includes(d)) p.done.push(d);
+      story.abort();
+      const ok = story.start(id);
+      if (this.state === 'menu') {
+        this.ui.show('play');
+        this.enter('play');
+      }
+      return ok;
+    };
+    /** The same for something that goes on in the street (`story/moments.ts`), after the missions in `done`. */
+    h.moment = (id: string, done: string[] = []) => {
+      const story = this.story;
+      if (!story) return false;
+      const p = story.host.progress;
+      p.opened = true;
+      p.done.splice(0, p.done.length, ...done);
+      // (Whoever rings after them has rung.)
+      for (const d of done) if (!p.flags.includes(`after.${d}`)) p.flags.push(`after.${d}`);
+      story.abort();
+      story.arrange(id);
+      story.begin();
+      if (this.state === 'menu') {
+        this.ui.show('play');
+        this.enter('play');
+      }
+      return true;
+    };
+    /** A script of somebody else's on the story's stage: for films (tools/trailer). */
+    h.direct = (play: Parameters<Story['direct']>[0]) => {
+      if (!this.story) return false;
+      this.story.host.progress.opened = true;
+      this.story.direct(play);
+      if (this.state === 'menu') {
+        this.ui.show('play');
+        this.enter('play');
+      }
+      return true;
+    };
+    h.robot = (on: boolean, o: { skip?: boolean; pace?: number } = {}) => {
+      const { story, sim } = this;
+      this.robot = on && story && sim ? new Robot(story, { ...o, teleport: (p, a) => sim.teleport(p, a) }) : null;
+      return this.robot !== null;
+    };
+    /** Spoken lines take as long in fast-forward as they do in the game. */
+    h.gameClock = () => (this.views.audio?.voice as { follow?(clock: () => number): void } | undefined)?.follow?.(() => this.time);
+    h.robotLog = () => this.robot?.log.slice() ?? [];
+    h.storyState = () => {
+      const st = this.story;
+      return st ? { running: st.running, mission: st.mission?.id ?? null, time: +st.s.time.toFixed(2), held: st.s.hero.held, objective: st.s.objective?.view.text ?? null, done: [...st.host.progress.done], markers: st.s.markers.size } : null;
     };
     /** Seconds the app has run, whatever the state (game time: slows with long frames). */
     h.clock = () => this.time;
@@ -941,6 +1708,30 @@ export class GameApp {
       };
       return { frames, total: stat('total'), sim: stat('sim'), views: stat('views'), world: stat('world'), other: stat('other'), render: stat('render'), calls: stat('calls'), triangles: stat('triangles'), mainCalls: stat('mainCalls'), mainTriangles: stat('mainTriangles') };
     };
+    // Fast-forward: stop the loop, run `seconds` of the game at `fps` without drawing, then draw the
+    // last frame. A software renderer plays a minute of the game in a second or two this way. The
+    // loop stays stopped (so a screenshot shows exactly this frame) until `h.live()`.
+    h.ff = (seconds: number, fps = 60, draw = true) => {
+      this.renderer.setAnimationLoop(null);
+      const frames = Math.max(1, Math.round(seconds * fps));
+      this.skipDraw = true;
+      try {
+        for (let i = 0; i < frames - 1; i++) this.step(1 / fps, performance.now());
+        this.skipDraw = !draw;
+        this.step(1 / fps, performance.now());
+      } finally {
+        this.skipDraw = false;
+      }
+      return this.state;
+    };
+    /** For the film camera (tools/film.mjs): frames that nobody will see need not be drawn. */
+    h.drawing = (on: boolean) => void (this.skipDraw = !on);
+    /** A camera of one's own: told of every frame's view before it is used, and free to change it; null gives it back. */
+    h.lens = (fn: ((pose: CameraPose, dt: number) => void) | null) => void (this.lens = fn);
+    h.live = () => {
+      this.last = performance.now();
+      this.renderer.setAnimationLoop((time) => this.frame(time));
+    };
     h.teleport = (position: number[], heading: number[]) => {
       if (!this.sim) return false;
       this.sim.teleport({ x: position[0], y: position[1], z: position[2] }, { x: heading[0], y: heading[1], z: heading[2] });
@@ -981,6 +1772,12 @@ function easeInOut(t: number): number {
 
 const qa = new THREE.Vector3();
 const qb = new THREE.Vector3();
+
+function copy3(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): void {
+  to.x = from.x;
+  to.y = from.y;
+  to.z = from.z;
+}
 
 /**
  * The dive from orbit to the hero: the camera's direction from the planet's centre turns along a

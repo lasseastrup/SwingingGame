@@ -70,3 +70,45 @@ export function setClass(el: Element, name: string, on: boolean, state: { [k: st
   state[name] = on;
   el.classList.toggle(name, on);
 }
+
+/**
+ * The gamepads there are. None where the browser has no such thing, and none where a page around the
+ * game has forbidden them: asking throws there, and a menu would not open for it.
+ */
+export function gamepads(): Gamepad[] {
+  try {
+    return navigator.getGamepads().filter((p): p is Gamepad => p?.connected === true);
+  } catch {
+    return [];
+  }
+}
+
+/** Edges on the screen (CSS px). */
+export interface Edges {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Whether boxes measured inside something with `zoom` come out as they are on the screen. */
+let zoomCounted: boolean | undefined;
+
+function countsZoom(): boolean {
+  const probe = h('div', { style: 'position:absolute;visibility:hidden;width:10px;height:1px;zoom:2' });
+  document.body.append(probe);
+  const { width } = probe.getBoundingClientRect();
+  probe.remove();
+  return width > 15;
+}
+
+/**
+ * Where an element is on the screen. Menus are set larger on a tablet with `zoom`, and browsers have
+ * not always agreed what a box measured in there means: some give it as if nothing had been enlarged.
+ */
+export function edgesOf(el: Element): Edges {
+  const r = el.getBoundingClientRect();
+  let k = 1;
+  if (!(zoomCounted ??= countsZoom())) for (let e: Element | null = el; e; e = e.parentElement) k *= parseFloat(getComputedStyle(e).getPropertyValue('zoom')) || 1;
+  return { x0: r.left * k, y0: r.top * k, x1: r.right * k, y1: r.bottom * k };
+}

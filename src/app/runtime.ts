@@ -7,11 +7,15 @@
  */
 import type * as THREE from 'three';
 import type { CityLayout } from '../contracts/city';
-import type { ControlScheme, GameEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
+import type { LookState } from '../contracts/look';
+import type { ControlScheme, GameEvent, Hand, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
 import type { AudioListenerState } from '../contracts/systems';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import type { GameQuality } from '../render/quality';
+import type { BodyTouch } from '../sim/index';
 import type { CityContent } from '../world/content/types';
+import type { CitySigns } from '../world/signs/index';
+import type { StudioSet } from '../story/host';
 
 /** A camera pose in planet-local metres. */
 export interface CameraPose {
@@ -47,6 +51,8 @@ export interface PlayableWorld {
   spawn: { position: Vec3; heading: Vec3 };
   /** Sparks, courses and the tutorial's spots for this planet (workstream H). */
   content: CityContent;
+  /** Where the lamp posts stand (chart metres): nothing hits them, but they do stand in front of people. */
+  poles: readonly { readonly x: number; readonly z: number }[];
   /** A roof near chart (x, z), in whatever district is there, facing the centre (the harness's `teleportNear`). */
   spawnNear(chartX: number, chartZ: number): { position: Vec3; heading: Vec3 };
 }
@@ -67,6 +73,13 @@ export interface WorldRuntime {
    */
   readonly dynamicGroup: THREE.Object3D;
   readonly playable: Promise<PlayableWorld>;
+  /** What the story and photo mode ask of the picture: write it, the renderer follows (contracts/look.ts). */
+  readonly look: LookState;
+  /**
+   * The next frame drawn, as a picture of its own (`width` × `height` pixels, cropped to that shape):
+   * for the billboards and the front page (VISION §6). Resolves after that frame.
+   */
+  photograph(width: number, height: number): Promise<HTMLCanvasElement>;
   /** Put the camera at a pose given in planet-local metres. */
   applyCamera(camera: THREE.PerspectiveCamera, pose: CameraPose, mode: 'orbit' | 'street'): void;
   /** The menu's camera: the planet from orbit, turning slowly, framed in `frame`. */
@@ -80,6 +93,15 @@ export interface WorldRuntime {
   resize(width: number, height: number, pixelRatio: number): void;
   /** −1 at night … 1 at midday, where `p` is. */
   daylightAt(p: Vec3): number;
+  /** Which way the sun is (unit, planet-local). */
+  sunward?(out: Vec3): Vec3;
+  /**
+   * Play goes on round another centre (planet-local metres), or at home again (null): `dynamicGroup`
+   * is drawn there, and every position given to this interface is reckoned from it until then.
+   */
+  visit?(centre: Vec3 | null): void;
+  /** The billboards, the video screens and what they say; null until the city is dressed. */
+  readonly signs?: CitySigns | null;
   /** What is around `p`, for the ambience. */
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'];
   applySettings(s: Settings): void;
@@ -93,6 +115,23 @@ export interface WorldRuntime {
   /** Draw calls and triangles of the last main pass (what is on screen), kept up to date by `render`. */
   readonly mainPass: { readonly mainCalls: number; readonly mainTriangles: number };
   dispose(): void;
+}
+
+/** The studio (`src/studio/`): while it is active it is updated and drawn instead of the world. */
+export interface StudioRuntime extends StudioSet {
+  readonly active: boolean;
+  /** Which set it is on. */
+  readonly current: 'advert' | 'garage' | null;
+  update(dt: number): void;
+  render(renderer: THREE.WebGLRenderer): void;
+  resize(width: number, height: number, pixelRatio: number): void;
+  /**
+   * Make a set ready in the background: once a frame, with the milliseconds there are to spare, until it
+   * says that nothing is left. Entering it is then a cut and not a wait of a second or two.
+   */
+  warm(renderer: THREE.WebGLRenderer, set: 'advert' | 'garage', ms?: number): boolean;
+  /** The same all at once, for a moment when nobody is looking. */
+  precompile(renderer: THREE.WebGLRenderer, sets: readonly ('advert' | 'garage')[]): void;
 }
 
 /** The movement simulation and its camera rig (workstream D). */
@@ -122,4 +161,32 @@ export interface SimRuntime {
   applySettings(s: Settings): void;
   /** Two hands, or the stick and the action button (DESIGN §2.4). */
   setControls(c: ControlScheme): void;
+  /** How strong gravity is from now on, 1 the planet's own. */
+  setGravity(scale: number): void;
+
+  // What the play layer and the story do to the hero (VISION §4, §5).
+  /** Which arms there are to throw: one may be carrying something, or be gone. */
+  setArms(left: boolean, right: boolean): void;
+  /** Whether SLAP in free air is a trick; off, it is a slap everywhere (with a tower of pizza to throw). */
+  setTricks(on: boolean): void;
+  /** The fastest the stick may drive (m/s); Infinity: the car's own top speed. */
+  setSpeedLimit(metresPerSecond: number): void;
+  /** A push from outside (m/s, added): a hydrant's jet, a mattress. */
+  push(dv: Vec3): void;
+  /** Hold on to a moving body at `point`, to be pulled along for as long as SLAP is held. */
+  tow(hand: Hand, bodyId: number, point: Vec3): boolean;
+  addFlow(amount: number): void;
+  /** SLAP is held; how many of its presses so far were slaps (in free air they are tricks). */
+  readonly slapHeld: boolean;
+  readonly slaps: number;
+  readonly towed: boolean;
+  /** The moving bodies met during the last `advance`: the first `touchCount` of the pool. */
+  readonly touches: readonly BodyTouch[];
+  readonly touchCount: number;
+  /** Look round the hero (rad to the left, down), eased; (0, 0) goes back to the chase. */
+  look(yaw: number, pitch: number): void;
+  /** The chase camera's distance as a share of its own, eased. */
+  zoom(share: number): void;
+  /** Widen the view (deg) and shake it (0..1) for a moment. */
+  punch(fov: number, trauma: number): void;
 }

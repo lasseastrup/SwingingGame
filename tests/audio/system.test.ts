@@ -1,12 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type GameEvent } from '../../src/contracts/game';
 import type { AudioListenerState } from '../../src/contracts/systems';
 import { createAudioSystem, type GameAudio } from '../../src/audio/index';
 import { PAUSE, SFX_MIX, dbToGain } from '../../src/audio/mix';
+import { pieceOf } from '../../src/audio/score/pieces';
 import type { AudioContextClass } from '../../src/audio/system';
 import type { OfflineContextClass } from '../../src/audio/synth/render';
 import { CHORDS, isAvoid } from '../../src/audio/theory';
+import { DEFAULT_LOADOUT } from '../../src/contracts/cosmetics';
+import { FOLEY_PACKS } from '../../src/audio/foley';
 import { FakeAudioContext, FakeBuffer, FakeOfflineContext, type FakeParam } from './fakeaudio';
+import { bankWith, rackWith } from './fakesprites';
 
 const v0 = { x: 0, y: 0, z: 0 };
 const systems: GameAudio[] = [];
@@ -18,9 +22,11 @@ function listener(over: Partial<AudioListenerState> = {}): AudioListenerState {
   return { speed: 25, altitude: 10, flow: 50, flowLevel: 1, swinging: true, falling: false, diving: false, wallProximity: 0, daylight: 0.5, surroundings: 'street', grounded: false, throttle: 0, drift: 0, driftLevel: 0, boost: 0, ...over };
 }
 
-async function running(seed = 1): Promise<{ audio: GameAudio; ctx: FakeAudioContext }> {
+/** With the workshop's packs already there when asked for them by name. */
+async function running(seed = 1, packs: string[] = []): Promise<{ audio: GameAudio; ctx: FakeAudioContext }> {
   const audio = createAudioSystem({
     seed,
+    sprites: (await bankWith(packs)).bank,
     contextClass: FakeAudioContext as unknown as AudioContextClass,
     offlineClass: FakeOfflineContext as unknown as OfflineContextClass,
     autoUnlock: false,
@@ -30,6 +36,26 @@ async function running(seed = 1): Promise<{ audio: GameAudio; ctx: FakeAudioCont
   await audio.unlock();
   return { audio, ctx: audio.context as unknown as FakeAudioContext };
 }
+
+describe('what is fetched while the menu is up', () => {
+  it('is all the story’s first minute needs, before anybody has touched the screen', async () => {
+    const { rack } = rackWith();
+    const { bank } = await bankWith([]);
+    const audio = createAudioSystem({
+      rack,
+      sprites: bank,
+      stockUp: true,
+      contextClass: FakeAudioContext as unknown as AudioContextClass,
+      offlineClass: FakeOfflineContext as unknown as OfflineContextClass,
+      autoUnlock: false,
+    });
+    systems.push(audio);
+    expect(audio.state).toBe('locked');
+    await vi.waitFor(() => expect(['titleWord', 'advert', 'spill', 'limp', 'dialogue'].filter((n) => !rack.ready(pieceOf(n)))).toEqual([]), 5000);
+    expect(audio.state).toBe('locked');
+    expect(FOLEY_PACKS.filter((p) => !bank.held.includes(p))).toEqual([]);
+  });
+});
 
 describe('audio system without Web Audio', () => {
   it('turns every call into a safe no-op', async () => {
@@ -325,6 +351,164 @@ describe('audio system', () => {
     expect(count()).toBe(2);
   });
 
+  const last = (p: AudioParam): number => (p as unknown as FakeParam).last;
+  const buffers = (ctx: FakeAudioContext, from: number): FakeBuffer[] => ctx.nodes.slice(from).flatMap((n) => (n as unknown as { buffer?: FakeBuffer | null }).buffer ?? []);
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 30));
+
+  it('sounds the horn it was given, and the old one until that has arrived', async () => {
+    const { audio, ctx } = await running();
+    audio.applyLoadout({ ...DEFAULT_LOADOUT, horn: 'moo' });
+    let from = ctx.nodes.length;
+    audio.horn();
+    expect(audio.bank.sfx.get('horn')).toContain(buffers(ctx, from)[0]);
+    await settle();
+    expect(audio.sprites.has('horn-moo')).toBe(true);
+    ctx.currentTime += 1;
+    from = ctx.nodes.length;
+    audio.horn();
+    expect(buffers(ctx, from)[0]).toBe(audio.sprites.buffer(audio.context!, 'horn-moo', 0));
+    // A near miss leans on it too, but only now and then.
+    ctx.currentTime += 1;
+    from = ctx.nodes.length;
+    for (let i = 0; i < 5; i++) {
+      audio.onEvent({ type: 'nearMiss', distance: 0.5, speed: 40 });
+      ctx.currentTime += 1;
+    }
+    expect(buffers(ctx, from).filter((b) => b === (audio.sprites.buffer(audio.context!, 'horn-moo', 0) as unknown)).length).toBe(1);
+  });
+
+  /** Tells what of the workshop's has been started while `act` ran, five seconds after the last time. */
+  const listening = (audio: GameAudio, ctx: FakeAudioContext): ((act: () => void, after?: number) => string[]) => {
+    const names = new Map<unknown, string>();
+    const buffer = audio.sprites.buffer.bind(audio.sprites);
+    audio.sprites.buffer = (c, id, take) => {
+      const b = buffer(c, id, take);
+      if (b) names.set(b, id);
+      return b;
+    };
+    return (act, after = 5) => {
+      ctx.currentTime += after;
+      const from = ctx.nodes.length;
+      act();
+      return ctx.nodes.slice(from).flatMap((n) => names.get((n as unknown as { buffer?: unknown }).buffer ?? null) ?? []);
+    };
+  };
+
+  it('hears two or three people where it is only two or three, and the street when the story wants the street', async () => {
+    const { audio, ctx } = await running(1, ['people', 'crowd', 'hands']);
+    const at = { x: 3, y: 0, z: 0 };
+    const listen = listening(audio, ctx);
+    const heard = (...events: GameEvent[]): string[] => listen(() => events.forEach((e) => audio.onEvent(e)));
+    // Somebody on the pavement looks up. Everybody does.
+    expect(heard({ type: 'cue', cue: 'crowdGasp', position: at, strength: 0.45 })).toEqual(['ooh']);
+    expect(heard({ type: 'cue', cue: 'crowdGasp', position: at })).toEqual(['gasp']);
+    // The one whose hand it was is glad about it, however fast that was; a high street can still be won over.
+    const five: GameEvent = { type: 'highFive', hand: 'left', position: at, quality: 0.5, chain: 1 };
+    expect(heard(five, { type: 'cue', cue: 'crowdCheer', position: at, strength: 0.9 })).toContain('woo');
+    expect(heard({ type: 'cue', cue: 'crowdCheer', position: at, strength: 0.9 })).toEqual(['cheer', 'clap']);
+    expect(heard(five, { type: 'cue', cue: 'crowdCheer', position: at })).toContain('cheer');
+  });
+
+  it('hears nobody of the city while there is no city, on a set', async () => {
+    const { audio, ctx } = await running(1, ['people', 'crowd', 'things', 'story']);
+    const at = { x: 3, y: 0, z: 0 };
+    const listen = listening(audio, ctx);
+    const play = (): string[] =>
+      listen(() => {
+        audio.onEvent({ type: 'cue', cue: 'crowdGasp', position: at, strength: 0.45 });
+        audio.onEvent({ type: 'cue', cue: 'honk', position: at });
+        audio.onEvent({ type: 'cue', cue: 'armPop' });
+      });
+    audio.setScene('advert');
+    audio.update(1 / 60, listener(), null);
+    expect(play()).toEqual(['armPop']);
+    audio.setScene('play');
+    audio.update(1 / 60, listener(), { position: v0, right: { x: 1, y: 0, z: 0 } });
+    expect(new Set(play())).toEqual(new Set(['ooh', 'hornCar', 'armPop']));
+    // Whoever says nothing about ears has not said that there is no city.
+    audio.update(1 / 60, listener());
+    expect(new Set(play())).toEqual(new Set(['ooh', 'hornCar', 'armPop']));
+  });
+
+  it('rings for something new to do, not for every hand that is counted', async () => {
+    const { audio, ctx } = await running(1, ['story']);
+    const listen = listening(audio, ctx);
+    const next = (): void => audio.onEvent({ type: 'objective' });
+    expect(listen(next)).toEqual(['objective']);
+    for (let i = 0; i < 12; i++) expect(listen(next, 1.5)).toEqual([]);
+    expect(listen(next, 6)).toEqual(['objective']);
+  });
+
+  it('swaps the engine for the one it was given, and back', async () => {
+    const { audio, ctx } = await running();
+    audio.setScene('play');
+    const drive = (seconds: number): void => {
+      for (let t = 0; t < seconds; t += 1 / 60) {
+        ctx.currentTime += 1 / 60;
+        audio.update(1 / 60, listener({ swinging: false, grounded: true, speed: 21, throttle: 1 }));
+      }
+    };
+    const loop = (buffer: unknown) =>
+      ctx.nodes.find((n) => (n as unknown as { buffer?: unknown }).buffer === buffer) as unknown as { playbackRate: FakeParam; stopped: number; outputs: { outputs: { gain: FakeParam }[] }[] };
+    const petrol = (): number => (loop(audio.bank.car!.engineLow).outputs[0].outputs[0] as unknown as { outputs: { gain: FakeParam }[] }).outputs[0].gain.last;
+    drive(1);
+    expect(petrol()).toBeGreaterThan(0.05);
+    audio.applyLoadout({ ...DEFAULT_LOADOUT, engine: 'kazoo' });
+    await settle();
+    drive(1);
+    const kazoo = loop(audio.sprites.buffer(audio.context!, 'engine-kazoo', 0));
+    expect(petrol()).toBe(0);
+    expect(kazoo.outputs[0].outputs[0].gain.last).toBeGreaterThan(0.02);
+    // Flat out it plays well above its own pitch.
+    expect(kazoo.playbackRate.last).toBeGreaterThan(1.6);
+    audio.setScene('pause');
+    drive(0.5);
+    expect(kazoo.outputs[0].outputs[0].gain.last).toBe(0);
+    audio.setScene('play');
+    audio.applyLoadout(DEFAULT_LOADOUT);
+    drive(1);
+    expect(kazoo.stopped).toBeGreaterThan(0);
+    expect(petrol()).toBeGreaterThan(0.05);
+  });
+
+  it('fills the street with people, and hollows it out when the Moon pulls', async () => {
+    const { audio, ctx } = await running(1, [...FOLEY_PACKS]);
+    audio.setScene('play');
+    const street = (over: Partial<AudioListenerState>): void => {
+      for (let i = 0; i < 60; i++) {
+        ctx.currentTime += 1 / 60;
+        audio.update(1 / 60, listener({ altitude: 1, ...over }));
+      }
+    };
+    const murmur = ctx.nodes.find((n) => (n as unknown as { buffer?: FakeBuffer | null }).buffer?.duration === 9) as unknown as { outputs: { outputs: { gain: FakeParam }[] }[] };
+    const level = (): number => murmur.outputs[0].outputs[0].gain.last;
+    street({ crowd: 0 });
+    expect(level()).toBeLessThan(0.001);
+    street({ crowd: 1 });
+    const crowded = level();
+    expect(crowded).toBeGreaterThan(0.05);
+    street({ crowd: 1, altitude: 90 });
+    expect(level()).toBeLessThan(0.001);
+    expect(last(audio.graph!.worldLift.frequency)).toBeCloseTo(20000, 0);
+    street({ crowd: 1, lift: 1 });
+    expect(level()).toBeLessThan(crowded * 0.4);
+    expect(last(audio.graph!.worldLift.frequency)).toBeCloseTo(2000, 0);
+  });
+
+  it('empties the world after the giant high five, and lets it come back', async () => {
+    const { audio, ctx } = await running(1, ['big']);
+    audio.setScene('play');
+    const from = ctx.nodes.length;
+    const before = (audio.graph!.worldHush.gain as unknown as FakeParam).events;
+    audio.onEvent({ type: 'cue', cue: 'giantFive' });
+    const played = ctx.nodes.slice(from).filter((n) => 'started' in n && (n as unknown as { buffer: FakeBuffer | null }).buffer?.sampleRate === 32000) as unknown as { started: number }[];
+    expect(played.map((s) => s.started - ctx.currentTime)).toEqual([0, 1.15]);
+    expect((audio.graph!.worldHush.gain as unknown as FakeParam).events).toBeGreaterThan(before);
+    // The last thing scheduled is its return.
+    expect(last(audio.graph!.worldHush.gain)).toBe(1);
+    expect(last(audio.graph!.musicDuck.gain)).toBe(1);
+  });
+
   it('never throws from onEvent for any event, even before the bank is ready', async () => {
     const audio = createAudioSystem({
       contextClass: FakeAudioContext as unknown as AudioContextClass,
@@ -339,6 +523,12 @@ describe('audio system', () => {
       { type: 'collect', kind: 'spark', id: 1, count: 9, total: 9 },
       { type: 'nearMiss', distance: 0.5, speed: 40 },
       { type: 'ui', action: 'toggle' },
+      { type: 'highFive', hand: 'left', position: v0, quality: 1, chain: 10 },
+      { type: 'vehicleHit', vehicle: 'icecream', position: v0, speed: 20, how: 'slap' },
+      { type: 'cue', cue: 'armPop' },
+      { type: 'cue', cue: 'recordScratch' },
+      { type: 'cue', cue: 'giantFive' },
+      { type: 'missionEnd', id: 'x', success: true },
     ];
     expect(() => events.forEach((e) => audio.onEvent(e))).not.toThrow();
     await audio.ready;

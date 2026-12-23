@@ -6,6 +6,7 @@
 import type { DistrictId } from '../../contracts/city';
 import type { Rng } from '../../core/rng';
 import { STYLES, clone, type RoofKind, type StoreyStyle, type WindowKind } from '../../vendor/storey/storey.js';
+import type { FacadeLook, Muntins, Roofing, WallMaterial } from './facade';
 
 export type PresetName = 'brick' | 'glass' | 'stucco' | 'concrete' | 'warehouse';
 export type BuiltDistrict = Exclude<DistrictId, 'park'>;
@@ -19,105 +20,114 @@ interface Colours {
 }
 
 /**
- * Each district's palette per preset. Downtown is cool steel and blue glass, Midtown warm stone, the Old Town
- * terracotta, ochre and brick under red roofs, the Harbour weathered green, rust and navy, Residential soft
- * pastels and brick.
+ * Each district's palette per preset (VISION §7): a district reads at a glance. Downtown is cream stone and
+ * tinted glass with brass trims; Midtown brick, some of it painted; the Old Town pastel plaster under terracotta
+ * roofs; the Harbour corrugated colour; Residential candy. The hero is orange-yellow, so no large surface is.
  */
 export const DISTRICT_PALETTES: Record<BuiltDistrict, Partial<Record<PresetName, Colours>>> = {
   downtown: {
     glass: {
-      wall: ['#C3CCD0', '#AEB9C1', '#D5DADF', '#8E9EAB', '#B9C4CF', '#9FB0BC'],
-      trim: ['#33414A', '#22303A', '#4A5864', '#2C3A40', '#5B6670'],
-      roof: ['#7F888D', '#6B7378', '#8A9095'],
-      glass: ['#79A9C4', '#6A9BBA', '#6C9DB5', '#6E9CB8', '#7FB2C2', '#689AA8'],
+      wall: ['#EFE4CE', '#E3CFA8', '#F3EADB', '#E7CDB6', '#D9C6A2'],
+      trim: ['#B08D4F', '#C2A264', '#F1E8D4', '#A98852', '#8C6A44'],
+      roof: ['#A39A8B', '#988F81', '#B5AB99'],
+      glass: ['#3A8489', '#3F6E98', '#4B8A78', '#8A6450', '#4C6496', '#4F92A4', '#8C7450'],
     },
     concrete: {
-      wall: ['#B8B4AB', '#A9AAA6', '#C9C6BF', '#9DA3A6', '#BFC3C4'],
-      trim: ['#7F7B73', '#5E6266', '#3E474D', '#8C9196'],
-      roof: ['#8C8E89', '#7A7F82'],
-      glass: ['#88A7B5', '#6F94A8', '#7C9FB3'],
+      wall: ['#F2DFBE', '#EBCBA4', '#E3B79C', '#DDD3B4', '#F4E8D2'],
+      trim: ['#B9945A', '#FBF5E8', '#C6A873', '#A9794F'],
+      roof: ['#A39A8B', '#9A9183'],
+      glass: ['#3E7C8B', '#446C8E', '#4B8278'],
     },
     brick: {
-      wall: ['#8C5A4A', '#7A4E44', '#9C7A66', '#6E5A52'],
-      trim: ['#D9D4CA', '#C8C2B6', '#E6E1D6'],
-      roof: ['#6E716B', '#5E6266'],
-      glass: ['#7FA3B6', '#6C93A8'],
+      wall: ['#AC6A58', '#6F9F98', '#C08E78', '#8E5A50'],
+      trim: ['#F4E6C8', '#EED9B0', '#FBF3E2'],
+      roof: ['#8F857A', '#857B70'],
+      glass: ['#33708C', '#326488'],
     },
   },
   midtown: {
     concrete: {
-      wall: ['#C9B49A', '#B8B4AB', '#D7C7B0', '#BBAE9C', '#CFC6B8', '#A89A8A'],
-      trim: ['#7F7B73', '#5A544C', '#8F8578', '#ECE5D8'],
-      roof: ['#8C8E89', '#7A7570', '#8F8A82'],
-      glass: ['#88A7B5', '#7FA0B0', '#8AA9B0'],
+      wall: ['#ECCFA4', '#D3A591', '#A9BB97', '#9FBFCC', '#E6B9A2', '#F0E0C2'],
+      trim: ['#FAF3E4', '#8C5B45', '#F4E4C6', '#41706C'],
+      roof: ['#9B9184', '#938A7D', '#A89C8B'],
+      glass: ['#3A7488', '#356E86', '#437C80'],
     },
     brick: {
-      wall: ['#A0614A', '#8F5A44', '#B07256', '#9A4B38', '#87584A'],
-      trim: ['#ECE5D8', '#E3D9C6', '#D6CDB9'],
-      roof: ['#6E716B', '#7A7570'],
-      glass: ['#8DB3C8', '#7FA6B8'],
+      wall: ['#A85C46', '#9A5A44', '#B47560', '#D3AA8C', '#8C5846'],
+      trim: ['#F5E8D0', '#F0DDBB', '#E9D6B8'],
+      roof: ['#8D8377', '#93887B'],
+      glass: ['#3F7488', '#3A6A82'],
     },
     glass: {
-      wall: ['#CFC6B8', '#BDB5A8', '#C3CCD0', '#B4ADA2'],
-      trim: ['#4A4540', '#33414A', '#5A544C'],
-      roof: ['#7F888D', '#8C8E89'],
-      glass: ['#6F9AA8', '#7FA0A8', '#89A9B5', '#6E8FA0'],
+      wall: ['#F0E4CE', '#D6A28F', '#B9D3C8', '#E6CBA2'],
+      trim: ['#6E4B3C', '#2F5A62', '#8A6B45', '#F4E9D2'],
+      roof: ['#9A9287', '#A79D8E'],
+      glass: ['#3F868C', '#4878A0', '#4C9082', '#966A56', '#5570A0'],
     },
     stucco: {
-      wall: ['#D9C6A8', '#E0D2BD', '#CDB596', '#E4CDB0'],
-      trim: ['#FBF4E8', '#F1E8D8'],
-      roof: ['#8C8E89', '#A7725D'],
-      glass: ['#9CC1CF', '#8DB3C8'],
+      wall: ['#DDA08E', '#9FC29A', '#93BAD6', '#F1D3A0', '#C9A3C4'],
+      trim: ['#FFF8EA', '#FBF0DC'],
+      roof: ['#9B9184', '#A98A78'],
+      glass: ['#4A8298', '#40788E'],
     },
   },
   oldtown: {
     brick: {
-      wall: ['#9A4B38', '#A85A40', '#8C4632', '#B0624A', '#7E4434', '#9C5545'],
-      trim: ['#ECE5D8', '#F3E6CF', '#E8DCC4', '#FBF4E8'],
-      roof: ['#6E716B', '#5D615C', '#7A5546', '#8E4F3A'],
-      glass: ['#9CC1CF', '#8DB3C8', '#A5C3CC'],
+      wall: ['#A65A46', '#B46C58', '#945242', '#C4866F', '#85493E', '#D9B596'],
+      trim: ['#F7EBD5', '#FBF0DA', '#F1E2C6', '#FFF6E6'],
+      roof: ['#A65C48', '#95503F', '#AF6B55', '#824A3D'],
+      glass: ['#5C93A6', '#548A9E', '#659BAA'],
     },
     stucco: {
-      wall: ['#D98F6A', '#E6C08A', '#E8D7B5', '#E4B59B', '#D9A066', '#EBC9A0', '#C9846A', '#E3B77F', '#D7B48E'],
-      trim: ['#FBF4E8', '#F3E6CF', '#FFF8EC', '#ECE5D8'],
-      roof: ['#A7725D', '#8E4F3A', '#B5674D', '#9C5A44', '#6E716B'],
-      glass: ['#9CC1CF', '#A8C8D2', '#8DB3C8'],
+      wall: ['#F2AE94', '#F4D79C', '#F3EAD3', '#DB9A8A', '#A9D6B9', '#A5CCE8', '#E09BA2', '#F0C08F', '#C9B6E2'],
+      trim: ['#FFF9EC', '#FBF1DD', '#FFFDF6', '#F4E8D2'],
+      roof: ['#A85E48', '#9A5541', '#B4705A', '#A36350', '#8C4F40'],
+      glass: ['#5C93A6', '#679FB0', '#548A9E'],
     },
   },
   harbour: {
     warehouse: {
-      wall: ['#56645F', '#6F7D86', '#7A4A3A', '#4F6A7A', '#8E9AA3', '#B59A6A', '#5E6E5A', '#8A5A44'],
-      trim: ['#E0DBCF', '#C9A36A', '#D8D2C2', '#1F2622'],
-      roof: ['#4E5552', '#5E6266', '#7A4A3A', '#6A6F6C'],
-      glass: ['#9BB4BE', '#8FA8B2'],
+      wall: ['#2B8785', '#B9655A', '#34598A', '#5EA48D', '#E9E2CF', '#8C4636', '#7FB0C4', '#B77F9A'],
+      trim: ['#F2EBDA', '#E7C98F', '#F6F0E2', '#27403F'],
+      roof: ['#6D8590', '#8C4A38', '#58727C', '#A5A79E'],
+      glass: ['#5F8C98', '#567F8C'],
     },
     brick: {
-      wall: ['#7A4A3A', '#8C5040', '#6E4236', '#93604C'],
-      trim: ['#E0DBCF', '#D8D2C2', '#C9A36A'],
-      roof: ['#4E5552', '#5E6266'],
-      glass: ['#9BB4BE', '#8FA8B2'],
+      wall: ['#8B4938', '#9D5745', '#7B4139', '#AE705A'],
+      trim: ['#F2EBDA', '#E8DCC2', '#E7C98F'],
+      roof: ['#6D8590', '#7B7E79'],
+      glass: ['#5F8C98', '#567F8C'],
     },
   },
   residential: {
     brick: {
-      wall: ['#9A4B38', '#A0614A', '#8F5A44', '#B07256', '#9C6B55'],
-      trim: ['#ECE5D8', '#FBF4E8', '#E3D9C6'],
-      roof: ['#6E716B', '#A7725D'],
-      glass: ['#8DB3C8', '#9CC1CF'],
+      wall: ['#B2675C', '#E8DACA', '#C48E84', '#9B5650', '#D6B9A6'],
+      trim: ['#FFF7E8', '#FFFDF6', '#F6E9D0'],
+      roof: ['#4E6A84', '#A0604E'],
+      glass: ['#5F97AB', '#69A1B2'],
     },
     stucco: {
-      wall: ['#E0D2BD', '#EAD9B8', '#E4B59B', '#D9C6A8', '#C8D3C0', '#E6D3C3', '#D6C7B0', '#BFD0CB'],
-      trim: ['#FBF4E8', '#FFFFFF', '#F1E8D8'],
-      roof: ['#6E716B', '#A7725D', '#8C8E89'],
-      glass: ['#9CC1CF', '#8DB3C8'],
+      wall: ['#9CDABD', '#F4A9B0', '#98C8EA', '#F6DF9C', '#C6B1E6', '#F6BD98', '#FBF3E2', '#AFD694'],
+      trim: ['#FFFDF6', '#FFFFFF', '#FFF6E4'],
+      roof: ['#4E6A84', '#A2604C', '#7A5B50'],
+      glass: ['#5F97AB', '#69A1B2'],
     },
     concrete: {
-      wall: ['#C8B8A0', '#B7A58D', '#C9C6BF', '#B8B4AB', '#D2CCC0'],
-      trim: ['#7F7B73', '#ECE5D8', '#5E6266'],
-      roof: ['#8C8E89', '#7A7570'],
-      glass: ['#88A7B5', '#8DB3C8'],
+      wall: ['#F3CFB8', '#BFE0D2', '#F6E6C6', '#CEC8EC', '#F2B8A8'],
+      trim: ['#FFFDF6', '#FFF6E4', '#5E7F8C'],
+      roof: ['#9C9488', '#948C81'],
+      glass: ['#5F97AB', '#5A8FA3'],
     },
   },
+};
+
+/** Shutters, doors, awnings and shop paint, by district (sRGB hex). */
+export const DISTRICT_ACCENTS: Record<BuiltDistrict, string[]> = {
+  downtown: ['#1F6F70', '#9C2F3A', '#22365C', '#B08D4F'],
+  midtown: ['#1F7A78', '#B23A3F', '#2B4C80', '#3E7350', '#6B3A63'],
+  oldtown: ['#2C7F7C', '#3F7F55', '#3C73A6', '#A33B42', '#F6EFDF', '#6D8F5A'],
+  harbour: ['#E9E2CF', '#24505E', '#B8402F', '#2F7F78'],
+  residential: ['#E4574F', '#2F8E8B', '#3E78B8', '#58975A', '#7D5AA6', '#D9698E'],
 };
 
 /** A preset recoloured from the district's palette. */
@@ -129,6 +139,54 @@ export function districtStyle(district: BuiltDistrict, preset: PresetName, rng: 
   st.roof = rng.pick(pal.roof);
   st.glass = rng.pick(pal.glass);
   return st;
+}
+
+/** What each preset is made of, by district: more than one for variety. */
+const MATERIALS: Record<BuiltDistrict, Partial<Record<PresetName, readonly WallMaterial[]>>> = {
+  downtown: { glass: ['panel'], concrete: ['stone', 'stone', 'concrete'], brick: ['brick', 'tile'] },
+  midtown: { glass: ['panel', 'tile'], concrete: ['stone', 'concrete', 'plaster'], brick: ['brick'], stucco: ['plaster', 'tile'] },
+  oldtown: { brick: ['brick'], stucco: ['plaster'] },
+  harbour: { warehouse: ['corrugated', 'corrugated', 'corrugated', 'plaster'], brick: ['brick'] },
+  residential: { brick: ['brick'], stucco: ['siding', 'plaster', 'plaster'], concrete: ['plaster', 'siding'] },
+};
+
+const FLAT_ROOFS = ['#A69B8B', '#B3A28E', '#9B948A', '#AE9C8C'] as const;
+
+/**
+ * How a building of a recipe looks beyond Storey's style: what its walls and roof are made of, how its windows are
+ * divided, what is behind them (facade.ts). Its own random stream, so a look never moves a wall.
+ */
+export function lookFor(district: BuiltDistrict, r: Recipe, rng: Rng): FacadeLook {
+  const preset = (r.style.preset ?? 'concrete') as PresetName;
+  const kind = r.style.windows;
+  const pitched = r.roof !== 'flat';
+  const material = rng.pick([...(MATERIALS[district][preset] ?? ['plaster'])] as WallMaterial[]);
+  const dark = rng.chance(0.3);
+  const muntins: Muntins =
+    kind === 'curtain' ? (rng.chance(0.35) ? 'transom' : 'none')
+    : kind === 'ribbon' ? 'none'
+    : kind === 'tall' ? rng.pick<Muntins>(district === 'harbour' ? ['grid'] : ['transom', 'grid', 'casement', 'cross'])
+    : rng.pick<Muntins>(['sash', 'cross', 'casement', 'sash']);
+  const roofing: Roofing = pitched
+    ? district === 'harbour' ? 'seam' : 'tiles'
+    : district === 'downtown' ? rng.pick<Roofing>(['pavers', 'gravel', 'green', 'pavers'])
+    : district === 'harbour' ? rng.pick<Roofing>(['seam', 'gravel'])
+    : rng.pick<Roofing>(['gravel', 'gravel', 'pavers', 'green']);
+  const masonry = material === 'brick' || material === 'stone' || material === 'plaster';
+  // Clay is for tiles: where the roof is flat, the district's roofs are paved or graveled in the city's greys.
+  if (!pitched && (district === 'oldtown' || district === 'residential')) r.style.roof = rng.pick(FLAT_ROOFS);
+  return {
+    material,
+    roofing,
+    muntins,
+    rooms: district === 'harbour' ? 'workshop' : district === 'downtown' || (district === 'midtown' && preset !== 'brick' && preset !== 'stucco') ? 'office' : 'home',
+    frame: kind === 'curtain' || kind === 'ribbon' ? r.style.trim : dark ? rng.pick(['#2D3A3F', '#3B2A24', '#24443F']) : '#FAF4E8',
+    accent: rng.pick(DISTRICT_ACCENTS[district]),
+    shutters: kind === 'punched' && (district === 'oldtown' ? rng.chance(0.7) : district === 'residential' ? rng.chance(0.5) : false),
+    lintels: masonry && kind !== 'curtain' && kind !== 'ribbon' && rng.chance(0.85),
+    quoins: material !== 'panel' && material !== 'corrugated' && material !== 'siding' && (district === 'oldtown' ? rng.chance(0.45) : district === 'downtown' ? rng.chance(0.3) : rng.chance(0.2)),
+    mirror: kind === 'curtain' ? 0.16 + 0.26 * rng.next() : kind === 'ribbon' ? 0.14 + 0.1 * rng.next() : 0.055,
+  };
 }
 
 /** Pick by weight. */
@@ -225,6 +283,7 @@ export function recipeFor(district: BuiltDistrict, storeyRange: [number, number]
       const st = districtStyle(district, preset, rng);
       if (preset === 'glass' && rng.chance(0.5)) windows(st, 'ribbon', 1.4, between(rng, 2.6, 3.4));
       if (preset === 'concrete' && rng.chance(0.4)) windows(st, 'punched', between(rng, 1.4, 1.8), between(rng, 2.6, 3.2));
+      if (preset === 'brick') windows(st, 'punched', 1.6, 2.9);
       st.ground = rng.chance(0.65) ? 'storefront' : 'match';
       st.details = { ac: rng.chance(0.5) ? 12 : 0, vents: 10 };
       r.style = st;
@@ -311,9 +370,9 @@ export function recipeFor(district: BuiltDistrict, storeyRange: [number, number]
 /** The Needle (DESIGN §9.4): the tallest tower, a roof about 150 m up, stepping in three times. */
 export function needleRecipe(rng: Rng): Recipe {
   const st = districtStyle('downtown', 'glass', rng);
-  st.wall = '#D5DADF';
-  st.trim = '#22303A';
-  st.glass = '#6A9BBA';
+  st.wall = '#F1E9D8';
+  st.trim = '#B08D4F';
+  st.glass = '#2B6F92';
   st.bay = 1.6;
   st.ground = 'storefront';
   st.details = { ac: 0, vents: 0 };

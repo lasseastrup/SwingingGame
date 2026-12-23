@@ -3,7 +3,8 @@
  *
  * Every piece of the flat build (see `flat.ts`) goes into the chunk its centre lies in. Per
  * chunk, the paving (asphalt, concrete, grass) becomes one mesh coloured per vertex, and the paint
- * (white and yellow) another, so paint can be hidden at a distance on its own. Each is subdivided
+ * (white and yellow) another, so paint can be hidden at a distance on its own. Every vertex also says
+ * what ground it is, where on it, and how much light reaches it (`ground.ts`). Each is subdivided
  * flat until no edge is longer than `maxEdge` (`refine.ts`), every vertex is mapped through
  * `chartToLocal`, and the normals are recomputed on the bent surface.
  *
@@ -12,8 +13,8 @@
  */
 import { chartToLocal } from '../chart';
 import type { MaterialKey } from '../../vendor/roads/model/Profile';
-import type { DistrictId } from '../../contracts/city';
-import { mixSeed } from '../../core/rng';
+import { GROUND, KERB_COLOR, LAWN_COLOR, type GroundKind, type Rgb } from './ground';
+import type { GroundLight } from './light';
 import { refineMesh, type FlatMesh } from './refine';
 import { remeshFlat } from './mesher';
 import type { FlatPiece } from './flat';
@@ -40,6 +41,10 @@ export interface MeshArrays {
   normals: Int8Array;
   /** RGB per vertex, unsigned bytes (normalised attribute). */
   colors: Uint8Array;
+  /** Metres along and across the ground's own pattern, per vertex. */
+  at: Float32Array;
+  /** Per vertex: the ground's kind (`GROUND`), lamplight, open sky, and the piece's seed. */
+  ground: Uint8Array;
   index: Uint16Array | Uint32Array;
   /** Bounding sphere in planet-local metres: centre x, y, z and radius. */
   bounds: [number, number, number, number];
@@ -68,9 +73,23 @@ export interface ChunkBuildOptions {
    * beyond 250 m, where it would start to fight in depth).
    */
   paintMaxEdge?: number;
-  seed?: number;
-  /** The district at a chart point, for the footways' tint (none: no tint). */
-  districtOf?: (x: number, z: number) => DistrictId | null;
+  /** What a road piece is made of and how it lies (none: plain asphalt and concrete). */
+  groundOf?: (piece: FlatPiece) => PieceGround | null;
+  /** Lamplight and shade over the whole city (none: open and unlit). */
+  light?: GroundLight;
+}
+
+/** What a road piece is made of. */
+export interface PieceGround {
+  carriageway: GroundKind;
+  footway: GroundKind;
+  footColor: Rgb;
+  /** Half the carriageway's width, where the kerb starts; null at a junction, whose kerbs turn. */
+  half: number | null;
+  /** Along and across the piece at a point of its own (unmoved) geometry, m. */
+  at(x: number, z: number, out: [number, number]): void;
+  /** Picks among the pattern's variations, 0…255. */
+  seed: number;
 }
 
 export interface ChunkStats {
@@ -87,24 +106,15 @@ export interface ChunkStats {
 const SURFACE: MaterialKey[] = ['asphalt', 'concrete', 'grass'];
 const PAINT: MaterialKey[] = ['paintWhite', 'paintYellow'];
 
-/** Flat colours: a stylised palette for a low-poly planet (linear-ish sRGB bytes). */
-export const ROAD_COLORS: Record<MaterialKey, [number, number, number]> = {
-  asphalt: [74, 77, 84],
-  concrete: [186, 181, 170],
-  grass: [104, 150, 78],
-  paintWhite: [236, 236, 228],
-  paintYellow: [228, 178, 52],
+/** The ground's own colours before its pattern (sRGB). */
+export const ROAD_COLORS: Record<MaterialKey, Rgb> = {
+  asphalt: [74, 70, 75],
+  concrete: [176, 164, 146],
+  grass: LAWN_COLOR,
+  paintWhite: [222, 217, 204],
+  paintYellow: [214, 172, 78],
 };
-
-/** A gentle tint on the footways per district, so each district reads a little differently. */
-const DISTRICT_PAVING: Record<DistrictId, [number, number, number]> = {
-  downtown: [0.98, 1.0, 1.04],
-  park: [1.0, 1.0, 0.97],
-  midtown: [1.0, 0.99, 0.97],
-  residential: [1.02, 0.99, 0.95],
-  harbour: [0.93, 0.95, 0.98],
-  oldtown: [1.05, 0.97, 0.88],
-};
+const KERB_WIDTH = 0.3;
 
 export function chunkOf(grid: ChunkGrid, x: number, z: number): { ix: number; iz: number } {
   const n = chunksPerSide(grid);
@@ -123,6 +133,10 @@ export interface ExtraPiece {
   mesh: FlatMesh;
   /** A flat polygon (one loop) better re-meshed whole than refined (a lawn). */
   remesh?: boolean;
+  /** Already cut as finely as it needs to be (a yard's grid). */
+  refined?: boolean;
+  /** What it is, if not what its material usually is; the pattern lies along `dir` from `origin`. */
+  ground?: { kind: GroundKind; color: Rgb; seed: number; origin: [number, number]; dir: [number, number] };
 }
 
 export function buildRoadChunks(
@@ -133,9 +147,7 @@ export function buildRoadChunks(
   const grid = options.grid ?? DEFAULT_CHUNK_GRID;
   const maxEdge = options.maxEdge ?? 2.5;
   const paintMaxEdge = options.paintMaxEdge ?? 5;
-  const seed = options.seed ?? 1;
   const bands = chunksPerSide(grid);
-  const districtOf = options.districtOf ?? (() => null);
   const stats: ChunkStats = {
     chunks: 0,
     surfaceTriangles: 0,
@@ -149,8 +161,8 @@ export function buildRoadChunks(
 
   // Refine every piece's geometry once: a repeated junction reuses the refined template, moved.
   const t0 = now();
-  const refined = new Map<string, Map<MaterialKey, FlatMesh>>();
-  const refineBuckets = (piece: FlatPiece): Map<MaterialKey, FlatMesh> => {
+  const refined = new Map<string, Map<MaterialKey, Refined>>();
+  const refineBuckets = (piece: FlatPiece, ground: PieceGround | null): Map<MaterialKey, Refined> => {
     let byMat = refined.get(piece.template);
     if (byMat) return byMat;
     byMat = new Map();
@@ -160,7 +172,9 @@ export function buildRoadChunks(
       const flat = { positions: gb.positions.slice(), indices: gb.triangles.slice() };
       // A junction's apron is a fan from the node: re-meshed whole rather than refined wedge by wedge.
       const remeshed = piece.kind === 'junction' && material === 'asphalt' ? remeshFlat(flat, limit) : null;
-      byMat.set(material, remeshed ?? refineMesh(flat, limit));
+      const mesh = remeshed ?? refineMesh(flat, limit);
+      const kerb = material === 'concrete' ? kerbVertices(mesh, ground) : null;
+      byMat.set(material, { mesh, at: layOut(mesh, ground), kerb });
     }
     refined.set(piece.template, byMat);
     return byMat;
@@ -168,24 +182,39 @@ export function buildRoadChunks(
 
   // Gather each chunk's parts by material.
   const gathered = new Map<number, Map<MaterialKey, Part[]>>();
-  const into = (cx: number, cz: number, material: MaterialKey, mesh: FlatMesh, dx: number, dz: number) => {
+  const into = (cx: number, cz: number, material: MaterialKey, part: Part) => {
     const { ix, iz } = chunkOf(grid, cx, cz);
     const key = ix * bands + iz;
     let byMat = gathered.get(key);
     if (!byMat) gathered.set(key, (byMat = new Map()));
     let list = byMat.get(material);
     if (!list) byMat.set(material, (list = []));
-    list.push({ mesh, dx, dz, district: districtOf(cx, cz) });
+    list.push(part);
   };
   for (const piece of pieces) {
     const dx = piece.offset ? piece.offset[0] : 0;
     const dz = piece.offset ? piece.offset[1] : 0;
-    for (const [material, mesh] of refineBuckets(piece)) into(piece.cx, piece.cz, material, mesh, dx, dz);
+    const ground = options.groundOf?.(piece) ?? null;
+    for (const [material, r] of refineBuckets(piece, ground)) {
+      const kind = !ground || PAINT.includes(material) || material === 'grass' ? KIND_OF[material] : material === 'asphalt' ? ground.carriageway : ground.footway;
+      const color = ground && material === 'concrete' ? ground.footColor : ROAD_COLORS[material];
+      into(piece.cx, piece.cz, material, { ...r, dx, dz, kind, color, seed: ground?.seed ?? 0 });
+    }
   }
   for (const e of extras) {
     const limit = PAINT.includes(e.material) ? paintMaxEdge : maxEdge;
     const flat = { positions: e.mesh.positions.slice(), indices: e.mesh.indices.slice() };
-    into(e.cx, e.cz, e.material, (e.remesh ? remeshFlat(flat, limit) : null) ?? refineMesh(flat, limit), 0, 0);
+    const mesh = e.refined ? flat : ((e.remesh ? remeshFlat(flat, limit) : null) ?? refineMesh(flat, limit));
+    const g = e.ground;
+    const at = new Float32Array((mesh.positions.length / 3) * 2);
+    const [ox, oz] = g?.origin ?? ORIGIN;
+    const [ux, uz] = g?.dir ?? EAST;
+    for (let v = 0, k = 0; v < mesh.positions.length; v += 3, k += 2) {
+      const x = mesh.positions[v] - ox, z = mesh.positions[v + 2] - oz;
+      at[k] = x * ux + z * uz;
+      at[k + 1] = z * ux - x * uz;
+    }
+    into(e.cx, e.cz, e.material, { mesh, at, kerb: null, dx: 0, dz: 0, kind: g?.kind ?? KIND_OF[e.material], color: g?.color ?? ROAD_COLORS[e.material], seed: g?.seed ?? 0 });
   }
   stats.refineMs = now() - t0;
 
@@ -195,8 +224,8 @@ export function buildRoadChunks(
     const byMat = gathered.get(key)!;
     const ix = Math.floor(key / bands);
     const iz = key - ix * bands;
-    const surface = assemble(byMat, SURFACE, seed);
-    const paint = assemble(byMat, PAINT, seed);
+    const surface = assemble(byMat, SURFACE, options.light);
+    const paint = assemble(byMat, PAINT, options.light);
     const sTris = surface ? surface.index.length / 3 : 0;
     const pTris = paint ? paint.index.length / 3 : 0;
     stats.surfaceTriangles += sTris;
@@ -211,15 +240,82 @@ export function buildRoadChunks(
   return { chunks, stats };
 }
 
-interface Part {
+const KIND_OF: Record<MaterialKey, GroundKind> = {
+  asphalt: GROUND.asphalt,
+  concrete: GROUND.flags,
+  grass: GROUND.lawn,
+  paintWhite: GROUND.paint,
+  paintYellow: GROUND.paint,
+};
+const ORIGIN: [number, number] = [0, 0];
+const EAST: [number, number] = [1, 0];
+
+/** A piece's geometry once refined: where each vertex lies on its pattern, and which are kerbstones. */
+interface Refined {
   mesh: FlatMesh;
+  at: Float32Array;
+  kerb: Uint8Array | null;
+}
+
+interface Part extends Refined {
   dx: number;
   dz: number;
-  district: DistrictId | null;
+  kind: GroundKind;
+  color: Rgb;
+  seed: number;
+}
+
+/** Where every vertex lies on the piece's own pattern. */
+function layOut(mesh: FlatMesh, ground: PieceGround | null): Float32Array {
+  const p = mesh.positions;
+  const at = new Float32Array((p.length / 3) * 2);
+  const out: [number, number] = [0, 0];
+  for (let v = 0, k = 0; v < p.length; v += 3, k += 2) {
+    if (ground) ground.at(p[v], p[v + 2], out);
+    else {
+      out[0] = p[v];
+      out[1] = p[v + 2];
+    }
+    at[k] = out[0];
+    at[k + 1] = out[1];
+  }
+  return at;
+}
+
+/**
+ * The kerb's vertices among the footways'. Along a road the kerb is known by its distance from the
+ * middle; round a junction's corner by its shape: a ribbon as wide as a kerbstone. Strips never share
+ * vertices, so a triangle speaks for its corners.
+ */
+function kerbVertices(mesh: FlatMesh, ground: PieceGround | null): Uint8Array {
+  const p = mesh.positions;
+  const t = mesh.indices;
+  const kerb = new Uint8Array(p.length / 3);
+  const out: [number, number] = [0, 0];
+  const across = (v: number): number => {
+    ground!.at(p[v * 3], p[v * 3 + 2], out);
+    return Math.abs(out[1]);
+  };
+  const half = ground?.half ?? null;
+  for (let k = 0; k < t.length; k += 3) {
+    const a = t[k], b = t[k + 1], c = t[k + 2];
+    let is: boolean;
+    if (half !== null) is = Math.max(across(a), across(b), across(c)) < half + KERB_WIDTH + 0.03;
+    else {
+      const ux = p[b * 3] - p[a * 3], uy = p[b * 3 + 1] - p[a * 3 + 1], uz = p[b * 3 + 2] - p[a * 3 + 2];
+      const vx = p[c * 3] - p[a * 3], vy = p[c * 3 + 1] - p[a * 3 + 1], vz = p[c * 3 + 2] - p[a * 3 + 2];
+      const wx = vx - ux, wy = vy - uy, wz = vz - uz;
+      const twice = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+      const longest = Math.sqrt(Math.max(ux * ux + uy * uy + uz * uz, vx * vx + vy * vy + vz * vz, wx * wx + wy * wy + wz * wz));
+      is = longest > 0.05 && twice / longest < KERB_WIDTH + 0.03;
+    }
+    if (is) kerb[a] = kerb[b] = kerb[c] = 1;
+  }
+  return kerb;
 }
 
 /** Colour, bend and pack the given materials of one chunk into one mesh. */
-function assemble(byMat: Map<MaterialKey, Part[]>, materials: MaterialKey[], seed: number): MeshArrays | null {
+function assemble(byMat: Map<MaterialKey, Part[]>, materials: MaterialKey[], light: GroundLight | undefined): MeshArrays | null {
   let vertexCount = 0;
   let indexCount = 0;
   for (const material of materials) {
@@ -232,6 +328,9 @@ function assemble(byMat: Map<MaterialKey, Part[]>, materials: MaterialKey[], see
 
   const positions = new Float32Array(vertexCount * 3);
   const colors = new Uint8Array(vertexCount * 3);
+  const at = new Float32Array(vertexCount * 2);
+  const ground = new Uint8Array(vertexCount * 4);
+  const shade = { light: 0, sky: 1 };
   const index = vertexCount > 65535 ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
   const bent = new Float64Array(vertexCount * 3);
   const out = { x: 0, y: 0, z: 0 };
@@ -239,30 +338,29 @@ function assemble(byMat: Map<MaterialKey, Part[]>, materials: MaterialKey[], see
   let v = 0;
   let i = 0;
   for (const material of materials) {
-    const col = ROAD_COLORS[material];
-    const amp = material === 'asphalt' ? 0.1 : 0.06;
-    const concrete = material === 'concrete';
-    for (const { mesh, dx, dz, district } of byMat.get(material) ?? []) {
+    for (const { mesh, at: lies, kerb, dx, dz, kind, color, seed } of byMat.get(material) ?? []) {
       const base = v;
       const p = mesh.positions;
-      // Footways take a little of their district's colour (a piece lies in one district).
-      const tint = concrete && district ? DISTRICT_PAVING[district] : ONE;
-      const r = col[0] * tint[0], g = col[1] * tint[1], b = col[2] * tint[2];
-      for (let k = 0; k < p.length; k += 3) {
+      for (let k = 0, n = 0; k < p.length; k += 3, n++) {
         const x = p[k] + dx;
-        const y = p[k + 1];
         const z = p[k + 2] + dz;
-        chartToLocal(x, y, z, out);
+        chartToLocal(x, p[k + 1], z, out);
         const o = v * 3;
         bent[o] = out.x;
         bent[o + 1] = out.y;
         bent[o + 2] = out.z;
-        // A little per-vertex variation, hashed from where the vertex is so coincident vertices of
-        // neighbouring strips agree and no seam shows.
-        const n = 1 + (hash01(x, z, seed) - 0.5) * amp;
-        colors[o] = clampByte(r * n);
-        colors[o + 1] = clampByte(g * n);
-        colors[o + 2] = clampByte(b * n);
+        const isKerb = kerb !== null && kerb[n] === 1;
+        const c = isKerb ? KERB_COLOR : color;
+        colors[o] = c[0];
+        colors[o + 1] = c[1];
+        colors[o + 2] = c[2];
+        at[v * 2] = lies[n * 2];
+        at[v * 2 + 1] = lies[n * 2 + 1];
+        if (light) light.at(x, z, shade);
+        ground[v * 4] = isKerb ? GROUND.kerb : kind;
+        ground[v * 4 + 1] = Math.round(shade.light * 255);
+        ground[v * 4 + 2] = Math.round(shade.sky * 255);
+        ground[v * 4 + 3] = seed;
         v++;
       }
       const t = mesh.indices;
@@ -314,20 +412,7 @@ function assemble(byMat: Map<MaterialKey, Part[]>, materials: MaterialKey[], see
     const d = ddx * ddx + ddy * ddy + ddz * ddz;
     if (d > r2) r2 = d;
   }
-  return { positions, normals, colors, index, bounds: [cx, cy, cz, Math.sqrt(r2) + 0.01] };
-}
-
-const ONE: [number, number, number] = [1, 1, 1];
-
-function clampByte(v: number): number {
-  return v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
-}
-
-/** A hash of a chart position (to the centimetre) in [0, 1). */
-function hash01(x: number, z: number, seed: number): number {
-  const xi = Math.round(x * 100) | 0;
-  const zi = Math.round(z * 100) | 0;
-  return mixSeed(mixSeed(seed, xi), zi) / 4294967296;
+  return { positions, normals, colors, at, ground, index, bounds: [cx, cy, cz, Math.sqrt(r2) + 0.01] };
 }
 
 function now(): number {

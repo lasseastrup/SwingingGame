@@ -3,8 +3,8 @@
 //   node tools/shoot.mjs game --touch --no-shot --script tools/scripts/perf.mjs [-- options]
 //
 // Options (read from the command line after the harness's own):
-//   --tiers low,medium,high     tiers to measure, switched live through Settings (default all three)
-//   --views menu,dive,...       views to measure (default all: menu dive street roof swing night edge)
+//   --tiers low,medium,high,ultra  tiers to measure, switched live through Settings (default all four)
+//   --views menu,dive,...       views to measure (default all: menu dive street roof swing night edge rain)
 //   --frames 24                 frames measured per view and tier
 //   --gap 30                    ms between measured frames
 //   --label base                results go to shots/perf/<label>.json (default "perf")
@@ -19,6 +19,7 @@
 //   swing   a swing off the start roof among the towers (one hand held for the whole measurement)
 //   night   the start roof at night (the time of day set to night, and back after)
 //   edge    the city's edge: on the Edge Road where it lies furthest out, looking at the countryside
+//   rain    the street again, by night and in the rain: every pass a frame can have in play
 //
 // **How draws and triangles are counted.** The app keeps `renderer.info.autoReset` off, so a frame's
 // totals cover every pass. On top of that this script wraps `renderer.renderBufferDirect` (every
@@ -27,10 +28,13 @@
 //            also split by what was drawn (buildings, roads, terrain, props, ...);
 //   cascade  the near shadow cascade round the hero (every frame in play);
 //   map      the planet-wide shadow map (only when the sun or the static world changed);
-//   post     the full-screen passes: atmosphere, bloom, final (their 1–2 triangles each);
+//   post     the full-screen passes: clouds, screen light, composite, bloom, film (a triangle each);
 //   upload   the buildings' pre-uploads of streamed shells (empty draws into a 1×1 target).
 // "calls" in the summary is every draw of the frame (all passes), the number the CPU and driver pay
 // for; "tris" is the main pass only, the triangles on screen.
+//
+// With `--init tools/device/phoneGl.js` the harness keeps the GPU's books as well: every row then says how
+// much was sent to it per frame, and every tier what lies in its memory (the times mean nothing then).
 //
 // Frame CPU is `GameApp.step`'s own time (input, simulation, views, world, audio, HUD and render
 // submission), as the app's `measure` hook takes it. Before each measured frame the GPU is drained
@@ -40,8 +44,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const VIEWS = ['menu', 'dive', 'street', 'roof', 'swing', 'night', 'edge'];
-const TIERS = ['low', 'medium', 'high'];
+const VIEWS = ['menu', 'dive', 'street', 'roof', 'swing', 'night', 'edge', 'rain'];
+const TIERS = ['low', 'medium', 'high', 'ultra'];
 
 function opt(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -78,6 +82,7 @@ export async function run(h) {
       row.tier = tier;
       results.rows.push(row);
       h.log(line(row));
+      if (row.sent) h.log(`       sent per frame: buffers ${row.sent.bufferKB} KB (most ${row.sent.most.bufferKB}), textures ${row.sent.textureKB} KB (most ${row.sent.most.textureKB}), read back ${row.sent.reads}×`);
       // Saved as it goes: a run cut short keeps what it measured.
       writeFileSync(join(dir, `${label}.json`), JSON.stringify(results, null, 1));
       if (shots) {
@@ -88,6 +93,8 @@ export async function run(h) {
         h.log(`shot ${path}`);
       }
     }
+    const books = await h.page.evaluate(() => window.__phoneGl?.report() ?? null);
+    if (books) h.log(`       on the GPU in ${tier}: ${JSON.stringify(books.megabytes)} MB; largest: ${books.largest.slice(0, 10).join(', ')}`);
   }
   results.memory = await h.page.evaluate(() => window.__perf.memory());
   h.log(`memory after: ${JSON.stringify(results.memory)}`);
@@ -144,8 +151,9 @@ function install() {
     else if (object === view.ocean) c = 'ocean';
     else if (name.startsWith('Props_') || name.startsWith('PropsFar_')) c = 'props';
     else if (name.startsWith('PropShadows_')) c = 'propDiscs';
-    else if (name === 'CloudPuffs' || object === view.clouds || object === view.cirrus) c = 'clouds';
-    else if (name.startsWith('Moon')) c = 'moon';
+    else if (name === 'SkyDome') c = 'sky';
+    else if (name === 'Precipitation') c = 'weather';
+    else if (name.startsWith('PropsCast_')) c = 'props';
     else {
       for (let o = object; o; o = o.parent) {
         if (o === w.buildings?.group) { c = 'buildings'; break; }
@@ -153,7 +161,6 @@ function install() {
         if (name.startsWith('far-cells')) { c = 'buildings'; break; }
         if (o === w.furniture?.group) { c = 'furniture'; break; }
         if (o === w.dynamicGroup) { c = 'dynamic'; break; }
-        if (o === w.planet.space.group) { c = 'sky'; break; }
       }
     }
     catCache.set(object, c);
@@ -170,9 +177,9 @@ function install() {
     const dt = info.triangles - t0;
     let pass = 'post';
     const target = r.getRenderTarget();
-    if (camera === app.camera) pass = target === app.world.planet.post?.sceneRT ? 'main' : 'upload';
-    else if (camera.isOrthographicCamera && camera.layers.mask === 1 << 2) pass = 'map';
-    else if (camera.isOrthographicCamera && camera.layers.mask === 1 << 3) pass = 'cascade';
+    if (camera === app.camera) pass = target === app.world.planet.chain?.scene ? 'main' : 'upload';
+    else if (camera.isOrthographicCamera && (camera.layers.mask === 1 << 4 || camera.layers.mask === 1 << 2)) pass = 'map';
+    else if (camera.isOrthographicCamera && camera.layers.isEnabled(3)) pass = 'cascade';
     bump(acc.passes, pass, dc, dt);
     if (pass === 'main') bump(acc.cats, category(object), dc, dt);
     else if (pass === 'cascade') bump(acc.cascadeCats, category(object), dc, dt);
@@ -202,13 +209,14 @@ function install() {
     before?.();
     app.step(1 / 60, performance.now());
   };
-  /** Step until the buildings' shells have streamed in (or `max` frames). */
+  /** Step until the city is dressed (or `max` frames). */
   const settle = async (max, before) => {
-    const lod = app.world.buildings?.lod;
+    let dressed = false;
+    app.world.buildings?.dressed.then(() => (dressed = true));
     for (let i = 0; i < max; i++) {
       step(before);
       await sleep(i < 10 ? 30 : 15);
-      if (i >= 8 && lod?.settled()) return i + 1;
+      if (i >= 8 && dressed) return i + 1;
     }
     return max;
   };
@@ -246,7 +254,7 @@ function install() {
 
   /**
    * Each view's set-up: `before(i, n)` runs before every frame (settling and measured), `start()`
-   * once after settling, right before the measured frames.
+   * once after settling, right before the measured frames, `after()` once they are done.
    */
   const views = {
     async menu() {
@@ -311,10 +319,20 @@ function install() {
       sb.teleport([p.x, p.y, p.z], out);
       return {};
     },
+    async rain() {
+      await toPlay();
+      place(app.playable.content.courses['flow-level3'].start);
+      const look = app.world.look;
+      const { rain, wet, hour } = look;
+      Object.assign(look, { rain: 0.8, wet: 1, hour: 22.5, snap: true });
+      return { after: () => Object.assign(look, { rain, wet, hour, snap: true }) };
+    },
   };
   // No tutorial: its last step would cut the hero away to its turning spot mid-measurement.
   sb.settings({ tutorialDone: true });
   app.ui.tutorial.stop();
+  // Nor the commercial a new game opens with: the world is what is measured.
+  if (app.story) app.story.host.progress.opened = true;
 
   window.__perf = {
     /**
@@ -354,14 +372,18 @@ function install() {
     },
     async view(name, frames, gapMs) {
       stopLoop();
+      let after;
       try {
         sb.release('left');
         sb.release('right');
-        const { before, start } = await views[name]();
+        const set = await views[name]();
+        const { before, start } = set;
+        after = set.after;
         await settle(name === 'menu' ? 6 : 90, before ? () => before(0, frames) : undefined);
         start?.();
         const rows = [];
         longTasks.length = 0;
+        window.__phoneGl?.fresh();
         for (let i = 0; i < frames; i++) {
           await sleep(gapMs);
           gl.finish();
@@ -377,6 +399,7 @@ function install() {
           rows.push({ ms, total: p.total, render: p.render, sim: p.sim, world: p.world, calls: info.calls, passes: acc.passes, cats: acc.cats, cascadeCats: acc.cascadeCats });
         }
         sb.release('right');
+        const sent = window.__phoneGl?.report().perFrame;
         const pass = (k) => ({ calls: stat(rows.map((x) => x.passes[k]?.calls ?? 0)), tris: stat(rows.map((x) => x.passes[k]?.tris ?? 0)) });
         const cats = {};
         const cascadeCats = {};
@@ -401,11 +424,13 @@ function install() {
           upload: pass('upload'),
           cats,
           cascadeCats,
+          ...(sent ? { sent } : {}),
           longTasks: longTasks.map((x) => x.ms).sort((a, b) => b - a).slice(0, 3),
-          lod: lod ? { shown: [...lod.shown], cellsDrawn: lod.cellsDrawn, resident: [...lod.resident] } : null,
+          lod: lod ? { ...lod } : null,
           gpuMB: app.world.stats().gpuMB,
         });
       } finally {
+        after?.();
         startLoop();
       }
     },

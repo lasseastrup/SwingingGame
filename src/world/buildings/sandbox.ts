@@ -55,7 +55,7 @@ export function sunAt(lights: StandInLights, x: number, z: number, east = -0.45,
 
 /**
  * A denser stand-in: lots split across their street front (2 m apart, both halves keeping the front) until there
- * are `target` of them, widest first: the city of about 1,300 buildings the game will have (DESIGN §9.9), on
+ * are `target` of them, widest first: many more than the game's city has (DESIGN §9.9), to measure with, on
  * lots nearer real sizes. Only rectangular lots are split (the stand-in's all are).
  */
 export function densify(layout: CityLayout, target: number): CityLayout {

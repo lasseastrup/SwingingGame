@@ -11,19 +11,33 @@
  * response and four- and eight-bar phrases rather than random notes. Strong beats and long notes
  * land on chord tones; everything else stays in the key.
  *
+ * Two of the sections are written rather than generated. The hook is the song, the tune the whole
+ * score is about (car, with, arms), and it is always answered by two hands. The break takes the
+ * floor away and builds it up again. Somebody has the tune even when hardly anything is going on.
+ *
  * Deterministic from its seed, and allocation-free per bar (notes come from a pool), so it is
  * tested in Node and safe to run on the game's frame loop.
  */
 import { Rng } from '../core/rng';
+import { GUESTS, type GuestId } from './guests';
 import type { Stem } from './mix';
+import { parseNotes, type Note } from './score/notation';
+import { THEME, THEME_BRASS } from './score/theme';
 import {
   ARP,
   BASS,
+  BREAK,
+  BREAK_BASS,
   CALLS,
+  CLAP_CLAP,
+  CLAV,
   FILLS,
   GROOVES,
+  HAND_DRUMS,
+  HITS,
   KEYS,
   RESPONSES,
+  WAH,
   gridVelocity,
   type DrumFill,
   type DrumGroove,
@@ -35,6 +49,7 @@ import {
   CHORDS,
   PROGRESSIONS,
   TONIC,
+  WRITTEN,
   chordNotesIn,
   isAvoid,
   isChordTone,
@@ -65,10 +80,12 @@ export interface NoteEvent {
   long: boolean;
   /** Humanising offset (s). */
   nudge: number;
+  /** Played by one of the band rather than by the synthesiser. */
+  who: GuestId | null;
 }
 
 function newNote(): NoteEvent {
-  return { stem: 'pads', step: 0, dur: 1, midi: 60, drum: 'kick', vel: 1, glide: false, long: false, nudge: 0 };
+  return { stem: 'pads', step: 0, dur: 1, midi: 60, drum: 'kick', vel: 1, glide: false, long: false, nudge: 0, who: null };
 }
 
 export const MAX_NOTES_PER_BAR = 256;
@@ -81,6 +98,8 @@ export const RANGES = {
   arp: [62, 88],
   arpSoft: [57, 81],
   lead: [64, 83],
+  guitars: [57, 69],
+  horns: [62, 81],
 } as const;
 
 const LEAD_CENTRE = 71;
@@ -96,7 +115,7 @@ export class BarPlan {
   /** The chord over the first and the second half of the bar. */
   chordA: Chord = TONIC;
   chordB: Chord = TONIC;
-  /** Duck the pads on every beat: the challenge's pumping. */
+  /** Whatever holds a chord makes room for the kick drum. */
   pump = false;
   /** This bar ends in the final resolution: nothing after `resolveStep` but the tonic ringing. */
   resolveStep = -1;
@@ -124,6 +143,14 @@ export class BarPlan {
     n.glide = false;
     n.long = false;
     n.nudge = 0;
+    n.who = null;
+    return n;
+  }
+
+  /** A note for one of the band; `midi` 0 for what has no pitch. */
+  addGuest(stem: Stem, who: GuestId, step: number, dur: number, midi: number, vel: number): NoteEvent {
+    const n = this.add(stem, step, dur, midi, vel);
+    n.who = who;
     return n;
   }
 
@@ -162,13 +189,30 @@ interface LeadNote {
 
 const FORMS: Readonly<Record<MusicStyle, readonly SectionKind[]>> = {
   menu: ['menu'],
-  play: ['groove', 'lift', 'groove', 'heroic'],
-  challenge: ['drive', 'lift', 'drive', 'heroic'],
+  play: ['groove', 'lift', 'hook', 'groove', 'heroic', 'break', 'lift', 'hook'],
+  challenge: ['drive', 'lift', 'hook', 'drive', 'heroic', 'hook'],
   results: ['results'],
 };
 
+/** The tune, as the lead and as the brass have it; and what the voices take of it: car, with, arms. */
+const TUNE: readonly Note[] = parseNotes(THEME, 8, 'the tune');
+const TUNE_BRASS: readonly Note[] = parseNotes(THEME_BRASS, 8, 'the tune in brass');
+const SUNG: Readonly<Record<number, GuestId>> = { 0: 'car', 4: 'with', 8: 'arms' };
+/** In the break it comes in threes instead. */
+const CHOPS: readonly (readonly [step: number, long: number, midi: number, who: GuestId])[][] = [
+  [[0, 3, 74, 'car'], [3, 3, 71, 'with'], [6, 8, 78, 'arms']],
+  [[0, 3, 69, 'car'], [3, 3, 71, 'with'], [6, 6, 74, 'arms']],
+];
+/** Where nobody sings, somebody whistles: the first two bars of the tune, and how it goes on over a chord it would grate on. */
+const WHISTLED: readonly (readonly [bar: number, step: number, long: number, midi: number])[] = [
+  [0, 0, 4, 74], [0, 4, 4, 71], [0, 8, 7, 78],
+  [1, 0, 4, 69], [1, 4, 4, 71], [1, 8, 8, 74],
+];
+
 const SECTION_BARS = 8;
 const MAX_LEAD = 96;
+/** The reversed cymbal is 0.74 s long and stops dead: from step 10 on, this much later (s), it stops on the bar line. */
+const SUCK_LATE = 0.077;
 
 export class Composer {
   /**
@@ -195,12 +239,16 @@ export class Composer {
   private arpIdx = 0;
   private coreIdx = 0;
   private fullIdx = 0;
+  private clavIdx = 0;
+  private hitsIdx = 0;
   private bigFill: DrumFill = FILLS.big[0];
   private smallFill: DrumFill = FILLS.small[0];
 
   private readonly padVoicing: number[] = [];
   private readonly keysVoicing: number[] = [];
-  private readonly voicingCache = new Map<Chord, { pads: number[][]; keys: number[][] }>();
+  private readonly clavVoicing: number[] = [];
+  private readonly hornVoicing: number[] = [];
+  private readonly voicingCache = new Map<Chord, { pads: number[][]; keys: number[][]; clav: number[][]; horns: number[][] }>();
   private readonly arpNotes = new Map<Chord, { full: number[]; soft: number[] }>();
 
   private readonly lead: LeadNote[] = Array.from({ length: MAX_LEAD }, () => ({ on: 0, dur: 1, midi: 72, vel: 1, glide: false }));
@@ -217,6 +265,9 @@ export class Composer {
       this.voicingCache.set(c, {
         pads: voicingCandidates(c, 4, RANGES.pads[0], RANGES.pads[1]),
         keys: voicingCandidates(c, 4, RANGES.keys[0], RANGES.keys[1]),
+        // The two notes that say which chord it is. The bass has the others.
+        clav: voicingCandidates({ ...c, tones: [c.core[1], c.core[3]] }, 2, RANGES.guitars[0], RANGES.guitars[1]),
+        horns: voicingCandidates({ ...c, tones: [c.core[1], c.core[2], c.core[3]] }, 3, RANGES.horns[0], RANGES.horns[1]),
       });
       this.arpNotes.set(c, {
         full: chordNotesIn(c, RANGES.arp[0], RANGES.arp[1]),
@@ -289,6 +340,9 @@ export class Composer {
     this.planDrums(out, sb);
     this.planArp(out);
     this.planLeadBar(out, sb);
+    this.planGuitars(out, sb);
+    this.planHorns(out, sb);
+    this.planCrowd(out, sb);
 
     this.accentPending = false;
     this.sectionBar++;
@@ -304,14 +358,14 @@ export class Composer {
     out.sectionLength = SECTION_BARS;
     out.chordA = a;
     out.chordB = b;
-    out.pump = this.style === 'challenge';
+    out.pump = this.style === 'challenge' || (this.style === 'play' && this.energy >= 3);
   }
 
   private pickNextSection(): void {
     const form = FORMS[this.pendingStyle ?? this.style];
     const kind = form[(this.formIndex + 1) % form.length];
     this.nextSection = kind;
-    this.nextSlots = this.rng.pick(PROGRESSIONS[kind]);
+    this.nextSlots = WRITTEN.has(kind) ? PROGRESSIONS[kind][0] : this.rng.pick(PROGRESSIONS[kind]);
     this.nextFirst = this.nextSlots[0];
   }
 
@@ -328,7 +382,7 @@ export class Composer {
     this.sectionBar = 0;
     // Two phrases: the second repeats the first more often than not (AA), else contrasts (AB).
     const first = this.nextSlots;
-    const second = this.rng.chance(0.6) ? first : this.rng.pick(PROGRESSIONS[this.section]);
+    const second = WRITTEN.has(this.section) ? PROGRESSIONS[this.section][1] : this.rng.chance(0.6) ? first : this.rng.pick(PROGRESSIONS[this.section]);
     for (let i = 0; i < 8; i++) {
       this.slots[i] = first[i];
       this.slots[8 + i] = second[i];
@@ -339,6 +393,8 @@ export class Composer {
     this.arpIdx = r.int(0, 7);
     this.coreIdx = r.int(0, 7);
     this.fullIdx = r.int(0, 7);
+    this.clavIdx = r.int(0, 59);
+    this.hitsIdx = r.int(0, 59);
     this.bigFill = r.pick(FILLS.big);
     this.smallFill = r.pick(FILLS.small);
     this.pickNextSection();
@@ -413,7 +469,7 @@ export class Composer {
     const list = BASS[style];
     // A different line in the last bar of each phrase, for a little movement into the next.
     const variation = this.sectionBar % 4 === 3 ? 1 : 0;
-    const grid = list[(this.bassIdx + variation) % list.length];
+    const grid = this.section === 'break' && this.energy >= 2 ? BREAK_BASS[this.sectionBar] : list[(this.bassIdx + variation) % list.length];
     for (let s = 0; s < STEPS_PER_BAR; s++) {
       const ch = grid[s];
       if (ch === '.') continue;
@@ -456,6 +512,9 @@ export class Composer {
       const long = ch === 'R' || ch === 'O';
       const n = out.add('bass', s, long ? Math.min(gap, 8) : Math.min(gap, 2), midi, s === 0 ? Math.min(1, vel + 0.08) : vel);
       n.long = long;
+      // Somebody's fingers on it: the thumb on the root, a snap on the octave, a slap on what is hardly there.
+      // Where the neck ends they play it an octave lower: what one hears of them is the fingers.
+      if (style === 'funk' || style === 'drive') out.addGuest('bass', 'slap', s, Math.min(gap, long ? 4 : 1), midi > GUESTS.slap.range[1] ? midi - 12 : midi, ch === 'O' || ch === 'o' ? 1 : ch === 'g' ? 0.45 : 0.8);
     }
   }
 
@@ -475,10 +534,17 @@ export class Composer {
   private planDrums(out: BarPlan, sb: number): void {
     const groove = this.groove();
     if (!groove) return;
+    if (this.section === 'break') {
+      this.breakDrums(out, sb);
+      return;
+    }
     const fill = this.energy >= 2 && this.style !== 'results' ? (sb === SECTION_BARS - 1 ? this.bigFill : sb === 3 ? this.smallFill : null) : null;
     const stop = fill ? fill.from : STEPS_PER_BAR;
     this.gridDrums(out, groove.core, 'drumsCore', stop, sb);
     this.gridDrums(out, groove.full, 'drumsFull', stop, sb);
+    if (this.style !== 'results') this.handDrums(out, stop);
+    // A cymbal the wrong way round pulls into the song.
+    if (sb === SECTION_BARS - 1 && this.nextSection === 'hook' && this.energy >= 2) out.addGuest('drumsCore', 'suck', 10, 6, 0, 0.8).nudge = SUCK_LATE;
     if (fill) {
       for (let i = 0; i < fill.hits.length; i++) {
         const h = fill.hits[i];
@@ -487,6 +553,33 @@ export class Composer {
     }
     const sectionStart = sb === 0 && out.index > 0 && this.style !== 'results';
     if (sectionStart || this.accentPending) out.addDrum('drumsCore', 0, 'crash', 0.8);
+  }
+
+  /** Nothing, then a pulse, then a roll. Written out: `BREAK`. */
+  private breakDrums(out: BarPlan, sb: number): void {
+    for (const key in BREAK) {
+      const drum = key as DrumId;
+      const grid = BREAK[drum]![sb];
+      for (let s = 0; s < STEPS_PER_BAR; s++) {
+        const v = gridVelocity(grid[s]);
+        if (v > 0) out.addDrum('drumsCore', s, drum, drum === 'snare' && sb === 7 ? 0.35 + 0.045 * s : v);
+      }
+    }
+    if (sb === 0 || this.accentPending) out.addDrum('drumsCore', 0, 'crash', 0.8);
+    // The wind gets up a little before the last bar, and is there when it ends.
+    if (sb === 6 && this.energy >= 2) out.addGuest('drumsCore', 'rise', 13, 3, 0, 0.9);
+  }
+
+  /** A second snare on the backbeat, bongos, and in the big sections a tambourine. */
+  private handDrums(out: BarPlan, stop: number): void {
+    const bongo = HAND_DRUMS.bongo[this.fullIdx % HAND_DRUMS.bongo.length];
+    const tamb = this.section === 'lift' || this.section === 'hook' ? HAND_DRUMS.tamb[this.style === 'challenge' ? 1 : 0] : null;
+    for (let s = 0; s < stop; s++) {
+      if (s === 4 || s === 12) out.addGuest('drumsFull', 'snare', s, 1, 0, 0.85);
+      const b = gridVelocity(bongo[s]);
+      if (b > 0) out.addGuest('drumsFull', 'bongo', s, 1, 0, b * (0.9 + 0.2 * this.rng.next()));
+      if (tamb && tamb[s] === 'x') out.addGuest('drumsFull', 'tamb', s, 1, 0, s % 4 === 0 ? 0.6 : 0.8);
+    }
   }
 
   private gridDrums(out: BarPlan, kit: DrumGroove['core'], stem: Stem, stop: number, sb: number): void {
@@ -534,12 +627,142 @@ export class Composer {
     }
   }
 
+  /** Clavinet and wah: once something is going on. */
+  private planGuitars(out: BarPlan, sb: number): void {
+    if ((this.style !== 'play' && this.style !== 'challenge') || this.energy < 2) return;
+    const drive = this.style === 'challenge';
+    const broken = this.section === 'break';
+    const feel = this.section === 'lift' ? 'lift' : drive ? 'drive' : 'funk';
+    const wah = WAH[broken ? 'break' : feel];
+    const scratch = wah[this.clavIdx % wah.length];
+    // Out of nothing, in the break; and for a breath, nothing again.
+    const swell = broken ? 0.35 + 0.09 * sb : 1;
+    const stop = sb === 7 && this.section !== 'hook' ? (broken ? 14 : 8) : STEPS_PER_BAR;
+    for (let s = 0; s < stop; s++) if (scratch[s] !== '.') out.addGuest('guitars', 'wah', s, 1, 0, (scratch[s] === 'x' ? 0.85 : 0.5) * swell);
+    if (broken) return;
+    const grid = CLAV[feel][this.clavIdx % CLAV[feel].length];
+    for (let s = 0; s < stop; s++) {
+      if (grid[s] === '.') continue;
+      pickVoicing(this.voicingCache.get(out.chordAt(s))!.clav, this.clavVoicing.length ? this.clavVoicing : null, 63, this.clavVoicing);
+      for (const midi of this.clavVoicing) out.addGuest('guitars', 'clav', s, 1, midi, grid[s] === 'x' ? 0.85 : 0.5);
+    }
+  }
+
+  /** Whoever has the tune when the synthesiser has not; and otherwise the brass, which has opinions. */
+  private planHorns(out: BarPlan, sb: number): void {
+    const busy = this.energy >= 2;
+    switch (this.section) {
+      case 'menu':
+      case 'results':
+        this.whistle(out, sb);
+        return;
+      case 'hook': {
+        const from = sb * STEPS_PER_BAR;
+        for (const n of busy ? TUNE_BRASS : TUNE)
+          if (n.at >= from && n.at < from + STEPS_PER_BAR) out.addGuest('horns', busy ? 'brass' : 'vibes', n.at - from, n.long, n.midi, busy ? n.vel : 0.6);
+        return;
+      }
+      case 'break':
+        // The voices have it, when there are any (`planCrowd`).
+        if (this.energy < 3 && sb < 4) for (const [s, long, midi] of CHOPS[sb & 1]) out.addGuest('horns', 'vibes', s, long, midi, 0.7);
+        return;
+      case 'lift':
+        if (busy && this.energy >= 3) {
+          // A chord a bar, a little more of it each time.
+          pickVoicing(this.voicingCache.get(out.chordA)!.horns, this.hornVoicing.length ? this.hornVoicing : null, 70, this.hornVoicing);
+          for (const midi of this.hornVoicing) out.addGuest('horns', 'brass', 0, sb === 7 ? 6 : out.chordA === out.chordB ? 15 : 8, midi, 0.42 + 0.05 * sb);
+        }
+        return;
+      default:
+        if (busy && sb % 4 === 3) this.hits(out);
+    }
+  }
+
+  /** What the brass has to say at the end of a phrase. */
+  private hits(out: BarPlan): void {
+    const grid = HITS[(this.hitsIdx + (this.sectionBar >> 2)) % HITS.length];
+    for (let s = 0; s < STEPS_PER_BAR; s++) {
+      if (grid[s] === '.') continue;
+      let long = 1;
+      if (grid[s] === 'L') while (s + long < STEPS_PER_BAR && grid[s + long] === '.') long++;
+      pickVoicing(this.voicingCache.get(out.chordAt(s))!.horns, this.hornVoicing.length ? this.hornVoicing : null, 72, this.hornVoicing);
+      for (const midi of this.hornVoicing) out.addGuest('horns', 'brass', s, long === 1 ? 1.2 : long, midi, long === 1 ? 0.85 : 0.75);
+    }
+  }
+
+  /** Two bars of the tune at the head of a section, to nobody in particular. */
+  private whistle(out: BarPlan, sb: number): void {
+    const who = this.style === 'menu' ? 'whistle' : 'vibes';
+    for (const [bar, s, long, midi] of WHISTLED) {
+      if (bar !== sb) continue;
+      const chord = out.chordAt(s);
+      // Its last note goes with nearly everything; under the third degree it comes to rest a step lower.
+      const m = long > 4 && isAvoid(chord, midi) ? scaleStep(midi, -1) : midi;
+      out.addGuest('horns', who, s, long, this.style === 'menu' ? m + 12 : m, 0.6);
+    }
+  }
+
+  /** Hands, which answer the tune and end every phrase; and when everybody has come out, their voices. */
+  private planCrowd(out: BarPlan, sb: number): void {
+    const full = this.energy >= 3;
+    const clap = (vel: number): void => {
+      for (const s of CLAP_CLAP) out.addGuest('crowd', 'hands', s, 1, 0, vel);
+    };
+    switch (this.section) {
+      case 'menu':
+        // Far away.
+        if (sb < 2) clap(0.35);
+        return;
+      case 'hook':
+        if (sb === 7) for (const s of [8, 10, 12]) out.addGuest('crowd', 'hands', s, 1, 0, 0.9);
+        else if ((sb & 3) < 2) clap(this.energy >= 2 ? 0.9 : 0.5);
+        if (!full) return;
+        if ((sb & 3) < 2) {
+          for (const n of TUNE) {
+            const s = n.at - sb * STEPS_PER_BAR;
+            if (s >= 0 && s < STEPS_PER_BAR) out.addGuest('crowd', SUNG[s] ?? 'arms', s, n.long, n.midi, this.energy >= 4 ? 0.9 : 0.65);
+          }
+        } else if (this.energy >= 4 && (sb === 3 || sb === 7)) out.addGuest('crowd', 'hey', sb === 3 ? 12 : 14, 2, 0, 0.85);
+        return;
+      case 'break':
+        if (this.energy < 2) return;
+        if (sb < 4) {
+          if (sb & 1) clap(0.85);
+          if (full) for (const [s, long, midi, who] of CHOPS[sb & 1]) out.addGuest('crowd', who, s, long, midi, 0.85);
+        } else if (sb < 7) {
+          // Everybody claps along, and then twice as fast.
+          for (let s = sb === 6 ? 2 : 4; s < STEPS_PER_BAR; s += sb === 6 ? 4 : 8) out.addGuest('crowd', 'hands', s, 1, 0, 0.6 + 0.08 * (sb - 4));
+        } else if (full) out.addGuest('crowd', 'hey', 14, 2, 0, 1);
+        return;
+      case 'results':
+        return;
+      default:
+        if (this.energy >= 2 && sb % 4 === 1) clap(0.75);
+    }
+  }
+
   // -------------------------------------------------------------------------------------------
   // The lead: an eight-bar period of call, response, call again, cadence.
 
   private planLead(): void {
     this.leadCount = 0;
     if (this.style !== 'play' && this.style !== 'challenge') return;
+    if (this.section === 'break') return;
+    if (this.section === 'hook') {
+      let before = -1;
+      for (const n of TUNE) {
+        const l = this.lead[this.leadCount++];
+        l.on = n.at;
+        l.dur = n.long;
+        l.midi = n.midi;
+        // When the brass has it too, the synthesiser only lends it an edge.
+        l.vel = (n.at % 16 === 0 ? 0.92 : 0.85) * (this.energy >= 2 ? 0.8 : 1);
+        // Up into "arms", as anybody would sing it.
+        l.glide = n.long >= 8 && n.midi - before >= 3 && n.midi - before <= 8;
+        before = n.midi;
+      }
+      return;
+    }
     const r = this.rng;
     const call = r.pick(CALLS);
     const response = r.pick(RESPONSES);

@@ -1,76 +1,101 @@
 /**
- * Workstream E: the car (CAR WITH ARMS?), its arms and the effects (DESIGN §10, §14). This is the
- * public entry point; the app shell should import from here.
+ * The hero (CAR WITH ARMS?), its acting, its wardrobe and its effects (VISION §3–8, DESIGN §10, §14).
+ * This is the public entry point; the app shell should import from here.
  *
- * The hero is a chunky cartoon car with a face (its headlights are its eyes, its grille its mouth)
- * and rubber-hose arms in white gloves coming out of its side windows. It drives like a kart; when a
- * line fires, the arm on that side shoots out after the line's tip and grabs the anchor with its
- * fist, and the car swings from it: the simulation's line is the arm.
+ * A chunky little car with a face (its headlights are its eyes, its grille its mouth) and rubber-hose
+ * arms in white gloves that come out of its side windows. It drives like a kart; when a line fires, the
+ * arm on that side shoots out after the line's tip and grabs the anchor, and the car swings from it: the
+ * simulation's line is the arm.
  *
  * ## Creating the views
  *
  * ```ts
  * import { createCarView, createEffectsView } from './character';
  *
- * const car = createCarView();                       // CharacterView: the car and its arms
- * const fx = createEffectsView({ hero: car });       // EffectsView: markers, sparks, flames, trail…
+ * const car = createCarView();                       // CharacterView: the car, its arms, what it wears
+ * const fx = createEffectsView({ hero: car });       // EffectsView: all that flies, marks, ribbons…
  * gameGroup.add(car.root, fx.root);                  // planet-local metres (DESIGN §15.3)
  * fx.applySettings(settings);                        // again whenever settings change
+ * car.applyLoadout(loadout); fx.applyLoadout(loadout);   // again whenever it changes clothes
  * ```
  *
- * Both roots go in the **game group**, whose units are planet-local metres: the views copy
- * simulation positions straight into their objects. The group may be scaled (into the planet
- * renderer's radii) and moved; everything still works, because camera-facing and minimum-size
- * geometry is worked out in each mesh's own frame.
+ * Both roots go in the **game group**, whose units are planet-local metres: the views copy simulation
+ * positions straight into their objects. The group may be scaled (into the planet renderer's radii)
+ * and moved (to the Moon, whose middle is then the origin); everything still works, because
+ * camera-facing and minimum-size geometry is worked out in each mesh's own frame.
  *
  * ## Every frame
  *
  * ```ts
  * for (const e of eventsSinceLastFrame) { car.onEvent(e); fx.onEvent(e); }
+ * car.act(acting);                                   // before update; the object may be reused
  * car.update(prev, next, alpha, dt);                 // first: the effects read the car's pose
  * fx.update(prev, next, alpha, dt, camera);          // after the camera rig has placed the camera
  * renderer.render(scene, camera);
  * ```
  *
- * - `prev` and `next` are the two most recent 120 Hz simulation snapshots and `alpha` in [0, 1)
- *   how far the frame lies between them; `dt` is the render frame's duration (s).
- * - The views read only `PlayerSnapshot` and `GameEvent` (contracts/game.ts). The car uses the
- *   driving state (throttle, steer, drift, driftLevel, boost), the lines (an arm per hand) and the
- *   aim targets (where the eyes look); events: lineFired, lineAttached, lineFizzled (a punch at
- *   nothing), landed (squash and bounce), stumble (crumple, dizzy), driftStart (a hop), boost,
- *   leap, wallrunStart, slingshotLaunched, respawned. The effects add driftLevel, the line events,
- *   waterEnter and footstep (the biped's only).
- * - `car.setNightGlow(0 … 1)` lights the eyes as headlights at night (DESIGN §9.7); the app drives
- *   it from the daylight at the hero.
- * - A position jump the velocity cannot explain (a respawn) snaps the pose, the arms and the
- *   effects instead of springing across the world.
+ * `prev` and `next` are the two most recent 120 Hz snapshots and `alpha` in [0, 1) how far the frame
+ * lies between them; `dt` is the frame's duration (s). A position jump the velocity cannot explain (a
+ * respawn) snaps the pose, the arms and the effects instead of springing across the world.
+ *
+ * ## Acting (`HeroActing`, contracts/story.ts)
+ *
+ * What the car does is layered: the simulation's pose (driving, swinging, tricks, being towed, riding on
+ * a bus), then what it does by itself (looks, moods from what happens, fidgets when left alone), then
+ * what it is told. Every number has an owner:
+ *
+ * - `gesture` plays over `gestureTime` (s), all of it in `gestureLength` when that is given, for ever
+ *   when it is 0. The hands anticipate, overshoot and settle; body, wheels, eyes and mouth join in. A
+ *   hand that is holding a line or doing a `HandActing` keeps to that. With an arm gone the other one
+ *   does what it can; with both gone `shrug`, `inspect` and `offer` are done by the sockets, the body
+ *   and the eyes alone (gestures.ts, `BARE`), and the rest by the body.
+ * - `left`/`right` (`HandActing`): at `weight` 1 the palm is **exactly** on `target` in this frame, with
+ *   no smoothing; below that it is blended from the hand's own pose. `palm` is the way the palm faces,
+ *   or zero for the way it is going. The arm is rubber: it reaches as far as it is asked.
+ * - `carry` puts a thing in a hand (that hand then only does this) or on the roof; `leanX/Z` lean a tower.
+ *   What it has let go of can be drawn anywhere with `createCarried(item, count)`: an object in metres,
+ *   its origin at its middle or its grip, +Y up, in the car's own material.
+ * - `arms` 0…1 pulls both arms in behind shut windows; `leftGone`/`rightGone` leave an empty sleeve. An arm
+ *   that comes back bursts out in about a third of a second, too far, and settles; and it rocks the car,
+ *   which has eyes for nothing else until it has tried the fingers (or is told what to do with them).
+ * - `disguise` puts the cardboard box over it. `mood` is the face; `looking` + `lookAt` aim the eyes.
+ *
+ * ## The wardrobe (`Loadout`, contracts/cosmetics.ts)
+ *
+ * Paints, eyes' art and sleeves are uniforms of the one material; gloves, hats, wheels, glasses and
+ * loads are geometries (hero/wardrobe.ts builds each once, on first use, and keeps it). Changing clothes
+ * never makes a material, a program or a draw call. Hats have bones of their own and swing (worn.ts).
+ *
+ * `closeup(true)` swaps in meshes fine enough for a lens a metre away: the studio does it, and takes it
+ * back. In play the same meshes come out by themselves where a pixel covers less than 6 mm of the car
+ * (a cutscene, a photograph, a very large screen), on the two upper quality tiers only; they are made
+ * ahead of that, three milliseconds a frame. `face.asleep` and `face.beams` are the studio's too: lids shut, and headlamps in haze.
  *
  * ## What the app must know
  *
- * - **Where the car sits.** `PlayerSnapshot.position` is the centre of mass. On a surface the views
- *   put the tyres on the contact plane `DEFAULT_CAR_STAND_HEIGHT` (1.0 m) below it, along
- *   `contactNormal`; on a wall-run, `DEFAULT_BODY_RADIUS` (0.45 m, the collision sphere) from the
- *   wall. Pass `createCarView({ standHeight, bodyRadius })` if the simulation's differ (the effects
- *   read them from the car).
- * - **Materials.** The car's shell, wheels, eyes, face and arms come from `createLitMaterial`
- *   (vertex or instance colours); the arms' material adds a vertex-shader chunk that keeps them a
- *   few pixels thick however far they stretch. Markers and effects are unlit `ShaderMaterial`s
- *   that output linear colour through `colorspace_fragment` and are not tone mapped.
- * - **Cost.** Five draw calls for the car (shell, wheels, lights, face, arms) plus four for the
- *   effects, each effect skipped when empty; the shell and the wheels cast shadows (two more per
- *   shadow pass). About 20k triangles (the shell 10k). Car + effects updates take well under
- *   0.1 ms of CPU per frame in Node (tests/character/car.test.ts; the `perf` hook of `?scene=car`
- *   in the browser), and make no three.js math objects. The meshes are never frustum culled
- *   (they are always in view).
+ * - **Where the car sits.** `PlayerSnapshot.position` is the centre of mass. On a surface the views put
+ *   the tyres on the contact plane `DEFAULT_CAR_STAND_HEIGHT` (1.0 m) below it, along `contactNormal`;
+ *   on a wall-run, `DEFAULT_BODY_RADIUS` (0.45 m, the collision sphere) from the wall. Pass
+ *   `createCarView({ standHeight, bodyRadius })` if the simulation's differ.
+ * - **Light.** Everything of the car is one material: `createLitMaterial`, whose light is only measured
+ *   by three and then painted by the hero's own shader (hero/shader.ts): base coat, flakes, chrome,
+ *   clear coat, an analytic city to reflect. Effects take the same light at their own places. Both find
+ *   the weather there too: `car.setRain` and the spray behind the wheels need no call from the app.
+ *   `car.setNightGlow(0 … 1)` lights the headlamps (DESIGN §9.7).
+ * - **Cost.** In the picture the car is three draw calls (body, wheels, hands) and one more for each of
+ *   hat, glasses, load and box; again in every shadow map it is in. 36k triangles as it comes, 41k with the
+ *   cow on; 136k near the lens on the upper tiers, where the shadow maps still get the 36k. The effects are at most six (particles twice, marks on the ground, ribbons, markers, speed
+ *   lines) and none for what is not there. Four programs: the hero's, its shadow's, the particles', the
+ *   marks'; plus three small old ones. Together a few tenths of a millisecond, and nothing is allocated.
  *
  * ## Sandboxes and tests
  *
- * `?scene=car&view=model` is a closeup for comparing with shots/car-reference.png; `?scene=car&
- * state=<scenario>` drives the car with the synthetic snapshots of `synthetic.ts` (every movement
- * state, `drifting`, and a `tour` through them) with follow cameras; `?scene=fx` shows each effect
- * (`show=drift` the drift's sparks, smoke and boost flames).
- * tests/character covers the car's pose continuity across mode switches, NaN fuzzing, the arms
- * reaching from the windows to the lines' tips, allocation and the CPU budget.
+ * `?scene=car` (`view=model`, `view=sheet`: contact sheets of gestures, moods, tricks, loads and clothes;
+ * `state=<scenario>`: driven by the synthetic snapshots of `synthetic.ts`), `?scene=fx` (each effect,
+ * `show=burst&kinds=…` for sheets of them), `?scene=studio` (the commercial's set and the garage), and
+ * `tools/scripts/hero.mjs` for portraits in the real city. tests/character covers continuity across
+ * mode switches and gestures, NaN fuzzing, palms on their targets, loadouts, every burst and event,
+ * allocation and the CPU budget.
  *
  * The biped hero the game started with (`createCharacterView`, `?scene=character`) still works and
  * implements the same `HeroPoints`; the app no longer creates it.
@@ -79,6 +104,8 @@ export { createCarView, CarView, type CarOptions } from './carView';
 export { CarPose, DEFAULT_BODY_RADIUS, DEFAULT_CAR_STAND_HEIGHT, type CarPoseOptions } from './carPose';
 export { CAR, CAR_COLORS } from './carModel';
 export { ARM_COLORS, CarArms } from './arms';
+export { createCarried } from './carried';
+export { newHeroActing } from './acting';
 export { createCharacterView, HeroView, type CharacterOptions } from './view';
 export { DEFAULT_STAND_HEIGHT, PoseSolver, type PoseOptions } from './pose';
 export { HERO_COLORS } from './model';

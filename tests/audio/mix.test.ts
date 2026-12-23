@@ -65,6 +65,7 @@ describe('mix table', () => {
       expect(mix.verb, id).toBeLessThanOrEqual(1);
       expect(mix.jitter, id).toBeLessThan(0.1);
     }
-    for (const s of STEMS) expect(STEM_MIX[s].gainDb).toBeLessThan(0);
+    // The guests' layers are at 0: each guest has a level of their own.
+    for (const s of STEMS) expect(STEM_MIX[s].gainDb).toBeLessThanOrEqual(0);
   });
 });

@@ -6,3 +6,10 @@ dist
 coverage
 /shots
 /tmp
+
+# Working copies of parallel workstreams (git worktrees).
+/.claude/worktrees
+
+# What the film camera makes (tools/film.mjs)
+film/
+/tools/.t*/

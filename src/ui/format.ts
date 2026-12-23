@@ -51,10 +51,10 @@ export function formatDelta(seconds: number): string {
   return `${sign}${Math.floor(cs / 100)}.${pad2(cs % 100)}`;
 }
 
-/** A tally (style points, laps) in whole numbers, thin spaces between thousands: `12 480`. */
+/** A tally (fans, bolts, points) in whole numbers: `12,480`. */
 export function formatCount(n: number): string {
   const v = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
-  return v < 1000 ? String(v) : String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '\u2009');
+  return v < 1000 ? String(v) : String(v).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
 /** 0–1 as a whole percentage. */
@@ -91,4 +91,13 @@ export function randomSeed(random: () => number = Math.random): number {
 
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
+}
+
+/** What is longer than `most` characters in two lines of about the same length, broken at a space. */
+export function twoLines(text: string, most: number): string {
+  if (text.length <= most) return text;
+  const off = (i: number) => Math.abs(i - text.length / 2);
+  let best = -1;
+  for (let i = text.indexOf(' '); i >= 0; i = text.indexOf(' ', i + 1)) if (best < 0 || off(i) < off(best)) best = i;
+  return best < 0 ? text : `${text.slice(0, best)}\n${text.slice(best + 1)}`;
 }

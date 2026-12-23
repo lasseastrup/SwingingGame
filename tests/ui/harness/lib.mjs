@@ -75,15 +75,29 @@ export async function tap(h, selector, settle = 350) {
   return c;
 }
 
+/** Settings are in four drawers: pull out the one a control is in, then tap the control. */
+export async function set(h, selector, settle) {
+  await drawer(h, selector);
+  return tap(h, selector, settle);
+}
+
+/** Pull out the settings drawer an element is in, if it is not out already. */
+export async function drawer(h, selector) {
+  const id = await h.page.evaluate((sel) => document.querySelector(`[data-screen="settings"] ${sel}`)?.closest('[data-panel]')?.dataset.panel ?? null, selector);
+  if (!id) throw new Error(`${selector} is in none of the drawers`);
+  const out = await h.page.evaluate((tab) => document.querySelector(`[data-tab="${tab}"]`).getAttribute('aria-selected') === 'true', id);
+  if (!out) await tap(h, `[data-tab="${id}"]`);
+}
+
 /** Tap a point (CSS px). */
 export async function tapAt(h, x, y, settle = 250) {
   await h.touch.tap(x, y, 70);
   await h.wait(settle);
 }
 
-/** Drag a finger across an element from one fraction of its width to another. */
+/** Drag a finger across a settings slider from one fraction of its width to another. */
 export async function drag(h, selector, from, to, steps = 6) {
-  await reveal(h, selector);
+  await drawer(h, selector);
   const box = await h.page.evaluate((sel) => {
     const r = document.querySelector(sel).getBoundingClientRect();
     return { x: r.left, y: r.top + r.height / 2, w: r.width };

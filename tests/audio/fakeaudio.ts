@@ -4,40 +4,64 @@
  * parameters remember their last scheduled target, so tests can check what the system asked for.
  */
 
+type ParamEvent = { t: number; kind: 'set' | 'ramp' | 'target'; v: number; tc: number };
+
 export class FakeParam {
   value: number;
   automationRate = 'a-rate';
   events = 0;
   /** The value of the last event scheduled (a target, a ramp's end or a set value). */
   last: number;
+  private timeline: ParamEvent[] = [];
   constructor(v: number) {
     this.value = v;
     this.last = v;
   }
-  private ev(v: number): this {
+  private ev(kind: ParamEvent['kind'], v: number, t: number, tc = 0): this {
     this.events++;
     this.last = v;
+    const i = this.timeline.findIndex((e) => e.t > t);
+    this.timeline.splice(i < 0 ? this.timeline.length : i, 0, { t, kind, v, tc });
     return this;
   }
-  setValueAtTime(v: number): this {
-    return this.ev(v);
+  setValueAtTime(v: number, t = 0): this {
+    return this.ev('set', v, t);
   }
-  linearRampToValueAtTime(v: number): this {
-    return this.ev(v);
+  linearRampToValueAtTime(v: number, t = 0): this {
+    return this.ev('ramp', v, t);
   }
-  exponentialRampToValueAtTime(v: number): this {
-    return this.ev(v);
+  exponentialRampToValueAtTime(v: number, t = 0): this {
+    return this.ev('ramp', v, t);
   }
-  setTargetAtTime(v: number): this {
-    return this.ev(v);
+  setTargetAtTime(v: number, t = 0, tc = 0): this {
+    return this.ev('target', v, t, tc);
   }
-  cancelScheduledValues(): this {
+  cancelScheduledValues(t = 0): this {
     this.events++;
+    this.timeline = this.timeline.filter((e) => e.t < t);
     return this;
   }
-  cancelAndHoldAtTime(): this {
-    this.events++;
-    return this;
+  cancelAndHoldAtTime(t = 0): this {
+    return this.cancelScheduledValues(t);
+  }
+  /** What it would really be at `time` (s), from everything scheduled so far (a ramp counts from its end). */
+  at(time: number): number {
+    let v = this.value;
+    let toward: ParamEvent | null = null;
+    const until = (t: number): void => {
+      if (toward) v = toward.v + (v - toward.v) * Math.exp(-(t - toward.t) / Math.max(1e-6, toward.tc));
+    };
+    for (const e of this.timeline) {
+      if (e.t > time) break;
+      until(e.t);
+      if (e.kind === 'target') toward = e;
+      else {
+        v = e.v;
+        toward = null;
+      }
+    }
+    until(time);
+    return v;
   }
 }
 
@@ -151,6 +175,12 @@ export class FakeBaseContext {
   }
   createBuffer(channels: number, length: number, sampleRate: number): FakeBuffer {
     return new FakeBuffer(channels, length, sampleRate);
+  }
+  /** "Decodes" to as many seconds as the data has bytes / 1000, with something to hear from 50 ms on. */
+  decodeAudioData(data: ArrayBuffer): Promise<FakeBuffer> {
+    const b = new FakeBuffer(1, Math.max(1, Math.round((data.byteLength / 1000) * this.sampleRate)), this.sampleRate);
+    b.getChannelData(0).fill(0.5, Math.round(0.05 * this.sampleRate));
+    return Promise.resolve(b);
   }
 }
 

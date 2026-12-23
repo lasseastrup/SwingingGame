@@ -188,7 +188,13 @@ export const TONIC: Chord = CHORDS.I;
 // Progression bank
 
 /** What a section of the soundtrack is for; each draws its progressions from its own list. */
-export type SectionKind = 'menu' | 'groove' | 'lift' | 'heroic' | 'drive' | 'resolve' | 'results';
+export type SectionKind = 'menu' | 'groove' | 'lift' | 'hook' | 'break' | 'heroic' | 'drive' | 'resolve' | 'results';
+
+/**
+ * Sections that are written out: the song itself, and the break that takes everything away and
+ * builds it up again. Their two phrases are the two progressions of their list, in order.
+ */
+export const WRITTEN: ReadonlySet<SectionKind> = new Set(['hook', 'break']);
 
 /** Chords per half bar: a progression is four bars, eight slots. */
 export const SLOTS_PER_PHRASE = 8;
@@ -210,6 +216,10 @@ export const PROGRESSIONS: Readonly<Record<SectionKind, readonly (readonly Chord
   groove: [P('ii ii V V ii ii V V'), P('ii ii ii ii IV IV V V'), P('vi vi ii ii vi vi V V')],
   // The lift: the royal road IV–V–iii–vi and a turnaround version.
   lift: [P('IV IV V V iii iii vi vi'), P('IV IV V V iii vi ii V')],
+  // The song (its tune is `THEME` of the score): a statement, and the one that gets home.
+  hook: [P('I I vi vi IV IV V V'), P('I iii vi IV ii V I I')],
+  // The floor drops out, and comes back up.
+  break: [P('IV IV vi vi IV IV vi vi'), P('ii ii ii ii Vsus Vsus V V')],
   // Heroic cadences that land on the tonic.
   heroic: [P('IV IV V V I I I I'), P('vi vi IV IV Vsus V I I')],
   // The challenge's driving minor loop (vi–IV–I–V) and variants.

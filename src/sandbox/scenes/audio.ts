@@ -16,7 +16,9 @@ import type { AudioListenerState, AudioScene } from '../../contracts/systems';
 import { analyse, chroma, encodeWav, fundamental, toBase64, type Stats } from '../../audio/analysis';
 import { CarModel, type CarLayer } from '../../audio/car';
 import { SCALE_PCS } from '../../audio/theory';
+import { FOLEY_PACKS } from '../../audio/foley';
 import { buildMixGraph } from '../../audio/graph';
+import { ROLL_CALL } from '../../audio/guests';
 import { createAudioSystem } from '../../audio/index';
 import { MASTER, SFX_IDS, STEMS, type SfxId } from '../../audio/mix';
 import {
@@ -30,6 +32,7 @@ import {
   renderMusic,
   renderSession,
   renderStem,
+  type Lent,
   type Render,
   type Scripted,
 } from '../../audio/studio';
@@ -454,10 +457,15 @@ export default function audioScene(ctx: SandboxContext): void {
     }
     return out;
   });
+  // What a game has a moment after it began. A render that went without would measure half a band.
+  const lent = async (): Promise<Lent> => {
+    await Promise.all([audio.ready, audio.sprites.loadAll(FOLEY_PACKS), audio.rack.prepare(ROLL_CALL, true)]);
+    return { sprites: audio.sprites, rack: audio.rack };
+  };
   ctx.hook('musicStats', async (preset: string, seconds = 30) => {
-    await audio.ready;
+    const all = await lent();
     const t0 = performance.now();
-    const r = await renderMusic(audio.bank, preset, seconds);
+    const r = await renderMusic(audio.bank, preset, seconds, all);
     const renderMs = performance.now() - t0;
     renders.set(`music:${preset}`, r);
     const pcs = chroma(r.channels, r.sampleRate);
@@ -465,9 +473,8 @@ export default function audioScene(ctx: SandboxContext): void {
     return { preset, renderMs: Math.round(renderMs), inKey, ...strip(analyseRender(r), true) };
   });
   ctx.hook('demoStats', async (seconds = 38) => {
-    await audio.ready;
     const { script, drive } = demoScript();
-    const r = await renderSession(audio.bank, { seconds, scene: 'menu', script, drive });
+    const r = await renderSession(audio.bank, { seconds, scene: 'menu', script, drive, lent: await lent() });
     renders.set('demo', r);
     return strip(analyseRender(r), true);
   });
@@ -500,12 +507,13 @@ export default function audioScene(ctx: SandboxContext): void {
     return out;
   });
   ctx.hook('stemStats', async (seconds = 16, style: 'play' | 'menu' | 'challenge' | 'results' = 'play') => {
-    await audio.ready;
+    const { rack } = await lent();
     const out: Record<string, unknown> = {};
     for (const s of STEMS) {
-      const r = await renderStem(audio.bank, s, seconds, style);
+      const r = await renderStem(audio.bank, s, seconds, style, 44100, rack);
       const st = analyse(r.channels, 44100);
-      const pcs = s.startsWith('drums') ? null : chroma(r.channels, 44100);
+      // Drums have no key, and neither have people who clap and shout.
+      const pcs = s.startsWith('drums') || s === 'crowd' ? null : chroma(r.channels, 44100);
       const inKey = pcs ? SCALE_PCS.reduce((a, p) => a + pcs[p], 0) : null;
       out[s] = { lufs: st.lufs, peakDb: st.peakDb, momentaryMax: st.momentaryMax, centroid: st.centroid, inKey };
     }
@@ -628,9 +636,8 @@ export default function audioScene(ctx: SandboxContext): void {
     return out;
   });
   ctx.hook('driveStats', async (music = true) => {
-    await audio.ready;
     const d = driveScript();
-    const r = await renderSession(audio.bank, { seconds: d.seconds, scene: 'play', script: d.script, drive: d.drive, musicVolume: music ? undefined : 0 });
+    const r = await renderSession(audio.bank, { seconds: d.seconds, scene: 'play', script: d.script, drive: d.drive, musicVolume: music ? undefined : 0, lent: await lent() });
     renders.set(music ? 'car:drive' : 'car:drive-fx', r);
     let finite = true;
     for (const c of r.channels) for (let i = 0; i < c.length; i++) if (!Number.isFinite(c[i])) finite = false;

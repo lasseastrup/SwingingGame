@@ -9,7 +9,10 @@
  * Owned by the orchestrator: change requests go through it.
  */
 import type { Object3D, PerspectiveCamera } from 'three';
+import type { Loadout } from './cosmetics';
 import type { GameEvent, PlayerSnapshot, Settings } from './game';
+import type { HeroActing, VoicePlayer } from './story';
+import type { Vec3 } from './world';
 
 /** The procedural hero and its lines (DESIGN §10). */
 export interface CharacterView {
@@ -22,8 +25,22 @@ export interface CharacterView {
   onEvent(e: GameEvent): void;
   /** Light the suit's trim as night falls: 0 by day … 1 at full night. */
   setNightGlow?(amount: number): void;
+  /**
+   * What the play layer and the story want of the body on top of the simulation (slaps, carried
+   * things, gestures, the face). Read by the next `update`; the object is the caller's and reused.
+   */
+  act?(acting: HeroActing): void;
+  /** What it wears. Cheap to call again with the same. */
+  applyLoadout?(loadout: Loadout): void;
+  /** Where a glove is now (planet-local metres), after `update`: for effects, carried things, slaps. */
+  palm?(hand: 'left' | 'right', out: Vec3): Vec3;
   dispose(): void;
 }
+
+/** Puffs of things (VISION §6): thrown once at a place, drawn by the effects. */
+export type BurstKind =
+  | 'dust' | 'confetti' | 'stars' | 'hearts' | 'feathers' | 'sparks' | 'steam' | 'spray' | 'leaves' | 'smoke' | 'paper' | 'bolts'
+  | 'petals' | 'pizza' | 'milk' | 'glass' | 'bubbles' | 'questions' | 'moondust' | 'fireworks' | 'splinters' | 'melon';
 
 /** Speed lines, trails, rings, dust, spray, anchor markers (DESIGN §14). */
 export interface EffectsView {
@@ -31,7 +48,17 @@ export interface EffectsView {
   update(prev: PlayerSnapshot, next: PlayerSnapshot, alpha: number, dt: number, camera: PerspectiveCamera): void;
   onEvent(e: GameEvent): void;
   applySettings(s: Settings): void;
+  /** Throw a burst at `position`, mostly along `direction` (unit); `scale` 1 is a car-sized one. */
+  burst?(kind: BurstKind, position: Vec3, direction: Vec3, scale?: number): void;
+  /** The trail it leaves (contracts/cosmetics.ts). */
+  applyLoadout?(loadout: Loadout): void;
   dispose(): void;
+}
+
+/** Where the city is heard from (planet-local metres; `right` a unit vector). */
+export interface AudioEars {
+  position: Vec3;
+  right: Vec3;
 }
 
 /** What the audio needs every frame besides events. */
@@ -60,9 +87,22 @@ export interface AudioListenerState {
   driftLevel: number;
   /** Boost left (s; PlayerSnapshot.boost): the engine roars. */
   boost: number;
+  /** People and traffic round the hero, 0…1 each: the street's murmur and rumble. */
+  crowd?: number;
+  traffic?: number;
+  /** The Moon's pull, 0…1 (LifeFocus.lift): the world goes hollow. */
+  lift?: number;
 }
 
-export type AudioScene = 'menu' | 'play' | 'challenge' | 'pause' | 'results';
+/**
+ * What the music is for. The story's: `advert` (velvet, then derailed), `title` (a sting under a
+ * title card, back to what was playing after it), `dialogue` (thinned out), `errand` (cheerful
+ * hurry), `chase`, `sneak`, `boss`, `float` (weightless), `moon` (vast and gentle), `sad` (small,
+ * for the drive home), `finale`, `credits`; and `garage`.
+ */
+export type AudioScene =
+  | 'menu' | 'play' | 'challenge' | 'pause' | 'results'
+  | 'advert' | 'title' | 'dialogue' | 'errand' | 'chase' | 'sneak' | 'boss' | 'float' | 'moon' | 'sad' | 'finale' | 'credits' | 'garage';
 
 /** Effects, ambience and the adaptive soundtrack (DESIGN §13). */
 export interface AudioSystem {
@@ -73,7 +113,14 @@ export interface AudioSystem {
   applySettings(s: Settings): void;
   setScene(scene: AudioScene): void;
   onEvent(e: GameEvent): void;
-  update(dt: number, s: AudioListenerState): void;
+  /** `ears`: where the camera is and what is to its right (planet-local); without them everything is in the middle. */
+  update(dt: number, s: AudioListenerState, ears?: AudioEars | null): void;
+  /** The cast's voices (contracts/story.ts). */
+  readonly voice?: VoicePlayer;
+  /** The horn and the engine it has. */
+  applyLoadout?(loadout: Loadout): void;
+  /** Beep (or moo). */
+  horn?(): void;
   /** App hidden / shown. */
   suspend(): void;
   resume(): void;

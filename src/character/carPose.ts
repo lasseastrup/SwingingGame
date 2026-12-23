@@ -19,25 +19,26 @@
  *   squats on the throttle and dives under braking, bobs on its suspension, squashes on landings and
  *   bounces back, stretches along a zip, crumples on a head-on crash. The wheels stay on the ground,
  *   droop in the air, spin by distance and steer.
- * - **The face**: pupils look where the car is going, or at the anchor it is reaching for; the eyes
- *   blink now and then; the mouth opens with speed, boosts and falls; a crash leaves it dizzy.
+ * - **Tricks**: the simulation's flips, rolls and spins turn the car about its own axes by exactly
+ *   the angle it says; when one ends the car swings a little past upright and back. One landed on
+ *   half way round (a bail) is caught by the springs from wherever it was, and wobbles.
+ * - **Acting** (wish.ts) leans, twists, squashes and hops the body on top of all that, through the
+ *   same springs, so a bow has weight and a sneeze rocks the car. The face is face.ts's.
  *
  * Imports nothing from rendering: it runs in Node tests.
  */
-import { Matrix4, Quaternion, Vector2, Vector3 } from 'three';
-import type { GameEvent, Hand } from '../contracts/game';
-import { mulberry32 } from '../core/rng';
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import type { GameEvent, Hand, TrickId } from '../contracts/game';
 import { CAR } from './carModel';
 import { type FrameState, orthonormalTo, smoothstep } from './frame';
 import { QuatSpring, Spring, VecSpring, hz } from './spring';
+import type { Wishes } from './wish';
 
 export interface CarPoseOptions {
   /** Height of the centre of mass above the contact plane on a surface (default 1.0 m). */
   standHeight?: number;
   /** The collision sphere's radius: its distance from a wall during a wall-run (default 0.45 m). */
   bodyRadius?: number;
-  /** Seed for the blinks. */
-  seed?: number;
 }
 
 export const DEFAULT_CAR_STAND_HEIGHT = 1.0;
@@ -50,6 +51,9 @@ const ROLL_TIME = 0.55;
 /** A trick after a perfect release: a corkscrew (or a front flip, released rising steeply) this long. */
 const TRICK_TIME = 0.65;
 const MAX_STEER = 0.45;
+/** Which of the car's axes a trick turns about (0 left, 1 up, 2 forward), and which way. */
+const TRICK_AXIS: Record<TrickId, number> = { frontflip: 0, backflip: 0, rollLeft: 2, rollRight: 2, spinLeft: 1, spinRight: 1, jazz: 1 };
+const TRICK_SIGN: Record<TrickId, number> = { frontflip: 1, backflip: -1, rollLeft: -1, rollRight: 1, spinLeft: 1, spinRight: -1, jazz: 0 };
 
 const tmp = new Vector3();
 const tmp2 = new Vector3();
@@ -60,7 +64,6 @@ const anchorDir = new Vector3();
 const basis = new Matrix4();
 const qT = new Quaternion();
 const qa = new Quaternion();
-const bodyLocal = new Matrix4();
 const mA = new Matrix4();
 const ONE = new Vector3(1, 1, 1);
 
@@ -78,9 +81,14 @@ export class CarPose {
   readonly forward = new Vector3(1, 0, 0);
   /** The car's middle (where it turns in the air). */
   readonly centre = new Vector3();
-  /** The car frame, and the body's frame (both to the root's frame). */
+  /** The car frame, and the body's frame (both to the root's frame); the body's in the car's. */
   readonly carMatrix = new Matrix4();
   readonly bodyMatrix = new Matrix4();
+  readonly bodyLocal = new Matrix4();
+  /** The car's acceleration (m/s², car frame), smoothed: what loose things lag behind. */
+  readonly accel = new Vector3();
+  /** Rate of turn about the car's up (rad/s, + left). */
+  yawRate = 0;
 
   // --- The body in the car's frame --------------------------------------------------------------
   readonly bodyQ = new Quaternion();
@@ -92,22 +100,25 @@ export class CarPose {
   /** Spin angles (rad) of the front and rear wheels, the front wheels' steer (rad, + left). */
   spinFront = 0;
   spinRear = 0;
+  /** How fast the wheels go round (rad/s, whichever way). */
+  turning = 0;
   steerAngle = 0;
   /** How far the wheels hang below the body's rest in the air (m). */
   droop = 0;
+  /** What it stands on: the wheels' radius, how far out they are, how much higher they carry the body (m). */
+  wheelRadius: number = CAR.wheelRadius;
+  track: number = CAR.wheelX;
+  private ride = 0;
 
-  // --- Face -------------------------------------------------------------------------------------
-  /** Where the pupils look, −1…1 across (+ the car's left) and up. */
-  readonly look = new Vector2();
-  /** 0 open … 1 shut. */
-  blink = 0;
-  /** 0 shut … 1 wide open. */
-  mouth = 0.3;
-  /** Seconds of dizziness left (a crash). */
+  /** Seconds of dizziness left (a crash, a trick landed on its side). */
   dizzy = 0;
 
   /** True while the tyres are on a surface (the contact pose). */
   grounded = false;
+  /** On its wheels with a line on something ahead: being pulled along, not swinging. */
+  towed = false;
+  /** On its wheels on something that moves by itself (a bus): the wheels stand still. */
+  riding = false;
 
   // --- Springs ----------------------------------------------------------------------------------
   private readonly orient = new QuatSpring(hz(8), 0.9);
@@ -120,17 +131,25 @@ export class CarPose {
   private readonly crumple = new Spring(0, hz(2.5), 0.35);
   private readonly droopS = new Spring(0, hz(5), 0.6);
   private readonly steerS = new Spring(0, hz(7), 1);
-  private readonly mouthS = new Spring(0.3, hz(5), 0.55);
-  private readonly lookX = new Spring(0, hz(9), 0.8);
-  private readonly lookY = new Spring(0, hz(9), 0.8);
+  private readonly yawS = new Spring(0, hz(4.5), 0.42);
+  private readonly hopS = new Spring(0, hz(5), 0.6);
+  /** Which way its nose points while it hangs, when the story has a wish (`HeroActing.facing`). */
+  facing: Readonly<{ x: number; y: number; z: number }> | null = null;
+  /** How far past the end of a trick the car swings (rad), about the trick's axis. */
+  private readonly settle = new Spring(0, hz(1.9), 0.42);
+  private settleAxis = 2;
+  private lastTrick: TrickId | null = null;
+  private lastTrickAngle = 0;
+  /** Seconds of looser springs left after a bail. */
+  private floppy = 0;
 
   private readonly prevFwd = new Vector3();
-  private yawRate = 0;
+  private readonly prevVel = new Vector3();
+  private coast = 0;
+  private rollSpeed = 0;
   private longAccel = 0;
   private prevAlong = 0;
   private time = 0;
-  private nextBlink = 2;
-  private blinkT = -1;
   private rollDir = 1;
   private latSign = 1;
   /** A trick in progress: seconds into it (−1: none), about which axis and which way. */
@@ -139,12 +158,10 @@ export class CarPose {
   private trickDir = 1;
   private rising = 0;
   private first = true;
-  private readonly rand: () => number;
 
   constructor(o: CarPoseOptions = {}) {
     this.standHeight = o.standHeight ?? DEFAULT_CAR_STAND_HEIGHT;
     this.bodyRadius = o.bodyRadius ?? DEFAULT_BODY_RADIUS;
-    this.rand = mulberry32(o.seed ?? 0xca7);
   }
 
   /** Snap everything to the next frame's pose (teleports, respawns). */
@@ -158,13 +175,35 @@ export class CarPose {
         const k = Math.min(1, Math.max(0, (Number.isFinite(e.impact) ? e.impact : 0) / 20));
         this.squash.v += 2.4 * k + 0.4;
         this.bob.v -= 1.4 * k;
-        if (k > 0.4) this.blinkT = 0;
         break;
       }
       case 'stumble':
         this.crumple.v -= 3.2;
         this.pitch.v -= 4;
         this.dizzy = 1.4;
+        break;
+      case 'trickBail':
+        // Down on its side: it crumples, bounces and sits up seeing stars.
+        this.crumple.v -= 3.6;
+        this.squash.v += 3;
+        this.bob.v += 2.6;
+        this.roll.v += this.latSign * 4;
+        this.dizzy = 2.1;
+        this.floppy = 0.9;
+        break;
+      case 'vehicleHit':
+        if (e.how === 'bump') {
+          const k = Math.min(1, Math.max(0, (Number.isFinite(e.speed) ? e.speed : 0) / 18));
+          this.crumple.v -= 2.4 * k;
+          this.bob.v += 1.2 * k;
+        }
+        break;
+      case 'highFive':
+        this.roll.v += (e.hand === 'left' ? 1 : -1) * 0.9;
+        this.bob.v += 0.5;
+        break;
+      case 'slap':
+        if (e.hit !== 'air') this.roll.v += (e.hand === 'left' ? 1 : -1) * 1.1;
         break;
       case 'driftStart':
         // A little hop into the drift.
@@ -188,7 +227,7 @@ export class CarPose {
       case 'lineReleased':
         // A perfect release throws in a trick: a corkscrew away from the arm that let go, or a
         // front flip when the release sends the car up steeply.
-        if (e.perfect && !this.grounded && this.trickT < 0) {
+        if (e.perfect && !this.grounded && this.trickT < 0 && !this.lastTrick) {
           this.trickT = 0;
           this.trickFlip = this.rising > 0.6;
           this.trickDir = e.hand === 'left' ? -1 : 1;
@@ -199,9 +238,26 @@ export class CarPose {
     }
   }
 
-  update(f: FrameState, dt: number): void {
+  /** Put on wheels of another size: their radius, how much further out they stand, how far they lift the body (m). */
+  wheels(radius: number, out: number, lift: number): void {
+    this.wheelRadius = radius;
+    this.track = CAR.wheelX + out;
+    this.ride = lift;
+  }
+
+  /** Knock the body about directly (an arm popping out, a sneeze): speeds for its springs. */
+  kick(squash: number, bob: number, pitch: number, roll: number): void {
+    this.squash.v += squash;
+    this.bob.v += bob;
+    this.pitch.v += pitch;
+    this.roll.v += roll;
+  }
+
+  update(f: FrameState, wishes: Wishes, dt: number): void {
     dt = Number.isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0;
     this.time += dt;
+    this.dizzy = Math.max(0, this.dizzy - dt);
+    this.floppy = Math.max(0, this.floppy - dt);
     const snap = this.first;
     this.first = false;
     const mode = f.mode;
@@ -211,6 +267,7 @@ export class CarPose {
     const L = f.left.active && f.left.phase === 'attached';
     const R = f.right.active && f.right.phase === 'attached';
     const lines = (L ? 1 : 0) + (R ? 1 : 0);
+    this.towed = grounded && !wall && lines > 0 && mode !== 'slingshot';
 
     // 1. Which way the car should face.
     let hang = 0;
@@ -231,7 +288,8 @@ export class CarPose {
     } else if (lines > 0) {
       // Swinging: nose along the velocity, the arm's window rolled up toward its anchor (one
       // line), or the roof toward the anchors (two).
-      fwdT.copy(f.velDir);
+      if (this.facing) fwdT.set(this.facing.x, this.facing.y, this.facing.z);
+      else fwdT.copy(f.velDir);
       upT.copy(f.up);
       if (Math.abs(upT.dot(fwdT)) > 0.97) upT.copy(f.heading);
       orthonormalTo(upT, fwdT);
@@ -273,26 +331,16 @@ export class CarPose {
     // wall-run firms up over its first moments, so a glancing touch of a wall is a nod toward it,
     // not a flip onto it and back.
     const firm = grounded ? (wall ? smoothstep(0, 0.25, f.modeTime) : 1) : 0;
-    this.orient.omega = hz(4 + 5 * firm);
-    this.orient.zeta = 0.62 + 0.28 * firm;
+    // A car that landed on its side is slow to find its feet, and rocks on them.
+    const flop = smoothstep(0, 0.5, this.floppy);
+    this.orient.omega = hz((4 + 5 * firm) * (1 - 0.55 * flop));
+    this.orient.zeta = (0.62 + 0.28 * firm) * (1 - 0.45 * flop);
     if (snap) this.orient.snap(qT);
     else this.orient.step(qT, dt);
     if (!Number.isFinite(this.orient.q.x + this.orient.q.y + this.orient.q.z + this.orient.q.w)) this.orient.snap(qT);
     this.carQ.copy(this.orient.q);
     this.rising = f.speed > 1 ? f.verticalSpeed / f.speed : 0;
-    if (this.trickT >= 0) {
-      this.trickT += dt;
-      const u = Math.min(1, this.trickT / TRICK_TIME);
-      const angle = Math.PI * 2 * u * u * (3 - 2 * u);
-      // About the car's own nose (a corkscrew) or its left (a front flip: nose down and over).
-      this.carQ.multiply(qa.setFromAxisAngle(this.trickFlip ? tmp.set(1, 0, 0) : tmp.set(0, 0, 1), this.trickFlip ? angle : this.trickDir * angle));
-      if (u >= 1 || snap) this.trickT = -1;
-      else if (grounded) {
-        // Landed mid-trick: the spring takes the car the rest of the way upright from where it is.
-        this.orient.q.copy(this.carQ);
-        this.trickT = -1;
-      }
-    }
+    this.turnTricks(f, dt, snap, grounded);
     this.left.set(1, 0, 0).applyQuaternion(this.carQ);
     this.up.set(0, 1, 0).applyQuaternion(this.carQ);
     this.forward.set(0, 0, 1).applyQuaternion(this.carQ);
@@ -310,11 +358,15 @@ export class CarPose {
       const t = Math.min(1, f.modeTime / ROLL_TIME);
       tmp.addScaledVector(f.normal, 0.55 * Math.sin(Math.PI * t));
     }
+    if (snap) this.hopS.snap(0);
+    else this.hopS.step(wishes.hop, dt);
+    finiteSpring(this.hopS, 0);
     this.offset.omega = hz(5 + 5 * firm);
     if (snap) this.offset.snap(tmp);
     else this.offset.step(tmp, dt);
     if (!Number.isFinite(this.offset.x.x + this.offset.x.y + this.offset.x.z)) this.offset.snap(tmp);
-    this.centre.copy(f.position).add(this.offset.x);
+    this.centre.copy(f.position).add(this.offset.x).addScaledVector(this.up, Math.max(0, this.hopS.x));
+    if (wishes.shake > 0) this.centre.addScaledVector(this.left, wishes.shake * Math.sin(this.time * 88)).addScaledVector(this.up, 0.5 * wishes.shake * Math.sin(this.time * 71 + 1));
     this.carPos.copy(this.centre).addScaledVector(this.up, -CAR.centreY);
     this.carMatrix.compose(this.carPos, this.carQ, ONE);
 
@@ -323,13 +375,19 @@ export class CarPose {
     if (snap || dt <= 0) {
       this.yawRate = 0;
       this.longAccel = 0;
+      this.accel.set(0, 0, 0);
     } else {
+      tmp.subVectors(f.velocity, this.prevVel).divideScalar(dt);
+      if (!(tmp.lengthSq() < 3600)) tmp.setLength(Number.isFinite(tmp.lengthSq()) ? 60 : 0);
+      tmp.applyQuaternion(qa.copy(this.carQ).invert());
+      if (Number.isFinite(tmp.x + tmp.y + tmp.z)) this.accel.lerp(tmp, 1 - Math.exp(-dt * 12));
       const turn = Math.atan2(tmp.crossVectors(this.prevFwd, fwdT).dot(upT), this.prevFwd.dot(fwdT)) / dt;
       const k = 1 - Math.exp(-dt * 10);
       this.yawRate += (clampN(turn, -6, 6) - this.yawRate) * k;
       this.longAccel += (clampN((along - this.prevAlong) / dt, -40, 40) - this.longAccel) * k;
     }
     this.prevFwd.copy(fwdT);
+    this.prevVel.copy(f.velocity);
     this.prevAlong = along;
     const lat = f.horizontalSpeed * this.yawRate;
     if (Math.abs(f.steer) > 0.1) this.latSign = f.steer > 0 ? 1 : -1;
@@ -359,6 +417,14 @@ export class CarPose {
       stretchT = mode === 'diving' ? 0.1 : mode === 'zipping' ? 0.22 : clampN((f.speed - 20) / 120, 0, 0.12);
     }
     if (mode === 'slingshot') stretchT = 0.15;
+    if (this.towed) {
+      // Leaning back on the arm that pulls it along.
+      pitchT -= 0.05;
+      rollT += (L ? 1 : -1) * (lines === 1 ? 0.05 : 0);
+    }
+    rollT += wishes.roll;
+    pitchT += wishes.pitch;
+    bobT += wishes.lift;
     if (snap) {
       this.roll.snap(rollT);
       this.pitch.snap(pitchT);
@@ -366,14 +432,17 @@ export class CarPose {
       this.squash.snap(0);
       this.stretch.snap(stretchT);
       this.crumple.snap(0);
+      this.yawS.snap(wishes.yaw);
     } else {
+      this.yawS.step(wishes.yaw, dt);
       this.roll.step(rollT, dt);
       this.pitch.step(pitchT, dt);
       this.bob.step(bobT, dt);
-      this.squash.step(0, dt);
+      this.squash.step(wishes.squash, dt);
       this.stretch.step(stretchT, dt);
       this.crumple.step(0, dt);
     }
+    finiteSpring(this.yawS, 0);
     finiteSpring(this.roll, rollT);
     finiteSpring(this.pitch, pitchT);
     finiteSpring(this.bob, bobT);
@@ -386,21 +455,26 @@ export class CarPose {
     this.bodyScale.set((1 + 0.5 * s) * (1 - 0.45 * st) * (1 - 0.5 * cr), (1 - s) * (1 - 0.45 * st) * (1 - 0.5 * cr), (1 + 0.5 * s) * (1 + st) * (1 + cr));
     this.bodyLift = clampN(this.bob.x, -0.12, 0.2);
     qa.setFromAxisAngle(tmp.set(0, 0, 1), clampN(this.roll.x, -0.5, 0.5));
-    this.bodyQ.setFromAxisAngle(tmp.set(1, 0, 0), clampN(this.pitch.x, -0.5, 0.5)).multiply(qa);
+    this.bodyQ.setFromAxisAngle(tmp.set(1, 0, 0), clampN(this.pitch.x, -0.6, 0.6)).multiply(qa);
+    qa.setFromAxisAngle(tmp.set(0, 1, 0), clampN(this.yawS.x, -0.6, 0.6));
+    this.bodyQ.premultiply(qa);
+    if (this.trickT < 0) this.bodyLift += this.clearance();
     // body = car · T(pivot + lift) · R · S · T(−pivot): it leans and squashes about the axles.
-    bodyLocal.compose(tmp.set(0, CAR.pivotY + this.bodyLift, 0), this.bodyQ, this.bodyScale);
-    bodyLocal.multiply(mA.makeTranslation(0, -CAR.pivotY, 0));
-    this.bodyMatrix.multiplyMatrices(this.carMatrix, bodyLocal);
+    this.bodyLocal.compose(tmp.set(0, CAR.pivotY + this.ride + this.bodyLift, 0), this.bodyQ, this.bodyScale);
+    this.bodyLocal.multiply(mA.makeTranslation(0, -CAR.pivotY, 0));
+    this.bodyMatrix.multiplyMatrices(this.carMatrix, this.bodyLocal);
 
     // 5. Wheels: spin by distance on the ground, run down in the air; steer; droop off the ground.
-    const R0 = CAR.wheelRadius;
+    const R0 = this.wheelRadius;
     if (grounded) {
-      const rate = along / R0;
+      const rate = this.rolling(f, along, dt, snap) / R0;
       this.spinFront = wrap(this.spinFront + rate * dt);
       this.spinRear = wrap(this.spinRear + rate * (1 + 0.8 * Math.abs(f.drift) + (f.boost > 0 ? 0.5 : 0)) * dt);
+      this.turning = Math.abs(rate);
     } else {
       this.spinFront = wrap(this.spinFront + (along / R0) * 0.6 * dt);
       this.spinRear = wrap(this.spinRear + (along / R0) * 0.6 * dt);
+      this.turning = Math.abs(along / R0) * 0.6;
     }
     let steer = f.steer;
     if (Math.abs(steer) < 0.02 && grounded && f.horizontalSpeed > 1) steer = clampN((this.yawRate * 1.6) / Math.max(f.horizontalSpeed, 3), -1, 1);
@@ -416,73 +490,100 @@ export class CarPose {
     finiteSpring(this.droopS, 0);
     this.steerAngle = clampN(this.steerS.x, -1, 1) * MAX_STEER;
     this.droop = clampN(this.droopS.x, -0.02, 0.12);
+  }
 
-    // 6. The face.
-    this.updateFace(f, dt, snap, grounded);
+  /** How far the springs have to lift a leaning body so that no corner of a bumper goes under the road (m). */
+  private clearance(): number {
+    let need = 0;
+    for (let i = 0; i < 4; i++) {
+      tmp.set(i % 2 === 0 ? 0.56 : -0.56, 0.2 - CAR.pivotY, i < 2 ? 1.33 : -1.33).multiply(this.bodyScale).applyQuaternion(this.bodyQ);
+      need = Math.max(need, 0.035 - (CAR.pivotY + this.ride + this.bodyLift + tmp.y));
+    }
+    return Number.isFinite(need) ? Math.min(need, 0.6) : 0;
+  }
+
+  /**
+   * How fast the road goes by under the wheels. The snapshot's velocity is the world's, so on the roof
+   * of a bus it is the bus's: a car nobody drives, going steadily where the road cannot be the reason,
+   * is being carried, and its wheels run down.
+   */
+  private rolling(f: FrameState, along: number, dt: number, snap: boolean): number {
+    const driven = f.throttle > 0.02 || f.boost > 0 || Math.abs(f.drift) > 0.05 || f.mode === 'wallrun' || f.mode === 'waterRun' || this.towed;
+    if (driven || Math.abs(along) < 0.6 || Math.abs(this.longAccel) > 1.2) this.coast = 0;
+    else this.coast += dt;
+    this.riding = this.coast > 0.18;
+    const want = this.riding ? 0 : along;
+    if (snap || !this.riding) this.rollSpeed += (want - this.rollSpeed) * (snap ? 1 : 1 - Math.exp(-dt * 30));
+    else this.rollSpeed *= Math.exp(-dt * 9);
+    if (!Number.isFinite(this.rollSpeed)) this.rollSpeed = 0;
+    return this.rollSpeed;
+  }
+
+  /** The turns of a trick (the simulation's, or the flourish after a perfect release) on top of `carQ`. */
+  private turnTricks(f: FrameState, dt: number, snap: boolean, grounded: boolean): void {
+    const id = f.trick;
+    if (id && id !== 'jazz') {
+      if (this.trickT >= 0) {
+        // The flourish gives way: the spring carries on from where it had got to.
+        this.flourish(this.trickT);
+        this.orient.q.copy(this.carQ);
+        this.trickT = -1;
+      }
+      this.settleAxis = TRICK_AXIS[id];
+      this.settle.snap(0);
+      this.spinAbout(this.settleAxis, TRICK_SIGN[id] * f.trickAngle);
+      this.lastTrickAngle = f.trickAngle;
+      this.lastTrick = id;
+      return;
+    }
+    if (this.lastTrick) {
+      // It ended. On a whole turn the car swings on a little and back; short of one, the springs take
+      // it the rest of the way from where it is.
+      const was = this.lastTrick;
+      const over = this.lastTrickAngle / (Math.PI * 2);
+      const rest = (over - Math.round(over)) * Math.PI * 2;
+      this.lastTrick = null;
+      if (!snap) {
+        if (Math.abs(rest) > 0.45) {
+          this.spinAbout(TRICK_AXIS[was], TRICK_SIGN[was] * this.lastTrickAngle);
+          this.orient.q.copy(this.carQ);
+        } else {
+          this.settle.x = TRICK_SIGN[was] * rest;
+          this.settle.v = grounded ? 0 : TRICK_SIGN[was] * 4.2;
+        }
+      }
+    }
+    if (snap) this.settle.snap(0);
+    else this.settle.step(0, dt);
+    finiteSpring(this.settle, 0);
+    if (Math.abs(this.settle.x) > 1e-4) this.spinAbout(this.settleAxis, this.settle.x);
+    if (this.trickT >= 0) {
+      this.trickT += dt;
+      this.flourish(this.trickT);
+      if (this.trickT >= TRICK_TIME || snap) this.trickT = -1;
+      else if (grounded) {
+        // Landed mid-trick: the spring takes the car the rest of the way upright from where it is.
+        this.orient.q.copy(this.carQ);
+        this.trickT = -1;
+      }
+    }
+  }
+
+  /** Our own trick after a perfect release: about the car's nose (a corkscrew) or its left (a front flip). */
+  private flourish(t: number): void {
+    const u = Math.min(1, t / TRICK_TIME);
+    const angle = Math.PI * 2 * u * u * (3 - 2 * u);
+    this.spinAbout(this.trickFlip ? 0 : 2, this.trickFlip ? angle : this.trickDir * angle);
+  }
+
+  /** Turn `carQ` about one of its own axes (0 left, 1 up, 2 forward). */
+  private spinAbout(axis: number, angle: number): void {
+    this.carQ.multiply(qa.setFromAxisAngle(tmp.set(axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0), Number.isFinite(angle) ? angle : 0));
   }
 
   /** The point of a wheel's contact patch (root frame). */
   wheelContact(side: Hand, rear: boolean, out: Vector3): Vector3 {
-    return out.set(side === 'left' ? CAR.wheelX : -CAR.wheelX, -this.droop, rear ? -CAR.wheelZ : CAR.wheelZ).applyMatrix4(this.carMatrix);
-  }
-
-  private updateFace(f: FrameState, dt: number, snap: boolean, grounded: boolean): void {
-    // Where to look: an arm's line, else the anchor on offer in the air, else the way it is going.
-    const rope = f.left.active ? f.left : f.right.active ? f.right : null;
-    if (rope) tmp.subVectors(rope.tip, f.position);
-    else if (!grounded && (f.targetLeft.valid || f.targetRight.valid)) {
-      const t = f.targetLeft.valid && f.targetRight.valid ? (this.time % 2.4 < 1.2 ? f.targetLeft : f.targetRight) : f.targetLeft.valid ? f.targetLeft : f.targetRight;
-      tmp.subVectors(t.point, f.position);
-    } else {
-      tmp.copy(f.velDir);
-      if (grounded) tmp.addScaledVector(this.left, 0.6 * this.steerS.x);
-    }
-    if (!(tmp.lengthSq() > 1e-8)) tmp.copy(this.forward);
-    // Into the body's frame: x across (+ left), y up, z forward.
-    qa.copy(this.carQ).multiply(this.bodyQ).invert();
-    tmp.normalize().applyQuaternion(qa);
-    let lx = clampN(Math.atan2(tmp.x, Math.max(tmp.z, 0.15)) / 1.0, -1, 1);
-    let ly = clampN(Math.atan2(tmp.y, Math.hypot(tmp.x, tmp.z)) / 0.9, -1, 1);
-    this.dizzy = Math.max(0, this.dizzy - dt);
-    if (this.dizzy > 0) {
-      const w = Math.min(1, this.dizzy * 2);
-      lx += (0.75 * Math.cos(this.time * 9) - lx) * w;
-      ly += (0.75 * Math.sin(this.time * 9) - ly) * w;
-    }
-    if (snap) {
-      this.lookX.snap(lx);
-      this.lookY.snap(ly);
-    } else {
-      this.lookX.step(lx, dt);
-      this.lookY.step(ly, dt);
-    }
-    finiteSpring(this.lookX, 0);
-    finiteSpring(this.lookY, 0);
-    this.look.set(clampN(this.lookX.x, -1, 1), clampN(this.lookY.x, -1, 1));
-
-    // A blink every couple of seconds (or a squeeze on a hard landing).
-    this.nextBlink -= dt;
-    if (this.nextBlink <= 0 && this.blinkT < 0) {
-      this.blinkT = 0;
-      this.nextBlink = 1.6 + 3.2 * this.rand();
-    }
-    if (this.blinkT >= 0) {
-      this.blinkT += dt;
-      const u = this.blinkT / 0.16;
-      this.blink = u >= 1 ? 0 : Math.sin(Math.PI * u);
-      if (u >= 1) this.blinkT = -1;
-    } else this.blink = 0;
-
-    // The mouth: open a little, wider with speed, a boost, a fall, a crash.
-    let m = 0.38 + 0.35 * smoothstep(6, 28, f.speed);
-    if (f.boost > 0) m += 0.4;
-    if (!grounded && f.verticalSpeed < -8) m += 0.45;
-    if (this.dizzy > 0) m += 0.3;
-    m = clampN(m, 0, 1);
-    if (snap) this.mouthS.snap(m);
-    else this.mouthS.step(m, dt);
-    finiteSpring(this.mouthS, m);
-    this.mouth = clampN(this.mouthS.x, 0, 1.15);
+    return out.set(side === 'left' ? this.track : -this.track, -this.droop, rear ? -CAR.wheelZ : CAR.wheelZ).applyMatrix4(this.carMatrix);
   }
 }
 

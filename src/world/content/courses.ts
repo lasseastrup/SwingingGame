@@ -373,7 +373,7 @@ function stationsAt(spec: RingRunSpec, route: ChartRoute, spacing: number): { s:
   return out;
 }
 
-function ringCourse(spec: RingRunSpec, layout: CityLayout, graph: StreetGraph, query: WorldQuery, warnings: string[]): RingCourse | null {
+export function ringCourse(spec: RingRunSpec, layout: CityLayout, graph: StreetGraph, query: WorldQuery, warnings: string[]): RingCourse | null {
   const route = spec.route(layout, graph);
   if (!route || route.length < 2) {
     warnings.push(`${spec.id}: no room for the route on this layout`);

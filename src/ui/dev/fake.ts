@@ -6,7 +6,11 @@
  * Development only: the app never imports this.
  */
 import type { FlowLevel, GameEvent, Hand, InputFrame, PlayerSnapshot, Progress } from '../../contracts/game';
+import { DEFAULT_LOADOUT } from '../../contracts/cosmetics';
 import { newPlayerSnapshot } from '../../contracts/game';
+import { FAME_LEVELS, type GarageView } from '../../contracts/meta';
+import { CATALOGUE } from '../../meta/catalogue';
+import { dailyId, dayOf } from '../../modes/daily';
 import { newProgress } from '../storage';
 import { newHudInfo, type ChallengeDescriptor, type HudInfo } from '../types';
 
@@ -22,7 +26,12 @@ export const FAKE_CHALLENGES: ChallengeDescriptor[] = [
   { id: 'perfect-10', name: 'Perfect Ten', description: 'Chain ten perfect releases.', kind: 'flow', medalTimes: { gold: 40, silver: 55, bronze: 75 } },
 ];
 
-/** Some medals and best times, as if a few challenges had been played. */
+/** Today's course as the game would put it up (`modes/daily.ts`), wherever it goes. */
+export function fakeDaily(now = new Date()): ChallengeDescriptor {
+  return { id: dailyId(dayOf(now)), name: 'Two Wrongs Make a Left', description: 'Today’s course. Everybody has the same one. Tomorrow it is gone.', kind: 'rings', medalTimes: { gold: 41, silver: 52, bronze: 66 }, daily: true };
+}
+
+/** Some medals and best times, as if a few challenges had been played, and three days in a row up to yesterday. */
 export function fakeProgress(): Progress {
   const p = newProgress();
   p.bestTimes['ring-avenue'] = 46.82;
@@ -33,7 +42,31 @@ export function fakeProgress(): Progress {
   p.medals['ring-oldtown'] = 'bronze';
   p.bestTimes['ring-harbour'] = 104.5;
   p.sparks['1'] = Array.from({ length: 23 }, (_, i) => i * 3);
+  Object.assign(p.stats, { dayRun: 3, dayBest: 5, days: 9, dayLast: dayOf(new Date()) - 1 });
   return p;
+}
+
+const FAKE_MISSIONS: Record<string, string> = { arms: 'CAR WITH ARMS?', pizza: 'CAR WITH PIZZA?', hat: 'CAR WITH HAT?', legs: 'CAR WITH LEGS', ticket: 'CAR WITH TICKET?', cow: 'CAR WITH COW?', disguise: 'CAR WITH DISGUISE?', friends: 'CAR WITH FRIENDS?', moon: 'CAR WITH MOON?', nana: 'CAR WITH NANA?' };
+
+/** A garage a few missions in: some things owned, some within reach, some to be earned. */
+export function fakeGarage(bolts = 1240): GarageView {
+  const owned = new Set(['hat:cat', 'hat:pizza', 'hat:cone', 'gloves:mittens', 'paint:mint', 'wheels:donut', 'eyes:sleepy', 'horn:duck', 'trail:question']);
+  const loadout = { ...DEFAULT_LOADOUT, hat: 'cone' as const, wheels: 'donut' as const };
+  return {
+    bolts,
+    loadout,
+    entries: CATALOGUE.map((item) => {
+      const s = item.source;
+      const own = s.by === 'start' || owned.has(`${item.slot}:${item.id}`);
+      return {
+        item,
+        owned: own,
+        equipped: loadout[item.slot] === item.id,
+        affordable: s.by === 'bolts' && bolts >= s.price,
+        hint: own ? null : s.by === 'mission' ? `Finish ${FAKE_MISSIONS[s.id]}` : s.by === 'fame' ? `Become ${FAME_LEVELS[s.level].name}` : s.by === 'gloves' ? `Find ${s.count} lost gloves` : s.by === 'medals' ? `Win ${s.count} medals` : null,
+      };
+    }),
+  };
 }
 
 const PHASE_LEN = 8;

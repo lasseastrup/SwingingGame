@@ -7,7 +7,7 @@
  * fall back to something sensible, so no pose ever sees a degenerate frame.
  */
 import { Vector3 } from 'three';
-import type { DriftLevel, FlowLevel, PlayerMode, PlayerSnapshot, RopeSnapshot, TargetSnapshot } from '../contracts/game';
+import type { DriftLevel, FlowLevel, PlayerMode, PlayerSnapshot, RopeSnapshot, TargetSnapshot, TrickId } from '../contracts/game';
 import type { AnchorKind, SurfaceKind, Vec3 } from '../contracts/world';
 
 export interface RopeFrame {
@@ -70,6 +70,14 @@ export class FrameState {
   driftLevel: DriftLevel = 0;
   /** Boost left (s). */
   boost = 0;
+  /** The trick in progress, how far it has turned the car (rad) and its whole turns. */
+  trick: TrickId | null = null;
+  trickAngle = 0;
+  trickTurns = 0;
+  /** 1 the planet's own gravity … less when the Moon leans in. */
+  gravityScale = 1;
+  /** Gait cycle in [0, 1): stands still while the wheels do not roll by themselves. */
+  gaitPhase = 0;
 
   // Derived each `set`:
   /** Contact normal, or `up` when there is no contact. */
@@ -124,6 +132,13 @@ export class FrameState {
     this.drift = clamp(finite(prev.drift * b + next.drift * a), -1, 1);
     this.driftLevel = next.driftLevel >= 1 && next.driftLevel <= 3 ? next.driftLevel : 0;
     this.boost = Math.max(0, finite(prev.boost * b + next.boost * a));
+    const pt = prev.trick;
+    const nt = next.trick;
+    this.trick = nt?.id ?? null;
+    this.trickTurns = finite(nt?.turns ?? 0);
+    this.trickAngle = this.trick ? finite(pt && pt.id === nt.id && nt.angle >= pt.angle ? pt.angle * b + nt.angle * a : nt.angle) : 0;
+    this.gravityScale = clamp(Number.isFinite(next.gravityScale) ? next.gravityScale : 1, 0, 2);
+    this.gaitPhase = finite(next.gaitPhase);
     this.derive();
     return this;
   }

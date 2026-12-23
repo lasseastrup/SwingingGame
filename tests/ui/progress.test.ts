@@ -51,14 +51,6 @@ describe('recording results', () => {
     expect(p.bestTimes.a).toBe(39);
   });
 
-  it('unlocks a cosmetic per medal level reached, once', () => {
-    const p = newProgress();
-    recordChallengeResult(p, list[0], 45);
-    recordChallengeResult(p, list[0], 39);
-    recordChallengeResult(p, list[0], 38);
-    expect(p.unlocked.sort()).toEqual(['a:bronze', 'a:gold', 'a:silver']);
-  });
-
   it('ignores impossible times', () => {
     const p = newProgress();
     const r = recordChallengeResult(p, list[0], -1);

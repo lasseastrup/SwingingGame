@@ -22,9 +22,9 @@ export interface LandmarkColours {
 }
 
 export const LANDMARK_COLOURS: Record<LandmarkSpec['kind'], LandmarkColours> = {
-  spire: { wall: '#C9D2D8', trim: '#3A444C', roof: '#E8ECEE' },
+  spire: { wall: '#EADFC8', trim: '#B08D4F', roof: '#F1E9D8' },
   waterTower: { wall: '#7A5A3C', trim: '#3F4447', roof: '#4C5650' },
-  crane: { wall: '#E2AE2A', trim: '#3A3F44', roof: '#9C9A93' },
+  crane: { wall: '#CE5B47', trim: '#3A3F44', roof: '#9C9A93' },
 };
 
 export interface LandmarkGeometry {

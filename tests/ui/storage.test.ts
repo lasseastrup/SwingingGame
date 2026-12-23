@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_LOADOUT } from '../../src/contracts/cosmetics';
 import { DEFAULT_SETTINGS } from '../../src/contracts/game';
 import { browserStore, loadProgress, loadSettings, MemoryStore, newProgress, Preferences, PROGRESS_VERSION, sanitizeProgress, sanitizeSettings, saveProgress, saveSettings, SETTINGS_VERSION, STORAGE_KEYS, type KeyValueStore } from '../../src/ui/storage';
 
@@ -122,16 +123,22 @@ describe('progress persistence', () => {
     p.bestTimes['ring-1'] = 62.5;
     p.medals['ring-1'] = 'silver';
     p.sparks['1'] = [3, 1, 2];
-    p.unlocked.push('ring-1:bronze');
-    p.suit = 'midnight';
+    p.owned.push('paint:midnight');
+    p.loadout.paint = 'midnight';
+    p.story.done.push('arms');
+    p.fans = 1234;
+    p.stats.highFives = 77;
     expect(saveProgress(store, p)).toBe(true);
     const back = loadProgress(store);
     expect(back.version).toBe(PROGRESS_VERSION);
     expect(back.bestTimes).toEqual({ 'ring-1': 62.5 });
     expect(back.medals).toEqual({ 'ring-1': 'silver' });
     expect(back.sparks).toEqual({ '1': [1, 2, 3] });
-    expect(back.unlocked).toEqual(['ring-1:bronze']);
-    expect(back.suit).toBe('midnight');
+    expect(back.owned).toEqual(['paint:midnight']);
+    expect(back.loadout.paint).toBe('midnight');
+    expect(back.story.done).toEqual(['arms']);
+    expect(back.fans).toBe(1234);
+    expect(back.stats).toEqual({ highFives: 77 });
   });
 
   it('drops entries that make no sense and keeps the rest', () => {
@@ -140,17 +147,27 @@ describe('progress persistence', () => {
       bestTimes: { a: 10, b: -1, c: 'fast', d: Infinity },
       medals: { a: 'gold', b: 'platinum' },
       sparks: { '1': [1, 1, 2.5, -3, 4], '2': 'all' },
-      unlocked: ['x', 'x', 7, ''],
-      suit: 42,
+      gloves: { '1': [2, 2, 'x'] },
+      owned: ['x', 'x', 7, ''],
+      loadout: { paint: 42, hat: 'cone' },
+      story: { opened: 'yes', done: ['arms', 3], flags: null },
+      fans: -5,
+      bolts: 12.7,
+      stats: { a: 1, b: 'many' },
     });
     expect(p.bestTimes).toEqual({ a: 10 });
     expect(p.medals).toEqual({ a: 'gold' });
     expect(p.sparks).toEqual({ '1': [1, 4] });
-    expect(p.unlocked).toEqual(['x']);
-    expect(p.suit).toBe('classic');
+    expect(p.gloves).toEqual({ '1': [2] });
+    expect(p.owned).toEqual(['x']);
+    expect(p.loadout).toEqual({ ...DEFAULT_LOADOUT, hat: 'cone' });
+    expect(p.story).toEqual({ opened: false, done: ['arms'], flags: [] });
+    expect(p.fans).toBe(0);
+    expect(p.bolts).toBe(12);
+    expect(p.stats).toEqual({ a: 1 });
   });
 
-  it('drops the belt city’s times, medals and sparks from older progress, and keeps what they unlocked', () => {
+  it('drops the belt city’s times, medals and sparks from older progress', () => {
     const store = new MemoryStore();
     store.setItem(
       STORAGE_KEYS.progress,
@@ -161,12 +178,20 @@ describe('progress persistence', () => {
     expect(back.bestTimes).toEqual({});
     expect(back.medals).toEqual({});
     expect(back.sparks).toEqual({});
-    expect(back.unlocked).toEqual(['lap:gold']);
-    expect(back.suit).toBe('midnight');
     // Saved again, it is the new version's, and a later load keeps everything.
     back.bestTimes.circuit = 52;
     saveProgress(store, back);
     expect(loadProgress(store).bestTimes).toEqual({ circuit: 52 });
+  });
+
+  it('keeps the sparks but not the two-handed times of progress from before the story', () => {
+    const store = new MemoryStore();
+    store.setItem(
+      STORAGE_KEYS.progress,
+      JSON.stringify({ version: 2, bestTimes: { circuit: 52 }, medals: { circuit: 'gold' }, sparks: { '5150': [1, 2] }, unlocked: ['circuit:gold'], suit: 'classic' }),
+    );
+    const back = loadProgress(store);
+    expect(back).toEqual({ ...newProgress(), sparks: { '5150': [1, 2] } });
   });
 
   it('falls back to empty progress on blocked or broken storage', () => {

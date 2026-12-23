@@ -3,7 +3,7 @@
  *
  *   node tools/shoot.mjs ui --touch --no-shot --query "screen=menu" --script tests/ui/harness/persistence.mjs
  */
-import { check, drag, reload, state, tap, waitFor } from './lib.mjs';
+import { check, drag, drawer, reload, set, state, tap, waitFor } from './lib.mjs';
 
 const CHANGES = {
   anchorMarkers: false,
@@ -36,11 +36,11 @@ async function checkControls(h, expected) {
 export async function run(h) {
   // Change settings with touch.
   await openSettings(h);
-  await tap(h, '[data-key="anchorMarkers"]');
-  await tap(h, '[data-key="reduceMotion"]');
-  await tap(h, '[data-key="assist"][data-value="relaxed"]');
-  await tap(h, '[data-key="quality"][data-value="low"]');
-  await tap(h, '[data-key="timeOfDay"][data-value="morning"]');
+  await set(h, '[data-key="anchorMarkers"]');
+  await set(h, '[data-key="reduceMotion"]');
+  await set(h, '[data-key="assist"][data-value="relaxed"]');
+  await set(h, '[data-key="quality"][data-value="low"]');
+  await set(h, '[data-key="timeOfDay"][data-value="morning"]');
   await drag(h, '[data-key="musicVolume"]', 0.5, 0.2);
   await drag(h, '[data-key="sfxVolume"]', 0.5, 1.0);
   let s = await state(h);
@@ -68,7 +68,7 @@ export async function run(h) {
   await reload(h, { screen: 'menu' });
   check((await state(h)).settings.tutorialDone === true, 'tutorialDone survived the reload');
   await openSettings(h);
-  await tap(h, '[data-action="replay-tutorial"]');
+  await set(h, '[data-action="replay-tutorial"]');
   s = await state(h);
   check(s.settings.tutorialDone === false && s.calls.includes('replayTutorial'), 'Replay tutorial clears tutorialDone');
   await reload(h);
@@ -78,8 +78,8 @@ export async function run(h) {
   s = await state(h);
   check(Object.keys(s.progress.medals).length > 0, 'the demo progress has medals to reset');
   await openSettings(h);
-  await tap(h, '[data-action="reset-progress"]');
-  check(await h.page.isVisible('.ps-dialog.is-open'), 'a confirmation appears');
+  await set(h, '[data-action="reset-progress"]');
+  check(await h.page.isVisible('.dg.is-open'), 'a confirmation appears');
   await h.shot('persist-reset-confirm');
   await tap(h, '[data-action="dialog-cancel"]');
   check(Object.keys((await state(h)).progress.medals).length > 0, 'cancel keeps progress');
@@ -93,7 +93,7 @@ export async function run(h) {
   s = await state(h);
   check(Object.keys(s.progress.medals).length === 0, 'the reset survived the reload');
   await tap(h, '[data-screen="menu"] [data-action="challenges"]');
-  const counts = await h.page.textContent('.ps-medalsum');
+  const counts = await h.page.textContent('.cs__sum');
   check(counts.replace(/\s/g, '') === '000', `no medals shown after reset (${counts})`);
   await h.shot('persist-challenges-after-reset');
 
@@ -109,10 +109,10 @@ export async function run(h) {
   s = await state(h);
   check(s.settings.assist === 'standard', 'blocked storage falls back to default settings');
   await openSettings(h);
-  await tap(h, '[data-key="cameraShake"]');
+  await set(h, '[data-key="cameraShake"]');
   check((await state(h)).settings.cameraShake === false, 'settings still change in memory');
   const note = await h.page.textContent('[data-role="storage-note"]');
-  check(/Storage is off/.test(note), `the settings say storage is off (${note})`);
+  check(/remembers nothing/.test(note), `the settings say nothing is kept (${note})`);
   await h.shot('persist-storage-blocked');
   h.log('persistence ok');
 }

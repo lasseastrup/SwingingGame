@@ -8,32 +8,41 @@
  * city fills in; `playable` resolves once the city is in place, the collision BVH is built and the
  * spawn is found. Stage times are in `timings`.
  *
- * **Per frame**: the planet's update and the near shadow cascade at the hero; the buildings' LOD
- * with the camera in metres; road paint hidden beyond 250 m; road and furniture chunks behind the
- * horizon kept out of the main view (their shadows stay).
+ * **Per frame**: the planet's update (the sun, the weather and the look: `look` below) and the
+ * shadow squares round the hero; the buildings' LOD with the camera in metres; road paint hidden
+ * beyond 250 m; road and furniture chunks behind the horizon kept out of the main view (their
+ * shadows stay); the lamps as the sun goes.
  *
- * **Shadows.** The planet-wide sun shadow map is drawn once per sun position, so whatever casts
- * into it must be drawn the frame it is redrawn: the buildings' LOD hides cells it culls, so those
- * frames show every cell (`staticShadowsPending`). Cells it culls by the camera's frustum may still
- * shadow what the camera sees, so cells in the near cascade's column toward the sun are put back.
- * Moving things live in `dynamicGroup`, out of the planet-wide map; meshes that cast shadows there
- * (the hero's suit) go into the near cascade only.
+ * **Shadows.** The planet-wide shadow map is drawn a slice of its casters a frame as the sun moves
+ * (`render/shadows.ts`), and shows what the buildings' LOD has hidden while it draws it. Cells the LOD
+ * culls by the camera's frustum may still shadow what the camera sees, so cells in the squares'
+ * column toward the light are put back. Moving things live in `dynamicGroup`, out of the planet-wide
+ * map; meshes that cast shadows there (the hero's suit) go into the squares round the hero only.
+ *
+ * **Light in the streets.** The lamps and the roofs' heights go into the city's light map
+ * (`render/cityGlow.ts`) as they arrive.
  */
 import * as THREE from 'three';
 import type { CityLayout } from '../contracts/city';
+import { newLook } from '../contracts/look';
 import type { Settings, TimeOfDay } from '../contracts/game';
 import type { AudioListenerState } from '../contracts/systems';
-import type { Vec3 } from '../contracts/world';
-import { newGroundSample } from '../contracts/world';
+import type { Vec3, WorldQuery } from '../contracts/world';
+import { newGroundSample, newRayHit } from '../contracts/world';
+import type { RoofBox } from '../render/cityGlow';
 import { mergeBySector } from '../render/farMerge';
 import type { GameQuality } from '../render/quality';
+import { Shade } from '../render/shade';
 import { CITY_LONGITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
 import { beyondOutlineAt, type CityOutline } from '../world/site';
 import { generateCityBuildings, type CityBuildings } from '../world/buildings/index';
-import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
+import type { BuildingRecord } from '../world/buildings/massing';
+import type { CitySigns } from '../world/signs/index';
+import { CASCADE_LAYER, PlanetWorld, SHARP_LAYER } from '../world/planet/PlanetWorld';
 import { cityOutlineFor } from '../world/planet/config';
 import { behindHorizon } from '../world/planet/patches';
-import { FurnitureView, RoadsView, chunkGeometry, treeAnchors, treeColliders, type RoadChunkData } from '../world/roads/index';
+import { FurnitureView, RoadsView, chunkGeometry, furnitureColliders, treeAnchors, type RoadChunkData } from '../world/roads/index';
+import { LAMP_HEIGHT, LAMP_REACH } from '../world/roads/furniture';
 import { generateContent } from '../world/content/index';
 import { generateCity, type CityGeneration } from './city';
 import type { CityRoadsData } from './cityData';
@@ -129,11 +138,34 @@ export function fitFov(fov: number, aspect: number): number {
   const t = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * (FIT_ASPECT / aspect);
   return Math.min(FIT_FOV_MAX, Math.max(fov, THREE.MathUtils.radToDeg(2 * Math.atan(t))));
 }
+
+/**
+ * A view that points nowhere (a direction of no length, made a unit long) has no picture; worse, it
+ * stays in what the renderer remembers from frame to frame, and every picture after it is white. So
+ * nothing but numbers gets through: a pose with anything else in it becomes the last good one, a frame
+ * that stands still where there would have been none. @returns whether it had to.
+ */
+export function mend(pose: CameraPose, last: CameraPose): boolean {
+  const { position: p, target: t, up: u } = pose;
+  const good = Number.isFinite(p.x + p.y + p.z + t.x + t.y + t.z + u.x + u.y + u.z + pose.fov + pose.shift) && p.distanceToSquared(t) > 1e-12 && u.lengthSq() > 1e-12;
+  const [from, to] = good ? [pose, last] : [last, pose];
+  to.position.copy(from.position);
+  to.target.copy(from.target);
+  to.up.copy(from.up);
+  to.fov = from.fov;
+  to.shift = from.shift;
+  return !good;
+}
+
 /** The near cascade's reach toward the sun and half-width across it (PlanetWorld's), plus a margin (m). */
 const CASCADE_REACH = 700;
 const CASCADE_ACROSS = 128 * Math.SQRT2 + 20;
 /** Parks are open ground for this far round them (m), for the ambience. */
 const PARK_MARGIN = 25;
+
+/** A street lamp's light on the ground under it, and its head's own (linear): sodium, gone a little to amber. */
+const LAMP_GLOW = [0.72, 0.4, 0.17] as const;
+const LAMP_HEAD = 5;
 
 interface Cullable {
   object: THREE.Object3D;
@@ -151,6 +183,8 @@ interface Cullable {
 
 /** Road chunks farther than this (m, to their sphere) are drawn as their far build. */
 const ROAD_FAR = 300;
+/** Whoever is no higher than this over the water (m, from the middle of the car) stirs it. */
+const WAKE_BELOW = 2.4;
 
 /**
  * How far (m) street furniture is drawn in the main view: lamp poles are hair-thin lines beyond a few
@@ -175,6 +209,7 @@ export class GameWorld implements WorldRuntime {
   readonly dynamicGroup = new THREE.Group();
   readonly planetReady: Promise<void>;
   readonly playable: Promise<PlayableWorld>;
+  readonly look = newLook();
   readonly timings: LoadTimings = {
     planetAt: 0,
     planetWorker: 0,
@@ -208,6 +243,8 @@ export class GameWorld implements WorldRuntime {
   private readonly done = new Set<Stage>();
   private readonly city: CityGeneration;
   private readonly cullables: Cullable[] = [];
+  /** What of the city goes into the two squares of the shadow map round the hero. */
+  private readonly shade: Shade;
   private parkBoxes: [number, number, number, number][] = [];
   /** Whether a unit direction is inside the city's outline (the analytic city ground). */
   private readonly inCity = (dx: number, dy: number, dz: number): boolean => beyondOutlineAt(this.outline, dx, dy, dz) <= 0;
@@ -217,19 +254,33 @@ export class GameWorld implements WorldRuntime {
   /** The camera of the last frame (shaders are compiled ahead with it; a stand-in before the first). */
   private camera: THREE.PerspectiveCamera | null = null;
   private standInCamera: THREE.PerspectiveCamera | null = null;
-  private staticShadowsPending = true;
   private disposed = false;
+  /** Where the sun stood when the lamps last looked. */
+  private readonly lampSun = new THREE.Vector3();
   /** The city centre's longitude: the time-of-day setting is about it (DESIGN §9.7), and the menu's orbit sways round it. */
   private readonly cityLongitude = CITY_LONGITUDE;
-  private readonly drawSize = new THREE.Vector2();
   private readonly ground = newGroundSample();
   private readonly chart = { x: 0, y: 0, z: 0 };
   private readonly focus = new THREE.Vector3();
+  /** The last view there was a picture of. */
+  private readonly lastPose: CameraPose = { position: new THREE.Vector3(0, 0, 4), target: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), fov: ORBIT_FOV, shift: 0 };
+  /** The middle of the world the story is visiting (planet-local metres): (0, 0, 0), and false, at home. */
+  private readonly away = new THREE.Vector3();
+  private isAway = false;
+  private readonly eye = new THREE.Vector3();
+  /** Where the hero was a frame ago, and how fast that makes them (m/s): for the wake they leave on water. */
+  private readonly lastFocus = new THREE.Vector3();
+  private readonly speed = new THREE.Vector3();
+  /** The city as a ray sees it, once there is one; what the last look at the sun met, and when the next is due (frames). */
+  private query: WorldQuery | null = null;
+  private readonly hit = newRayHit();
+  private sunLook = 0;
   private readonly frameStats = { culledChunks: 0, cascadeCells: 0, farSectors: 0 };
   /** The buildings' massings merged by sector (made once the city is playable). */
   private farCells: { mesh: THREE.Mesh; x: number; y: number; z: number; r: number; hidden: boolean }[] | null = null;
   /** The roads' far build by chunk index, once the city worker has sent it. */
   private farRoads: Map<number, THREE.Mesh> | null = null;
+  private readonly photos: { width: number; height: number; done: (c: HTMLCanvasElement) => void }[] = [];
 
   constructor(o: GameWorldOptions) {
     this.seed = o.seed;
@@ -239,6 +290,9 @@ export class GameWorld implements WorldRuntime {
     this.renderer = o.renderer;
     this.progress = o.progress;
     this.planet = new PlanetWorld(o.quality);
+    this.planet.look = this.look;
+    this.shade = new Shade(this.planet.gameGroup);
+    this.planet.shadows.choose = (square, camera, back) => this.shade.choose(square, camera, back);
     this.dynamicGroup.name = 'dynamic';
     // A sibling of the game group, so the planet's caster pass (which puts the game group's meshes
     // into the planet-wide shadow map) never sees it.
@@ -292,8 +346,7 @@ export class GameWorld implements WorldRuntime {
     g.scale.setScalar(1 / p.metresPerUnit);
     g.updateMatrix();
     g.matrixAutoUpdate = false;
-    // The sun, and the lamps by it if the roads arrived first.
-    this.placeSun();
+    p.setTimeOfDay(this.timeOfDay, this.cityLongitude);
     this.finish('planet');
   }
 
@@ -307,7 +360,16 @@ export class GameWorld implements WorldRuntime {
     this.finish('layout');
     const buildings = generateCityBuildings(layout, {
       worker: workers ?? typeof Worker !== 'undefined',
-      lod: { detailPx: this.quality.tier === 'high' ? 24 : Infinity, renderer: this.renderer },
+      tier: this.quality.tier,
+      place: (dressing, lights) => {
+        for (const o of [...dressing.children]) {
+          const { blocks, big } = (o as THREE.Mesh).geometry.userData as { blocks?: Float32Array; big?: number };
+          if (blocks) this.shade.take(o as THREE.Mesh, blocks, big ?? 0, dressing);
+        }
+        this.reveal(dressing);
+        this.planet.cityGlow.addLights(lights);
+      },
+      squares: this.city.roads.then((r) => r.roads.furniture.squares),
     });
     // Whichever finishes first is put in place first.
     const roadsDone = this.city.roads.then((r) => this.placeRoads(r.roads, r.ms));
@@ -321,7 +383,7 @@ export class GameWorld implements WorldRuntime {
     t.buildingsWall = city.stats.wallMs;
     this.buildings = city;
     this.reveal(city.group);
-    this.staticShadowsPending = true;
+    this.planet.cityGlow.setRoofs(city.records.map(roofOf));
     this.finish('buildings');
     const roads = await roadsDone;
     await this.planetReady;
@@ -332,7 +394,7 @@ export class GameWorld implements WorldRuntime {
     // The BVH in a worker: on the main thread it was a few hundred milliseconds under the menu.
     const query = await buildWorldQueryOffThread({
       buildings: { colliders: city.colliders, anchors: city.anchors },
-      cityTrees: { colliders: treeColliders(trees), anchors: treeAnchors(trees) },
+      cityTrees: { colliders: furnitureColliders(roads.furniture), anchors: treeAnchors(trees) },
       planet: {
         ground: this.planet.ground,
         colliders: this.planet.colliders,
@@ -343,6 +405,7 @@ export class GameWorld implements WorldRuntime {
       streets: layout.streets,
     });
     if (this.disposed) throw new Error('world disposed');
+    this.query = query;
     t.bvh = performance.now() - b0;
     this.finish('query');
     // The spawn search and the content each in a task of their own, the menu drawing between.
@@ -366,6 +429,7 @@ export class GameWorld implements WorldRuntime {
       layout,
       spawn: { position: spawn.position, heading: spawn.heading },
       content,
+      poles: roads.furniture.lamps,
       spawnNear: (x, z) => findSpawn(query, layout, [x, z], true),
     };
   }
@@ -382,15 +446,13 @@ export class GameWorld implements WorldRuntime {
     // Furniture in chunks twice the roads' side (280 m): three draws a chunk, so fewer draws at
     // street level; lamps light up per chunk.
     const furniture = new FurnitureView(data.furniture, FURNITURE_GRID);
-    // A lamp head's shadow is a smudge under a pole that casts one already: one draw per chunk saved
-    // in the near cascade, every frame.
-    for (const o of furniture.group.children) {
-      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-      if (m?.name === 'lamp-head') o.userData.castShadow = false;
-    }
-    if (this.planet.ready) furniture.updateLighting(this.planet.sunDirection);
+    // Round the hero lamps and trees cast one by one (render/shade.ts, below). In the planet's map a
+    // lamp post is a fraction of a texel, and the light under its hat casts nothing the hat does not.
+    for (const o of furniture.group.children) o.userData.castShadow = o.name.startsWith('trees') ? 'map' : false;
     this.roads = roads;
     this.furniture = furniture;
+    this.lampSun.set(0, 0, 0);
+    this.planet.cityGlow.addLights(data.furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH, height: LAMP_HEIGHT, color: l.glow === undefined ? LAMP_GLOW : ([LAMP_GLOW[0] * l.glow, LAMP_GLOW[1] * l.glow, LAMP_GLOW[2] * l.glow] as const) })));
     for (const group of [roads.group, furniture.group]) {
       for (const child of group.children) {
         const mesh = child as THREE.Mesh;
@@ -409,9 +471,9 @@ export class GameWorld implements WorldRuntime {
         if (s) this.cullables.push({ object: mesh, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, kind, chunk, hidden: false });
       }
     }
+    for (const s of furniture.standing) this.shade.stand(s, furniture.group);
     this.reveal(roads.group);
     this.reveal(furniture.group);
-    this.staticShadowsPending = true;
     t.roadViews = performance.now() - r0;
     this.finish('roads');
     this.city.far.then((f) => this.placeFarRoads(f.chunks, f.ms)).catch(() => undefined);
@@ -449,6 +511,7 @@ export class GameWorld implements WorldRuntime {
   // Camera
 
   applyCamera(camera: THREE.PerspectiveCamera, pose: CameraPose, mode: 'orbit' | 'street'): void {
+    mend(pose, this.lastPose);
     this.planet.placeCamera(camera, pose, mode);
     const fov = fitFov(pose.fov, camera.aspect);
     if (fov !== camera.fov) {
@@ -485,14 +548,23 @@ export class GameWorld implements WorldRuntime {
   update(dt: number, camera: THREE.PerspectiveCamera, pose: CameraPose, focus: Vec3 | null): void {
     this.camera = camera;
     const p = this.planet;
-    if (focus) this.focus.set(focus.x, focus.y, focus.z);
+    if (focus) {
+      this.focus.set(focus.x, focus.y, focus.z).add(this.away);
+      if (!this.isAway && dt > 0) this.skim(dt);
+      if (this.look.snap || --this.sunLook <= 0) this.lookForSun();
+    }
     p.setShadowFocus(focus);
-    p.update(dt);
-    const eye = pose.position;
+    p.update(dt, camera);
+    // The lamps come on chunk by chunk as the sun goes down: a look at them every quarter of a degree.
+    if (this.furniture && this.lampSun.distanceToSquared(p.sunDirection) > 2e-5) {
+      this.lampSun.copy(p.sunDirection);
+      this.furniture.updateLighting(p.sunDirection, undefined, LAMP_HEAD);
+    }
+    const eye = this.eye.set(pose.position.x, pose.position.y, pose.position.z).add(this.away);
     const city = this.buildings;
     const R = GROUND_RADIUS - 2;
     if (city) {
-      city.lod.update(camera, this.renderer.getDrawingBufferSize(this.drawSize).y, eye);
+      city.lod.update(camera, eye);
       // Once the merged sectors draw the cascade, the cells are only in the planet-wide map.
       this.frameStats.cascadeCells = focus && !this.farCells ? this.restoreCascadeCasters(city) : 0;
       this.updateFarCity(eye, R);
@@ -512,7 +584,7 @@ export class GameWorld implements WorldRuntime {
         const useFar = !hidden && !!twin && d > ROAD_FAR;
         if (twin) twin.visible = useFar;
         if (useFar) hidden = true;
-      } else if (!hidden && c.kind !== 'paint') hidden = d > FURNITURE_FAR[c.kind];
+      } else if (!hidden && c.kind !== 'paint') hidden = d > FURNITURE_FAR[c.kind] * this.quality.reach;
       if (hidden !== c.hidden) {
         c.hidden = hidden;
         if (hidden) c.object.layers.disable(0);
@@ -521,6 +593,26 @@ export class GameWorld implements WorldRuntime {
       if (hidden) culled++;
     }
     this.frameStats.culledChunks = culled;
+  }
+
+  /** Driving on the water, or just over it, leaves a wake. */
+  private skim(dt: number): void {
+    const at = this.focus;
+    this.speed.subVectors(at, this.lastFocus).divideScalar(dt);
+    this.lastFocus.copy(at);
+    // Faster than anybody drives: they were put there.
+    if (this.speed.lengthSq() > 120 * 120) return;
+    const under = this.planet.ground(at, this.ground);
+    if (under.water && at.length() - under.radius < WAKE_BELOW) this.planet.setWake(at, this.speed);
+  }
+
+  /** Whether the hero stands in the sun or in the shade, asked a few times a second: the eye opens for the shade. */
+  private lookForSun(): void {
+    this.sunLook = 8;
+    const from = this.eye.copy(this.focus);
+    // From over its roof: what it stands on, and what it holds, is no shade.
+    from.addScaledVector(from, 2 / from.length());
+    this.planet.shaded = !this.isAway && !!this.query?.raycast(from, this.planet.sunDirection, 300, this.hit);
   }
 
   /**
@@ -548,7 +640,6 @@ export class GameWorld implements WorldRuntime {
     }
     // The cells' layers change with the flag (PlanetWorld.updateCasters).
     this.planet.invalidateShadows();
-    this.staticShadowsPending = true;
     this.timings.farCells = performance.now() - t0;
   }
 
@@ -575,7 +666,7 @@ export class GameWorld implements WorldRuntime {
    * those in the near cascade's column toward the sun (the shadow camera culls them itself).
    */
   private restoreCascadeCasters(city: CityBuildings): number {
-    const s = this.planet.sunDirection;
+    const s = this.planet.lightDirection;
     const f = this.focus;
     let n = 0;
     for (const mesh of city.cells) {
@@ -596,23 +687,19 @@ export class GameWorld implements WorldRuntime {
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
-    const city = this.buildings;
-    if (this.staticShadowsPending && city && this.planet.ready) {
-      // The planet-wide map is drawn this frame: every cell must be in it, culled or not.
-      this.planet.invalidateShadows();
-      const hidden: THREE.Mesh[] = [];
-      for (const m of city.cells) {
-        if (!m.visible) {
-          hidden.push(m);
-          m.visible = true;
-        }
-      }
-      this.planet.render(renderer, camera, dt);
-      for (const m of hidden) m.visible = false;
-      this.staticShadowsPending = false;
-      return;
-    }
+    // Whoever takes a photograph holds still for it.
+    this.planet.still = this.photos.length > 0;
     this.planet.render(renderer, camera, dt);
+    // The drawing buffer is only there until the browser shows it: photographs are taken now.
+    if (this.planet.still) for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
+  }
+
+  get signs(): CitySigns | null {
+    return this.buildings?.signs ?? null;
+  }
+
+  photograph(width: number, height: number): Promise<HTMLCanvasElement> {
+    return new Promise((done) => this.photos.push({ width, height, done }));
   }
 
   resize(width: number, height: number, pixelRatio: number): void {
@@ -626,7 +713,32 @@ export class GameWorld implements WorldRuntime {
     return this.planet.daylightAt(p);
   }
 
+  sunward(out: Vec3): Vec3 {
+    const s = this.planet.sunDirection;
+    out.x = s.x;
+    out.y = s.y;
+    out.z = s.z;
+    return out;
+  }
+
+  /**
+   * The story takes the car to another small world round `centre`, or brings it home (null). What moves
+   * is drawn round that centre from now on, and poses and positions given to this interface are
+   * reckoned from it; the planet and its city stay where they are and hang in the sky there.
+   */
+  visit(centre: Vec3 | null): void {
+    this.isAway = centre !== null;
+    if (centre) this.away.set(centre.x, centre.y, centre.z);
+    else this.away.set(0, 0, 0);
+    this.planet.visit(centre);
+    const g = this.dynamicGroup;
+    g.position.copy(this.away).divideScalar(this.planet.metresPerUnit);
+    g.updateMatrix();
+    g.updateMatrixWorld(true);
+  }
+
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'] {
+    if (this.isAway) return 'countryside';
     if (this.planet.ground(p, this.ground).water) return 'water';
     const r = Math.hypot(p.x, p.y, p.z) || 1;
     if (!this.inCity(p.x / r, p.y / r, p.z / r)) return 'countryside';
@@ -641,32 +753,21 @@ export class GameWorld implements WorldRuntime {
   // Settings
 
   applySettings(s: Settings): void {
-    if (s.timeOfDay !== this.timeOfDay) {
-      this.timeOfDay = s.timeOfDay;
-      this.placeSun();
-    }
-  }
-
-  /** The sun for the time-of-day setting at the city's centre; lamps and shadows follow it. */
-  private placeSun(): void {
-    if (!this.planet.ready) return;
-    this.planet.setTimeOfDay(this.timeOfDay, this.cityLongitude);
-    this.planet.invalidateShadows();
-    this.staticShadowsPending = true;
-    this.furniture?.updateLighting(this.planet.sunDirection);
+    if (s.timeOfDay === this.timeOfDay) return;
+    this.timeOfDay = s.timeOfDay;
+    // The sun swings there over a few seconds; lamps and shadows follow it (`update`).
+    if (this.planet.ready) this.planet.setTimeOfDay(s.timeOfDay, this.cityLongitude, true);
   }
 
   /**
    * Switch to a quality tier: uniforms, render targets and the shadow maps (every tier draws with the
-   * same shader programs, compiled at load: nothing compiles). The planet-wide shadow map is redrawn
-   * only at a new size.
+   * same shader programs, compiled at load: nothing compiles).
    */
   setQuality(q: GameQuality): void {
     if (q === this.quality) return;
-    if (q.shadowMapSize !== this.quality.shadowMapSize) this.staticShadowsPending = true;
     this.quality = q;
     this.planet.setQuality(q);
-    if (this.buildings) this.buildings.lod.opts.detailPx = q.tier === 'high' ? 24 : Infinity;
+    this.buildings?.setQuality(q.tier);
   }
 
   /** Compile every program the world draws with, a frame at a time, ahead of its first draw. */
@@ -685,7 +786,7 @@ export class GameWorld implements WorldRuntime {
       if (this.disposed) return;
       object.visible = true;
       // The planet-wide shadow map was drawn without it.
-      this.staticShadowsPending = true;
+      this.planet.invalidateShadows();
     };
     if (!this.planet.ready) show();
     else this.planet.precompile(this.renderer, this.compileCamera, object).then(show, show);
@@ -698,7 +799,6 @@ export class GameWorld implements WorldRuntime {
 
   onContextRestored(): void {
     this.planet.onContextRestored();
-    this.staticShadowsPending = true;
   }
 
   get mainPass(): { readonly mainCalls: number; readonly mainTriangles: number } {
@@ -712,11 +812,11 @@ export class GameWorld implements WorldRuntime {
       load: roundAll(this.timings),
       tier: this.quality.tier,
       buildings: this.buildings ? { count: this.buildings.records.length, colliderTris: this.buildings.stats.colliderTris, anchors: this.buildings.anchors.length } : null,
-      lod: lod ? { ...lod.stats, shown: [...lod.stats.shown], resident: [...lod.stats.resident], residentMB: +(lod.residentBytes() / 1048576).toFixed(2) } : null,
+      lod: lod ? { ...lod.stats } : null,
       roads: this.roads ? { chunks: this.cullables.length, culled: this.frameStats.culledChunks } : null,
       cascadeCells: this.frameStats.cascadeCells,
       farSectors: this.frameStats.farSectors,
-      planet: { shadowMs: +this.planet.stats.shadowMs.toFixed(2), shadowMapDraws: this.planet.stats.shadowMapDraws },
+      planet: { shadowMs: +this.planet.stats.shadowMs.toFixed(2), shadowMapDraws: this.planet.stats.shadowMapDraws, shadowSlices: this.planet.stats.shadowSlices, hour: +this.planet.hour.toFixed(2) },
       gpuMB: this.planet.ready ? +(this.planet.gpuMemory().total / 1048576).toFixed(1) : 0,
       spawn: this.spawn ? { x: this.spawn.x, z: this.spawn.z, district: this.spawn.district, roofHeight: +this.spawn.roofHeight.toFixed(1), anchored: this.spawn.anchored } : null,
     };
@@ -735,16 +835,30 @@ export class GameWorld implements WorldRuntime {
   }
 }
 
-/** Meshes that cast shadows (`castShadow`, e.g. the hero's suit) go into the near cascade only. */
 /** The next task: the browser draws a frame between this one and the next if one is due. */
 function nextTask(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+/** Meshes that cast shadows (`castShadow`, e.g. the hero's suit) go into the squares round the hero only, or into the sharp one alone. */
 function castIntoCascade(root: THREE.Object3D): void {
   root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh && o.castShadow) o.layers.enable(CASCADE_LAYER);
+    if ((o as THREE.Mesh).isMesh && o.castShadow) o.layers.enable(o.userData.castShadow === 'sharp' ? SHARP_LAYER : CASCADE_LAYER);
   });
+}
+
+/** A building's footprint in the chart (its own axes are the chart's at its middle) and its roof. */
+function roofOf(r: BuildingRecord): RoofBox {
+  const b = r.bounds;
+  return {
+    corners: [
+      [r.cx + b.x0, r.cz + b.z0],
+      [r.cx + b.x1, r.cz + b.z0],
+      [r.cx + b.x1, r.cz + b.z1],
+      [r.cx + b.x0, r.cz + b.z1],
+    ],
+    height: Math.max(0, r.roof - r.sink),
+  };
 }
 
 /** A park outline's chart bounding box: [x0, x1, z0, z1]. */
@@ -762,5 +876,21 @@ function boxOf(outline: readonly [number, number][]): [number, number, number, n
 function roundAll(o: object): Record<string, number | boolean> {
   const out: Record<string, number | boolean> = {};
   for (const [k, v] of Object.entries(o)) out[k] = typeof v === 'number' ? Math.round(v) : v;
+  return out;
+}
+
+/** The middle of a picture, cut to `width` × `height`'s shape and scaled to it. */
+function crop(from: HTMLCanvasElement, width: number, height: number): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const scale = Math.max(width / from.width, height / from.height);
+  const w = width / scale;
+  const h = height / scale;
+  const c = out.getContext('2d');
+  if (c) {
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(from, (from.width - w) / 2, (from.height - h) / 2, w, h, 0, 0, width, height);
+  }
   return out;
 }

@@ -1,0 +1,126 @@
+/*
+ * The interface's look (docs/VISION.md §7): an advert and a sticker album. Flat bright colour inside an
+ * ink line, white die-cut borders, cream paper, hard shadows. One typeface, made from the logo.
+ *
+ * Layout comes from the safe-area variables (safeArea.ts). Over the game only transforms and opacity
+ * ever change; there is no blur filter anywhere.
+ */
+/* 1 rem is 10 px on a phone and grows half as fast as the screen (hud/layout.ts, which also sets it). */
+html { font-size: clamp(8.6px, calc(5px + .5 * min(100vh / 39, 100vw / 84.4)), 16.4px); }
+
+.ps-ui {
+  --sa-l: env(safe-area-inset-left, 0px);
+  --sa-t: env(safe-area-inset-top, 0px);
+  --sa-r: env(safe-area-inset-right, 0px);
+  --sa-b: env(safe-area-inset-bottom, 0px);
+  /* Room between the screen's safe edge and what stands at it. */
+  --pad-x: 1.6rem;
+  --pad-y: 1.4rem;
+
+  --ink: #0b1030;
+  --ink-2: #2b3357;
+  --navy: #141b46;
+  --navy-2: #212b66;
+  --navy-3: #35428c;
+  --paper: #fff4dc;
+  --paper-2: #ffe7bd;
+  --paper-3: #e9c78d;
+  --white: #fff;
+  --coral: #ff6b57;
+  --coral-hi: #ff9582;
+  --coral-lo: #d9442f;
+  --teal: #19c6b5;
+  --teal-hi: #6ff0e2;
+  --teal-lo: #0b8f83;
+  --gold: #ffcf3f;
+  --gold-hi: #ffe588;
+  --gold-lo: #d9920f;
+  --sky: #6cc6ff;
+  --sky-lo: #2f86d8;
+  --pink: #ff9ec4;
+  --pink-lo: #ec6399;
+  --cherry: #d32a44;
+  --green: #5cc46a;
+
+  --font: Handover, ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --out: cubic-bezier(.2, .85, .25, 1);
+  --spring: cubic-bezier(.3, 1.7, .5, 1);
+
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  pointer-events: none;
+  font: 700 1.6rem/1.25 var(--font);
+  color: var(--white);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-kerning: normal;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Resets carry no specificity (:where), so every component class wins over them. */
+:where(.ps-ui) *, :where(.ps-ui) *::before, :where(.ps-ui) *::after { box-sizing: border-box; }
+:where(.ps-ui) :is(h1, h2, h3, p, ul, ol, dl, dd, figure) { margin: 0; padding: 0; }
+:where(.ps-ui) :is(h1, h2, h3) { font: inherit; }
+:where(.ps-ui) :is(ul, ol) { list-style: none; }
+:where(.ps-ui) svg { display: block; }
+:where(.ps-ui) button {
+  margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+:where(.ps-ui) :focus { outline: none; }
+.ps-ui [hidden] { display: none !important; }
+
+/* ---------------------------------------------------------------- Buttons: stickers you can press */
+.ps-btn {
+  --face: var(--paper);
+  --shade: rgba(180, 120, 40, .3);
+  --lift: .4rem;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5em;
+  min-width: 4.8rem;
+  min-height: 4.8rem;
+  padding: .1em 1.05em .2em;
+  border-radius: 1.6em;
+  background: var(--face);
+  color: var(--ink);
+  font: 900 1.8rem/1 var(--font);
+  white-space: nowrap;
+  pointer-events: auto;
+  box-shadow: inset 0 .25rem 0 rgba(255, 255, 255, .6), inset 0 -.4rem 0 var(--shade), 0 0 0 .3rem var(--ink), 0 var(--lift) 0 .3rem var(--ink), 0 0 0 .65rem #fff, 0 var(--lift) 0 .65rem #fff;
+  transition: transform .16s var(--spring);
+}
+.ps-btn__label { padding-top: .06em; }
+.ps-btn svg { flex: none; width: 1.35em; height: 1.35em; }
+.ps-btn.is-pressed { --lift: .1rem; transform: translateY(.3rem) scale(.985); transition-duration: .05s; }
+.ps-btn:disabled { opacity: .5; }
+.ps-btn--coral { --face: var(--coral); --shade: rgba(140, 20, 0, .32); }
+.ps-btn--teal { --face: var(--teal); --shade: rgba(0, 70, 64, .36); }
+.ps-btn--gold { --face: var(--gold); --shade: rgba(170, 90, 0, .36); }
+.ps-btn--sky { --face: var(--sky); --shade: rgba(0, 60, 130, .3); }
+.ps-btn--pink { --face: var(--pink); --shade: rgba(150, 20, 80, .28); }
+.ps-btn--white { --face: #fff; --shade: rgba(60, 80, 150, .2); }
+.ps-btn--big { min-height: 6.4rem; padding-inline: 1.15em; font-size: 2.6rem; }
+.ps-btn--small { min-height: 4.4rem; font-size: 1.5rem; padding-inline: .9em; }
+.ps-btn--icon { width: 4.8rem; padding: 0; border-radius: 50%; }
+.ps-btn--icon svg { width: 2.4rem; height: 2.4rem; }
+/* Text on dark, no sticker: the second way out. */
+.ps-btn--plain { background: none; box-shadow: none; color: var(--white); font-size: 1.6rem; }
+
+/* ---------------------------------------------------------------- Keyboard and gamepad focus */
+/* The hand (nav.ts) points at what has the focus; this ring is for wherever it cannot reach. */
+.ps-ui.is-keys :focus-visible { outline: 3px solid var(--gold); outline-offset: 7px; }
+.ps-ui.is-keys .ps-btn:focus-visible { outline-offset: 8px; }
+
+.ps-pages { display: contents; }
+.ps-ui .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ps-ui em { font-style: normal; transform: skewX(-10deg); display: inline-block; }

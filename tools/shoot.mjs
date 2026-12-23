@@ -14,6 +14,9 @@
  *   --out shots/<scene>          where screenshots go (default shots/<scene>)
  *   --name <base>                base name for the default screenshot (default: the scene name)
  *   --script <file.mjs>          a module exporting `async function run(h)`; see below
+ *   --init <file.js>             a plain script that is in the page before anything of its own runs.
+ *                                `tools/device/phoneGl.js` is one: a phone's WebGL, which reports what
+ *                                a phone would refuse (its findings are the report's `phone`, and errors)
  *   --url http://host:port/      use a running dev server instead of starting one
  *   --timeout 120000             ms to wait for the scene to be ready
  *   --no-shot                    skip the default screenshot (when the script takes its own)
@@ -28,10 +31,15 @@
  *   h.wait(ms)
  *   h.log(...)             add a line to the report
  *
+ * Software WebGL takes every core it can get, so several harnesses at once (people and agents working
+ * side by side in worktrees) take turns: at most SHOOT_SLOTS browsers (default 2) run on the machine,
+ * the rest wait their turn. SHOOT_SLOTS=0 turns the queue off.
+ *
  * Prints a JSON report and exits 1 if the page logged an error, threw, or never became ready.
  * Chromium comes from /opt/pw-browsers (override with CHROME=path); nothing is downloaded.
  */
-import { mkdirSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -52,11 +60,14 @@ mkdirSync(out, { recursive: true });
 
 const report = { scene, url: '', viewport: `${width}x${height}@${dpr}`, ready: false, info: {}, timing: null, shots: [], log: [], errors: [] };
 
+const releaseSlot = await takeSlot(Number(process.env.SHOOT_SLOTS ?? 2));
+
 let server = null;
 let baseUrl = args.url;
 if (!baseUrl) {
   const { createServer } = await import('vite');
-  server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false } });
+  // No hot reload: whoever edits the source meanwhile would otherwise take the page away in mid-script.
+  server = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false, watch: null } });
   await server.listen();
   baseUrl = server.resolvedUrls.local[0];
 }
@@ -84,6 +95,7 @@ try {
   });
   page.on('pageerror', (e) => report.errors.push(`pageerror: ${e.message}`));
 
+  if (args.init) await page.addInitScript({ path: resolve(String(args.init)) });
   const query = new URLSearchParams(String(args.query ?? ''));
   query.set('scene', scene);
   report.url = `${baseUrl.replace(/\/$/, '')}/?${query}`;
@@ -151,11 +163,17 @@ try {
   }
   report.info = await page.evaluate(() => window.__sandbox?.info ?? {});
   report.timing = await page.evaluate(() => (typeof window.__sandbox?.timing === 'function' ? window.__sandbox.timing() : null));
+  const phone = await page.evaluate(() => window.__phoneGl?.report() ?? null);
+  if (phone) {
+    report.phone = phone;
+    for (const t of phone.troubles) report.errors.push(`a phone: ${t}`);
+  }
 } catch (e) {
   report.errors.push(`harness: ${e instanceof Error ? e.message : String(e)}`);
 } finally {
   await browser.close();
   await server?.close();
+  releaseSlot();
 }
 
 if (!report.ready || report.errors.length) exitCode = 1;
@@ -177,4 +195,53 @@ function parseArgs(argv) {
     } else o._.push(a);
   }
   return o;
+}
+
+/**
+ * Wait for one of `slots` places among the harnesses running on this machine: a lock file per place,
+ * holding its owner's process id, so a place left behind by a run that was killed is taken over.
+ */
+async function takeSlot(slots) {
+  if (!(slots > 0)) return () => {};
+  const path = (i) => join(tmpdir(), `shoot-slot-${i}.lock`);
+  for (;;) {
+    for (let i = 0; i < slots; i++) {
+      if (!claim(path(i))) continue;
+      const release = () => {
+        try {
+          unlinkSync(path(i));
+        } catch {
+          // Already gone.
+        }
+      };
+      process.once('exit', release);
+      for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(1));
+      return release;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+function claim(file) {
+  try {
+    const f = openSync(file, 'wx');
+    writeSync(f, String(process.pid));
+    closeSync(f);
+    return true;
+  } catch {
+    try {
+      const pid = Number(readFileSync(file, 'utf8'));
+      if (pid > 0) process.kill(pid, 0);
+    } catch (e) {
+      // The owner is gone (ESRCH) or the file is: clear it and try again on the next round.
+      if (e.code === 'ESRCH') {
+        try {
+          unlinkSync(file);
+        } catch {
+          // Somebody else cleared it.
+        }
+      }
+    }
+    return false;
+  }
 }

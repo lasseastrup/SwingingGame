@@ -7,6 +7,9 @@
  * Pure data and maths: tested in Node.
  */
 
+import type { EngineId } from '../contracts/cosmetics';
+import type { MusicStyle } from './composer';
+
 /** Every one-shot effect the bank renders (DESIGN §13.1). */
 export const SFX_IDS = [
   // UI first: they are rendered first, because the menu needs them first.
@@ -161,7 +164,7 @@ export const SFX_MIX: Readonly<Record<SfxId | MusicCueId, SoundMix>> = {
 };
 
 /** The soundtrack's layers (DESIGN §13.2). */
-export const STEMS = ['pads', 'keys', 'bass', 'drumsCore', 'drumsFull', 'arp', 'lead'] as const;
+export const STEMS = ['pads', 'keys', 'bass', 'drumsCore', 'drumsFull', 'arp', 'lead', 'guitars', 'horns', 'crowd'] as const;
 export type Stem = (typeof STEMS)[number];
 
 export interface StemMix {
@@ -181,7 +184,19 @@ export const STEM_MIX: Readonly<Record<Stem, StemMix>> = {
   drumsFull: { gainDb: -4.5, verb: 0.1 },
   arp: { gainDb: -11, verb: 0.3 },
   lead: { gainDb: -9, verb: 0.28 },
+  // The band's own (`guests.ts`, where each has a level): clavinet and wah; whoever has the tune when
+  // the synthesiser has not, and the brass; hands and voices.
+  guitars: { gainDb: 0, verb: 0.07 },
+  horns: { gainDb: 0, verb: 0.24 },
+  crowd: { gainDb: 0, verb: 0.24 },
 };
+
+/**
+ * The whole of the adaptive music in each of its styles (dB). Measured in the game (`tools/audio/levels.mjs
+ * scenes`): −20 LUFS in the menu and −18.5 on the results, where nothing else is going on; −16.5 when
+ * swinging at flow 2, and a little louder in a challenge.
+ */
+export const STYLE_DB: Readonly<Record<MusicStyle, number>> = { menu: 2, play: -1, challenge: -1.5, results: 3 };
 
 /**
  * The car's continuous layers (`car.ts`), at their loudest (dB): the engine at full load, the
@@ -197,6 +212,19 @@ export const CAR_MIX = {
   sparks: -11,
 };
 
+/**
+ * The engines of the catalogue, instead of the petrol one: one loop each (`tools/audio/foley`), its
+ * playback rate from idle to the redline, how far below the petrol engine it sits (dB), and how much
+ * brighter its filter is than petrol's.
+ */
+export const ENGINE_LOOPS: Readonly<Record<Exclude<EngineId, 'petrol'>, { from: number; to: number; gainDb: number; open: number }>> = {
+  mouth: { from: 0.72, to: 1.75, gainDb: 2, open: 3 },
+  kazoo: { from: 0.7, to: 2, gainDb: -1, open: 2.5 },
+  purr: { from: 0.8, to: 1.7, gainDb: 5, open: 4 },
+  sewing: { from: 0.5, to: 2.1, gainDb: 6, open: 5 },
+  spaceship: { from: 0.55, to: 2, gainDb: -4, open: 3 },
+};
+
 /** Continuous layers, at their loudest (dB). */
 export const AMBIENCE_MIX = {
   wind: -8,
@@ -205,6 +233,9 @@ export const AMBIENCE_MIX = {
   traffic: -23,
   crickets: -31,
   birds: -22,
+  /** A pavement full of people; and the wind singing at the Moon's full pull. */
+  murmur: -19,
+  hollow: 4,
 };
 
 /**
@@ -223,6 +254,24 @@ export const MASTER = {
 
 /** Pause: the music is ducked and muffled, the world dimmed and muffled; UI sounds stay clear. */
 export const PAUSE = { musicDb: -10, musicCutoff: 700, worldDb: -9, worldCutoff: 900 };
+
+/**
+ * While somebody speaks: how far the music, the ambience and the effects step back (dB), how deep the
+ * dip in the music is where words live, and how that comes and goes (time constants, s). `hold` keeps
+ * everything down over the gap between two lines, so a conversation does not pump.
+ */
+export interface SpeechDuck {
+  musicDb: number;
+  wordsDb: number;
+  ambienceDb: number;
+  worldDb: number;
+  attack: number;
+  hold: number;
+  release: number;
+}
+export const SPEECH_DUCK: SpeechDuck = { musicDb: -6, wordsDb: -5, ambienceDb: -6, worldDb: -2.5, attack: 0.06, hold: 0.45, release: 0.4 };
+/** On a title card the Announcer and the orchestra are one thing: it only leaves his words alone. */
+export const TITLE_DUCK: SpeechDuck = { ...SPEECH_DUCK, musicDb: -2.5, wordsDb: -6, hold: 0.1, release: 0.25 };
 
 // ---------------------------------------------------------------------------------------------
 // Gain maths

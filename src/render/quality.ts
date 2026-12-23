@@ -1,9 +1,10 @@
 /**
- * Graphics quality for the game (DESIGN §12.4, §15.7, §16): three tiers, plus Auto, which picks a
+ * Graphics quality for the game (DESIGN §12.4, §15.7, §16): four tiers, plus Auto, which picks a
  * tier for the device and then adapts the render resolution to the frame rate.
  *
- * A tier is Tiny Planet's QualitySettings (atmosphere ray-march steps, MSAA, shader defines) plus
- * what the game adds: the pixel-ratio range, the sun shadow maps and bloom. What the simulation
+ * A tier is what the scene is drawn with (MSAA, shader defines, the pixel-ratio range, the shadow
+ * maps) and what the post chain does with it (`post/PostChain.ts`): contact shadows, the sun's beams,
+ * clouds, reflections in the wet, motion blur, depth of field, bloom. What the simulation
  * sees never depends on the tier: the terrain mesh frequency and the prop budget are fixed in
  * world/planet/config.ts, so the ground, the colliders and the tree anchors are the same on every
  * device and a recorded run replays anywhere.
@@ -12,16 +13,16 @@
  * shaders, closed meshes with back faces culled, diffuse-only lighting (the planet lighting has no
  * specular term at all), fewer shadow taps on Low, and a pixel-ratio cap well under the screen's.
  *
- * Every tier compiles the same shader programs: what differs per tier inside a shader (the sun's
- * transmittance steps, the shadow filter's taps, the atmosphere's steps) is a uniform, and the
- * defines are the most any tier uses. Switching tiers (in Settings, or Auto dropping one) then
+ * Every tier compiles the same shader programs: what differs per tier inside a shader (the shadow
+ * filter's taps, the steps of every march) is a uniform, and the defines are the same everywhere.
+ * Switching tiers (in Settings, or Auto dropping one) then
  * changes uniforms, render-target sizes and the shadow maps, and compiles nothing: a recompile of
  * every program of the city and the planet takes seconds in software and is a long hitch on a phone.
  */
 import type { QualityLevel } from '../contracts/game';
 import type { QualitySettings } from '../vendor/tinyplanet/render/quality';
 
-export type QualityTier = 'low' | 'medium' | 'high';
+export type QualityTier = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface GameQuality {
   tier: QualityTier;
@@ -37,22 +38,33 @@ export interface GameQuality {
   cascadeSize: number;
   /** Half the cascade's width across the sun, in metres. */
   cascadeHalfExtent: number;
-  /** Steps of the sun's transmittance through the air, per fragment (at most `defines.SUN_STEPS`). */
-  sunSteps: number;
-  /** Shadow filter taps: 4 (2×2) or 16 (4×4). */
-  shadowTaps: 4 | 16;
+  /** Shadow filter: a 3×3 tent (4 taps), a 5×5 (9), or that with softness by distance (16). */
+  shadowTaps: 4 | 9 | 16;
+  /** Contact shadows from depth, at half resolution: slices through a pixel (0 = none), steps a side. */
+  contact: { slices: number; steps: number };
+  /** Samples along the view for the sun's beams through the haze (0 = none). */
+  beams: number;
+  /** The clouds' picture: its size as a fraction of the screen's (twice as large from space), and the most steps a ray takes through the layer. */
+  clouds: { scale: number; steps: number };
+  /** Steps of the reflections in wet streets (0: they mirror the sky alone). */
+  wetSteps: number;
+  /** Motion blur's samples (0 = none; the longest streaks take so many), and depth of field's. */
+  motionTaps: number;
+  bokehTaps: number;
+  /** Raindrops and flakes in the air round the camera. */
+  drops: number;
   /**
    * Countryside props closer than this (m) are drawn in full, farther ones as their far model
    * (world/planet/propLod.ts): where a 10 m tree is about 26 pixels tall at the tier's pixel ratio.
    */
   propNear: number;
+  /** How far off street furniture (lamp posts, trees) is still drawn, against the distances in app/world.ts. */
+  reach: number;
 }
 
 /**
- * Defines the planet's shaders and the lit material read (see vendor render/shaders/common.ts): the
- * same on every tier, the most any tier uses (the counts per tier are uniforms). Clouds are puffs in
- * the game: no layer-cloud shadows to march; CLOUD_OCTAVES then only adds the ocean's finest
- * ripples, left out.
+ * Defines the planet's shaders and the lit material read (render/shaders/light.ts reads SUN_SHADOWS
+ * alone; the others are Tiny Planet's, whose type wants them): the same on every tier.
  */
 function defines(): QualitySettings['defines'] {
   return { SUN_STEPS: 6, CLOUD_OCTAVES: 4, SHADOW_OCTAVES: 2, CLOUD_SHADOWS: 0, SUN_SHADOWS: 1, SHADOW_TAPS: 16 };
@@ -71,9 +83,16 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 1024,
         cascadeSize: 512,
         cascadeHalfExtent: 96,
-        sunSteps: 3,
         shadowTaps: 4,
+        contact: { slices: 0, steps: 0 },
+        beams: 0,
+        clouds: { scale: 0.25, steps: 20 },
+        wetSteps: 0,
+        motionTaps: 0,
+        bokehTaps: 16,
+        drops: 1000,
         propNear: 150,
+        reach: 0.8,
       };
     case 'medium':
       return {
@@ -85,9 +104,37 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 2048,
         cascadeSize: 1024,
         cascadeHalfExtent: 128,
-        sunSteps: 4,
-        shadowTaps: 16,
+        shadowTaps: 9,
+        contact: { slices: 2, steps: 2 },
+        beams: 5,
+        clouds: { scale: 0.3, steps: 28 },
+        wetSteps: 11,
+        motionTaps: 0,
+        bokehTaps: 26,
+        drops: 2200,
         propNear: 220,
+        reach: 1,
+      };
+    case 'ultra':
+      return {
+        tier,
+        planet: { level: 'high', maxPixelRatio: 2, msaa: 4, atmoSteps: 14, atmoLightSteps: 5, maxFrequency: 120, maxProps: 0, defines: defines() },
+        maxPixelRatio: 2,
+        minPixelRatio: 1,
+        bloom: true,
+        shadowMapSize: 4096,
+        cascadeSize: 4096,
+        cascadeHalfExtent: 160,
+        shadowTaps: 16,
+        contact: { slices: 3, steps: 5 },
+        beams: 16,
+        clouds: { scale: 0.5, steps: 56 },
+        wetSteps: 20,
+        motionTaps: 20,
+        bokehTaps: 64,
+        drops: 6400,
+        propNear: 450,
+        reach: 1.7,
       };
     default:
       return {
@@ -99,9 +146,16 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowMapSize: 2048,
         cascadeSize: 2048,
         cascadeHalfExtent: 128,
-        sunSteps: 6,
         shadowTaps: 16,
+        contact: { slices: 2, steps: 3 },
+        beams: 9,
+        clouds: { scale: 0.4, steps: 38 },
+        wetSteps: 15,
+        motionTaps: 8,
+        bokehTaps: 40,
+        drops: 3800,
         propNear: 300,
+        reach: 1,
       };
   }
 }
@@ -125,8 +179,40 @@ export function resolveQuality(level: QualityLevel): { tier: QualityTier; adapti
 
 /** The tier below or above, or null at either end. */
 export function stepTier(tier: QualityTier, dir: -1 | 1): QualityTier | null {
-  const order: QualityTier[] = ['low', 'medium', 'high'];
+  const order: QualityTier[] = ['low', 'medium', 'high', 'ultra'];
   return order[order.indexOf(tier) + dir] ?? null;
+}
+
+/** What a frame may cost the GPU on High (ms) for Ultra, about two and a half times that, to be in reach. */
+const EASY_MS = 5;
+/** Or, where nobody tells: frames this short (s), on a screen that shows a hundred and more a second. */
+const EASY_DT = 1 / 100;
+/** How long it must have been so (s): through a few streets, and not just under the menu's stars. */
+const EASY_FOR = 14;
+
+/**
+ * Whether there is time to spare, and has been for a while: Auto's way up to Ultra. A frame that takes a
+ * sixtieth of a second may have been done in a tenth of that, so it goes by the GPU's own clock
+ * (`gpuTimer.ts`), or by a fast screen being kept up with.
+ */
+export class Headroom {
+  private easy = 0;
+  private seen = 0;
+  private lately = true;
+
+  /** Feed a frame's duration (s); `sharp`: drawn at the highest pixel ratio. True once it is time to climb. */
+  update(dt: number, sharp: boolean, gpu: { ms: number; samples: number } | null): boolean {
+    if (dt <= 0 || dt > 0.25) return false;
+    if (gpu && gpu.samples > 0) {
+      // An answer now and then: what the last one said holds until the next.
+      if (gpu.samples !== this.seen) this.lately = gpu.ms < EASY_MS;
+      this.seen = gpu.samples;
+    } else this.lately = dt < EASY_DT;
+    // A slow frame sets it back a little; slow ones in a row, to the start.
+    if (sharp && this.lately && dt < 1 / 50) this.easy += dt;
+    else this.easy = Math.max(0, this.easy - 6 * dt);
+    return this.easy > EASY_FOR;
+  }
 }
 
 /**
@@ -162,7 +248,7 @@ export class DynamicResolution {
   /**
    * Feed one frame's duration (s). Returns 'resize' when the pixel ratio changed, 'tierDown' when
    * even the lowest pixel ratio is too slow, otherwise null. (Frame intervals cannot show headroom
-   * beyond the display's refresh rate, so there is no automatic step back up a tier.)
+   * beyond the display's refresh rate, so it never asks for a higher one: see `Headroom`.)
    */
   update(dt: number): 'resize' | 'tierDown' | null {
     if (dt <= 0 || dt > 0.25) return null; // hitches (tab switches, loading) say nothing

@@ -1,4 +1,4 @@
-# Typecheck, test and build on every push and pull request; publish main with GitHub Pages.
+# Typecheck, test and build on every pull request and every push to main; publish main with GitHub Pages.
 #
 # Publishing needs Settings → Pages → Source set to "GitHub Actions". Until then the build still
 # runs and the deploy is skipped rather than failed. The site is served at

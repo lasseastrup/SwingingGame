@@ -1,6 +1,6 @@
 /**
- * Street furniture (DESIGN §9.6): street lamps along every road and trees on the boulevard's median
- * and in the park.
+ * Street furniture (DESIGN §9.6): street lamps along every road, and trees on the boulevard's median, in
+ * the park and in the yards between the buildings, round what stands in those (../dressing/yards.ts).
  *
  * Placement is pure data in chart metres (`placeFurniture`), made from the flat road pieces, so it
  * can be computed in a Worker. The views are instanced meshes per chunk (the road chunks' grid), each
@@ -19,13 +19,21 @@ import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js'
 import type { AnchorFeature } from '../../contracts/world';
 import { Rng, mixSeed } from '../../core/rng';
 import { createLitMaterial } from '../../render/litMaterial';
+import type { DistrictId } from '../../contracts/city';
 import { chartToLocal, frameAt, newFrame, placementMatrix } from '../chart';
+import { squareSolids, type SquareSolids } from '../dressing/squares';
+import { toSpot, yardLamps, type YardSpot } from '../dressing/yards';
 import type { CityPlan } from '../layout/index';
 import { ROAD_CLASSES, halfCarriageway, CURB_WIDTH } from '../layout/params';
 import { contains, pointSegment2, type Polygon } from '../layout/polygon';
 import { DEFAULT_CHUNK_GRID, chunkOf, chunksPerSide, type ChunkGrid } from './chunks';
 import type { MedianStrip, ParkGeometry } from './extras';
 import { segmentOf } from './flat';
+import type { GroundLight } from './light';
+import { lampGeometries, treeCompile, treeGeometry } from './tree';
+import { groundTexture } from './view';
+import type { Yard } from './yards';
+import type { Standing } from '../../render/shade';
 
 export interface LampPlacement {
   x: number;
@@ -33,6 +41,8 @@ export interface LampPlacement {
   /** Which way the arm reaches, as a chart direction (x east, z south), unit length. */
   dx: number;
   dz: number;
+  /** Its light, against a street lamp's (1): lamps in squares stand closer together. */
+  glow?: number;
 }
 
 export interface TreePlacement {
@@ -41,13 +51,18 @@ export interface TreePlacement {
   scale: number;
   /** Rotation about the local up, radians. */
   rotation: number;
-  /** 0–1: which green the crown is. */
+  /** 0…1: which green the crown is; 1…2: which blossom. */
   tint: number;
+  /** Strung with little lamps, for the night. */
+  lit?: boolean;
 }
 
 export interface FurnitureData {
   lamps: LampPlacement[];
   trees: TreePlacement[];
+  /** What stands in the middle of the squares, courts and quays (../dressing/yards.ts), and what of it can be run into. */
+  squares: YardSpot[];
+  solids: SquareSolids | null;
 }
 
 /** Lamp spacing along each side of a road, m, and how far they keep from a stretch's ends. */
@@ -69,7 +84,25 @@ const TREE_SINK = 0.05;
 /** Trees' object ids start here, clear of the lots' (building) ids. */
 export const TREE_ID_BASE = 1_000_000;
 
-export function placeFurniture(city: CityPlan, parks: readonly ParkGeometry[], medians: readonly MedianStrip[]): FurnitureData {
+/** Trees in a yard: how many metres of ground each wants, how big it grows, how often it blossoms, and how often somebody has hung lamps in it. */
+const YARD_TREES: Partial<Record<DistrictId, { spacing: number; scale: [number, number]; blossom: number; most: number; lit: number }>> = {
+  downtown: { spacing: 11, scale: [0.62, 0.8], blossom: 0.15, most: 8, lit: 0.5 },
+  midtown: { spacing: 11, scale: [0.58, 0.78], blossom: 0.1, most: 4, lit: 0.3 },
+  oldtown: { spacing: 10, scale: [0.55, 0.8], blossom: 0.7, most: 4, lit: 0.6 },
+  residential: { spacing: 11, scale: [0.55, 0.85], blossom: 0.4, most: 6, lit: 0.15 },
+};
+
+/** Trees stand back from the squares' pieces: their crowns may lean over an edge, not over a stage. */
+const SQUARE_KEEP = 1.9;
+
+export function placeFurniture(
+  city: CityPlan,
+  parks: readonly ParkGeometry[],
+  medians: readonly MedianStrip[],
+  yards: readonly Yard[] = [],
+  walls: GroundLight | null = null,
+  squares: YardSpot[] = [],
+): FurnitureData {
   const rng = new Rng(mixSeed(city.seed, 0xf00d));
   const lamps: LampPlacement[] = [];
   for (const piece of city.flat.pieces) {
@@ -107,6 +140,8 @@ export function placeFurniture(city: CityPlan, parks: readonly ParkGeometry[], m
     }
   }
 
+  lamps.push(...yardLamps(squares));
+
   const trees: TreePlacement[] = [];
   const tree = (x: number, z: number, scale: number): void => {
     trees.push({ x, z, scale, rotation: rng.next() * Math.PI * 2, tint: rng.next() });
@@ -139,7 +174,37 @@ export function placeFurniture(city: CityPlan, parks: readonly ParkGeometry[], m
       }
     }
   }
-  return { lamps, trees };
+  // The yards: wherever a crown has room between the walls, a stream of their own so nothing else moves.
+  const yardRng = new Rng(mixSeed(city.seed, 0x7a4d)), lampRng = new Rng(mixSeed(city.seed, 0x7a4e));
+  for (const y of yards) {
+    const style = YARD_TREES[y.district];
+    if (!style || y.quay || !walls) continue;
+    const spots: [number, number][] = [];
+    const us = y.polygon.map(([x, z]) => (x - y.origin[0]) * y.dir[0] + (z - y.origin[1]) * y.dir[1]);
+    const vs = y.polygon.map(([x, z]) => (z - y.origin[1]) * y.dir[0] - (x - y.origin[0]) * y.dir[1]);
+    for (let u = Math.min(...us) + 2; u < Math.max(...us); u += style.spacing / 2) {
+      for (let v = Math.min(...vs) + 2; v < Math.max(...vs); v += style.spacing / 2) {
+        const a = u + yardRng.range(-1, 1), b = v + yardRng.range(-1, 1);
+        spots.push([y.origin[0] + a * y.dir[0] - b * y.dir[1], y.origin[1] + a * y.dir[1] + b * y.dir[0]]);
+      }
+    }
+    // The roomiest spots first, each a spacing from the last.
+    const roomy = spots
+      .map(([x, z]) => ({ x, z, room: contains(y.polygon, x, z) ? walls.room(x, z) : 0 }))
+      .filter((s) => s.room > 2.6 && edgeDistance(y.polygon, s.x, s.z) > 2.6 && squares.every((q) => toSpot(q, s.x, s.z) > SQUARE_KEEP))
+      .sort((p, q) => q.room - p.room);
+    const taken: { x: number; z: number }[] = [];
+    for (const s of roomy) {
+      if (taken.length >= style.most) break;
+      if (taken.some((t) => Math.hypot(t.x - s.x, t.z - s.z) < style.spacing)) continue;
+      taken.push(s);
+      const [lo, hi] = style.scale;
+      // No wider than its room.
+      const scale = Math.min(yardRng.range(lo, hi), (s.room - 0.3) / TREE_CROWN_R);
+      trees.push({ x: s.x, z: s.z, scale, rotation: yardRng.next() * Math.PI * 2, tint: yardRng.next() * 0.999 + (yardRng.chance(style.blossom) ? 1 : 0), lit: lampRng.chance(style.lit) });
+    }
+  }
+  return { lamps, trees, squares, solids: squares.length ? squareSolids(squares) : null };
 }
 
 function edgeDistance(p: Polygon, x: number, z: number): number {
@@ -182,7 +247,7 @@ export function treeColliders(trees: readonly TreePlacement[]): THREE.BufferGeom
   crown.translate(0, TREE_CROWN_Y, 0);
   const trunk = new THREE.CylinderGeometry(TREE_TRUNK_R, TREE_TRUNK_R * 1.2, TREE_CROWN_Y, 6, 1);
   trunk.translate(0, TREE_CROWN_Y / 2 - 0.3, 0);
-  const one = BufferGeometryUtils.mergeGeometries([crown.toNonIndexed(), trunk.toNonIndexed()])!;
+  const one = BufferGeometryUtils.mergeGeometries([crown, trunk.toNonIndexed()])!; // (An icosahedron comes without an index.)
   one.deleteAttribute('uv');
   one.deleteAttribute('normal');
   const base = one.getAttribute('position');
@@ -208,6 +273,24 @@ export function treeColliders(trees: readonly TreePlacement[]): THREE.BufferGeom
   return g;
 }
 
+/** Everything of the street furniture that can be run into, as one collider: the trees, and what stands in the squares. */
+export function furnitureColliders(f: Pick<FurnitureData, 'trees' | 'solids'>): THREE.BufferGeometry {
+  const trees = treeColliders(f.trees);
+  if (!f.solids) return trees;
+  const { position, index, objectId } = f.solids;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  g.setAttribute('objectId', new THREE.BufferAttribute(objectId, 1));
+  // 'prop', in `SURFACE_KINDS`.
+  g.setAttribute('surface', new THREE.BufferAttribute(new Float32Array(objectId.length).fill(6), 1));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  return BufferGeometryUtils.mergeGeometries([trees, g])!;
+}
+
+/** Chunks of trees nearer than this (m, to their edge) draw the good tree. */
+const NEAR_TREES = 25;
+const _centre = new THREE.Vector3();
+const _eye = new THREE.Vector3();
 const _place = new Array<number>(16);
 const _rot = new THREE.Matrix4();
 const _scale = new THREE.Matrix4();
@@ -230,66 +313,47 @@ export function lampMatrix(l: LampPlacement, out: THREE.Matrix4): THREE.Matrix4 
 // ---------------------------------------------------------------------------------------------
 // Views
 
-/** Low-poly lamp: a pole and an arm (one geometry) and the head (another, which glows). */
-export function lampGeometries(): { pole: THREE.BufferGeometry; head: THREE.BufferGeometry } {
-  const pole = new THREE.CylinderGeometry(0.07, 0.11, LAMP_HEIGHT, 6, 1);
-  pole.translate(0, LAMP_HEIGHT / 2 - 0.1, 0);
-  const arm = new THREE.BoxGeometry(LAMP_REACH, 0.09, 0.09);
-  arm.translate(LAMP_REACH / 2, LAMP_HEIGHT - 0.25, 0);
-  const merged = BufferGeometryUtils.mergeGeometries([pole.toNonIndexed(), arm.toNonIndexed()])!;
-  merged.deleteAttribute('uv');
-  const head = new THREE.BoxGeometry(0.7, 0.16, 0.34);
-  head.translate(LAMP_REACH - 0.1, LAMP_HEIGHT - 0.36, 0);
-  head.deleteAttribute('uv');
-  return { pole: merged, head };
-}
+/** Leaves by `TreePlacement.tint`: greens from sage to deep, 0…1; blossom, 1…2. */
+const CROWN_GREENS = [0x6f9a4c, 0x7fa653, 0x5d8a47, 0x8caf5c, 0x5f9058, 0x74a064];
+const CROWN_BLOSSOM = [0xffc0cc, 0xffccd4, 0xffb0c2, 0xffa8ba];
 
-/** Low-poly tree: a six-sided trunk and an icosahedron crown, coloured by vertex. */
-export function treeGeometry(): THREE.BufferGeometry {
-  const crown = new THREE.IcosahedronGeometry(TREE_CROWN_R, 0).toNonIndexed();
-  crown.translate(0, TREE_CROWN_Y, 0);
-  const trunk = new THREE.CylinderGeometry(TREE_TRUNK_R, TREE_TRUNK_R * 1.2, TREE_CROWN_Y, 6, 1).toNonIndexed();
-  trunk.translate(0, TREE_CROWN_Y / 2 - 0.3, 0);
-  const paint = (g: THREE.BufferGeometry, hex: number) => {
-    const c = new THREE.Color(hex);
-    const n = g.getAttribute('position').count;
-    const col = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.deleteAttribute('uv');
-  };
-  paint(crown, 0xffffff);
-  paint(trunk, 0x6b4a33);
-  const merged = BufferGeometryUtils.mergeGeometries([crown, trunk])!;
-  // Faceted, as everything on the planet is.
-  merged.computeVertexNormals();
-  return merged;
+function crownColour(tint: number): number {
+  const list = tint < 1 ? CROWN_GREENS : CROWN_BLOSSOM;
+  return list[Math.floor((tint % 1) * list.length) % list.length];
 }
-
-const CROWN_GREENS = [0x5f8f45, 0x6f9c4a, 0x4f7f3f, 0x7aa356, 0x5a8a50];
 
 export class FurnitureView {
   readonly group = new THREE.Group();
   /** Lamp head materials, one per chunk, so each chunk can light on its own. */
   private readonly heads: { material: THREE.Material; up: THREE.Vector3 }[] = [];
+  /** The lamp posts and the trees one by one, for the shadow map round the hero (render/shade.ts): the meshes here are drawn by the chunk. */
+  readonly standing: Standing[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly sun = new THREE.Vector3();
 
   constructor(data: FurnitureData, grid: ChunkGrid = DEFAULT_CHUNK_GRID) {
     this.group.name = 'street-furniture';
-    const { pole, head } = lampGeometries();
-    const tree = treeGeometry();
-    this.geometries.push(pole, head, tree);
-    const poleMaterial = createLitMaterial({ name: 'lamp-pole', color: 0x4a4f57, flatShading: true });
-    const treeMaterial = createLitMaterial({ name: 'tree', vertexColors: true, flatShading: true });
+    const { pole, head, plain } = lampGeometries(LAMP_HEIGHT, LAMP_REACH);
+    const tree = treeGeometry(1);
+    const farTree = treeGeometry(0);
+    this.geometries.push(pole, head, plain, tree, farTree);
+    const poleMaterial = createLitMaterial({ name: 'lamp-pole', color: 0x2f4a4c, flatShading: true });
+    const treeMaterial = createLitMaterial({ name: 'tree', vertexColors: true });
+    treeMaterial.onBeforeCompile = treeCompile(groundTexture());
     this.materials.push(poleMaterial, treeMaterial);
+    this.standing.push(
+      { ...stands(data.lamps, lampMatrix, 0.5, LAMP_HEIGHT), name: 'lamps', geometry: [pole, plain], material: poleMaterial },
+      { ...stands(data.trees, treeMatrix, 0, TREE_CROWN_Y + TREE_CROWN_R), name: 'trees', geometry: [tree, farTree], material: treeMaterial },
+    );
 
     const bands = chunksPerSide(grid);
     const lampsBy = new Map<number, LampPlacement[]>();
     for (const l of data.lamps) push(lampsBy, key(grid, bands, l.x, l.z), l);
     const treesBy = new Map<number, { t: TreePlacement; i: number }[]>();
-    data.trees.forEach((t, i) => push(treesBy, key(grid, bands, t.x, t.z), { t, i }));
+    // Trees in the roads' own smaller chunks: a chunk swaps to the plain tree as a whole.
+    const treeBands = chunksPerSide(DEFAULT_CHUNK_GRID);
+    data.trees.forEach((t, i) => push(treesBy, key(DEFAULT_CHUNK_GRID, treeBands, t.x, t.z), { t, i }));
 
     const m = new THREE.Matrix4();
     for (const [chunk, list] of [...lampsBy].sort((a, b) => a[0] - b[0])) {
@@ -315,9 +379,22 @@ export class FurnitureView {
     const color = new THREE.Color();
     for (const [chunk, list] of [...treesBy].sort((a, b) => a[0] - b[0])) {
       const mesh = new THREE.InstancedMesh(tree, treeMaterial, list.length);
+      // Which tree the next frame draws, by how far off this chunk is now (in scene units: the game is scaled).
+      mesh.onBeforeRender = (_r, _s, camera) => {
+        const s = mesh.boundingSphere;
+        // The shadows are drawn from the sun, which is always far off.
+        if (!s || !(camera as THREE.PerspectiveCamera).isPerspectiveCamera) return;
+        const e = mesh.matrixWorld.elements;
+        const scale = Math.hypot(e[0], e[1], e[2]);
+        const d = _centre.copy(s.center).applyMatrix4(mesh.matrixWorld).distanceTo(_eye.setFromMatrixPosition(camera.matrixWorld)) / scale - s.radius;
+        mesh.geometry = d < NEAR_TREES ? tree : farTree;
+      };
       list.forEach(({ t }, i) => {
         mesh.setMatrixAt(i, treeMatrix(t, m));
-        mesh.setColorAt(i, color.setHex(CROWN_GREENS[Math.floor(t.tint * CROWN_GREENS.length) % CROWN_GREENS.length]));
+        color.setHex(crownColour(t.tint));
+        // More blue than there is says that the tree is lit (`treeCompile`).
+        if (t.lit) color.b += 2;
+        mesh.setColorAt(i, color);
       });
       mesh.name = `trees:${chunk}`;
       mesh.computeBoundingSphere();
@@ -345,6 +422,18 @@ export class FurnitureView {
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
   }
+}
+
+/** Where each of a list stands, and the ball round it: `tall` high at scale 1, its middle `out` along its own x. */
+function stands<T extends LampPlacement | TreePlacement>(list: readonly T[], place: (t: T, out: THREE.Matrix4) => THREE.Matrix4, out: number, tall: number): Pick<Standing, 'matrices' | 'balls'> {
+  const matrices = new Float32Array(list.length * 16), balls = new Float32Array(list.length * 4);
+  const m = new THREE.Matrix4(), v = new THREE.Vector3();
+  list.forEach((t, i) => {
+    place(t, m).toArray(matrices, i * 16);
+    v.set(out, tall / 2, 0).applyMatrix4(m).toArray(balls, i * 4);
+    balls[i * 4 + 3] = (tall / 2 + 1) * ('scale' in t ? t.scale : 1);
+  });
+  return { matrices, balls };
 }
 
 function key(grid: ChunkGrid, bands: number, x: number, z: number): number {

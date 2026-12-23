@@ -28,7 +28,24 @@ export interface PlanGoal {
   advance(state: number, p0: Vec3, p1: Vec3, events: readonly GameEvent[], t: number, reward: Reward): number;
   /** How good it is to be here with this progress (higher is better). `hint`: the path segment last seen. */
   value(s: PlayerSnapshot, state: number, hint: number): number;
+  /** Where to head for from here, for a thumb on a stick: a point a little way on. */
+  lead(s: PlayerSnapshot, state: number, hint: number, out: Vec3): Vec3;
   done(state: number): boolean;
+}
+
+/** How far down the path a thumb points (m). */
+const LEAD = 38;
+
+function down(path: CoursePath, s: PlayerSnapshot, hint: number, out: Vec3): Vec3 {
+  const pr = path.project(s.position, hint, 40, proj);
+  path.pointAt(pr.along + LEAD, out);
+  // At its end, straight on.
+  if (path.length - pr.along < LEAD * 0.5) {
+    out.x = s.position.x + pr.tangent.x * LEAD;
+    out.y = s.position.y + pr.tangent.y * LEAD;
+    out.z = s.position.z + pr.tangent.z * LEAD;
+  }
+  return out;
 }
 
 const proj = newProjection();
@@ -126,6 +143,22 @@ export class RingGoal implements PlanGoal {
     return v;
   }
 
+  lead(s: PlayerSnapshot, state: number, hint: number, out: Vec3): Vec3 {
+    const ring = this.course.rings[state];
+    if (!ring) return down(this.path, s, hint, out);
+    const { center: c, normal: n } = ring;
+    const p = s.position;
+    const past = (p.x - c.x) * n.x + (p.y - c.y) * n.y + (p.z - c.z) * n.z;
+    const away = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+    // Through it when it is near; round the back when it has been missed.
+    const k = past > -1 ? -25 : away < 55 ? 6 : NaN;
+    if (Number.isNaN(k)) return down(this.path, s, hint, out);
+    out.x = c.x + n.x * k;
+    out.y = c.y + n.y * k;
+    out.z = c.z + n.z * k;
+    return out;
+  }
+
   done(state: number): boolean {
     return state >= this.course.rings.length;
   }
@@ -158,6 +191,10 @@ export class LapGoal implements PlanGoal {
     if (s.mode === 'stumbling') v -= 15;
     else if (s.mode === 'running' || s.mode === 'rolling') v -= 6;
     return v;
+  }
+
+  lead(s: PlayerSnapshot, _state: number, hint: number, out: Vec3): Vec3 {
+    return down(this.path, s, hint, out);
   }
 
   done(state: number): boolean {
@@ -195,6 +232,10 @@ export class SummitGoal implements PlanGoal {
     let v = -(horizontal + 1.4 * below) + 0.5 * climb;
     if (s.mode === 'stumbling') v -= 15;
     return v;
+  }
+
+  lead(_s: PlayerSnapshot, _state: number, _hint: number, out: Vec3): Vec3 {
+    return Object.assign(out, this.course.goal);
   }
 
   done(state: number): boolean {
@@ -242,6 +283,10 @@ export class FlowGoal implements PlanGoal {
     if (g.kind === 'perfectStreak') v += 40 * state;
     if (s.mode === 'running' || s.mode === 'rolling' || s.mode === 'stumbling') v -= 25;
     return v;
+  }
+
+  lead(s: PlayerSnapshot, _state: number, hint: number, out: Vec3): Vec3 {
+    return down(this.path, s, hint, out);
   }
 
   done(state: number): boolean {

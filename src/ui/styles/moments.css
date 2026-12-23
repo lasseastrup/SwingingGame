@@ -1,0 +1,53 @@
+/* What happens to a career in the middle of a drive (meta/moments.ts). */
+.mo { position: absolute; inset: 0; z-index: 22; overflow: hidden; pointer-events: none; }
+
+/* ---------------------------------------------------------------- A sticker, on its way to the album */
+.ms { position: absolute; right: calc(max(var(--sa-r) * .8, .8rem) + 1.2rem); top: calc(var(--sa-t) + 11rem); display: flex; align-items: center; justify-content: flex-end; }
+.ms__pic { position: relative; flex: none; width: 10.4rem; height: 10.4rem; }
+.ms__pic > div { position: absolute; inset: 0; }
+.ms__pic svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ms__art { will-change: transform; }
+.ms__card { max-width: 17.5rem; margin-right: -2.4rem; padding: 1rem 3.2rem 1.15rem 1.5rem; border-radius: 1.2rem; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 .3rem var(--ink), 0 .4rem 0 .3rem var(--ink); transform-origin: 100% 50%; }
+.ms__card small { display: block; font: 800 1.15rem/1 var(--font); color: #a5301c; white-space: nowrap; }
+.ms__card b { display: block; margin-top: .4rem; font: 900 1.75rem/1.02 var(--font); text-wrap: balance; }
+.ms__card b.is-long { font-size: 1.45rem; }
+
+/* ---------------------------------------------------------------- A new name, on a banner */
+.mf { position: absolute; left: 50%; top: calc(var(--sa-t) + 1.6rem); width: 0; height: 10.4rem; font-size: 1rem; }
+.mf > * { position: absolute; }
+.mf__flag { left: -23em; top: 0; width: 46em; height: 11.6em; transform-origin: 100% 50%; will-change: transform; }
+.mf__sheet, .mf__sheet svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.mf__kicker { isolation: isolate; position: absolute; left: 0; right: 0; top: 1.86em; text-align: center; font: 900 1.5em/1 var(--font); color: #fff; }
+.mf__kicker::before { content: attr(data-text); position: absolute; left: 0; right: 0; z-index: -1; -webkit-text-stroke: .42em var(--ink); }
+.mf__name { position: absolute; left: 50%; top: 4.7em; transform-origin: 50% 60%; }
+.mf.is-long .mf__name { top: 5.3em; }
+.mf__name svg { height: 100%; width: auto; display: block; overflow: visible; }
+.mf__hand { left: 0; top: 5.9em; width: 0; height: 0; will-change: transform; }
+.mf__arm { position: absolute; left: -4.2em; top: -4.2em; width: 8.4em; height: 8.4em; }
+.mf__hand--l .mf__arm { transform: rotate(84deg); }
+.mf__hand--r .mf__arm { transform: rotate(-84deg) scaleX(-1); }
+.mf__arm::before { content: ''; position: absolute; left: 50%; top: 86%; width: 1.5em; height: 70em; margin-left: -.75em; background: linear-gradient(90deg, #1b1f38 22%, #59628f 26% 40%, #1b1f38 44%); box-shadow: 0 0 0 .36em var(--ink); }
+.mf__arm > div { position: absolute; inset: 0; }
+.mf__arm svg { width: 100%; height: 100%; overflow: visible; }
+.mf__hand--r .mf__open, .is-still .mf__open { visibility: hidden; }
+.mf__below { left: -30em; width: 60em; top: 12.1em; display: flex; flex-direction: column; align-items: center; gap: .7em; }
+.mf__line { padding: .5em 1.1em .6em; border-radius: 1em; background: var(--ink); color: #fff; font: 700 1.4em/1.1 var(--font); white-space: nowrap; }
+.mf__shelf { display: flex; align-items: center; justify-content: center; gap: .5em; }
+.mf__item { width: 6.4em; height: 6.4em; }
+.mf__item svg { width: 100%; height: 100%; overflow: visible; }
+.mf__item:nth-child(even) { rotate: 5deg; }
+.mf__item:nth-child(odd) { rotate: -6deg; }
+.mf__tag { padding: .5em .9em .55em; border-radius: .8em; background: var(--gold); color: var(--ink); font: 900 1.3em/1 var(--font); box-shadow: 0 0 0 .2em var(--ink); rotate: -3deg; }
+.mf.is-still .mf__hand--l { left: -23.6em; }
+.mf.is-still .mf__hand--r { left: 23.6em; }
+
+/* The banner has the top of the screen to itself. */
+.hud__left, .hud__cluster, .hc { transition-property: transform, opacity; }
+.is-banner :is(.hud__left, .hud__cluster) { transform: translateY(-14rem); transition: transform .22s ease-in; }
+.hud__left, .hud__cluster { transition: transform .5s var(--spring); }
+.is-banner .hud__stage > .hc { opacity: 0; }
+/* The way to go can wait four seconds. */
+.hud__points { transition: opacity .2s linear; }
+.is-banner .hud__points { opacity: .15; }
+/* Whoever takes the stage gets all of it. */
+.ps-ui:is(.is-cinema, .is-title, .is-paper) .mo { opacity: 0; }

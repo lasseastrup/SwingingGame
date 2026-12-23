@@ -211,6 +211,29 @@ describe('camera rig (DESIGN §8)', () => {
     expect(walls.closest).toBeLessThan(CAMERA.distanceRest - 1);
   });
 
+  it('does not stay on top of a hero that has turned its back to a wall', () => {
+    // Along the foot of a 60 m facade, and then away from it at a crawl: the wall is where the
+    // camera should be. It cannot help being pulled in, but the way over the hero is free.
+    const world = openWorld([box(280, 298, -40, 40, 0, 60, 7, 'wall')]);
+    const rig = new CameraRig(world);
+    const s = newPlayerSnapshot();
+    let close = 0;
+    let furthest = 0;
+    for (let i = 0; i <= 3 * 60; i++) {
+      const t = i / 60;
+      if (t < 1) place(s, 300, 1, 4 * t - 4, 0, 0, 4, 'running');
+      else place(s, 300 + 0.4 * (t - 1), 1, 0, 0.4, 0, 0, 'running');
+      if (i === 0) rig.reset(s);
+      const pose = rig.update(1 / 60, s, s, 1, []);
+      const d = distance(pose.position, s.position);
+      if (d < 3) close++;
+      if (t > 2) furthest = Math.max(furthest, d);
+    }
+    expect(close / 60).toBeLessThan(0.5);
+    // And there it has a good look at it from above.
+    expect(furthest).toBeGreaterThan(CAMERA.distanceRest * 0.9);
+  });
+
   it('climbs over a hero dropping off a roof instead of diving in at its back', () => {
     // A 60 m block; the hero runs south off its roof edge and falls along the facade, too close
     // to it for the camera to stay behind: it must rise, never jump, never lose the hero.

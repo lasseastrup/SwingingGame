@@ -1,16 +1,14 @@
 /**
  * `?scene=buildings`: four blocks of one district round a stand-in intersection, on the curved ground, to look at
- * what `buildingForLot` makes and at every LOD.
+ * what `buildingForLot` makes.
  *
  *   &district=downtown|midtown|oldtown|harbour|residential|landmarks   (default downtown)
- *   &lod=0|1|2       show every building at that LOD (default: by size on screen, as in the game)
  *   &view=corner|street|top|close|far|needle|crane|tower   the opening camera (default corner)
  *   &worker=0        build on the main thread instead of the buildings worker
  *   &night=<0..1>    light the windows as at that much night (0 day, 1 full night), the sky and sun dimmed to match
  *   &inspect         orbit controls
  *
- * Hooks: view(name), focus(building, distance?, height fraction?, side?), lod(n | null), night(n | null), stats(),
- * settled().
+ * Hooks: view(name), focus(building, distance?, height fraction?, side?), night(n | null), stats().
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
@@ -26,8 +24,6 @@ const SPACING = STANDIN_STREET_SPACING;
 
 export default async function buildings(ctx: SandboxContext): Promise<void> {
   const district = (ctx.params.get('district') ?? 'downtown') as DistrictId | 'landmarks';
-  const lodParam = ctx.params.get('lod');
-  const force = lodParam === '0' || lodParam === '1' || lodParam === '2' ? (Number(lodParam) as 0 | 1 | 2) : null;
   const layout = standInWithLandmarks(1);
 
   // The lots of the four blocks round the crossing of the stand-in's street at x = 50 with its
@@ -58,7 +54,7 @@ export default async function buildings(ctx: SandboxContext): Promise<void> {
   lots = lots.map((l, i) => ({ ...l, id: i }));
 
   const t0 = performance.now();
-  const city = await generateCityBuildings({ lots }, { worker: ctx.params.get('worker') !== '0', lod: { force, detailPx: 24 } });
+  const city = await generateCityBuildings({ lots }, { worker: ctx.params.get('worker') !== '0' });
   const genMs = performance.now() - t0;
   ctx.scene.add(city.group);
 
@@ -102,7 +98,7 @@ export default async function buildings(ctx: SandboxContext): Promise<void> {
   (views[ctx.params.get('view') ?? 'corner'] ?? views.corner)();
   if (ctx.params.has('inspect')) ctx.inspect(chartPoint(xs + 30, 10, -30), upAt(xs, 0), 120);
 
-  const update = () => city.lod.update(ctx.camera, ctx.renderer.domElement.height);
+  const update = () => city.lod.update(ctx.camera);
   ctx.onFrame(update);
   // Frame one building from the street side, at `dist` metres, looking at `at` (0 foot … 1 top) of it.
   const focus = (i: number, dist = 40, at = 0.6, side = 1) => {
@@ -121,26 +117,15 @@ export default async function buildings(ctx: SandboxContext): Promise<void> {
   views.tower = () => focus(landmarkOf('waterTower'), 30, 0.9);
   ctx.hook('focus', (i: number, dist?: number, at?: number, side?: number) => focus(i, dist, at, side));
   ctx.hook('view', (name: string) => views[name]?.());
-  ctx.hook('lod', (n: 0 | 1 | 2 | null) => void (city.lod.opts.force = n));
   ctx.hook('night', (n: number | null) => setNight(n));
-  ctx.hook('stats', () => ({ ...city.lod.stats, residentMB: +(city.lod.residentBytes() / 1048576).toFixed(2) }));
-  ctx.hook('settled', () => city.lod.settled());
+  ctx.hook('stats', () => ({ ...city.lod.stats }));
 
-  // Ready once every wanted shell has arrived (or after ten seconds).
-  const t1 = performance.now();
-  await new Promise<void>((resolve) => {
-    const tick = () => {
-      update();
-      if (city.lod.settled() || performance.now() - t1 > 10000) resolve();
-      else setTimeout(tick, 50);
-    };
-    tick();
-  });
+  // The pictures behind the windows arrive after the city.
+  await city.dressed;
   ctx.ready({
     district,
     lots: lots.length,
     genMs: Math.round(genMs),
-    streamMs: Math.round(performance.now() - t1),
     ...city.stats,
     lod: { ...city.lod.stats },
   });
