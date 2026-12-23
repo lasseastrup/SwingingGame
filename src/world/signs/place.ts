@@ -49,7 +49,7 @@ export function signStreet(s: Site, decks: SignDecks): void {
       tubes++;
       const tall = Math.min(s.district === 'downtown' ? 7.2 : 5.6, high - f.h - 1.6);
       const x = rng.chance(0.5) ? 0.55 : w.length - 0.55;
-      if (s.open(w, x - 0.4, x + 0.4, f.h + 0.9, f.h + 0.9 + tall)) upright(d, w, x, f.h + 0.9, tall, decks.neon.deal());
+      if (s.open(w, x - 0.4, x + 0.4, f.h + 0.9, f.h + 0.9 + tall)) upright(s.far, w, x, f.h + 0.9, tall, decks.neon.deal());
     }
   }
 }
@@ -74,6 +74,7 @@ function board(d: Dresser, w: Wall, u: ShopUnit, f: Storey, i: number, r: number
   d.panel(mid - half, mid + half, c + h / 2, y1, z);
   if (s.manner === 'neon' || r > 0.35) return;
   // Lamps on goosenecks: why it can be read at night.
+  d.small();
   const n = x1 - x0 > 6 ? 3 : 2;
   for (let k = 0; k < n; k++) {
     const x = x0 + ((k + 0.5) / n) * (x1 - x0);
@@ -109,7 +110,7 @@ function sideways(d: Dresser, x: number, y0: number, h: number, z0: number, wide
 /** A picture on an iron arm, out over the pavement. */
 function hanging(d: Dresser, w: Wall, x: number, y: number, i: number): void {
   const size = 0.78, z0 = 0.3;
-  onWall(d, w, x, 0);
+  onWall(d, w, x, 0).small();
   d.paint(IRON);
   d.box(-0.03, 0.03, y + 0.1, y + 0.16, 0, z0 + size + 0.1);
   d.rod([0, y - 0.28, 0], [0, y + 0.1, 0.3], 0.02, 3);
@@ -117,10 +118,10 @@ function hanging(d: Dresser, w: Wall, x: number, y: number, i: number): void {
   sideways(d, 0, y - size, size, z0, size, 0.09, rectOf(SIGN_ATLAS.blades[i]), 0.55, false);
 }
 
-/** Neon on end, read from the top down. */
+/** Neon on end, read from the top down. It is there at any distance: at night it is what the street looks like from afar. */
 function upright(d: Dresser, w: Wall, x: number, y: number, tall: number, i: number): void {
   const cell = SIGN_ATLAS.neon[i], wide = (tall * cell.w) / cell.h;
-  onWall(d, w, x, y);
+  onWall(d, w, x, y).fold('none');
   const z0 = 0.35, t = 0.34;
   d.paint(0x15162a);
   d.box(-t / 2, t / 2, 0, tall, z0, z0 + wide, FACE.left | FACE.right);
@@ -136,7 +137,7 @@ function posters(s: Site, w: Wall, f: Storey, decks: SignDecks): void {
   const gap = f.window ? w.bay - f.window.w : 0;
   const put = (x: number) => {
     const i = decks.posters.deal();
-    onWall(d, w, x, f.y + 1.25 + rng.range(-0.08, 0.1)).fold('wall');
+    onWall(d, w, x, f.y + 1.25 + rng.range(-0.08, 0.1)).small();
     // Its fame: how well known the car must be before somebody pastes over it.
     d.picture(rectOf(SIGN_ATLAS.posters[i]), 0xffffff, rng.range(0.08, 0.95), KIND.advert);
     const lean = rng.range(-0.035, 0.035);

@@ -2,11 +2,12 @@
  * Things people have put on roofs, in terraces and in yards. Each is built in the frame of its spot (x right, y up,
  * z towards the street), and says what of it is solid: whatever is over knee height and thicker than a pole.
  *
- * `near` is drawn close by and folds into the floor; `far` is drawn always: only what makes a skyline belongs there.
+ * `near` is drawn close by and folds into the floor, what is `small()` in it at half that distance; `far` is drawn
+ * always: only what makes a skyline belongs there.
  */
 import type { Rng } from '../../core/rng';
 import { SIGN_ATLAS, rectOf } from '../signs/atlas';
-import { FACE, KIND, LEAVES, PETALS, tone, type Dresser, type V3 } from './builder';
+import { FACE, KIND, LEAVES, PETALS, blend, tone, type Dresser, type V3 } from './builder';
 import { PATTERN, pot, topiary } from './facades';
 
 export interface Kit {
@@ -57,15 +58,15 @@ export function hang(d: Dresser, x0: number, x1: number, top: number, foot: numb
 
 /** A line of bulbs from p to q, sagging. */
 export function lights(d: Dresser, p: Readonly<V3>, q: Readonly<V3>, sag: number, seed: number): void {
-  const l = Math.hypot(q[0] - p[0], q[2] - p[2]), n = Math.max(3, Math.round(l / 0.95));
+  const l = Math.hypot(q[0] - p[0], q[2] - p[2]), n = Math.max(3, Math.round(l / 1.2));
   let at: V3 = [p[0], p[1], p[2]];
   for (let i = 1; i <= n; i++) {
     const t = i / n, b: V3 = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t - sag * 4 * t * (1 - t), p[2] + (q[2] - p[2]) * t];
-    d.paint(DARK);
+    d.small().paint(DARK);
     d.rod(at, b, 0.012, 3);
     if (i < n) {
-      d.paint([0xffd9a0, 0xffd9a0, 0xff9f8a, 0xa8e6dd, 0xffe9c8][(i * 3 + seed) % 5], 0.9, KIND.bulb);
-      d.bead(b[0], b[1] - 0.08, b[2], 0.065, 0.09);
+      d.small(false).paint([0xffd9a0, 0xffd9a0, 0xff9f8a, 0xa8e6dd, 0xffe9c8][(i * 3 + seed) % 5], 0.9, KIND.bulb);
+      d.bulb(b[0], b[1] - 0.08, b[2], 0.085);
     }
     at = b;
   }
@@ -145,19 +146,51 @@ function boards(d: Dresser, w: number, h: number): void {
 
 // ------------------------------------------------------------------------------------------------ works
 
-/** The head of the stairs: a small house with a door in it. */
+/** The head of the stairs: a small house with a door in it, of bricks or of boards. */
 export function hut(k: Kit): void {
-  const { far, near } = k;
-  far.paint(tone(k.wall, 0.95));
-  far.box(-1.6, 1.6, 0, 2.6, -2, 2, FACE.bottom);
+  const { far, near, rng } = k, brick = rng.chance(0.5);
+  const c = brick ? blend(k.wall, '#a87058', 0.45) : tone(k.wall, 0.95);
+  // Its walls, a picture to every two metres of them.
+  far.picture(brick ? PATTERN.brick : PATTERN.planks, c);
+  for (const s of [-1, 1]) {
+    far.quad([s * -1.6, 0.3, s * 2], [0, 0.3, s * 2], [0, 2.6, s * 2], [s * -1.6, 2.6, s * 2], 0.86, 1);
+    far.quad([0, 0.3, s * 2], [s * 1.6, 0.3, s * 2], [s * 1.6, 2.6, s * 2], [0, 2.6, s * 2], 0.86, 1);
+    far.quad([s * 1.6, 0.3, s * 2], [s * 1.6, 0.3, 0], [s * 1.6, 2.6, 0], [s * 1.6, 2.6, s * 2], 0.86, 1);
+    far.quad([s * 1.6, 0.3, 0], [s * 1.6, 0.3, s * -2], [s * 1.6, 2.6, s * -2], [s * 1.6, 2.6, 0], 0.86, 1);
+  }
+  far.paint(tone(k.trim, 0.8));
+  far.box(-1.68, 1.68, 0, 0.32, -2.08, 2.08, FACE.bottom);
+  // Its roof, tipped to let the rain off.
   far.paint(k.trim);
-  far.box(-1.8, 1.8, 2.6, 2.8, -2.2, 2.2, 0);
-  near.fold('none').picture(PATTERN.doorShed, tone(k.accent, 1));
-  near.quad([-0.5, 0.05, 2.03], [0.55, 0.05, 2.03], [0.55, 2.15, 2.03], [-0.5, 2.15, 2.03]);
+  far.quad([-1.85, 2.68, 2.25], [1.85, 2.68, 2.25], [1.85, 3.0, -2.25], [-1.85, 3.0, -2.25]);
+  far.paint(tone(k.trim, 0.82));
+  far.quad([-1.85, 2.5, 2.25], [1.85, 2.5, 2.25], [1.85, 2.68, 2.25], [-1.85, 2.68, 2.25]);
+  far.quad([1.85, 2.5, -2.25], [-1.85, 2.5, -2.25], [-1.85, 3.0, -2.25], [1.85, 3.0, -2.25]);
+  for (const s of [-1, 1]) far.quad([s * 1.85, 2.5, s * 2.25], [s * 1.85, 2.5, s * -2.25], [s * 1.85, s > 0 ? 3.0 : 2.68, s * -2.25], [s * 1.85, s > 0 ? 2.68 : 3.0, s * 2.25]);
+  far.paint(tone(k.trim, 0.5));
+  far.quad([-1.85, 2.5, -2.25], [1.85, 2.5, -2.25], [1.85, 2.5, 2.25], [-1.85, 2.5, 2.25]);
+  far.picture(PATTERN.doorShed, tone(k.accent, 1));
+  far.quad([-0.95, 0.05, 2.09], [0.1, 0.05, 2.09], [0.1, 2.15, 2.09], [-0.95, 2.15, 2.09]);
+  near.small();
+  near.paint(tone(k.trim, 0.96));
+  near.box(-1.06, 0.21, 2.15, 2.28, 2, 2.16, FACE.back);
+  for (const x of [-1.06, 0.1]) near.box(x, x + 0.11, 0.05, 2.15, 2, 2.14, FACE.back | FACE.top | FACE.bottom);
+  // A window with the stair light in it, and a lamp by the door.
+  near.box(0.52, 1.28, 1.05, 1.95, 2, 2.1, FACE.back);
+  near.paint(0xffe2ae, 0.8);
+  near.panel(0.6, 1.2, 1.13, 1.87, 2.11);
   near.paint(0xffdca0, 1, KIND.bulb);
-  near.box(0.8, 1.02, 1.9, 2.15, 2, 2.16, FACE.back);
-  near.fold('floor');
-  k.solid(-1.7, 1.7, 0, 2.8, -2.1, 2.1);
+  near.box(0.3, 0.46, 1.95, 2.2, 2, 2.18, FACE.back);
+  // What the caretaker keeps by the door.
+  const what = rng.next();
+  if (what < 0.4) pot(near, 1.25, 2.5, 0, rng.next());
+  else if (what < 0.7) {
+    near.paint(rng.pick(CLOTHS));
+    near.drum(1.2, 2.45, 0, 0.34, 0.14, 0.18, 7, false);
+    near.paint(TIMBER);
+    near.rod([1.2, 0.1, 2.45], [1.5, 1.5, 2.12], 0.025, 3);
+  }
+  k.solid(-1.75, 1.75, 0, 2.95, -2.15, 2.15);
 }
 
 /** A timber water tank on its legs, with a hat. */
@@ -222,7 +255,7 @@ export function plant(k: Kit): void {
 
 /** Two or three pipes with caps on: nothing to run into. */
 export function vents(k: Kit): void {
-  const d = k.near;
+  const d = k.near.small();
   for (let i = 0, n = k.rng.int(2, 3); i < n; i++) {
     const x = (i - (n - 1) / 2) * 0.9, h = k.rng.range(0.4, 0.62), z = k.rng.range(-0.3, 0.3);
     d.paint(STEEL);
@@ -284,8 +317,8 @@ export function mast(k: Kit): void {
 }
 
 export function chimney(d: Dresser, x: number, z: number, y0: number, y1: number, half: number, brick: number, pots: number): void {
-  d.paint(brick);
-  d.box(x - half, x + half, y0, y1, z - half * 0.8, z + half * 0.8, FACE.bottom);
+  d.picture(PATTERN.brick, brick);
+  for (let y = y1; y > y0 + 0.1; y -= 1.2) d.box(x - half, x + half, Math.max(y0, y - 1.2), y, z - half * 0.8, z + half * 0.8, FACE.bottom | FACE.top);
   d.paint(tone(brick, 1.25));
   d.box(x - half - 0.08, x + half + 0.08, y1 - 0.02, y1 + 0.16, z - half * 0.8 - 0.08, z + half * 0.8 + 0.08, 0);
   for (let i = 0; i < pots; i++) {
@@ -337,17 +370,20 @@ export function garden(k: Kit): void {
   d.shift(0, 0.13, 0);
   const [a, b] = [rng.pick(CLOTHS), CREAM];
   const tx = w * 0.16, tz = 0;
-  table(d, tx, tz, 0.62, rng.pick([CREAM, 0x8fb5a8, 0xd98f7e]));
   parasol(d, tx, tz, 1.45, a, b);
+  d.small();
+  table(d, tx, tz, 0.62, rng.pick([CREAM, 0x8fb5a8, 0xd98f7e]));
   const seat = rng.pick([0x2f8a85, 0xd2574c, 0x4a6fa8, 0x7a5a44]);
   for (let i = 0, n = rng.int(2, 4); i < n; i++) {
     const t = (i / n) * Math.PI * 2 + rng.range(0, 0.7);
     chair(d, tx + Math.cos(t) * 1.15, tz + Math.sin(t) * 1.15, t + Math.PI / 2, seat);
   }
   deckchair(d, -w * 0.3, h * 0.12, rng.range(-0.5, 0.5), a, b);
+  d.small(false);
   planter(d, -w / 2 + 0.1, -w / 2 + 2.9, -h / 2 + 0.1, -h / 2 + 0.65, 0.46, tone(TIMBER, 0.85), rng.next());
   planter(d, w / 2 - 2.6, w / 2 - 0.1, -h / 2 + 0.1, -h / 2 + 0.65, 0.46, tone(TIMBER, 0.85), rng.next());
-  pot(d, w / 2 - 0.4, h / 2 - 0.4, 0, rng.next());
+  pot(d.small(), w / 2 - 0.4, h / 2 - 0.4, 0, rng.next());
+  d.small(false);
   const y = 2.75, c: V3[] = [[-w / 2 + 0.1, y, -h / 2 + 0.1], [w / 2 - 0.1, y, -h / 2 + 0.1], [w / 2 - 0.1, y, h / 2 - 0.1], [-w / 2 + 0.1, y, h / 2 - 0.1]];
   d.paint(TIMBER);
   for (const p of c) d.rod([p[0], 0, p[2]], p, 0.05, 4);
@@ -369,6 +405,7 @@ export function pool(k: Kit): void {
   d.paint(0x63c3d6, 0.5, KIND.water);
   d.disc(px, 0.34, 0, r - 0.02, 12);
   // The duck.
+  d.small();
   const dx = px + rng.range(-0.6, 0.6), dz = rng.range(-0.6, 0.6);
   d.paint(0xf3cf55);
   d.ball(dx, 0.42, dz, 0.2, 0.13, 0.15, 6, 2);
@@ -379,17 +416,17 @@ export function pool(k: Kit): void {
   deckchair(d, px + r + 0.75, -0.55, 0.25, c, e);
   deckchair(d, px + r + 0.75, 0.75, -0.2, c, e);
   if (k.wide > 5.6) {
-    parasol(d, px + r + 1.7, 0.1, 1.25, a, b);
     // Somebody's towel.
     d.paint(rng.pick(CLOTHS));
     d.quad([px + r + 1.9, 0.02, 1.7], [px + r + 2.5, 0.02, 1.7], [px + r + 2.5, 0.02, 0.6], [px + r + 1.9, 0.02, 0.6]);
+    parasol(d.small(false), px + r + 1.7, 0.1, 1.25, a, b);
   }
 }
 
 /** A game nobody has finished. */
 export function chess(k: Kit): void {
   const { near: d, rng } = k;
-  d.paint(0x7a5a44);
+  d.small().paint(0x7a5a44);
   d.drum(0, 0, 0, 0.7, 0.28, 0.12, 6, false);
   d.box(-0.5, 0.5, 0.68, 0.76, -0.5, 0.5, FACE.bottom);
   d.picture(PATTERN.chess);
@@ -403,7 +440,7 @@ export function chess(k: Kit): void {
   for (const z of [-0.95, 0.95]) d.drum(rng.range(-0.1, 0.1), z, 0, 0.48, 0.2, 0.24, 7);
   // One of them has gone to get a hat.
   pot(d, -1.3, -0.9, 0, rng.next());
-  parasol(d, 0.95, -0.75, 1.3, rng.pick(CLOTHS), CREAM);
+  parasol(d.small(false), 0.95, -0.75, 1.3, rng.pick(CLOTHS), CREAM);
   k.solid(-0.55, 0.55, 0, 0.8, -0.55, 0.55);
 }
 
@@ -432,6 +469,7 @@ export function pigeons(k: Kit): void {
   d.paint(c);
   d.quad([w, 2.0, z], [w, 2.0, -z], [w, 2.55, 0], [w, 2.55, 0]);
   d.quad([-w, 2.0, -z], [-w, 2.0, z], [-w, 2.55, 0], [-w, 2.55, 0]);
+  d.small();
   for (let i = 0; i < 4; i++) pigeon(d, -w + 0.3 + i * 0.68 + rng.range(-0.1, 0.1), 2.55, 0, rng.range(0, 6.2));
   for (let i = 0; i < 2; i++) pigeon(d, rng.range(-1.6, 1.6), 0, z + rng.range(0.5, 1.1), rng.range(0, 6.2));
   k.solid(-w, w, 0, 2.3, -z, z);
@@ -442,8 +480,8 @@ export function tent(k: Kit): void {
   const { near: d, rng } = k, w = 1.25, l = 1.5, h = 1.55;
   const c = rng.pick([0xe0705c, 0x2f8a85, 0xe6b7a4, 0x5b7fb8]);
   d.paint(c, 0.42);
-  d.quad([-w, 0, l], [-w, 0, -l], [0, h, -l], [0, h, l]);
-  d.quad([w, 0, -l], [w, 0, l], [0, h, l], [0, h, -l]);
+  d.quad([-w, 0, -l], [-w, 0, l], [0, h, l], [0, h, -l], 0.88, 1);
+  d.quad([w, 0, l], [w, 0, -l], [0, h, -l], [0, h, l], 0.88, 1);
   d.paint(tone(c, 0.8), 0.35);
   d.quad([w, 0, -l], [-w, 0, -l], [0, h, -l], [0, h, -l]);
   // The door: one flap folded back.
@@ -452,10 +490,10 @@ export function tent(k: Kit): void {
   d.paint(tone(c, 0.9), 0.35);
   d.sheet([-w, 0, l], [-w * 0.2, 0, l + 0.18], [0, h, l], [0, h, l]);
   // A stool, a lantern, and what it is all for.
-  d.paint(TIMBER);
+  d.small().paint(TIMBER);
   d.drum(1.5, l + 0.5, 0, 0.42, 0.18, 0.2, 6);
   d.paint(0xffcf8a, 1, KIND.bulb);
-  d.bead(-1.35, 0.2, l + 0.45, 0.11, 0.17);
+  d.bulb(-1.35, 0.2, l + 0.45, 0.14);
   telescope(d, 0.35, l + 1.35, rng.range(-0.6, 0.6));
   k.solid(-w * 0.8, w * 0.8, 0, h * 0.75, -l, l);
 }
@@ -483,10 +521,12 @@ export function allotment(k: Kit): void {
     d.paint(0x4a3426);
     d.quad([x0, 0.31, z + 0.45], [x1, 0.31, z + 0.45], [x1, 0.31, z - 0.45], [x0, 0.31, z - 0.45]);
     const n = Math.max(2, Math.round((x1 - x0) / 0.8)), g = rng.pick(LEAVES), bloom = rng.chance(0.4) ? 0.4 : 0.06;
+    d.small();
     for (let j = 0; j < n; j++) {
       d.leaves(g, 0.12, bloom, i === 1 ? 0 : 2);
       d.ball(x0 + ((j + 0.5) / n) * (x1 - x0), 0.3, z, 0.27, 0.22 + 0.1 * rng.next(), 0.3, 5, 2, true);
     }
+    d.small(false);
   }
   const x = w - 1.25, gw = 0.95, gz = 1.4;
   d.picture(PATTERN.skylight, 0xffffff, 0.35);
@@ -499,7 +539,7 @@ export function allotment(k: Kit): void {
   k.solid(x - gw, x + gw, 0, 2.0, -gz, gz);
   // The scarecrow, dressed for the office.
   const sx = -w + 0.6 + rng.range(0, 1.2), sz = -k.deep / 2 + 1.62;
-  d.paint(TIMBER);
+  d.small().paint(TIMBER);
   d.rod([sx, 0, sz], [sx, 1.7, sz], 0.035, 4);
   d.rod([sx - 0.55, 1.32, sz], [sx + 0.55, 1.32, sz], 0.03, 3);
   hang(d, sx - 0.5, sx + 0.5, 1.42, 0.78, sz + 0.03, 0x4a5a78, 0.25);
@@ -525,8 +565,9 @@ export function washing(k: Kit): void {
 export function line(d: Dresser, p: Readonly<V3>, q: Readonly<V3>, rng: Rng, busy = 0.8): void {
   const l = Math.hypot(q[0] - p[0], q[2] - p[2]);
   const at = (t: number): V3 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t - 4 * t * (1 - t) * l * 0.035, p[2] + (q[2] - p[2]) * t];
-  d.paint(0xe8e2d4);
+  d.small().paint(0xe8e2d4);
   for (let i = 0; i < 4; i++) d.rod(at(i / 4), at((i + 1) / 4), 0.012, 3);
+  d.small(false);
   let x = 0.35;
   while (x < l - 0.6) {
     const kind = rng.next(), wide = kind < 0.3 ? 1.15 : kind < 0.65 ? 0.52 : 0.26, tall = kind < 0.3 ? 0.95 : kind < 0.65 ? 0.62 : 0.36;
@@ -556,6 +597,7 @@ export function band(k: Kit): void {
   const { near: d, rng } = k;
   d.picture(PATTERN.quilt);
   d.quad([-1.6, 0.03, 1.3], [1.6, 0.03, 1.3], [1.6, 0.03, -1.3], [-1.6, 0.03, -1.3]);
+  d.small();
   const c = rng.pick([0xb5323c, 0x2f8a85, 0x5b7fb8]);
   d.paint(c);
   d.rod([0, 0.42, 0.55], [0, 0.42, 0.1], 0.4, 10, 0.4);
@@ -594,7 +636,7 @@ export function helipad(k: Kit): void {
   for (let i = 0; i < 8; i++) {
     const t = ((i + 0.5) / 8) * Math.PI * 2;
     near.paint(0x9dffc0, 1, KIND.bulb);
-    near.bead(Math.cos(t) * (r - 0.25), 0.27, Math.sin(t) * (r - 0.25), 0.11);
+    near.bulb(Math.cos(t) * (r - 0.25), 0.27, Math.sin(t) * (r - 0.25), 0.12);
   }
   // The wind, such as it is.
   const x = r * 0.86, z = -r * 0.86;
@@ -676,12 +718,12 @@ function bagel(k: Kit): void {
     }
   }
   // Sesame.
+  k.near.small().fold('none').paint(0xf6e7c4);
   for (let i = 0; i < 26; i++) {
     const a = k.rng.range(0, n), b = k.rng.range(0.6, 2.9), { p } = point(a, b, 1.02);
-    k.near.paint(0xf6e7c4);
-    k.near.fold('none').bead(p[0], p[1], p[2], 0.1, 0.14);
+    k.near.bead(p[0], p[1], p[2], 0.1, 0.14);
   }
-  k.near.fold('floor');
+  k.near.small(false).fold('floor');
   const pos: number[] = [], idx: number[] = [], N = 12, M = 5;
   for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
     const a = (i / N) * Math.PI * 2, b = (j / M) * Math.PI * 2;
@@ -781,9 +823,8 @@ function observatory(k: Kit): void {
   d.rod([0, 3.3, 1.0], [0, 5.6, 3.6], 0.34, 9, 0.4, true);
   d.paint(0xc49a4c);
   d.rod([0, 5.35, 3.32], [0, 5.65, 3.66], 0.48, 9, 0.48, true);
-  k.near.fold('none').picture(PATTERN.door, tone(k.accent, 1));
-  k.near.quad([2.2, 0, 2.12], [3.05, 0, 0.95 + 0.3], [3.05, 2.05, 1.25], [2.2, 2.05, 2.12]);
-  k.near.fold('floor');
+  d.picture(PATTERN.door, tone(k.accent, 1));
+  d.quad([2.2, 0, 2.12], [3.05, 0, 1.25], [3.05, 2.05, 1.25], [2.2, 2.05, 2.12]);
   k.solid(-2.7, 2.7, 0, 4.6, -2.7, 2.7);
 }
 

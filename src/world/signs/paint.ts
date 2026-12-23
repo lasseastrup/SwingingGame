@@ -3,10 +3,10 @@
  * thread with frames to draw can do it a few signs at a time.
  */
 import { Rng, mixSeed } from '../../core/rng';
-import { ATLAS_UNITS, BIG_PATTERNS, PAD, PATTERNS, SIGN_ATLAS, paintOf, type BigPattern, type Cell, type Pattern } from './atlas';
+import { ATLAS_UNITS, BIG_PATTERNS, MORE_PATTERNS, PAD, PATTERNS, SIGN_ATLAS, paintOf, type BigPattern, type Cell, type Pattern } from './atlas';
 import { writeLine, writable, type Line } from './font';
 import { drawIcon, type Ctx } from './icons';
-import { ADVERTS, BLADES, FAME_ADVERTS, FAME_POSTERS, MURALS, NEON, POSTERS, SHOPS, type Advert, type Mural, type Poster, type Shop } from './jokes';
+import { ADVERTS, BLADES, DOORMAT, FAME_ADVERTS, FAME_POSTERS, MURALS, NEON, PLAQUES, POSTERS, SHOPS, type Advert, type Mural, type Poster, type Shop } from './jokes';
 
 const SERIF = 'Didot, "Bodoni 72", "Playfair Display", Georgia, "Times New Roman", serif';
 const SLAB = 'Rockwell, "Roboto Slab", "American Typewriter", "Bookman Old Style", Georgia, serif';
@@ -33,7 +33,7 @@ export function* paintAtlas(c: Ctx, size: number): Generator<void, void> {
   for (let i = 0; i < SHOPS.length; i++) {
     const look = paintOf(i);
     cell(A.shops[i], look.back, (w, h) => shop(c, SHOPS[i], look, w, h, i));
-    if (i % 6 === 5) yield;
+    if (i % 3 === 2) yield;
   }
   for (const [list, cells] of [[ADVERTS, A.adverts], [FAME_ADVERTS, A.fameAdverts]] as const) {
     for (let i = 0; i < list.length; i++) {
@@ -45,8 +45,8 @@ export function* paintAtlas(c: Ctx, size: number): Generator<void, void> {
     for (let i = 0; i < list.length; i++) {
       const p = POSTER_PAINTS[(i * 5 + (cells === A.famePosters ? 2 : 0)) % POSTER_PAINTS.length];
       cell(cells[i], p[0], (w, h) => poster(c, list[i], p, w, h));
+      yield;
     }
-    yield;
   }
   for (let i = 0; i < BLADES.length; i++) {
     const p = BLADE_PAINTS[i % BLADE_PAINTS.length];
@@ -64,11 +64,13 @@ export function* paintAtlas(c: Ctx, size: number): Generator<void, void> {
     });
   }
   yield;
-  for (const p of PATTERNS) cell(A.patterns[p], '#808080', (w, h) => pattern(c, p, w, h));
-  yield;
+  for (const p of [...PATTERNS, ...MORE_PATTERNS]) {
+    cell(A.patterns[p], '#808080', (w, h) => pattern(c, p, w, h));
+    yield;
+  }
   for (let i = 0; i < NEON.length; i++) {
     cell(A.neon[i], '#15162a', (w, h) => tube(c, NEON[i], w, h, TUBES[i % TUBES.length], TUBES[(i * 3 + 2) % TUBES.length]));
-    if (i % 4 === 3) yield;
+    yield;
   }
   for (let i = 0; i < MURALS.length; i++) {
     cell(A.murals[i], '#e9d9bd', (w, h) => mural(c, MURALS[i], w, h, false));
@@ -78,7 +80,14 @@ export function* paintAtlas(c: Ctx, size: number): Generator<void, void> {
     cell(A.fameMurals[i], '#e9d9bd', (w, h) => mural(c, MURALS[i], w, h, true));
     yield;
   }
-  for (const p of BIG_PATTERNS) cell(A.big[p], '#808080', (w, h) => bigPattern(c, p, w, h));
+  for (const p of BIG_PATTERNS) {
+    cell(A.big[p], '#808080', (w, h) => bigPattern(c, p, w, h));
+    yield;
+  }
+  for (let i = 0; i < PLAQUES.length; i++) {
+    cell(A.plaques[i], '#cfc6b4', (w, h) => plaque(c, PLAQUES[i], w, h));
+    yield;
+  }
 }
 
 const TUBES = ['#ff5f9a', '#4fe3e0', '#7dffb0', '#ff6f52', '#b48cff', '#ffe9c4'];
@@ -525,6 +534,50 @@ function pattern(c: Ctx, name: Pattern, w: number, h: number): void {
           c.fillRect(((i + (j % 2) * 0.5) / 6) * w + 0.6, (j / 6) * h + 0.6, w / 6 - 1.2, h / 6 - 1.2);
         }
       break;
+    case 'brick':
+      // Two metres of wall: eleven courses, and a few bricks that came from another batch.
+      all('#a8a29a');
+      for (let j = 0; j < 10; j++)
+        for (let i = -1; i < 5; i++) {
+          const k = (i * 7 + j * 11 + 20) % 13;
+          c.fillStyle = k === 0 ? '#d0c4bc' : k === 5 ? '#ffffff' : ['#f2f2f2', '#e6e2de', '#ece6e2', '#dcd6d2'][k % 4];
+          c.fillRect(((i + (j % 2) * 0.5) / 4) * w + 0.5, (j / 10) * h + 0.5, w / 4 - 1, h / 10 - 1);
+        }
+      break;
+    case 'stone':
+      all('#a59f96');
+      for (let j = 0; j < 4; j++)
+        for (let i = -1; i < 3; i++) {
+          c.fillStyle = ['#ffffff', '#ece8e2', '#f6f3ee', '#e4dfd8'][(i * 3 + j * 5 + 8) % 4];
+          c.fillRect(((i + (j % 2) * 0.5) / 2) * w + 0.7, (j / 4) * h + 0.7, w / 2 - 1.4, h / 4 - 1.4);
+        }
+      break;
+    case 'picket': {
+      // White boards with pointed tops; what is between them is the lawn behind.
+      all('#5f7d48');
+      c.fillStyle = '#d9d6cc';
+      c.fillRect(-P, h * 0.34, X, h * 0.1);
+      c.fillRect(-P, h * 0.74, X, h * 0.1);
+      c.fillStyle = '#ffffff';
+      for (let i = 0; i < 6; i++) {
+        const x = ((i + 0.16) / 6) * w, b = (w / 6) * 0.68;
+        c.beginPath();
+        c.moveTo(x, h + P);
+        c.lineTo(x, h * 0.16);
+        c.lineTo(x + b / 2, h * 0.04);
+        c.lineTo(x + b, h * 0.16);
+        c.lineTo(x + b, h + P);
+        c.fill();
+      }
+      break;
+    }
+    case 'mat':
+      all('#7a5236');
+      c.strokeStyle = '#a87848';
+      c.lineWidth = 2.5;
+      c.strokeRect(4, 4, w - 8, h - 8);
+      headline(c, [...DOORMAT], w * 0.13, h * 0.16, w * 0.74, h * 0.68, '#f4dfb8', null, 2.2);
+      break;
     case 'door':
     case 'doorShed':
       all('#ffffff');
@@ -643,6 +696,19 @@ function pattern(c: Ctx, name: Pattern, w: number, h: number): void {
       }
       break;
   }
+}
+
+/** Bronze on stone, polished by nobody. */
+function plaque(c: Ctx, p: (typeof PLAQUES)[number], w: number, h: number): void {
+  c.fillStyle = '#4d3b26';
+  c.fillRect(2, 2, w - 4, h - 4);
+  c.fillStyle = '#6f5636';
+  c.fillRect(3.5, 3.5, w - 7, h - 7);
+  c.strokeStyle = '#caa468';
+  c.lineWidth = 1;
+  c.strokeRect(6, 6, w - 12, h - 12);
+  headline(c, [p.head], w * 0.09, h * 0.16, w * 0.82, h * 0.46, '#f3dca6', null, 1.8);
+  headline(c, [p.small], w * 0.09, h * 0.68, w * 0.82, h * 0.16, '#e2c488', null, 1.5);
 }
 
 function bigPattern(c: Ctx, name: BigPattern, w: number, h: number): void {
@@ -822,4 +888,4 @@ export function drawSigns(make: (w: number, h: number) => Ctx, size: number): { 
 
 /** What the painter relies on: every text can be written in the city's alphabet. */
 export const allWritable = (): string[] =>
-  [...SHOPS.flatMap((s) => [s.name, s.line ?? '']), ...NEON, ...POSTERS.flatMap((p) => p.lines), ...FAME_POSTERS.flatMap((p) => p.lines), ...[...ADVERTS, ...FAME_ADVERTS].flatMap((a) => [...a.head, a.small ?? ''])].filter((t) => !writable(t));
+  [...SHOPS.flatMap((s) => [s.name, s.line ?? '']), ...NEON, ...DOORMAT, ...PLAQUES.flatMap((p) => [p.head, p.small]), ...POSTERS.flatMap((p) => p.lines), ...FAME_POSTERS.flatMap((p) => p.lines), ...[...ADVERTS, ...FAME_ADVERTS].flatMap((a) => [...a.head, a.small ?? ''])].filter((t) => !writable(t));

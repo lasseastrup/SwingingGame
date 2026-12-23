@@ -122,7 +122,7 @@ export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, op
 /** Put a city's dressing in its place. */
 function dressWith(city: CityBuildings, data: DressingData, opts: CityBuildingsOptions): void {
   const d = new CityDressing(data, opts.tier ?? 'high');
-  d.setRange(city.lod.opts.nearRange);
+  d.setRange(city.lod.opts.nearRange, city.lod.opts.smallRange);
   for (const m of d.near) city.lod.addNear(m);
   for (const m of d.far) city.lod.addFar(m);
   city.dressing = d;

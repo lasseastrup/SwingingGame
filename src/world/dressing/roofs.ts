@@ -266,7 +266,7 @@ function furnish(r: Roof): void {
     const [k] = pick.splice(j, 1)[0];
     if (!has(k) && add(k)) i++;
   }
-  for (let i = 0, n = Math.min(4, Math.round(area / 170)); i < n; i++) add('vents');
+  for (let i = 0, n = Math.min(2, Math.round(area / 260)); i < n; i++) add('vents');
 }
 
 // ------------------------------------------------------------------------------------------------ fitting

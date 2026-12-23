@@ -6,8 +6,8 @@
  *
  * - a cell's massing is drawn when its bounding sphere is above the horizon and in the frustum;
  * - a cell's **dressing** (`near`: balconies, awnings, rails, plants, laundry; src/world/dressing) is drawn within
- *   `nearRange` of the eye. Its shader folds every piece into the wall behind it over the last third of the
- *   range, so nothing pops there either.
+ *   `nearRange` of the eye, and the small things of it (the end of its index) within `smallRange`. Its shader folds
+ *   every piece into the wall behind it over the last third of its range, so nothing pops there either.
  *
  * Distances are planet-local metres: the camera's position is taken in the frame of `root` (the buildings'
  * group), wherever the app has put that group (DESIGN §15.3: the game group is scaled by 1/M into the planet
@@ -19,6 +19,8 @@ import { GROUND_RADIUS } from '../chart';
 export interface BuildingLodOptions {
   /** How far off a cell's dressing is drawn (m). */
   nearRange?: number;
+  /** How far off the small things in it are (m). */
+  smallRange?: number;
   /** Radius of the ground sphere that hides what lies beyond the horizon. Default GROUND_RADIUS − 2 m. */
   horizonRadius?: number;
 }
@@ -50,16 +52,19 @@ interface Item {
   y: number;
   z: number;
   r: number;
-  tris: number;
+  /** Indices, all of them and without the small things. */
+  all: number;
+  big: number;
 }
 
 function itemOf(mesh: THREE.Mesh): Item {
-  const s = mesh.geometry.boundingSphere!, p = mesh.position;
-  return { mesh, x: s.center.x + p.x, y: s.center.y + p.y, z: s.center.z + p.z, r: s.radius, tris: (mesh.geometry.index?.count ?? 0) / 3 };
+  const g = mesh.geometry, s = g.boundingSphere!, p = mesh.position, all = g.index?.count ?? 0;
+  return { mesh, x: s.center.x + p.x, y: s.center.y + p.y, z: s.center.z + p.z, r: s.radius, all, big: (g.userData.big as number | undefined) ?? all };
 }
 
 export class BuildingLod {
   readonly stats: BuildingLodStats = { cellsDrawn: 0, cellsHorizon: 0, cellsFrustum: 0, near: 0, triangles: 0, updateMs: 0 };
+  /** Ranges may be changed at any time (a quality tier). */
   readonly opts: Required<BuildingLodOptions>;
 
   private readonly spheres: Float64Array;
@@ -77,7 +82,7 @@ export class BuildingLod {
     readonly cells: readonly LodCell[],
     opts: BuildingLodOptions = {},
   ) {
-    this.opts = { nearRange: opts.nearRange ?? 220, horizonRadius: opts.horizonRadius ?? GROUND_RADIUS - 2 };
+    this.opts = { nearRange: opts.nearRange ?? 220, smallRange: opts.smallRange ?? 110, horizonRadius: opts.horizonRadius ?? GROUND_RADIUS - 2 };
     this.spheres = new Float64Array(cells.length * 4);
     this.tris = new Int32Array(cells.length);
     cells.forEach((c, i) => {
@@ -144,18 +149,20 @@ export class BuildingLod {
         st.triangles += this.tris[c];
       }
     }
-    const range = this.opts.nearRange;
+    const { nearRange, smallRange } = this.opts;
     for (const n of this.near) {
-      const show = Math.hypot(n.x - ex, n.y - ey, n.z - ez) - n.r < range;
+      const away = Math.hypot(n.x - ex, n.y - ey, n.z - ez) - n.r, show = away < nearRange;
       n.mesh.visible = show;
       if (show) {
+        const count = away < smallRange ? n.all : n.big;
+        n.mesh.geometry.drawRange.count = count;
         st.near++;
-        st.triangles += n.tris;
+        st.triangles += count / 3;
       }
     }
     for (const n of this.far) {
       n.mesh.visible = !hiddenByHorizon(ex, ey, ez, n.x, n.y, n.z, n.r, R);
-      if (n.mesh.visible) st.triangles += n.tris;
+      if (n.mesh.visible) st.triangles += n.all / 3;
     }
     st.updateMs = performance.now() - t0;
   }

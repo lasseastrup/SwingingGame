@@ -5,7 +5,7 @@
  * The car's fame changes what the billboards say by moving their texture coordinates down by one number: the adverts
  * for the famous car lie a fixed step under the ordinary ones, and so do the posters' and the murals'.
  */
-import { ADVERTS, BLADES, FAME_ADVERTS, FAME_POSTERS, MURALS, NEON, POSTERS, SHOPS } from './jokes';
+import { ADVERTS, BLADES, FAME_ADVERTS, FAME_POSTERS, MURALS, NEON, PLAQUES, POSTERS, SHOPS } from './jokes';
 import type { Rect } from '../dressing/builder';
 
 export const ATLAS_UNITS = 2048;
@@ -25,7 +25,9 @@ export const PATTERNS = [
   'slats', 'grille', 'planks', 'ladder', 'lattice', 'dentil', 'solar', 'chess', 'container', 'crate', 'hatch', 'shingle',
   'door', 'doorGlass', 'doorShed', 'hopscotch', 'skylight', 'deck', 'quilt', 'shirt', 'number', 'poolTiles', 'gauge', 'books',
 ] as const;
-export type Pattern = (typeof PATTERNS)[number];
+/** More of them, in the room left under the big ones. */
+export const MORE_PATTERNS = ['brick', 'stone', 'picket', 'mat'] as const;
+export type Pattern = (typeof PATTERNS)[number] | (typeof MORE_PATTERNS)[number];
 export const BIG_PATTERNS = ['helipad', 'court', 'target', 'green'] as const;
 export type BigPattern = (typeof BIG_PATTERNS)[number];
 
@@ -35,6 +37,8 @@ const POSTER = { w: 100, h: 136 };
 const SMALL = 68;
 const TUBE = { w: 52, h: 212 };
 const MURAL = { w: 250, h: 216 };
+const PLAQUE = { w: 128, h: 68 };
+const BIG = 132;
 
 const grid = (n: number, x: number, y: number, w: number, h: number, across: number): Cell[] =>
   Array.from({ length: n }, (_, i) => ({ x: x + (i % across) * w + PAD, y: y + Math.floor(i / across) * h + PAD, w: w - 2 * PAD, h: h - 2 * PAD }));
@@ -51,6 +55,8 @@ export interface SignAtlas {
   murals: Cell[];
   fameMurals: Cell[];
   big: Record<BigPattern, Cell>;
+  /** What is cut in the statue's plinth: before there is a statue, and after. */
+  plaques: Cell[];
   /** The adverts' grid, in 0…1: where it begins, a cell's pitch; and how far down (v) each kind's famous twin is. */
   board: { x: number; y: number; w: number; h: number };
   shift: { advert: number; poster: number; mural: number };
@@ -80,14 +86,16 @@ export function layoutAtlas(): SignAtlas {
   const murals = grid(4, x3, y3, MURAL.w, MURAL.h, 4).concat(grid(MURALS.length - 4, 0, y3 + TUBE.h, MURAL.w, MURAL.h, 4));
   const fameMurals = grid(4, x3, y3 + MURAL.h, MURAL.w, MURAL.h, 4);
   const bx = (MURALS.length - 4) * MURAL.w, by = y3 + TUBE.h;
-  const big = grid(BIG_PATTERNS.length, bx, by, 132, 132, 4);
-  const cells = { shops, adverts, fameAdverts, posters, famePosters, blades, neon, murals, fameMurals };
-  for (const [name, list] of Object.entries({ ...cells, tiles, big })) {
+  const big = grid(BIG_PATTERNS.length, bx, by, BIG, BIG, 4);
+  const plaques = grid(PLAQUES.length, bx, by + BIG, PLAQUE.w, PLAQUE.h, 4);
+  const more = grid(MORE_PATTERNS.length, bx + PLAQUES.length * PLAQUE.w, by + BIG, SMALL, SMALL, 8);
+  const cells = { shops, adverts, fameAdverts, posters, famePosters, blades, neon, murals, fameMurals, plaques };
+  for (const [name, list] of Object.entries({ ...cells, tiles, big, more })) {
     for (const c of list) if (c.x + c.w + PAD > U || c.y + c.h + PAD > U) throw new Error(`signs: ${name} run off the atlas (${c.x + c.w}, ${c.y + c.h})`);
   }
   return {
     ...cells,
-    patterns: Object.fromEntries(PATTERNS.map((p, i) => [p, tiles[i]])) as Record<Pattern, Cell>,
+    patterns: Object.fromEntries([...PATTERNS.map((p, i) => [p, tiles[i]]), ...MORE_PATTERNS.map((p, i) => [p, more[i]])]) as Record<Pattern, Cell>,
     big: Object.fromEntries(BIG_PATTERNS.map((p, i) => [p, big[i]])) as Record<BigPattern, Cell>,
     board: { x: 0, y: y1 / U, w: ADVERT.w / U, h: ADVERT.h / U },
     shift: { advert: (rows * ADVERT.h) / U, poster: POSTER.h / U, mural: MURAL.h / U },
