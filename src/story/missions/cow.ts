@@ -33,6 +33,7 @@ export const cow: Mission = {
   title: { lead: 'CAR WITH', word: 'COW?', line: 'title.cow', colour: 'sky', finePrint: 'Always keep cows below the horizon.' },
   giver: { who: 'bo' },
   where: gate,
+  hour: 16.9,
   place: 'Bo’s meadow, out of town',
   reward: { fans: 25_000, bolts: 350 },
   front: { headline: 'COWS DOWN', subhead: 'Farmer: “They do that.” Professor: “They do not.”' },

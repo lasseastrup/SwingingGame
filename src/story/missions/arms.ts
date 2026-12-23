@@ -23,6 +23,7 @@ export const arms: Mission = {
   title: { lead: 'CAR WITH', word: 'ARMS?', line: 'title.arms', colour: 'coral', finePrint: 'Arms not included. Arms extremely included.' },
   giver: null,
   where: (p) => p.lane(highStreet(p), 30),
+  hour: 16.9,
   place: 'The high street',
   reward: { fans: 500, bolts: 100 },
   front: { headline: 'CAR HAS ARMS, SAY ALL', subhead: 'Cat “satisfied with the arrangement”' },

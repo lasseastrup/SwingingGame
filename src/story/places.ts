@@ -55,6 +55,8 @@ export class Places {
   constructor(
     readonly layout: CityLayout,
     readonly query: WorldQuery,
+    /** Lamp posts: they stand in front of people when somebody points a camera at them. */
+    readonly poles: readonly { readonly x: number; readonly z: number }[] = [],
   ) {}
 
   /** On the ground at chart (x, z), facing the chart direction (dx, dz): whatever the ground is there. */

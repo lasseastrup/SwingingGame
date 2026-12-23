@@ -225,7 +225,7 @@ export function clamp(t: Toy): void {
   }
 }
 
-/** The Mayor's stage: a platform 1.15 m high to stand on, a lectern, and too many microphones. */
+/** The Mayor's stage: a platform 1.15 m high to stand on. */
 export function podium(t: Toy): void {
   const top = 1.15;
   t.box(0, top / 2 - 0.25, 0, 1.32, top / 2 + 0.25, 1.08, 0.05, M.night);
@@ -248,35 +248,37 @@ export function podium(t: Toy): void {
     }
   }
   t.put(0, 0.42, 1.09, () => t.panel(0.92, 0.345, ART_AT.benches, M.picture));
-  // The lectern.
-  t.put(0, top, 0.72, () => {
-    t.box(0, 0.44, 0, 0.3, 0.46, 0.19, 0.06, M.wood);
-    t.box(0, 0.04, 0, 0.38, 0.05, 0.27, 0.03, M.woodDark);
-    t.put(0, 0.93, -0.02, () => {
-      t.box(0, 0, 0, 0.42, 0.035, 0.29, 0.03, M.woodDark);
-      if (t.detail === 0) t.box(0.05, 0.042, -0.03, 0.2, 0.008, 0.14, 0, M.white, { n: 0 });
-    }, { pitch: -0.28 });
-    t.put(0, 0.52, 0.195, () => t.turn([[0.2, 0], [0.2, 0.015], [0.18, 0.024], [0, 0.026]], t.seg(22, 8), M.mustard, { axis: 'z' }));
-    t.put(0, 0.52, 0.224, () => t.panel(0.19, 0.19, ART_AT.crest, M.picture));
-    // Too many microphones. One of them is a hairbrush.
-    const mics: [number, number, number, number, typeof M.coral][] = [[-0.33, 0.44, 0.02, 0.3, M.coral], [-0.22, 0.53, 0.07, 0.1, M.ink], [-0.11, 0.46, 0.0, -0.1, M.mustard], [-0.01, 0.58, 0.08, 0, M.teal], [0.1, 0.48, 0.02, 0.15, M.pink], [0.2, 0.55, 0.05, -0.2, M.sky], [0.33, 0.42, 0.03, -0.35, M.white]];
-    const some = t.detail === 0 ? mics : t.detail === 1 ? mics.filter((_m, i) => i % 2 === 0) : [];
-    for (const [x, h, back, lean, foam] of some) {
-      const tip: P3 = [x * 0.62 + lean * 0.1, 0.94 + h, 0.02 - back];
-      t.tube([[x, 0.92, 0.12], [x * 1.05, 0.92 + h * 0.5, 0.17], [x * 0.85, 0.92 + h * 0.85, 0.12], tip], 0.012, 5, M.dark, { round: false });
-      t.put(tip[0], tip[1], tip[2], () => {
-        t.turn([[0.022, -0.06], [0.03, 0.0], [0.03, 0.02]], 8, M.dark, { axis: 'z' });
-        t.ball(0, 0.0, -0.05, 0.05, 0.05, 0.062, foam, { segments: 10, rings: 7 });
-      }, { pitch: 0.35, yaw: lean });
-    }
-    if (t.detail === 0) {
-      t.put(0.42, 1.3, 0.02, () => {
-        t.box(0, 0, 0, 0.016, 0.16, 0.022, 0.012, M.pink);
-        t.box(0, 0.2, 0, 0.02, 0.09, 0.05, 0.018, M.pink);
-        t.box(0, 0.2, -0.04, 0.012, 0.07, 0.03, 0.006, M.white, { n: 0 });
-      }, { roll: 0.3, pitch: 0.2 });
-    }
-  });
+}
+
+/** The Mayor's lectern: his hand on the front, and too many microphones on top. */
+export function lectern(t: Toy): void {
+  t.box(0, 0.44, 0, 0.3, 0.46, 0.19, 0.06, M.wood);
+  t.box(0, 0.04, 0, 0.38, 0.05, 0.27, 0.03, M.woodDark);
+  t.put(0, 0.93, -0.02, () => {
+    t.box(0, 0, 0, 0.42, 0.035, 0.29, 0.03, M.woodDark);
+    if (t.detail === 0) t.box(0.05, 0.042, -0.03, 0.2, 0.008, 0.14, 0, M.white, { n: 0 });
+  }, { pitch: -0.28 });
+  t.put(0, 0.52, 0.195, () => t.turn([[0.2, 0], [0.2, 0.015], [0.18, 0.024], [0, 0.026]], t.seg(22, 8), M.mustard, { axis: 'z' }));
+  const n = t.seg(28, 10);
+  t.put(0, 0.52, 0.224, () => t.slab(Array.from({ length: n }, (_, i): [number, number] => [0.185 * Math.cos((i / n) * Math.PI * 2), 0.185 * Math.sin((i / n) * Math.PI * 2)]), 0.006, 0, M.mustard, { front: { rect: ART_AT.crest, stuff: M.picture } }));
+  // Too many microphones. One of them is a hairbrush.
+  const mics: [number, number, number, number, typeof M.coral][] = [[-0.33, 0.44, 0.02, 0.3, M.coral], [-0.22, 0.53, 0.07, 0.1, M.ink], [-0.11, 0.46, 0.0, -0.1, M.mustard], [-0.01, 0.58, 0.08, 0, M.teal], [0.1, 0.48, 0.02, 0.15, M.pink], [0.2, 0.55, 0.05, -0.2, M.sky], [0.33, 0.42, 0.03, -0.35, M.white]];
+  const some = t.detail === 0 ? mics : t.detail === 1 ? mics.filter((_m, i) => i % 2 === 0) : [];
+  for (const [x, h, back, lean, foam] of some) {
+    const tip: P3 = [x * 0.62 + lean * 0.1, 0.94 + h, 0.02 - back];
+    t.tube([[x, 0.92, 0.12], [x * 1.05, 0.92 + h * 0.5, 0.17], [x * 0.85, 0.92 + h * 0.85, 0.12], tip], 0.012, 5, M.dark, { round: false });
+    t.put(tip[0], tip[1], tip[2], () => {
+      t.turn([[0.022, -0.06], [0.03, 0.0], [0.03, 0.02]], 8, M.dark, { axis: 'z' });
+      t.ball(0, 0.0, -0.05, 0.05, 0.05, 0.062, foam, { segments: 10, rings: 7 });
+    }, { pitch: 0.35, yaw: lean });
+  }
+  if (t.detail === 0) {
+    t.put(0.42, 1.3, 0.02, () => {
+      t.box(0, 0, 0, 0.016, 0.16, 0.022, 0.012, M.pink);
+      t.box(0, 0.2, 0, 0.02, 0.09, 0.05, 0.018, M.pink);
+      t.box(0, 0.2, -0.04, 0.012, 0.07, 0.03, 0.006, M.white, { n: 0 });
+    }, { roll: 0.3, pitch: 0.2 });
+  }
 }
 
 /** Paint, a small carpet and a rope: where a normal car is delivered. */

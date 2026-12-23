@@ -215,6 +215,7 @@ export class GameApp {
   frameCount = 0;
   /** The harness's fast-forward: frames run in full but are not drawn (`h.ff`). */
   private skipDraw = false;
+  private lens: ((pose: CameraPose, dt: number) => void) | null = null;
 
   constructor(
     private readonly container: HTMLElement,
@@ -458,7 +459,7 @@ export class GameApp {
     const host: StoryHost = {
       sim,
       play,
-      places: new Places(playable.layout, playable.query),
+      places: new Places(playable.layout, playable.query, playable.poles),
       query,
       bodies,
       traffic: life.traffic,
@@ -926,6 +927,7 @@ export class GameApp {
       else this.poseHero(sim, vdt, sim.alpha);
       sim.cameraPose(this.pose);
       this.story?.view(dt, this.pose);
+      this.lens?.(this.pose, dt);
       if (filming) {
         this.story?.present();
         t2 = performance.now();
@@ -1550,6 +1552,10 @@ export class GameApp {
       }
       return this.state;
     };
+    /** For the film camera (tools/film.mjs): frames that nobody will see need not be drawn. */
+    h.drawing = (on: boolean) => void (this.skipDraw = !on);
+    /** A camera of one's own: told of every frame's view before it is used, and free to change it; null gives it back. */
+    h.lens = (fn: ((pose: CameraPose, dt: number) => void) | null) => void (this.lens = fn);
     h.live = () => {
       this.last = performance.now();
       this.renderer.setAnimationLoop((time) => this.frame(time));

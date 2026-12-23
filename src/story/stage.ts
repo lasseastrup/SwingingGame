@@ -84,7 +84,7 @@ export class Production {
   private markerIds = 0;
 
   constructor(readonly host: StoryHost) {
-    this.camera = new StageCamera(host.query);
+    this.camera = new StageCamera(host.query, host.places.poles);
     const lens = new Lens(host);
     this.camera.onCut = (shot) => lens.clear(shot);
     this.speech = new Speech(host.voice, host.ui);

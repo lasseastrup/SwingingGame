@@ -28,6 +28,7 @@ export const ticket: Mission = {
   title: { lead: 'CAR WITH', word: 'TICKET?', line: 'title.ticket', colour: 'mustard', finePrint: 'Form 1A: Notice of Arms. Allow 28 days for shaking of hands.' },
   giver: { who: 'norm' },
   where: (p) => p.kerb(beat(p), 30, 'right', 0.3),
+  hour: 17.7,
   place: 'The ring road',
   reward: { fans: 10_000, bolts: 300 },
   front: { headline: 'DEPARTMENT CLAMPS SELF', subhead: '“That was the whole budget,” says man in coat' },

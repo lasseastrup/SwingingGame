@@ -14,6 +14,8 @@ export interface Mission {
   giver: { who: CastId; options?: ActorOptions } | null;
   /** Where they stand, in this city. */
   where(p: Places): Spot;
+  /** The time of day it opens at, by the sun over that place; without it, whatever time it is. */
+  hour?: number;
   /** For the map: "Slice of Life, the high street". */
   place: string;
   reward: { fans: number; bolts: number };

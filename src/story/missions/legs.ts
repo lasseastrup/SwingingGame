@@ -11,7 +11,7 @@ import type { Mission } from '../mission';
 import type { Places, RoofSpot, Spot } from '../places';
 import type { Stage } from '../stage';
 import { highStreet } from './arms';
-import { above, meet, Track } from './kit';
+import { above, hourAt, meet, Track } from './kit';
 
 /** The way: over these roofs, then down the high street to the Needle. */
 interface Course {
@@ -100,6 +100,7 @@ export const legs: Mission = {
   title: { lead: 'CAR WITH', word: 'LEGS?', line: 'title.legs', colour: 'teal', finePrint: 'Do not compare cars. Cars can tell.' },
   giver: { who: 'legs' },
   where: (p) => course(p).way[0],
+  hour: 15.6,
   place: 'The roofs',
   reward: { fans: 6000, bolts: 250 },
   front: { headline: 'CAR BEATS CAR', subhead: 'Loser “was strolling”' },
@@ -281,7 +282,7 @@ function* theQuestionMark(k: Stage, rival: Actor, c: Course): Flow {
       const moon = k.moonward();
       const roof = k.places.roof(k.places.chart(s.point), { min: 24, max: 110, atLeast: 30, within: 220, view: moon }) ?? c.roofs[c.roofs.length - 1];
       const seat = { ...roof, ahead: k.places.floor(roof.point, moon).ahead };
-      k.look({ hour: 19.1, warmth: 0.25, snap: true });
+      k.look({ hour: hourAt(k.places.spot(...k.places.chart(k.hero.at)), 18.6), warmth: 0.25, snap: true });
       k.hero.place(k.places.floor(beside(seat.point, seat.ahead, 0, 0, 1.7, v3()), seat.ahead));
       const beside1 = k.places.floor(beside(seat.point, seat.ahead, 0, 0, -1.7, v3()), seat.ahead);
       rival.place(beside1.point, seat.ahead);

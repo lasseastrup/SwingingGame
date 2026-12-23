@@ -5,6 +5,7 @@
  */
 import type { Vec3, WorldQuery } from '../contracts/world';
 import { newRayHit } from '../contracts/world';
+import { localToChart } from '../world/chart';
 import { addScaled, copy, cross, dist, lerpV, normalize, projectOnPlane, rotateAround, scale, sub, v3 } from '../sim/vec';
 
 export interface View {
@@ -127,6 +128,8 @@ const SIDES = [0, 14, -14, 28, -28, 45, -45, 65, -65, 90, -90, 130, -130] as con
 const MOMENTS = [0, 1.5, 3] as const;
 /** Beyond this it is not about a subject but about a view (m). */
 const ROUND = 40;
+/** The height of a lamp post (m). */
+const POLE = 7;
 
 export class StageCamera {
   private shot: Shot | null = null;
@@ -141,13 +144,20 @@ export class StageCamera {
   private leaving = false;
   private readonly hit = newRayHit();
   private readonly d = v3();
+  private readonly side = v3();
+  private readonly p = v3();
+  private readonly ends = v3();
   private clock = 0;
   /** How much the operator breathes (m at 10 m away). */
   handheld = 0.02;
   /** Told of every cut: to which shot, or null when the camera is the game's own again. */
   onCut: ((shot: Shot | null) => void) | null = null;
 
-  constructor(private readonly query: Pick<WorldQuery, 'raycast'> | null) {}
+  constructor(
+    private readonly query: Pick<WorldQuery, 'raycast'> | null,
+    /** Lamp posts (chart metres). */
+    private readonly poles: readonly { readonly x: number; readonly z: number }[] = [],
+  ) {}
 
   get active(): boolean {
     return this.shot !== null || this.glide < 1;
@@ -218,7 +228,7 @@ export class StageCamera {
     this.leaving = false;
   }
 
-  /** The same shot, walked round what it looks at until nothing solid stands in between: not at all, mostly. */
+  /** The same shot, walked round what it looks at until nothing stands in between: not at all, mostly. */
   private clearSide(shot: Shot): Shot {
     const { query } = this;
     if (!query) return shot;
@@ -236,10 +246,9 @@ export class StageCamera {
         // A view of something far away is a view from here.
         if (far < 0.5 || far > ROUND) return shot;
         if (a !== 0) rotateAround(d, d, v.up, a);
-        const blocked = query.raycast(v.target, d, far + 0.4, this.hit);
-        score += (blocked ? Math.min(1, this.hit.distance / (far + 0.4)) : 1.25) / MOMENTS.length;
+        score += this.openness(v.target, d, v.up, far) / MOMENTS.length;
       }
-      if (degrees === 0 && score > 1.2) return shot;
+      if (degrees === 0 && score > 0.99) return shot;
       if (score > bestScore + 0.02) {
         best = a;
         bestScore = score;
@@ -254,6 +263,48 @@ export class StageCamera {
       out.position.y = out.target.y + d.y;
       out.position.z = out.target.z + d.z;
     };
+  }
+
+  /** How well `target` is seen from `far` metres away in the direction `d`: 1 is perfectly. */
+  private openness(target: Vec3, d: Vec3, up: Vec3, far: number): number {
+    const { hit, side, p } = this;
+    let open = 1;
+    if (this.query!.raycast(target, d, far + 0.4, hit)) open = 0.7 * Math.min(1, hit.distance / (far + 0.4));
+    else {
+      // The face may be free and an ear behind a wall.
+      cross(side, d, up);
+      normalize(side, side);
+      for (const s of [-0.4, 0.4]) {
+        addScaled(p, target, side, s);
+        if (this.query!.raycast(p, d, far, hit)) open -= 0.12;
+      }
+    }
+    return open - 0.45 * this.behindPole(target, d, far);
+  }
+
+  /** 1 when a lamp post stands right in the picture between the camera and `target`. */
+  private behindPole(target: Vec3, d: Vec3, far: number): number {
+    if (this.poles.length === 0) return 0;
+    const { p, ends } = this;
+    localToChart(target.x, target.y, target.z, p);
+    const ax = p.x;
+    const az = p.z;
+    if (p.y > POLE) return 0;
+    addScaled(ends, target, d, far);
+    localToChart(ends.x, ends.y, ends.z, p);
+    const dx = p.x - ax;
+    const dz = p.z - az;
+    const l = Math.hypot(dx, dz) || 1;
+    let worst = 0;
+    for (const o of this.poles) {
+      const along = ((o.x - ax) * dx + (o.z - az) * dz) / l;
+      if (along < 0.2 || along > l + 0.3) continue;
+      const aside = Math.abs((o.x - ax) * dz - (o.z - az) * dx) / l;
+      // Its shadow on the picture is the wider the nearer it stands to the glass.
+      const near = along / l;
+      worst = Math.max(worst, 1 - aside / (0.42 * (1 - near) + 0.5 * near * Math.min(1, l / 5) + 0.12));
+    }
+    return Math.max(0, Math.min(1, worst * 3));
   }
 
   /** Nothing solid between the camera and what it looks at: it comes closer rather than look at bricks. */

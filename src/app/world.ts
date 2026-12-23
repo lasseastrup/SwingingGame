@@ -385,6 +385,7 @@ export class GameWorld implements WorldRuntime {
       layout,
       spawn: { position: spawn.position, heading: spawn.heading },
       content,
+      poles: roads.furniture.lamps,
       spawnNear: (x, z) => findSpawn(query, layout, [x, z], true),
     };
   }

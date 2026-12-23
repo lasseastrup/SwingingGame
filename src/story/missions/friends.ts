@@ -12,7 +12,7 @@ import type { Flow } from '../flow';
 import type { Mission } from '../mission';
 import type { Places, Spot, Stretch } from '../places';
 import type { Stage } from '../stage';
-import { above, facing, meet, titleShot, Track, upAt } from './kit';
+import { above, facing, hourAt, meet, titleShot, Track, upAt } from './kit';
 
 /** Before the Inspector, and after him. */
 const FIRST = 5;
@@ -47,7 +47,7 @@ export const friends: Mission = {
     k.clearRoad(at.point, 160, 300);
     k.host.sim.setGravity(GRAVITY);
     k.own(() => k.host.sim.setGravity(1));
-    k.look({ hour: 18.9, wind: 0.45, moonSize: k.host.look.moonSize * 1.2 });
+    k.look({ hour: hourAt(friends.where(k.places), 18.6), wind: 0.45, moonSize: k.host.look.moonSize * 1.2 });
     const tail = new Tail(k);
     yield* k.part((k) => loose(k, perigee, at));
     k.hero.place(track.spot(k.places, from + 6, 0, 3));

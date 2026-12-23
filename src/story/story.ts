@@ -16,6 +16,7 @@ import type { Flow } from './flow';
 import type { StoryHost } from './host';
 import type { Mission } from './mission';
 import { highStreet } from './missions/arms';
+import { hourAt } from './missions/kit';
 import { Quips } from './quips';
 import { sceneLines } from './script';
 import { SilentVoice } from './speech';
@@ -320,6 +321,7 @@ export class Story {
     if (m === this.script.missions[this.script.missions.length - 1]) host.pieces.prepare?.([], this.script.letters);
     const k = new Stage(s);
     if (giver) k.adopt(giver);
+    if (m.hour !== undefined) k.look({ hour: hourAt(m.where(k.places), m.hour), snap: true });
     let finished = false;
     try {
       yield* k.run(m.play(k, giver));

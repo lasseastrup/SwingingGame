@@ -51,6 +51,8 @@ export interface PlayableWorld {
   spawn: { position: Vec3; heading: Vec3 };
   /** Sparks, courses and the tutorial's spots for this planet (workstream H). */
   content: CityContent;
+  /** Where the lamp posts stand (chart metres): nothing hits them, but they do stand in front of people. */
+  poles: readonly { readonly x: number; readonly z: number }[];
   /** A roof near chart (x, z), in whatever district is there, facing the centre (the harness's `teleportNear`). */
   spawnNear(chartX: number, chartZ: number): { position: Vec3; heading: Vec3 };
 }

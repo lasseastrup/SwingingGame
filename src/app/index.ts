@@ -36,6 +36,9 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
   const controls = params.get('controls');
   if (controls === 'stick' || controls === 'hands') overrides.controls = controls;
 
+  // For making a film of the game: its sound is made afterwards, from notes.
+  const soundLog = params.get('record') === '1' ? new (await import('./soundLog')).SoundLog() : null;
+
   const app = new GameApp(container, {
     seed,
     overrides,
@@ -53,7 +56,7 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
       const effects = createEffectsView({ hero: character });
       effects.applySettings(settings);
       // Synthesis starts now, offline; the context waits for the first gesture.
-      const audio = createAudioSystem();
+      const audio = soundLog ? soundLog.wrap(createAudioSystem()) : createAudioSystem();
       audio.applySettings(settings);
       return { character, effects, audio };
     },
@@ -61,6 +64,7 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
     loadWorld: (worldSeed, renderer, settings, quality, progress) => loadGameWorld({ seed: worldSeed, quality, timeOfDay: settings.timeOfDay, renderer, progress }),
     createSim: (world, settings) => new SimAdapter(world.query, world.spawn, settings),
   });
+  if (soundLog) (window as unknown as { __sound: unknown }).__sound = soundLog;
   if (import.meta.env.PROD) void registerServiceWorker((apply) => app.ui.offerUpdate(apply));
   // Loaded only when asked for: without the option the read-out costs nothing at all.
   if (params.get('stats') === '1') void import('./statsOverlay').then((m) => m.startStatsOverlay(app, container));
