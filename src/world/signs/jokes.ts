@@ -267,6 +267,15 @@ export const ROOF_LETTERS: readonly string[] = [
   'HANDOVER', 'NORMAL MOTORS', 'HOTEL PROBABLY', 'THE SECOND BANK', 'SOUP CO.', 'BIG TOAST', 'HELLO', 'MOSTLY LAMPS',
 ];
 
+/** Cut in stone, on the square: while the plinth is empty, and once it is not. */
+export const PLAQUES: readonly { head: string; small: string }[] = [
+  { head: 'STATUE TO FOLLOW', small: 'THE COUNCIL REMAINS HOPEFUL' },
+  { head: 'CAR WITH ARMS', small: 'NOT TO SCALE. SEE ARMS.' },
+];
+
+/** On doormats. */
+export const DOORMAT = ["OH. IT'S", 'YOU'] as const;
+
 /** What is painted on whole walls. */
 export const MURALS = ['hands', 'whale', 'cow', 'hello', 'flowers', 'moon'] as const;
 export type Mural = (typeof MURALS)[number];
