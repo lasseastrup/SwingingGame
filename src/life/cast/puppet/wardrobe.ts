@@ -3,7 +3,8 @@
  *
  * Every person's geometry has three empty grids (slots). A row of the wardrobe texture fills a grid
  * with one style, so any person can wear any hair with any hat and it is all still one draw. The far
- * level of detail has smaller grids and its own, simpler bake of the same styles.
+ * level of detail has smaller grids and its own, simpler bake of the same styles; the third one, for
+ * figures in the distance and for shadows, is that with half of its rings taken away.
  */
 import { DataTexture, FloatType, NearestFilter, RGBAFormat } from 'three';
 import { MODE } from './geometry';
@@ -16,13 +17,17 @@ const HY = REST.headUp;
 
 type Maker = (s: Shape, near: boolean) => void;
 
-/** Grid sizes: segments, rings; for the near and the far level of detail. */
+/** Levels of detail: somebody near, somebody far, and a figure in the distance. */
+const LODS = [0, 1, 2] as const;
+export type Lod = (typeof LODS)[number];
+
+/** Grid sizes: segments, rings; for each level of detail. */
 export const SLOT_GRID = {
-  hair: [[12, 28], [8, 14]],
-  hat: [[12, 24], [8, 14]],
-  prop: [[8, 32], [6, 16]],
+  hair: [[12, 28], [8, 14], [8, 10]],
+  hat: [[12, 20], [8, 14], [8, 7]],
+  prop: [[8, 32], [6, 16], [6, 8]],
   /** Things as big as people, and dogs: drawn by a mesh of their own (`aPick` says which). */
-  extra: [[8, 84], [8, 84]],
+  extra: [[8, 84], [8, 84], [8, 84]],
 } as const;
 
 export type SlotName = keyof typeof SLOT_GRID;
@@ -481,8 +486,8 @@ export function styleId(slot: SlotName, name: string): number {
 
 export interface Wardrobe {
   texture: DataTexture;
-  /** Texel column where a slot's grid starts, for the near (0) and far (1) level of detail. */
-  column(slot: SlotName, lod: 0 | 1): number;
+  /** Texel column where a slot's grid starts, for a level of detail. */
+  column(slot: SlotName, lod: Lod): number;
 }
 
 /** Pack a list of makers into grids; `fill` writes one row. */
@@ -524,10 +529,10 @@ export function wardrobe(): Wardrobe {
   const columns = new Map<string, number>();
   let width = 0;
   for (const slot of Object.keys(SLOT_GRID) as SlotName[]) {
-    for (const lod of [0, 1] as const) {
+    for (const lod of LODS) {
       // Big things have one level of detail.
-      if (slot === 'extra' && lod === 1) {
-        columns.set('extra1', columns.get('extra0')!);
+      if (slot === 'extra' && lod > 0) {
+        columns.set(`extra${lod}`, columns.get('extra0')!);
         continue;
       }
       columns.set(`${slot}${lod}`, width);
@@ -539,12 +544,17 @@ export function wardrobe(): Wardrobe {
   const makers: Record<SlotName, Record<string, Maker>> = { hair: HAIR, hat: HATS, prop: PROPS, extra: EXTRAS };
   for (const slot of Object.keys(SLOT_GRID) as SlotName[]) {
     names[slot].forEach((name, i) => {
-      for (const lod of [0, 1] as const) {
-        if (slot === 'extra' && lod === 1) continue;
+      for (const lod of LODS) {
+        if (slot === 'extra' && lod > 0) continue;
         const [segments, rings] = SLOT_GRID[slot][lod];
         // Hair and hats sit close to the skull: with few sides they are drawn round the outside of the circle, not inside it, or the head would show through.
-        const swell = slot === 'hair' || slot === 'hat' ? (lod === 0 ? 1.012 : 1 / Math.cos(PI / segments)) : 1;
-        bakeRow(data, width, i + 1, columns.get(`${slot}${lod}`)!, segments, rings, (s) => makers[slot][name](s, lod === 0), lod === 0 ? 1 : 0.62, `${slot} "${name}" (lod ${lod})`, swell);
+        // With few rings as well, a little further out still.
+        const swell = slot === 'hair' || slot === 'hat' ? (lod === 0 ? 1.012 : (lod === 1 ? 1 : 1.035) / Math.cos(PI / segments)) : 1;
+        const make = (s: Shape): void => {
+          makers[slot][name](s, lod === 0);
+          if (lod === 2) s.thin(rings);
+        };
+        bakeRow(data, width, i + 1, columns.get(`${slot}${lod}`)!, segments, rings, make, lod === 0 ? 1 : 0.62, `${slot} "${name}" (lod ${lod})`, swell);
       }
     });
   }

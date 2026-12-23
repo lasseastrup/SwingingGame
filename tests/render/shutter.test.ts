@@ -68,6 +68,17 @@ describe('the shutter', () => {
     }
   });
 
+  it('is closed for the frame in which the phone is turned round', () => {
+    const s = new Shutter();
+    fly(s, 1 / 60);
+    camera.aspect = 9 / 16;
+    s.step(pose(30.5), 1 / 60, M, 5);
+    expect([s.jumped, s.open(1)]).toEqual([true, 0]);
+    s.step(pose(31), 1 / 60, M, 5);
+    expect(s.jumped).toBe(false);
+    camera.aspect = 16 / 9;
+  });
+
   it('believes everything a player can do to the camera', () => {
     for (const fps of [20, 30, 60, 120]) {
       const s = new Shutter();

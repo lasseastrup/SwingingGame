@@ -13,6 +13,7 @@ import { SFX_MIX, STEMS, dbToGain, volumeToGain, type SfxId, type Stem } from '.
 import { MusicPlayer } from './music';
 import type { Rack } from './score/rack';
 import { SfxPlayer } from './sfxplayer';
+import type { SpriteBank } from './sprites';
 import type { SoundBank } from './synth/bank';
 import { offlineContextClass, renderContext } from './synth/render';
 import { createAudioSystem } from './system';
@@ -149,6 +150,12 @@ export interface Scripted {
   state?: Partial<AudioListenerState>;
 }
 
+/** The workshop's sounds and the band's instruments, unpacked. A render cannot wait for them: without, neither is heard. */
+export interface Lent {
+  sprites: SpriteBank;
+  rack: Rack;
+}
+
 export interface SessionOptions {
   seconds: number;
   scene: AudioScene;
@@ -160,6 +167,7 @@ export interface SessionOptions {
   sfxVolume?: number;
   sampleRate?: number;
   seed?: number;
+  lent?: Lent;
 }
 
 /**
@@ -171,7 +179,7 @@ export async function renderSession(bank: SoundBank, o: SessionOptions): Promise
   const sr = o.sampleRate ?? 44100;
   const ctx = new C(2, Math.ceil(o.seconds * sr), sr);
   let clock = 0;
-  const audio = createAudioSystem({ offlineContext: ctx, timeSource: () => clock, bank, seed: o.seed, autoUnlock: false });
+  const audio = createAudioSystem({ offlineContext: ctx, timeSource: () => clock, bank, seed: o.seed, autoUnlock: false, stockUp: false, ...o.lent });
   audio.applySettings({
     ...DEFAULT_SETTINGS,
     musicVolume: o.musicVolume ?? DEFAULT_SETTINGS.musicVolume,
@@ -222,9 +230,9 @@ export const MUSIC_PRESETS: Readonly<Record<string, Omit<SessionOptions, 'second
 };
 
 /** Music only (no wind or ambience): the session with effects and ambience muted. */
-export function renderMusic(bank: SoundBank, preset: string, seconds: number, sampleRate = 44100): Promise<Render> {
+export function renderMusic(bank: SoundBank, preset: string, seconds: number, lent?: Lent, sampleRate = 44100): Promise<Render> {
   const p = MUSIC_PRESETS[preset];
-  return renderSession(bank, { ...p, seconds, sampleRate, sfxVolume: 0 });
+  return renderSession(bank, { ...p, seconds, sampleRate, sfxVolume: 0, lent });
 }
 
 /**

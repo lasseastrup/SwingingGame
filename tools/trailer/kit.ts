@@ -111,11 +111,18 @@ export function fly(k: Stage, f: Flight): { along: (metres: number, right?: numb
 
 /** On the end of a line to something that moves, `length` metres under `point` on it (or where `from` says): until `own` says otherwise. */
 export function hang(k: Stage, side: 'left' | 'right', body: DynamicBody, point: Vec3, length: number, from?: { at?: Vec3; velocity?: Vec3; ahead?: Vec3 }): void {
-  const real = (k.host.sim as unknown as SimAdapter).sim;
-  const rope = real.player.rope(side);
   const up = upAt(point);
   k.host.sim.teleport(from?.at ?? addScaled(v3(), point, up, -length), from?.ahead ?? body.forward);
   k.host.sim.push(from?.velocity ?? body.velocity);
+  k.own(hold(k, side, body, point, length));
+  // It would look where it is being taken.
+  k.play.acts.out.facing = from?.ahead ?? null;
+  k.own(() => void (k.play.acts.out.facing = null));
+}
+
+/** The end of a line on something, from wherever the car is now. Returns how to let go. */
+export function hold(k: Stage, side: 'left' | 'right', body: DynamicBody, point: Vec3, length = len(sub(v3(), point, k.hero.at))): () => void {
+  const rope = (k.host.sim as unknown as SimAdapter).sim.player.rope(side);
   const d = sub(v3(), point, body.position);
   rope.reset();
   rope.local.x = dot(d, body.right);
@@ -124,17 +131,18 @@ export function hang(k: Stage, side: 'left' | 'right', body: DynamicBody, point:
   copy(rope.anchor, point);
   copy(rope.tip, point);
   copy(rope.pivot, point);
-  scale(rope.normal, up, -1);
+  scale(rope.normal, upAt(point), -1);
   rope.bodyId = rope.objectId = body.id;
   rope.kind = 'body';
   rope.surface = 'prop';
   rope.phase = 'attached';
   rope.length = rope.targetLength = rope.maxLength = length;
   rope.active = true;
-  k.own(() => rope.reset());
-  // It would look where it is being taken.
-  k.play.acts.out.facing = from?.ahead ?? null;
-  k.own(() => void (k.play.acts.out.facing = null));
+  return () => letGo(k, side);
+}
+
+export function letGo(k: Stage, side: 'left' | 'right'): void {
+  (k.host.sim as unknown as SimAdapter).sim.player.rope(side).reset();
 }
 
 /** Something to hold on to where there is nothing: `length` metres above the lowest point of a swing. */

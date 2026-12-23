@@ -65,7 +65,7 @@ export class HeroUniforms {
  */
 const WORLD = /* glsl */ `
 // (part: how much of the sun there really is the hero goes by.)
-struct World { vec3 up; vec3 toSun; vec3 sun; float part; vec3 sky; float s; float night; vec3 at; vec3 ex; vec3 ez; } W;
+struct World { vec3 up; vec3 toSun; vec3 sun; float part; vec3 sky; float s; float night; float lamp; vec3 at; vec3 ex; vec3 ez; } W;
 
 // What a pixel covers of the world it mirrors (rad): window lights finer than that only sparkle.
 float gSpread = 0.0;
@@ -137,6 +137,8 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   float graze = pow(1.0 - max(nov, min(0.8 * fwidth(facing), 0.7)), 5.0);
   float ndl = max(dot(N, W.toSun), 0.0);
   const vec3 third = vec3(0.3333);
+  // (In the darkest street the hero is still seen: a little light of its own, more from above.)
+  skyE += vec3(1.0, 0.82, 0.6) * (W.lamp * (0.55 + 0.45 * dot(N, W.up)));
   // Blue skylight turns warm paint to mud. A painter keeps the hue in the shade, and so does this:
   // the more colour a surface has of its own, the less of the sky's it takes.
   float most = max(S.color.r, max(S.color.g, S.color.b));
@@ -234,6 +236,7 @@ const PLANET_WORLD = /* glsl */ `
   W.sun = (uKeyMoon > 0.5 ? uMoonlight : uSunColor * sunTransmittance(vLitWorldPos)) * (W.part * (1.0 - 0.94 * uOvercast));
   W.sky = skyLight(W.up, W.up, W.s);
   W.night = 1.0 - smoothstep(-0.2, 0.08, W.s);
+  W.lamp = uHeroLamp;
   W.at = (vLitWorldPos - uPlanetCenter) / max(length(modelScale), 1e-9);
 `;
 const STANDIN_WORLD = /* glsl */ `
@@ -248,6 +251,7 @@ const STANDIN_WORLD = /* glsl */ `
   W.sky = ambientLightColor * RECIPROCAL_PI;
   W.s = W.toSun.y;
   W.night = uMisc.w;
+  W.lamp = 0.0;
   W.at = vec3(0.0);
 `;
 

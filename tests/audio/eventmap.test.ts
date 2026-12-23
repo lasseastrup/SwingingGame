@@ -108,7 +108,7 @@ const NEW: GameEvent[] = [
 ];
 
 const out: Cue[] = Array.from({ length: MAX_CUES }, newCue);
-const cues = (e: GameEvent): Cue[] => out.slice(0, cuesForEvent(e, out)).map((c) => ({ ...c }));
+const cues = (e: GameEvent, few = false): Cue[] => out.slice(0, cuesForEvent(e, out, few)).map((c) => ({ ...c }));
 
 describe('event → sound map', () => {
   it('gives every event type a sound unless it is documented as silent', () => {
@@ -137,9 +137,26 @@ describe('event → sound map', () => {
     }
   });
 
+  it('has a small crowd for a small occasion', () => {
+    const small: Partial<Record<CueId, FoleyId>> = { crowdCheer: 'woo', crowdGasp: 'ooh', crowdLaugh: 'haha', crowdAww: 'oww', crowdClap: 'patter' };
+    for (const cue of CUES) {
+      const all = cues({ type: 'cue', cue, position: p, strength: 0.5 });
+      const few = cues({ type: 'cue', cue, position: p, strength: 0.5 }, true);
+      if (!small[cue]) {
+        expect(few).toEqual(all);
+        continue;
+      }
+      // Two or three people, where they stand; and nobody takes them for the end of the story.
+      expect(few.map((c) => c.foley)).toEqual([small[cue]]);
+      expect(few[0].position).toEqual(p);
+      expect(all.map((c) => c.foley)).not.toContain(small[cue]);
+      expect(cues({ type: 'cue', cue, position: p, strength: 0.9 }, true)[0].gainDb).toBeGreaterThan(few[0].gainDb);
+    }
+  });
+
   it('uses every sound of the workshop somewhere (horns and engines come with the loadout)', () => {
     const used = new Set<FoleyId>();
-    for (const e of [...Object.values(SAMPLES), ...NEW]) for (const c of cues(e)) if (c.kind === 'foley') used.add(c.foley);
+    for (const e of [...Object.values(SAMPLES), ...NEW]) for (const few of [false, true]) for (const c of cues(e, few)) if (c.kind === 'foley') used.add(c.foley);
     const elsewhere = FOLEY_IDS.filter((id) => !used.has(id));
     expect(elsewhere.filter((id) => !/^horn/.test(id))).toEqual([]);
   });

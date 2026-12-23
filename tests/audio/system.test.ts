@@ -377,6 +377,68 @@ describe('audio system', () => {
     expect(buffers(ctx, from).filter((b) => b === (audio.sprites.buffer(audio.context!, 'horn-moo', 0) as unknown)).length).toBe(1);
   });
 
+  /** Tells what of the workshop's has been started while `act` ran, five seconds after the last time. */
+  const listening = (audio: GameAudio, ctx: FakeAudioContext): ((act: () => void, after?: number) => string[]) => {
+    const names = new Map<unknown, string>();
+    const buffer = audio.sprites.buffer.bind(audio.sprites);
+    audio.sprites.buffer = (c, id, take) => {
+      const b = buffer(c, id, take);
+      if (b) names.set(b, id);
+      return b;
+    };
+    return (act, after = 5) => {
+      ctx.currentTime += after;
+      const from = ctx.nodes.length;
+      act();
+      return ctx.nodes.slice(from).flatMap((n) => names.get((n as unknown as { buffer?: unknown }).buffer ?? null) ?? []);
+    };
+  };
+
+  it('hears two or three people where it is only two or three, and the street when the story wants the street', async () => {
+    const { audio, ctx } = await running(1, ['people', 'crowd', 'hands']);
+    const at = { x: 3, y: 0, z: 0 };
+    const listen = listening(audio, ctx);
+    const heard = (...events: GameEvent[]): string[] => listen(() => events.forEach((e) => audio.onEvent(e)));
+    // Somebody on the pavement looks up. Everybody does.
+    expect(heard({ type: 'cue', cue: 'crowdGasp', position: at, strength: 0.45 })).toEqual(['ooh']);
+    expect(heard({ type: 'cue', cue: 'crowdGasp', position: at })).toEqual(['gasp']);
+    // The one whose hand it was is glad about it, however fast that was; a high street can still be won over.
+    const five: GameEvent = { type: 'highFive', hand: 'left', position: at, quality: 0.5, chain: 1 };
+    expect(heard(five, { type: 'cue', cue: 'crowdCheer', position: at, strength: 0.9 })).toContain('woo');
+    expect(heard({ type: 'cue', cue: 'crowdCheer', position: at, strength: 0.9 })).toEqual(['cheer', 'clap']);
+    expect(heard(five, { type: 'cue', cue: 'crowdCheer', position: at })).toContain('cheer');
+  });
+
+  it('hears nobody of the city while there is no city, on a set', async () => {
+    const { audio, ctx } = await running(1, ['people', 'crowd', 'things', 'story']);
+    const at = { x: 3, y: 0, z: 0 };
+    const listen = listening(audio, ctx);
+    const play = (): string[] =>
+      listen(() => {
+        audio.onEvent({ type: 'cue', cue: 'crowdGasp', position: at, strength: 0.45 });
+        audio.onEvent({ type: 'cue', cue: 'honk', position: at });
+        audio.onEvent({ type: 'cue', cue: 'armPop' });
+      });
+    audio.setScene('advert');
+    audio.update(1 / 60, listener(), null);
+    expect(play()).toEqual(['armPop']);
+    audio.setScene('play');
+    audio.update(1 / 60, listener(), { position: v0, right: { x: 1, y: 0, z: 0 } });
+    expect(new Set(play())).toEqual(new Set(['ooh', 'hornCar', 'armPop']));
+    // Whoever says nothing about ears has not said that there is no city.
+    audio.update(1 / 60, listener());
+    expect(new Set(play())).toEqual(new Set(['ooh', 'hornCar', 'armPop']));
+  });
+
+  it('rings for something new to do, not for every hand that is counted', async () => {
+    const { audio, ctx } = await running(1, ['story']);
+    const listen = listening(audio, ctx);
+    const next = (): void => audio.onEvent({ type: 'objective' });
+    expect(listen(next)).toEqual(['objective']);
+    for (let i = 0; i < 12; i++) expect(listen(next, 1.5)).toEqual([]);
+    expect(listen(next, 6)).toEqual(['objective']);
+  });
+
   it('swaps the engine for the one it was given, and back', async () => {
     const { audio, ctx } = await running();
     audio.setScene('play');

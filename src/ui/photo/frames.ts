@@ -5,7 +5,7 @@
  *
  * It paints on whatever transform the canvas has; inside, a picture is 1000 high and as wide as it is.
  */
-import type { PhotoFrame } from '../../contracts/meta';
+import type { PhotoFrame, PhotoInfo } from '../../contracts/meta';
 import { face, paintAt, paintWord, pathOf, type Ctx } from '../art/canvas';
 import { gloveParts } from '../art/glove';
 import { INK, area, part, star, type Part } from '../art/ink';
@@ -15,13 +15,6 @@ import { FRAME_COPY as COPY } from '../copy/photo';
 import { LEAN, noise, written } from '../lettering/hand';
 import { PAINTS } from '../lettering/word';
 
-export interface PhotoInfo {
-  /** "CAR WITH ARMS?" */
-  title: string;
-  /** A headline. */
-  line: string;
-  date: string;
-}
 interface Window {
   x: number;
   y: number;

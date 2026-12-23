@@ -26,7 +26,7 @@ const LINES = manifest.lines as unknown as Record<string, Entry | undefined>;
 const ENVELOPE_RATE = manifest.rate;
 
 /** Decoded speech kept in memory, in seconds of sound (128 KB each at `DECODE_RATE`). */
-const KEEP_SECONDS = 45;
+const KEEP_SECONDS = 36;
 /** Speech needs no more than this, and memory is short on a phone. */
 const DECODE_RATE = 32000;
 /** How long a line waits for its recording before it is shown as text only (s). */

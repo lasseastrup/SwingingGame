@@ -74,6 +74,11 @@ vec3 picture(vec2 uv) {
   return textureLod(uPicture, uv, 0.0).rgb;
 }
 
+// How far what is drawn at a point is from the subject.
+float apart(vec2 uv) {
+  return distance(rayAt(uv) * viewDepth(textureLod(uDepth, uv, 0.0).r), uSubject.xyz);
+}
+
 vec3 exposed(vec2 uv) {
   vec3 c = picture(uv);
   float z = 0.0;
@@ -84,7 +89,7 @@ vec3 exposed(vec2 uv) {
     vec3 e = picture(uv + vec2(uSize.z, 0.0)), w = picture(uv - vec2(uSize.z, 0.0));
     vec3 lo = min(c, min(min(n, s), min(e, w))), hi = max(c, max(max(n, s), max(e, w)));
     float amount = sqrt(clamp(min(dot(lo, LUMA) / max(dot(hi, LUMA), 1e-4), 1.0), 0.0, 1.0)) * uLens.w * 0.2;
-    c = max((c - (n + s + e + w) * amount * 0.25 / max(1.0, 1e-3)) / (1.0 - amount), lo * 0.8);
+    c = max((c - (n + s + e + w) * amount * 0.25) / (1.0 - amount), lo * 0.8);
   }
   if (uMotion.x > 0.0) {
     // Where this point of the world was on the last frame's screen.
@@ -105,12 +110,15 @@ vec3 exposed(vec2 uv) {
       float j = noise(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5;
       // Where a streak could run across the subject, what is the subject's is left out of it.
       bool past = uSubject.w > 0.0 && length((uv - uDisc.xy) * wide) < uDisc.z + 0.02;
-      vec3 sum = c;
-      float n = 1.0;
+      // (Its outline is half street already, by the multisamples: streaked, it would be a staircase again.)
+      if (past && min(min(apart(uv + vec2(uSize.z, 0.0)), apart(uv - vec2(uSize.z, 0.0))), min(apart(uv + vec2(0.0, uSize.w)), apart(uv - vec2(0.0, uSize.w)))) < uSubject.w) taps = 0.0;
+      // (The point itself counts only where nothing else is left: more, and there is a sharp line in every streak.)
+      vec3 sum = c * 0.02;
+      float n = 0.02;
       for (float i = 0.0; i < taps; i++) {
         vec2 at = uv + v * ((i + 0.5 + j) / taps - 0.5);
         float w = 1.0;
-        if (past) w = step(uSubject.w, distance(rayAt(at) * viewDepth(textureLod(uDepth, at, 0.0).r), uSubject.xyz));
+        if (past) w = step(uSubject.w, apart(at));
         sum += picture(at) * w;
         n += w;
       }

@@ -209,10 +209,14 @@ export function bellNote(k: Kit, t: number, midi: number, vel: number, dest: Aud
   m1.gain.setValueAtTime(f * 2 * 1.1, k.at(t));
   m1.gain.setTargetAtTime(f * 2 * 0.12, k.at(t + 0.001), 0.3);
   k.osc('sine', f * 2, t, len, m1);
-  const m2 = k.gain(0, car.frequency);
-  m2.gain.setValueAtTime(f * 7.11 * 0.6, k.at(t));
-  m2.gain.setTargetAtTime(0, k.at(t + 0.001), 0.025);
-  k.osc('sine', f * 7.11, t, 0.3, m2);
+  // At the very top the strike would be higher than the recording goes; nobody misses it there.
+  const strike = f * 7.11;
+  if (strike < k.ctx.sampleRate / 2) {
+    const m2 = k.gain(0, car.frequency);
+    m2.gain.setValueAtTime(strike * 0.6, k.at(t));
+    m2.gain.setTargetAtTime(0, k.at(t + 0.001), 0.025);
+    k.osc('sine', strike, t, 0.3, m2);
+  }
   const oct = k.gain(0, dest);
   k.perc(oct.gain, t, vel * 0.22, 0.0015, 0.25);
   k.osc('sine', f * 2.003, t, len, oct);

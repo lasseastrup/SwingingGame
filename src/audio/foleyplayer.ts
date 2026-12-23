@@ -3,31 +3,28 @@
  * audio from `sprites.ts`, the voices from the same limited channels as the synthesised effects.
  *
  * A sound with a position is panned and falls off with distance from the listener, who is the camera
- * (`Ears`, given to the audio system's `update`). Until the app says where that is, everything is
- * heard in the middle and close by, which is how it was before there were positions.
+ * (`AudioEars`, given to the audio system's `update`). Over the menu and on a set there are no ears
+ * (null): then everything is heard in the middle and close by, except what the city goes on doing.
  */
+import type { AudioEars } from '../contracts/systems';
 import type { Vec3 } from '../contracts/world';
 import { Rng } from '../core/rng';
-import { FOLEY, FOLEY_IDS, RING_ROOTS, foleyGainDb, ringTake, type FoleyId } from './foley';
+import { FOLEY, FOLEY_IDS, RING_ROOTS, foleyGainDb, ringTake, type FoleyId, type FoleyMix } from './foley';
 import { dbToGain } from './mix';
 import type { SfxPlayer } from './sfxplayer';
 import type { SpriteBank } from './sprites';
 import { isChordTone, type Chord } from './theory';
 
-/** Where the player listens from, in the simulation's frame. */
-export interface Ears {
-  position: Vec3;
-  /** Unit vector towards the listener's right. */
-  right: Vec3;
-}
-
-/** Inside this distance (m) nothing gets quieter: the camera is about this far from the car. */
-const NEAR = 11;
+/** Inside this distance (m) nothing gets quieter: the camera is up to ten from the car, whose arms are long. */
+const NEAR = 13;
 /** Every further this-many metres halve the pressure again, roughly. */
 const FALL = 15;
-/** Quieter than this (dB under its level) is not worth a voice, except for what the story needs heard. */
-const LOST = -32;
+/** Quieter than this (LUFS out) is under everything else there is, and not worth a voice. */
+const LOST = -44;
+/** What the story needs heard is never further down than this, wherever its cameras are. */
 const STORY_FLOOR = -10;
+/** Who lives in the city, and is not there when the player is not. */
+const CITIZENS: ReadonlySet<FoleyId> = new Set(['woo', 'ooh', 'haha', 'oww', 'patter', 'cheer', 'gasp', 'aww', 'laugh', 'clap', 'shout', 'chant']);
 /** Sounds that share the front of the stage: a second one waits for the first to have been heard (s). */
 const JINGLES: ReadonlySet<FoleyId> = new Set(['success', 'fail', 'unlocked', 'fameOne', 'fameTwo', 'fameThree', 'billboardGet', 'gloveGet', 'stickerPeel']);
 const JINGLE_GAP = 1.1;
@@ -65,6 +62,8 @@ export class FoleyPlayer {
   private row = 0;
   private readonly rng: Rng;
   private hearing = false;
+  /** Told that there is no city to be in just now, which is not the same as not having been told. */
+  private away = false;
   private readonly at = { x: 0, y: 0, z: 0 };
   private readonly right = { x: 1, y: 0, z: 0 };
   private readonly spot = { pan: 0, gainDb: 0 };
@@ -79,9 +78,10 @@ export class FoleyPlayer {
     this.rng = new Rng(seed ^ 0xf01e7);
   }
 
-  /** Where the listener is this frame. */
-  hear(e: Ears | null | undefined): void {
+  /** Where the listener is this frame; null when that is nowhere in the city. */
+  hear(e: AudioEars | null | undefined): void {
     this.hearing = !!e;
+    this.away = e === null;
     if (!e) return;
     this.at.x = e.position.x;
     this.at.y = e.position.y;
@@ -102,6 +102,7 @@ export class FoleyPlayer {
   play(id: FoleyId, now: number, gainDb = 0, pan = 0, position: Vec3 | null = null, rate = 1, delay = 0, take = -1, clear = false): boolean {
     const mix = FOLEY[id];
     const i = INDEX[id];
+    if (this.away && position && CITIZENS.has(id)) return false;
     let when = now + delay;
     // Two reports of the same slap arrive in the same frame.
     if (when - this.lastAt[i] < mix.minGap && when >= this.lastAt[i]) return false;
@@ -112,8 +113,8 @@ export class FoleyPlayer {
       if (n > 1 && t >= this.lastTake[i]) t++;
       if (t >= n) t = 0;
     }
-    const spot = this.place(position, mix.priority);
-    if (spot.gainDb <= LOST) return false;
+    const spot = this.place(position, mix);
+    if (position && mix.lufs + gainDb + spot.gainDb < LOST) return false;
     const buf = this.sprites.buffer(this.ctx, id, t);
     if (!buf) return false;
     if (JINGLES.has(id)) {
@@ -136,6 +137,7 @@ export class FoleyPlayer {
 
   /** Somebody else's horn, on notes of the chord the music is on: a street full of them is in tune. */
   honk(whose: number, chord: Chord, now: number, gainDb = 0, position: Vec3 | null = null, delay = 0): void {
+    if (this.away && position) return;
     if (whose === ICE_CREAM) {
       if (now - this.lastAt[INDEX.hornTiny] < 2.5) return;
       this.lastAt[INDEX.hornTiny] = now;
@@ -163,7 +165,7 @@ export class FoleyPlayer {
     this.row = 0;
   }
 
-  private place(p: Vec3 | null, priority: number): { pan: number; gainDb: number } {
+  private place(p: Vec3 | null, mix: FoleyMix): { pan: number; gainDb: number } {
     const s = this.spot;
     s.pan = 0;
     s.gainDb = 0;
@@ -175,8 +177,10 @@ export class FoleyPlayer {
     if (d < 0.01) return s;
     // Never hard left: both ears hear everything in the open. And what is close is wide.
     s.pan = ((x * this.right.x + y * this.right.y + z * this.right.z) / Math.max(d, 4)) * 0.75;
+    // What happens to the player rather than in a place has a side and no distance: the Moon blinks from afar.
+    if (mix.group === 'ui') return s;
     if (d > NEAR) s.gainDb = -20 * Math.log10(1 + (d - NEAR) / FALL) * 1.15;
-    if (priority >= 8 && s.gainDb < STORY_FLOOR && d < 160) s.gainDb = STORY_FLOOR;
+    if (mix.priority >= 8 && s.gainDb < STORY_FLOOR) s.gainDb = STORY_FLOOR;
     return s;
   }
 }
