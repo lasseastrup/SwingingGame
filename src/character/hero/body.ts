@@ -250,7 +250,7 @@ const dark = { color: 0x23252b, gloss: 0.45, metal: 0 };
 export function buildCar(fine = false): HeroMesh {
   const m = new HeroMesh();
   const S = fine ? 2 : 1;
-  m.clay(shellClay(fine ? 0.033 : 0.05), null, BONE.body, { kind: KIND.shell, color: 0xffffff, gloss: 0.9 });
+  m.clay(shellClay(fine ? 0.033 : 0.053), null, BONE.body, { kind: KIND.shell, color: 0xffffff, gloss: 0.9 });
 
   m.occluder = carBulk;
   m.aoReach = 0.16;
