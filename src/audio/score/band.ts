@@ -10,12 +10,12 @@
  */
 import type { Rng } from '../../core/rng';
 import { LOOKAHEAD, MAX_LATE } from '../music';
-import { SPRITES, SPRITE_RATE } from '../sprites';
 import { kRate } from '../synth/kit';
 import { TONIC, type Chord } from '../theory';
 import type { Note } from './notation';
 import type { Rack } from './rack';
-import { gainFor, rateFor, releaseOf, takeForNote } from './sampler';
+import { gainFor, rateFor, takeForNote } from './sampler';
+import { otherStroke, strike } from './strike';
 import { isDrum, secondsAt, type Compiled, type Track } from './types';
 
 const BAR = 16;
@@ -253,55 +253,29 @@ export class Performance {
 
   private note(s: Strip, n: Note, shift: number, t: number, now: number): void {
     const p = s.track.player;
-    const takes = SPRITES.sounds[p.i][1].length;
-    let v = 0;
-    if (!s.drum) v = takeForNote(p.i, n);
-    else if (takes > 1) {
-      // Never the same stroke twice.
-      v = Math.floor(this.rng.next() * (takes - 1));
-      if (v >= s.lastTake) v++;
-      if (v >= takes) v = 0;
-    }
+    const { piece } = this.c;
+    const v = s.drum ? otherStroke(p.i, s.lastTake, this.rng.next()) : takeForNote(p.i, n);
     s.lastTake = v;
-    const buffer = this.rack.take(p.i, v);
-    if (!buffer) return;
     const late = (n.nth * (p.strum ?? 0) + (p.loose ? (this.rng.next() * 2 - 1) * p.loose : 0)) / 1000;
     const at = Math.max(now, t + late);
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
     const rate = s.drum ? 1 : rateFor(p.i, v, n.midi, p.cents);
-    if (rate !== 1) src.playbackRate.value = rate;
-    const g = this.ctx.createGain();
-    g.gain.value = gainFor(p.i, v, p.lufs + (this.c.piece.gain ?? 0) + this.gainDb, n.vel);
-    src.connect(g);
-    g.connect(s.fader);
+    const off = s.drum ? Infinity : this.origin + secondsAt(piece, n.at + n.long + shift) + late;
+    const struck = strike(this.ctx, this.rack, s.fader, p.i, v, at, off, rate, gainFor(p.i, v, p.lufs + (piece.gain ?? 0) + this.gainDb, n.vel));
+    if (!struck) return;
     if (s.drum) {
-      src.start(at);
       if (this.kicks && (p.i === 'kick' || p.i === 'softKick')) this.duck(at, n.vel);
       return;
     }
-    const { piece } = this.c;
     if (n.to) {
       for (const [step, midi] of n.to) {
-        src.playbackRate.setTargetAtTime(rateFor(p.i, v, midi, p.cents), this.origin + secondsAt(piece, step + shift) - 0.012, SLUR / 2.5);
+        struck.src.playbackRate.setTargetAtTime(rateFor(p.i, v, midi, p.cents), this.origin + secondsAt(piece, step + shift) - 0.012, SLUR / 2.5);
       }
     }
-    const round = SPRITES.sounds[p.i][4]?.[v];
-    if (round) {
-      src.loop = true;
-      src.loopStart = round[0] / SPRITE_RATE;
-      src.loopEnd = round[1] / SPRITE_RATE;
-    }
-    const off = this.origin + secondsAt(piece, n.at + n.long + shift) + late;
-    const rel = releaseOf(p.i);
-    g.gain.setTargetAtTime(0, Math.max(at + 0.01, off), rel / 2.6);
-    src.start(at);
-    src.stop(Math.max(at + 0.02, off) + rel * 2.4);
     const slot = this.voices[this.head];
     this.head = (this.head + 1) % MEMORY;
-    slot.src = src;
+    slot.src = struck.src;
     slot.rate = rate;
-    slot.end = off;
+    slot.end = struck.end;
   }
 
   /** The kick drum has the floor: whoever steps back for it does so now. */

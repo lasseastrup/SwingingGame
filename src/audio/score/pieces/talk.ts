@@ -19,7 +19,7 @@ export const dialogue: Piece = {
   bpm: 110,
   swing: 0.6,
   swingOn: 8,
-  gain: 6.5,
+  gain: 5.3,
   players: {
     bass: { i: 'upright', lufs: -25.5, hall: 0.05, loose: 6 },
     rhodes: { i: 'rhodes', lufs: -31.5, pan: -0.25, hall: 0.18, strum: 6, loose: 8 },
@@ -65,7 +65,7 @@ export const garage: Piece = {
   bpm: 82,
   swing: 0.6,
   swingOn: 16,
-  gain: 9,
+  gain: 7,
   players: {
     bass: { i: 'upright', lufs: -24, radio: true, loose: 12 },
     rhodes: { i: 'rhodes', lufs: -27, radio: true, strum: 10, loose: 12 },

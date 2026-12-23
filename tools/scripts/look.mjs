@@ -16,6 +16,7 @@
  * { dist, yaw, up }` stands about the hero (yaw from the way it faces; `hero: [x, z]` on the shot puts
  * it on a roof near there first), and `fly` (m/s) moves the camera ahead, for motion blur. `sunrise: h`
  * is the last shot of the credits: straight at the sun from over a meadow, at h o'clock there.
+ * `gate: true` looks from Nana's gate at the Moon over her roof, as mission ten does (at `look.hour` there).
  * `play: s` is no fixed view: the game goes on for s seconds (`stick: [x, y]` held) and its own camera
  * shows where the car is by then. It starts with a fall from the sky, or at `from: [x, y, z, yaw]` (chart
  * metres and degrees, as `at`).
@@ -211,6 +212,21 @@ async function draw({ at, look, settle, keep, passes }) {
     pose.target.copy(middle);
     pose.up.copy(up);
     focus = pose.position.clone();
+  } else if (at.gate) {
+    // Before Nana's gate at the end of mission ten, looking up at where the story has put the Moon.
+    const { homeOf } = await import('/src/story/missions/nana.ts');
+    const { hourAt, upAt } = await import('/src/story/missions/kit.ts');
+    const { gate } = homeOf(app.story.host.places);
+    const set = (q) => v().set(q.x, q.y, q.z);
+    const up = set(upAt(gate.point)), west = set(gate.ahead).negate();
+    const aside = west.clone().cross(up).normalize();
+    const moon = west.clone().multiplyScalar(0.86).addScaledVector(up, 0.42).addScaledVector(aside, 0.36).normalize();
+    world.look.hour = hourAt(gate, look.hour ?? 17.9);
+    world.look.moonToward = { x: moon.x, y: moon.y, z: moon.z };
+    pose.position.copy(set(gate.point)).addScaledVector(west, -8.1).addScaledVector(up, 0.7).addScaledVector(aside, -2.6);
+    pose.target.copy(pose.position).addScaledVector(moon, 80);
+    pose.up.copy(up);
+    pose.fov = at.fov ?? 42;
   } else if (at.sunrise) {
     const { hourAt } = await import('/src/story/missions/kit.ts');
     const s = app.story.host.places.meadow([1, 0.1], 60);
