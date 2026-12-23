@@ -29,8 +29,8 @@ export interface Rewards {
   /** Returns what is new in the garage. */
   mission(m: Mission, first: boolean): { name: string; slot: string }[];
   save(): void;
-  /** The front page is out: its photograph is on every screen in the city. */
-  news?(photo: HTMLCanvasElement | null, headline: string): void;
+  /** A front page is out (a mission's, or something from the street): its photograph is on every screen in the city. */
+  news?(photo: HTMLCanvasElement | null, headline: string, mission?: Mission): void;
   /** The credits have been sat through. */
   credits?(): void;
   /** Something in the street between two missions went well. */
@@ -388,7 +388,7 @@ export class Story {
     if (!k.s.photoTaken) k.photograph();
     // The picture is taken by the next frame drawn; it is worth waiting a moment for.
     yield* k.until(() => k.s.photo !== null, 1.2);
-    this.rewards.news?.(k.s.photo, m.front.headline);
+    this.rewards.news?.(k.s.photo, m.front.headline, m);
     let on = false;
     const free = k.hero.hold();
     k.host.music('results');

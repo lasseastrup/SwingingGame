@@ -71,7 +71,7 @@ export class ChallengesScreen {
       'button',
       {
         type: 'button',
-        class: `po ps-press pop${open ? '' : ' is-locked'}`,
+        class: `po ps-press pop${open ? '' : ' is-locked'}${c.daily ? ' is-daily' : ''}`,
         'data-action': open ? 'challenge' : 'locked',
         'data-id': c.id,
         'data-kind': c.kind,
@@ -79,7 +79,7 @@ export class ChallengesScreen {
         'aria-label': `${c.name}${open ? '' : ' (locked)'}`,
       },
       art,
-      h('span', { class: 'po__kind' }, kindLabel(c.kind)),
+      h('span', { class: 'po__kind' }, c.daily ? 'Today only' : kindLabel(c.kind)),
       h('span', { class: 'po__name' }, ...lines.map((l) => h('span', null, l))),
       h('span', { class: 'po__desc' }, open ? c.description : `Finish ${before?.name ?? 'the one before'} first`),
       h(
