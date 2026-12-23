@@ -32,12 +32,13 @@ import { newGroundSample, newRayHit } from '../contracts/world';
 import type { RoofBox } from '../render/cityGlow';
 import { mergeBySector } from '../render/farMerge';
 import type { GameQuality } from '../render/quality';
+import { Shade } from '../render/shade';
 import { CITY_LONGITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
 import { beyondOutlineAt, type CityOutline } from '../world/site';
 import { generateCityBuildings, type CityBuildings } from '../world/buildings/index';
 import type { BuildingRecord } from '../world/buildings/massing';
 import type { CitySigns } from '../world/signs/index';
-import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
+import { CASCADE_LAYER, PlanetWorld, SHARP_LAYER } from '../world/planet/PlanetWorld';
 import { cityOutlineFor } from '../world/planet/config';
 import { behindHorizon } from '../world/planet/patches';
 import { FurnitureView, RoadsView, chunkGeometry, furnitureColliders, treeAnchors, type RoadChunkData } from '../world/roads/index';
@@ -242,6 +243,8 @@ export class GameWorld implements WorldRuntime {
   private readonly done = new Set<Stage>();
   private readonly city: CityGeneration;
   private readonly cullables: Cullable[] = [];
+  /** What of the city goes into the two squares of the shadow map round the hero. */
+  private readonly shade: Shade;
   private parkBoxes: [number, number, number, number][] = [];
   /** Whether a unit direction is inside the city's outline (the analytic city ground). */
   private readonly inCity = (dx: number, dy: number, dz: number): boolean => beyondOutlineAt(this.outline, dx, dy, dz) <= 0;
@@ -288,6 +291,8 @@ export class GameWorld implements WorldRuntime {
     this.progress = o.progress;
     this.planet = new PlanetWorld(o.quality);
     this.planet.look = this.look;
+    this.shade = new Shade(this.planet.gameGroup);
+    this.planet.shadows.choose = (square, camera, back) => this.shade.choose(square, camera, back);
     this.dynamicGroup.name = 'dynamic';
     // A sibling of the game group, so the planet's caster pass (which puts the game group's meshes
     // into the planet-wide shadow map) never sees it.
@@ -357,6 +362,10 @@ export class GameWorld implements WorldRuntime {
       worker: workers ?? typeof Worker !== 'undefined',
       tier: this.quality.tier,
       place: (dressing, lights) => {
+        for (const o of [...dressing.children]) {
+          const { blocks, big } = (o as THREE.Mesh).geometry.userData as { blocks?: Float32Array; big?: number };
+          if (blocks) this.shade.take(o as THREE.Mesh, blocks, big ?? 0, dressing);
+        }
         this.reveal(dressing);
         this.planet.cityGlow.addLights(lights);
       },
@@ -437,12 +446,9 @@ export class GameWorld implements WorldRuntime {
     // Furniture in chunks twice the roads' side (280 m): three draws a chunk, so fewer draws at
     // street level; lamps light up per chunk.
     const furniture = new FurnitureView(data.furniture, FURNITURE_GRID);
-    // A lamp head's shadow is a smudge under a pole that casts one already: one draw per chunk saved
-    // in the near cascade, every frame.
-    for (const o of furniture.group.children) {
-      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-      if (m?.name === 'lamp-head') o.userData.castShadow = false;
-    }
+    // Round the hero lamps and trees cast one by one (render/shade.ts, below). In the planet's map a
+    // lamp post is a fraction of a texel, and the light under its hat casts nothing the hat does not.
+    for (const o of furniture.group.children) o.userData.castShadow = o.name.startsWith('trees') ? 'map' : false;
     this.roads = roads;
     this.furniture = furniture;
     this.lampSun.set(0, 0, 0);
@@ -465,6 +471,7 @@ export class GameWorld implements WorldRuntime {
         if (s) this.cullables.push({ object: mesh, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, kind, chunk, hidden: false });
       }
     }
+    for (const s of furniture.standing) this.shade.stand(s, furniture.group);
     this.reveal(roads.group);
     this.reveal(furniture.group);
     t.roadViews = performance.now() - r0;
@@ -833,10 +840,10 @@ function nextTask(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-/** Meshes that cast shadows (`castShadow`, e.g. the hero's suit) go into the squares round the hero only. */
+/** Meshes that cast shadows (`castShadow`, e.g. the hero's suit) go into the squares round the hero only, or into the sharp one alone. */
 function castIntoCascade(root: THREE.Object3D): void {
   root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh && o.castShadow) o.layers.enable(CASCADE_LAYER);
+    if ((o as THREE.Mesh).isMesh && o.castShadow) o.layers.enable(o.userData.castShadow === 'sharp' ? SHARP_LAYER : CASCADE_LAYER);
   });
 }
 

@@ -2,8 +2,11 @@ import * as THREE from 'three';
 
 /** Objects on this layer cast sun shadows (terrain, props, puffy clouds). */
 export const SHADOW_LAYER = 2;
-/** SWING: objects on this layer also cast into the near cascade round the hero (drawn every frame). */
+/** SWING: objects on this layer also cast into the near cascade round the hero (drawn every frame): into both its squares. */
 export const CASCADE_LAYER = 3;
+/** SWING: ... and on these into one of them alone: the sharp one, the wide one (`src/render/shade.ts`). */
+export const SHARP_LAYER = 5;
+export const WIDE_LAYER = 6;
 
 /**
  * A directional shadow map for the sun: an orthographic depth render of the shadow casters,
@@ -144,10 +147,11 @@ export class SunShadow {
     renderer.setRenderTarget(prevTarget);
   }
 
-  /** SWING: draw the casters on `layer` into square `tile` as the camera is aimed, over what is there. */
-  draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, layer: number, tile = 0): void {
+  /** SWING: draw the casters on `layer` (and on `also`) into square `tile` as the camera is aimed, over what is there. */
+  draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, layer: number, tile = 0, also = layer): void {
     const cam = this.camera;
     cam.layers.set(layer);
+    cam.layers.enable(also);
     const prevTarget = renderer.getRenderTarget();
     const prevOverride = scene.overrideMaterial;
     const prevAutoClear = renderer.autoClear;

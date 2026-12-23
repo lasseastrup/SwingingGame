@@ -10,10 +10,12 @@
  * back into the wall (or the floor) it stands out of, and the vertex shader pushes it home over the last stretch of
  * the range: by the time a cell is dropped, there is nothing left of it to see. What is no bigger than a chair
  * (`small`) does so at half the distance; its triangles come last in the index, so a cell further off is the same
- * mesh with a shorter draw.
+ * mesh with a shorter draw. Within the big and within the small they lie block by block (blocks.ts).
  *
  * No three.js and no DOM: this runs in a worker, and in Node.
  */
+import { sortIntoBlocks } from './blocks';
+
 export type V3 = [number, number, number];
 
 /** What the shader does with a vertex's texture coordinates, its paint and its glow (`aFold.w`; material.ts). */
@@ -64,6 +66,8 @@ export interface DressArrays {
   index: Uint16Array | Uint32Array;
   /** How many of the indices are left when the small things are not worth drawing. */
   big: number;
+  /** Which of the indices stand on which piece of ground (blocks.ts, `BLOCK_STRIDE` numbers each). */
+  blocks: Float32Array;
   origin: V3;
   /** Bounding sphere, relative to `origin`: centre and radius. */
   sphere: [number, number, number, number];
@@ -538,6 +542,7 @@ export class Dresser {
     const c: V3 = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
     let r = 0;
     for (let i = 0; i < n * 3; i += 3) r = Math.max(r, Math.hypot(position[i] - c[0], position[i + 1] - c[1], position[i + 2] - c[2]));
+    const blocks = sortIntoBlocks(position, index, big, this.origin);
     return {
       position,
       normal: this.nrm.slice(0, n * 4),
@@ -546,6 +551,7 @@ export class Dresser {
       fold: this.fld.slice(0, n * 4),
       index,
       big,
+      blocks,
       origin: this.origin,
       sphere: [c[0], c[1], c[2], r],
     };

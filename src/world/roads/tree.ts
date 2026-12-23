@@ -202,8 +202,11 @@ flat varying float vStrung;`,
   };
 }
 
-/** A street lamp: a pole on a foot with a bent neck (one geometry) and the light under its hat (another, which glows). */
-export function lampGeometries(height: number, reach: number): { pole: THREE.BufferGeometry; head: THREE.BufferGeometry } {
+/**
+ * A street lamp: a pole on a foot with a bent neck (one geometry), the light under its hat (another, which glows), and
+ * the pole again with as few corners as its shadow can do with a street away, where a texel is as wide as it is.
+ */
+export function lampGeometries(height: number, reach: number): { pole: THREE.BufferGeometry; head: THREE.BufferGeometry; plain: THREE.BufferGeometry } {
   const parts: THREE.BufferGeometry[] = [];
   const add = (g: THREE.BufferGeometry) => {
     const n = g.index ? g.toNonIndexed() : g;
@@ -249,5 +252,25 @@ export function lampGeometries(height: number, reach: number): { pole: THREE.Buf
   head.scale(1, 0.55, 1);
   head.translate(reach - 0.1, height - 0.31, 0);
   head.deleteAttribute('uv');
-  return { pole: merged, head: head.toNonIndexed() };
+  return { pole: merged, head: head.toNonIndexed(), plain: plainLamp(height, reach, bendAt, r) };
+}
+
+function plainLamp(height: number, reach: number, bendAt: number, r: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const rod = (x0: number, y0: number, x1: number, y1: number, thick: number) => {
+    const l = Math.hypot(x1 - x0, y1 - y0), g = new THREE.CylinderGeometry(thick, thick, l, 3, 1, true);
+    g.rotateZ(-Math.atan2(x1 - x0, y1 - y0));
+    g.translate((x0 + x1) / 2, (y0 + y1) / 2, 0);
+    parts.push(g);
+  };
+  const bent = r * Math.SQRT1_2;
+  rod(0, 0, 0, bendAt, 0.1);
+  rod(0, bendAt, r - bent, bendAt + bent, 0.07);
+  rod(r - bent, bendAt + bent, reach - 0.1, bendAt + r, 0.07);
+  const hat = new THREE.CylinderGeometry(0.1, 0.44, 0.24, 6, 1, true);
+  hat.translate(reach - 0.1, height - 0.2, 0);
+  parts.push(hat);
+  const g = BufferGeometryUtils.mergeGeometries(parts)!;
+  g.deleteAttribute('uv');
+  return g;
 }

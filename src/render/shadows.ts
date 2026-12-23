@@ -3,7 +3,8 @@
  *
  * **Round the hero**, every frame: two squares across the light, side by side in one depth map: a small
  * one, sharp enough for the car's fingers, and a wide one that reaches down the street. Both are pushed
- * ahead of the camera and snap to whole texels, so edges hold still while the hero moves.
+ * ahead of the camera and snap to whole texels, so edges hold still while the hero moves. What the city puts
+ * into each of them is chosen for it just before (shade.ts).
  *
  * **The whole planet**: one map, about a metre a texel, for everything farther away. Drawing it takes
  * every building, hill and tree, which was fine once per setting and is not with a sun that moves. So it
@@ -15,7 +16,7 @@
  * the sun, gone from the streets by then, fades out.
  */
 import * as THREE from 'three';
-import { CASCADE_LAYER, SHADOW_LAYER, SunShadow } from '../vendor/tinyplanet/render/SunShadow';
+import { CASCADE_LAYER, SHADOW_LAYER, SHARP_LAYER, SunShadow, WIDE_LAYER } from '../vendor/tinyplanet/render/SunShadow';
 
 /** The layer the slice being drawn is put on for its one draw. */
 const SLICE_LAYER = 4;
@@ -115,6 +116,11 @@ export class SunShadows {
   readonly stats = { maps: 0, slices: 0, casters: 0, drawing: false };
   /** Parts of the terrain (see `PartedCaster`); set before `invalidate`. */
   parted: PartedCaster | null = null;
+  /**
+   * Asked before each of the two squares round the hero is drawn (0 the sharp one, 1 the wide one) for what to draw into it
+   * on that square's own layer. `back`: from the camera to the square's middle, in its units.
+   */
+  choose: ((square: 0 | 1, camera: THREE.OrthographicCamera, back: number) => void) | null = null;
   /** Metres to world units. */
   metre = 1 / 689;
   /** Radius (world units) round the origin that holds every caster. */
@@ -131,6 +137,8 @@ export class SunShadows {
   private next = -1;
   private castersDirty = true;
   private everything = true;
+  /** The widest picture the device can hold (texels), once we have met it. */
+  private most = Infinity;
   private readonly target = new THREE.Vector3();
   private readonly centre = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
@@ -155,13 +163,15 @@ export class SunShadows {
     return this.moon;
   }
 
+  /** (Ultra's two squares side by side are more than some devices can hold in one picture: they get what they can hold.) */
   setSettings(s: ShadowSettings): void {
-    if (s.mapSize !== this.settings.mapSize) {
-      this.front.setSize(s.mapSize);
-      this.back.setSize(s.mapSize);
+    const map = Math.min(s.mapSize, this.most), near = Math.min(s.nearSize, this.most / 2);
+    if (map !== this.front.mapSize) {
+      this.front.setSize(map);
+      this.back.setSize(map);
       this.everything = true;
     }
-    if (s.nearSize !== this.settings.nearSize) this.near.setSize(s.nearSize);
+    this.near.setSize(near);
     this.settings = s;
     this.uniforms.uShadowTaps.value = s.taps;
   }
@@ -180,6 +190,10 @@ export class SunShadows {
   /** Draw what this frame needs. `dt` in seconds of real time. */
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, frame: ShadowFrame, dt: number): void {
     const u = this.uniforms;
+    if (renderer.capabilities.maxTextureSize !== this.most) {
+      this.most = renderer.capabilities.maxTextureSize;
+      this.setSettings(this.settings);
+    }
     if (this.castersDirty) {
       this.castersDirty = false;
       this.gather(scene);
@@ -305,12 +319,14 @@ export class SunShadows {
     const depth = reach + 2 * wide;
     near.aimFocused(this.centre.copy(frame.focus).addScaledVector(frame.ahead, 0.3 * sharp), light, sharp, reach, depth);
     near.clear(renderer);
-    near.draw(renderer, scene, CASCADE_LAYER, 0);
+    this.choose?.(0, near.camera, reach);
+    near.draw(renderer, scene, CASCADE_LAYER, 0, SHARP_LAYER);
     u.uShadowMatrixNear.value.copy(near.matrix);
     u.uShadowTexel.value.w = near.texelWorld;
     u.uShadowBias.value.z = (0.02 * k + 0.5 * near.texelWorld) / depth;
     near.aimFocused(this.centre.copy(frame.focus).addScaledVector(frame.ahead, 0.45 * wide), light, wide, reach, depth);
-    near.draw(renderer, scene, CASCADE_LAYER, 1);
+    this.choose?.(1, near.camera, reach);
+    near.draw(renderer, scene, CASCADE_LAYER, 1, WIDE_LAYER);
     u.uShadowMatrixMid.value.copy(near.matrix);
     u.uShadowTexel.value.z = near.texelWorld;
     u.uShadowBias.value.y = (0.03 * k + 0.4 * near.texelWorld) / depth;
@@ -349,7 +365,7 @@ export class SunShadows {
 
   /** Bytes on the GPU: 16-bit depth and the 8-bit colour the target must have. */
   get bytes(): number {
-    return 2 * this.settings.mapSize ** 2 * 3 + 2 * this.settings.nearSize ** 2 * 3;
+    return 2 * this.front.mapSize ** 2 * 3 + 2 * this.near.mapSize ** 2 * 3;
   }
 
   /** The angle between the planet-wide map in use and a light (radians), for tests and the harness. */

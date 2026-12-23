@@ -249,6 +249,8 @@ export function dressingMesh(a: DressArrays, material: THREE.Material, name: str
   g.setIndex(new THREE.BufferAttribute(a.index, 1));
   // What lod.ts leaves of it further off.
   g.userData.big = a.big;
+  // Where on the ground its triangles stand, for whoever wants a corner of it (blocks.ts).
+  g.userData.blocks = a.blocks;
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(a.sphere[0], a.sphere[1], a.sphere[2]), a.sphere[3]);
   const mesh = new THREE.Mesh(g, material);
   mesh.name = name;

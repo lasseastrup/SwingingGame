@@ -94,7 +94,7 @@ the lamp by day.
 
 ## Files
 
-`builder.ts` the shapes · `material.ts` the shader · `walls.ts` a building's walls, bays and shops as the facade shader
+`builder.ts` the shapes · `blocks.ts` a cell's triangles in order of the ground they stand on · `material.ts` the shader · `walls.ts` a building's walls, bays and shops as the facade shader
 draws them · `facades.ts` what hangs on them · `needle.ts` the Needle · `site.ts`, `ground.ts` how much room there is before a wall, whose shop
 window one is standing in front of, how far it is to the pavement · `gardens.ts` what lies between house and pavement, and the pots on the towers' terraces ·
 `roofs.ts`, `things.ts` rooftops · `yards.ts`, `squares.ts` squares · `beam.ts` the lighthouse's light ·

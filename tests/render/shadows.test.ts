@@ -10,6 +10,7 @@ function counting(): { renderer: THREE.WebGLRenderer; draws: () => number } {
   let target: unknown = null;
   const renderer = {
     autoClear: true,
+    capabilities: { maxTextureSize: 100 },
     getRenderTarget: () => target,
     setRenderTarget: (t: unknown) => void (target = t),
     clear() {},
@@ -93,6 +94,17 @@ describe('the shadows of a moving sun', () => {
     frame.night = true;
     expect(draw()).toBe(12);
     expect(shadows.byMoon).toBe(true);
+  });
+
+  it('asks for no picture wider than the device can hold', () => {
+    const bytes = (map: number, near: number) => 6 * map * map + 6 * near * near;
+    // A hundred texels, says `counting`: two squares side by side are fifty each.
+    expect(shadows.bytes).toBe(bytes(64, 50));
+    shadows.setSettings({ mapSize: 256, nearSize: 256, wide: 128, taps: 9 });
+    expect(shadows.bytes).toBe(bytes(100, 50));
+    // A map of another size is drawn afresh.
+    expect(draw()).toBe(12);
+    expect(draw()).toBe(0);
   });
 
   it('hands over to the Moon at nightfall a few slices at a time', () => {

@@ -853,6 +853,7 @@ For tools the game hangs its hooks on `window.__sandbox` (see `installHooks`). T
 | --- | --- | --- |
 | Draw calls, main pass | 200 | 450 |
 | Triangles, main pass | 900,000 | 3 million |
+| Triangles, the two squares of shadow round the car | 650,000 | 1 million |
 | Main thread per frame | 9 ms on an iPhone 14, of which at most 1.5 ms of simulation | 6 ms |
 | GPU memory | 300 MB | 900 MB |
 | Allocation in hot paths | none | none |
@@ -868,6 +869,7 @@ The whole game is measured by hand, before and after a change:
 | Command | Tells |
 | --- | --- |
 | `node tools/shoot.mjs game --touch --no-shot --script tools/scripts/perf.mjs` | draws and triangles by pass and by kind, main-thread time, in eight views on each tier |
+| the same with `--init tools/device/phoneGl.js` | what lies in GPU memory on each tier, what is sent to it per frame, and everything that asks more of WebGL 2 than its smallest device must give |
 | the same with `tools/scripts/load.mjs`, on a production build | every stage of loading, long tasks on the main thread |
 | `node tools/bots/bench.mjs` | the cost of a simulation step |
 | `?stats=1` in the game | frame rate, main-thread time, draws, tier, pixel ratio, load times, on any device |
@@ -1221,7 +1223,8 @@ with pools of light in it: the map's light has an upper limit, and the streets s
 
 ### 27.3 Passes
 
-Shadow maps (two squares round the car every frame; the planet's map a slice a frame while the light moves) → clouds,
+Shadow maps (two squares round the car every frame, for which the city's small things are chosen one by one:
+`src/render/shade.ts`; the planet's map a slice a frame while the light moves) → clouds,
 when the camera is below them → scene → clouds, when it is among or above them → contact shadows and beams, half size →
 reflections in the wet, half size → composite (haze, fog, exposure) → bokeh → bloom → film (motion blur, focus, film
 curve, grade, grain, lens).

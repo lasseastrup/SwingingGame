@@ -84,7 +84,7 @@ import type { MeshData } from '../../vendor/tinyplanet/planet/generator';
 import { adoptLocator } from '../../vendor/tinyplanet/planet/props';
 import { WAKE_POINTS } from '../../vendor/tinyplanet/render/materials/ocean';
 import { PlanetView } from '../../vendor/tinyplanet/render/PlanetView';
-import { CASCADE_LAYER, SHADOW_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
+import { CASCADE_LAYER, SHADOW_LAYER, SHARP_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
 import { terrainCollider, treeAnchors } from './colliders';
 import { DEFAULT_PLANET_SEED, gameCityOutline, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
 import { beyondOutlineAt } from '../site';
@@ -93,7 +93,7 @@ import { PatchedMesh } from './patchedMesh';
 import { PropLod } from './propLod';
 import { PlanetSurface } from './surface';
 
-export { SHADOW_LAYER, CASCADE_LAYER };
+export { SHADOW_LAYER, CASCADE_LAYER, SHARP_LAYER };
 
 /** A camera pose in planet-local metres; fov in degrees (vertical). */
 export interface CameraPose {

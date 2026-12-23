@@ -33,6 +33,7 @@ import type { GroundLight } from './light';
 import { lampGeometries, treeCompile, treeGeometry } from './tree';
 import { groundTexture } from './view';
 import type { Yard } from './yards';
+import type { Standing } from '../../render/shade';
 
 export interface LampPlacement {
   x: number;
@@ -325,20 +326,26 @@ export class FurnitureView {
   readonly group = new THREE.Group();
   /** Lamp head materials, one per chunk, so each chunk can light on its own. */
   private readonly heads: { material: THREE.Material; up: THREE.Vector3 }[] = [];
+  /** The lamp posts and the trees one by one, for the shadow map round the hero (render/shade.ts): the meshes here are drawn by the chunk. */
+  readonly standing: Standing[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly sun = new THREE.Vector3();
 
   constructor(data: FurnitureData, grid: ChunkGrid = DEFAULT_CHUNK_GRID) {
     this.group.name = 'street-furniture';
-    const { pole, head } = lampGeometries(LAMP_HEIGHT, LAMP_REACH);
+    const { pole, head, plain } = lampGeometries(LAMP_HEIGHT, LAMP_REACH);
     const tree = treeGeometry(1);
     const farTree = treeGeometry(0);
-    this.geometries.push(pole, head, tree, farTree);
+    this.geometries.push(pole, head, plain, tree, farTree);
     const poleMaterial = createLitMaterial({ name: 'lamp-pole', color: 0x2f4a4c, flatShading: true });
     const treeMaterial = createLitMaterial({ name: 'tree', vertexColors: true });
     treeMaterial.onBeforeCompile = treeCompile(groundTexture());
     this.materials.push(poleMaterial, treeMaterial);
+    this.standing.push(
+      { ...stands(data.lamps, lampMatrix, 0.5, LAMP_HEIGHT), name: 'lamps', geometry: [pole, plain], material: poleMaterial },
+      { ...stands(data.trees, treeMatrix, 0, TREE_CROWN_Y + TREE_CROWN_R), name: 'trees', geometry: [tree, farTree], material: treeMaterial },
+    );
 
     const bands = chunksPerSide(grid);
     const lampsBy = new Map<number, LampPlacement[]>();
@@ -415,6 +422,18 @@ export class FurnitureView {
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
   }
+}
+
+/** Where each of a list stands, and the ball round it: `tall` high at scale 1, its middle `out` along its own x. */
+function stands<T extends LampPlacement | TreePlacement>(list: readonly T[], place: (t: T, out: THREE.Matrix4) => THREE.Matrix4, out: number, tall: number): Pick<Standing, 'matrices' | 'balls'> {
+  const matrices = new Float32Array(list.length * 16), balls = new Float32Array(list.length * 4);
+  const m = new THREE.Matrix4(), v = new THREE.Vector3();
+  list.forEach((t, i) => {
+    place(t, m).toArray(matrices, i * 16);
+    v.set(out, tall / 2, 0).applyMatrix4(m).toArray(balls, i * 4);
+    balls[i * 4 + 3] = (tall / 2 + 1) * ('scale' in t ? t.scale : 1);
+  });
+  return { matrices, balls };
 }
 
 function key(grid: ChunkGrid, bands: number, x: number, z: number): number {

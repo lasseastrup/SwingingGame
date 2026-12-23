@@ -72,9 +72,10 @@ Rules:
     (`src/render/shadows.ts`, which decides what is redrawn when): `aim()` looks at a ball,
     `aimFocused()` down a texel-snapped column round the hero, `clear()` empties the map and `draw()`
     adds the casters of one layer. `tiles` puts several squares side by side in one texture (the two round
-    the hero), `CASCADE_LAYER` holds the hero's surroundings, `depthRange` turns a world bias into a
-    depth bias, the depth is 16 bits (steps of two centimetres; half the memory and bandwidth), and
-    `casterMaterial` is exposed so that the game compiles its programs ahead.
+    the hero), `CASCADE_LAYER` holds the hero's surroundings, `SHARP_LAYER` and `WIDE_LAYER` what goes into
+    one of the two squares alone, `depthRange` turns a world bias into a depth bias, the depth is 16 bits
+    (steps of two centimetres; half the memory and bandwidth), and `casterMaterial` is exposed so that the
+    game compiles its programs ahead.
   - **Ground-level rendering.** The terrain material gets a polygon offset, so ground-level geometry
     5 cm above the flattened terrain never z-fights with it. `uFineDetail` (`PlanetView.fineDetail`)
     adds metre-scale ground detail at street level.

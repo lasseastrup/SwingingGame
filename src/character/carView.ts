@@ -20,6 +20,7 @@ import type { CharacterView } from '../contracts/systems';
 import type { Vec3 } from '../contracts/world';
 import type { HeroPoints } from '../fx/points';
 import { planetLighting } from '../render/litMaterial';
+import { WIDE_LAYER } from '../vendor/tinyplanet/render/SunShadow';
 import { Actor } from './actor';
 import { type ArmOptions, CarArms } from './arms';
 import { CAR } from './carModel';
@@ -51,6 +52,8 @@ const CRISP = 0.006;
 const BLUNT = 0.0078;
 /** How long the camera that the wheels are drawn for keeps its shutter open (s). */
 const SHUTTER = 1 / 60;
+/** Within this of the car (m) the sharp square of the shadow map holds everything (render/shadows.ts `SHARP`, less what it is pushed ahead). */
+const ARMS_LENGTH = 11;
 
 const m = new THREE.Matrix4();
 const q = new THREE.Quaternion();
@@ -81,9 +84,10 @@ export class CarView implements CharacterView, HeroPoints {
   /**
    * What throws the shadow of the big three: always the game's own meshes, whatever is drawn. A pixel
    * of a shadow map is a centimetre and more, and the finest clay would go through it twice a frame.
-   * On no layer a camera sees; what has `castShadow` is put on the shadow maps' (app/world.ts).
+   * On no layer a camera sees; what has `castShadow` is put on the shadow maps' (app/world.ts): these on the
+   * sharp square's alone, which is always round the car, until an arm reaches out of it.
    */
-  private readonly shades: Record<'wheels' | 'hands', THREE.SkinnedMesh>;
+  private readonly shades: Record<'body' | 'wheels' | 'hands', THREE.SkinnedMesh>;
   /** Hat, glasses, load and box, on springs of their own. */
   readonly worn: Worn;
   /** What it wears now. */
@@ -93,6 +97,8 @@ export class CarView implements CharacterView, HeroPoints {
   private crisp = false;
   /** Those meshes in the making, for what it wore when they were begun. */
   private making: Slices<void> | null = null;
+  /** An arm is longer than the sharp square of the shadow map is sure to hold. */
+  private far = false;
   private made = false;
   private turn = 0;
   /** What a pixel covers on it (m), at the least, in the pictures drawn since the last update; and before that. */
@@ -136,14 +142,15 @@ export class CarView implements CharacterView, HeroPoints {
     };
     const { hat, eyes, load, box } = this.meshes;
     hat.visible = eyes.visible = load.visible = box.visible = false;
+    for (const o of [hat, eyes, load, box]) o.userData.castShadow = 'sharp';
     const shade = (of: THREE.SkinnedMesh, g: THREE.BufferGeometry): THREE.SkinnedMesh => {
       const o = mesh(`${of.name}-shade`, g);
       o.layers.disableAll();
+      o.userData.castShadow = 'sharp';
       of.castShadow = of.userData.castShadow = false;
       return o;
     };
-    shade(this.meshes.body, bodyGeometry(false));
-    this.shades = { wheels: shade(this.meshes.wheels, emptyGeometry()), hands: shade(this.meshes.hands, emptyGeometry()) };
+    this.shades = { body: shade(this.meshes.body, bodyGeometry(false)), wheels: shade(this.meshes.wheels, emptyGeometry()), hands: shade(this.meshes.hands, emptyGeometry()) };
     carriedLike(this);
     // A long arm's ring is thinner than a pixel: the shader has to know how wide one is.
     this.meshes.body.onBeforeRender = (renderer, _scene, camera) => {
@@ -293,9 +300,20 @@ export class CarView implements CharacterView, HeroPoints {
     this.bones(dt);
     this.face.update(f, pose, actor.wishes.face, actor.look, actor.hold, snap, dt);
     this.arms.update(f, pose, actor.wishes, this.acting, dt);
+    this.reachOut(Math.max(this.arms.length('left'), this.arms.length('right')) > ARMS_LENGTH);
     this.recoil();
     this.wear(dt);
     this.rig.flush();
+  }
+
+  /** Whether its shadow goes into the wide square of the shadow map too. */
+  private reachOut(far: boolean): void {
+    if (far === this.far) return;
+    this.far = far;
+    for (const o of [this.shades.body, this.shades.hands]) {
+      if (far) o.layers.enable(WIDE_LAYER);
+      else o.layers.disable(WIDE_LAYER);
+    }
   }
 
   onEvent(e: GameEvent): void {

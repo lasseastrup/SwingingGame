@@ -11,6 +11,7 @@ runs the chain. `src/app/world.ts` feeds it the camera and the hero.
 | `air.ts` | What the air does to light, worked out once into two small tables (in a worker) and read everywhere. |
 | `look.ts`, `sunClock.ts`, `grade.ts` | What the look asks for, on its way there; what time it is; how that is exposed and coloured. Plain numbers, tested in Node. |
 | `shadows.ts` | The planet-wide map, drawn a slice a frame as the sun moves and dissolved into the last one, and the two squares round the hero. |
+| `shade.ts` | What the city puts into those two squares: only the lamp posts, trees and blocks of dressing that stand in them. |
 | `cityGlow.ts` | A map of the city from above: lamplight on the ground, and how high the roofs stand. |
 | `sky/` | The dome (stars, sun, cirrus, rainbow, aurora), the clouds, the Moon and where it stands. |
 | `precipitation.ts` | Rain and snow in the air: one instanced draw. |

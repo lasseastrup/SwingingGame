@@ -234,6 +234,6 @@ export function dressCityNow(input: DressingInput): DressingData {
 /** The typed arrays behind it, to hand over without copying. */
 export function dressTransfers(d: DressingData): ArrayBuffer[] {
   const out: ArrayBuffer[] = [d.glows.buffer as ArrayBuffer];
-  for (const a of [...d.near.map((n) => n.arrays), ...d.far, ...(d.statue ? [d.statue.before, d.statue.after] : [])]) for (const k of ['position', 'normal', 'color', 'uv', 'fold', 'index'] as const) out.push(a[k].buffer as ArrayBuffer);
+  for (const a of [...d.near.map((n) => n.arrays), ...d.far, ...(d.statue ? [d.statue.before, d.statue.after] : [])]) for (const k of ['position', 'normal', 'color', 'uv', 'fold', 'index', 'blocks'] as const) out.push(a[k].buffer as ArrayBuffer);
   return out;
 }
