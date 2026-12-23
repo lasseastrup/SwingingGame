@@ -15,7 +15,7 @@ import type { AnchorFeature, AnchorKind, GroundSample, RayHit, Vec3, WorldQuery 
 import { OBJECT_IDS, newAnchorFeature, newGroundSample, newRayHit } from '../contracts/world';
 import { SideStreet } from './corners';
 import { Rope } from './rope';
-import { StickSwing, type SwingBody, type Wish } from './swing';
+import { StickSwing, newThrough, type SwingBody, type Through, type Wish } from './swing';
 import { dragCoefficient, type Tuning } from './tuning';
 import { DEG, addScaled, clamp, copy, cross, dot, len, lerp, normalize, projectOnPlane, set, smoothstep, sub, v3 } from './vec';
 
@@ -47,8 +47,9 @@ const SWUNG = 5;
 const STEP = 1 / 30;
 const STEPS = 60;
 const LOOK = 4;
-/** The end of an arc, where a held line would be let go (rad). */
+/** The end of an arc, where a held line would be let go (rad), and how much of the flight after it is thought of (s). */
 const ARC_END = 46 * DEG;
+const FLIGHT = 1.2;
 /**
  * A swing worth less than this in the head is not offered: better to fly on and take what comes next. Unless the
  * thumb has come down already: then one that is worth something at all will do.
@@ -81,6 +82,8 @@ export interface ReachState {
   altitude: number;
   /** What pulls at the car now (m/s²): a cow on a balloon, or the Moon, makes every arc another one. Without it: the tuning's. */
   gravity?: number;
+  /** The next ring of a course. */
+  through?: Through;
 }
 
 export class StickAim {
@@ -122,12 +125,13 @@ export class StickAim {
   private readonly next: SideStreet;
 
   private readonly dir = v3();
+  private readonly probe = v3();
   private readonly tmp = v3();
   private readonly from = v3();
   private readonly a = v3();
 
   // The car in the head, and its lines.
-  private readonly ghost: SwingBody = { p: v3(), v: v3(), up: v3(), heading: v3(), altitude: 0, time: 0 };
+  private readonly ghost: SwingBody = { p: v3(), v: v3(), up: v3(), heading: v3(), through: newThrough(), altitude: 0, time: 0 };
   private readonly swing: StickSwing;
   private readonly lines: Record<Hand, Rope> = { left: new Rope('left'), right: new Rope('right') };
 
@@ -158,6 +162,14 @@ export class StickAim {
     copy(this.heading, s.heading);
     this.altitude = s.altitude;
     this.gravity = s.gravity ?? this.tuning.gravity;
+    const ring = this.ghost.through;
+    ring.on = false;
+    if (s.through?.on) {
+      copy(ring.center, s.through.center);
+      copy(ring.normal, s.through.normal);
+      ring.radius = s.through.radius;
+      ring.on = this.beyond(s.position) < 0;
+    }
     this.lastRayCount = 0;
     this.count = 0;
     projectOnPlane(f, s.velocity, up);
@@ -374,6 +386,19 @@ export class StickAim {
 
   // --- Swinging in the head ----------------------------------------------------------------------
 
+  /** How far beyond the next ring's plane a point is (m); before it, less than nothing. */
+  private beyond(q: Vec3): number {
+    const { center: c, normal: n } = this.ghost.through;
+    return (q.x - c.x) * n.x + (q.y - c.y) * n.y + (q.z - c.z) * n.z;
+  }
+
+  /** How well a way that crosses the ring's plane at `q` goes through it: 1 in the middle, 0 well outside. */
+  private threads(q: Vec3): number {
+    const { center: c, radius: r } = this.ghost.through;
+    sub(this.tmp, q, c);
+    return 1 - smoothstep(0.4 * r, 1.8 * r, len(this.tmp));
+  }
+
   /**
    * Swing from this anchor, the thumb where it is, until the arc ends, and say how good that was: how
    * much the car ends up going the way the thumb points and how far it got that way, how near it swept
@@ -404,6 +429,10 @@ export class StickAim {
     let struck = 0;
     let theta = -1;
     let wound = 0;
+    const ring = g.through;
+    const ahead = ring.on;
+    let before = ahead ? this.beyond(g.p) : 0;
+    let thread = 0;
     let i = 1;
     for (; i <= STEPS; i++) {
       this.swing.steer(rope, this.wish, T, STEP);
@@ -419,6 +448,14 @@ export class StickAim {
       if (rope.taut) wound += rope.reelRate * STEP;
       this.world.groundAt(g.p, this.ground);
       g.altitude = len(g.p) - this.ground.radius;
+      if (ring.on) {
+        const now = this.beyond(g.p);
+        if (now >= 0) {
+          ring.on = false;
+          thread = this.threads(addScaled(this.probe, g.p, g.v, -STEP * (now / Math.max(1e-6, now - before))));
+        }
+        before = now;
+      }
       if (g.altitude < low) low = g.altitude;
       if (g.altitude < 1) {
         // On the road: it slides along it and swings on, but it is no swing to be proud of.
@@ -443,6 +480,16 @@ export class StickAim {
       if (theta > ARC_END && dot(g.v, g.up) > 0) break;
     }
     const t = g.time;
+    if (ring.on && struck < 0.5) {
+      // Not there yet: the flight that comes after the arc may go through it.
+      const comes = dot(g.v, ring.normal);
+      const fly = comes > 4 ? -before / comes : Infinity;
+      if (fly < FLIGHT) {
+        addScaled(this.probe, g.p, g.v, fly);
+        thread = 0.8 * this.threads(addScaled(this.probe, this.probe, g.up, -0.5 * pull * fly * fly));
+      }
+    }
+    ring.on = ahead;
     projectOnPlane(this.tmp, g.v, g.up);
     const flat = normalize(this.tmp, this.tmp);
     const facing = flat > 2 ? dot(this.tmp, this.want) : 0;
@@ -458,6 +505,6 @@ export class StickAim {
     const sweep = low > floor ? 1 - (low - floor) / 18 : 1 - (floor - low) / 5;
     const rose = clamp(theta / ARC_END, 0, 1);
     const long = smoothstep(0.5, 1, t);
-    return 1.3 * facing + 0.6 * got + T.aimSweep * (1 - 0.6 * this.asks) * clamp(sweep, -1, 1) + 0.3 * rose + 0.3 * long - struck - next - 0.04 * wound;
+    return 1.3 * facing + 0.6 * got + T.aimSweep * (1 - 0.6 * this.asks) * clamp(sweep, -1, 1) + 0.3 * rose + 0.3 * long + T.aimThrough * thread - struck - next - 0.04 * wound;
   }
 }

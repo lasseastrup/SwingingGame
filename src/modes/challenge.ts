@@ -7,8 +7,8 @@
  * move, a press of either side (or any movement at all), so the player starts when ready and the
  * time measures only the run. `challengeStart` is emitted then.
  *
- * **Rings** count in order, only when crossed the right way within their radius. A ring that was missed
- * is gone: `RING_PENALTY` seconds go on the clock, `ringMissed` tells the HUD, and the next one lights
+ * **Rings** count in order, only when crossed the right way, through the hoop or touching it. A ring that was
+ * missed is gone: `RING_PENALTY` seconds go on the clock, `ringMissed` tells the HUD, and the next one lights
  * up. Nobody has to turn round for one, because what a run is made of is not stopping. Going round a
  * ring altogether is the same thing, noticed as soon as one of the next two is reached, and
  * three seconds is more than any way round saves. **The City Circuit**
@@ -32,7 +32,7 @@
 import type { GameEvent, PlayerSnapshot } from '../contracts/game';
 import type { ChallengeDescriptor, ModeRuntime, ModeStatus } from '../contracts/modes';
 import type { Vec3 } from '../contracts/world';
-import type { Course, Placement } from '../world/content/types';
+import type { Course, Placement, Ring } from '../world/content/types';
 import { medalFor } from './challenges';
 import { crossGate, crossingAt, reachSphere, ringReached } from './crossing';
 
@@ -82,6 +82,11 @@ export class ChallengeMode implements ModeRuntime {
 
   get id(): string {
     return this.descriptor.id;
+  }
+
+  /** The ring to go through next, for `Simulation.setThrough`; null on a course without, and after the last. */
+  get through(): Ring | null {
+    return this.course.kind === 'rings' && this.phase !== 'finished' ? (this.course.rings[this.next] ?? null) : null;
   }
 
   /** The course's start: spawn the hero here. Also puts the challenge back to its start (a restart). */

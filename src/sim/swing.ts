@@ -20,12 +20,24 @@ import type { Rope } from './rope';
 import type { Tuning } from './tuning';
 import { DEG, addScaled, clamp, copy, cross, dot, len, lerp, normalize, projectOnPlane, smoothstep, sub, v3 } from './vec';
 
+/** Something to go through: a ring of a course, for as long as it is the next one (`on`). */
+export interface Through {
+  on: boolean;
+  readonly center: Vec3;
+  /** Unit vector: the way through. */
+  readonly normal: Vec3;
+  radius: number;
+}
+
+export const newThrough = (): Through => ({ on: false, center: v3(), normal: v3(), radius: 0 });
+
 /** What a swing works on: the car, and what the thumb asks for. */
 export interface SwingBody {
   readonly p: Vec3;
   readonly v: Vec3;
   readonly up: Vec3;
   readonly heading: Vec3;
+  readonly through: Through;
   /** Height above the ground (m). */
   altitude: number;
   time: number;
@@ -39,6 +51,8 @@ export interface Wish {
 
 /** A wall beside the swing is looked for this far to the side (m). */
 const WALL_REACH = 22;
+/** From this far on the next ring says where the middle of the street is (m). */
+const RING_FAR = 80;
 
 export class StickSwing {
   /** How often a wall beside the swing is looked for (s), and how often the street it is in (0: at every step). */
@@ -144,7 +158,7 @@ export class StickSwing {
       const from = Math.abs(this.angle(wish.amount > 0 ? wish.dir : f, s.direction));
       const means = 1 - smoothstep(0.4 * T.stickSnap * DEG, T.stickSnap * DEG, from);
       if (means > 0 && s.distance < s.halfWidth + 12) {
-        off = lerp(off, this.angle(f, s.direction) - T.streetCentre * Math.atan2(s.offset, 40), means);
+        off = lerp(off, this.angle(f, s.direction) - T.streetCentre * Math.atan2(this.fromMiddle(s), 40), means);
         sure = Math.max(sure, 0.5 * means);
       }
     }
@@ -186,6 +200,23 @@ export class StickSwing {
     }
     const step = T.reelAccel * dt;
     rope.reelRate = Math.max(0, rope.reelRate + clamp(reel - rope.reelRate, -2 * step, step));
+  }
+
+  /**
+   * How far to the left of the middle of the street the car is (m). Where a ring of a course hangs in it, the
+   * line through that one is its middle: a line to follow, because whoever steers at the ring itself is still
+   * going sideways when they get there.
+   */
+  private fromMiddle(s: StreetSample): number {
+    const b = this.body;
+    const { on, center, normal } = b.through;
+    if (!on || dot(normal, s.direction) < 0.94) return s.offset;
+    const from = this.t;
+    sub(from, b.p, center);
+    const ahead = -dot(from, normal);
+    if (ahead < 0 || ahead > RING_FAR) return s.offset;
+    cross(this.w, b.up, normal);
+    return dot(from, this.w);
   }
 
   /** How much of the pull to `side` there is room for (0..1), from the wall there and how fast it comes. */

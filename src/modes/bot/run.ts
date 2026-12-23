@@ -47,6 +47,7 @@ export function runCourse(world: WorldQuery, descriptor: ChallengeDescriptor, co
   if (o.controls) sim.setControls(o.controls);
   const mode = new ChallengeMode(descriptor, course);
   mode.start();
+  sim.setThrough(mode.through);
   const inputs: CourseRun['inputs'] = [];
   const push = sim.pushInput.bind(sim);
   const origin = sim.inputClockNow();
@@ -67,6 +68,7 @@ export function runCourse(world: WorldQuery, descriptor: ChallengeDescriptor, co
     sim.step();
     out.length = 0;
     mode.update(SIM_DT, sim.snapshot, sim.events, out);
+    sim.setThrough(mode.through);
     for (const e of sim.events) {
       if (e.type === 'lineReleased') {
         counts.releases++;

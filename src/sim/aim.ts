@@ -15,6 +15,7 @@
 import type { Hand, TargetSnapshot } from '../contracts/game';
 import type { AnchorFeature, AnchorKind, GroundSample, RayHit, Vec3, WorldQuery } from '../contracts/world';
 import { OBJECT_IDS, newAnchorFeature, newGroundSample, newRayHit } from '../contracts/world';
+import type { Through } from './swing';
 import type { Tuning } from './tuning';
 import { DEG, clamp, copy, cross, dot, lerp, normalize, set, smoothstep, v3 } from './vec';
 
@@ -26,8 +27,9 @@ export interface AimState {
   heading: Vec3;
   /** Height of the centre of mass above the ground or sea (m). */
   altitude: number;
-  /** What pulls at the car now (m/s²), for the stick's aim (reach.ts). */
+  /** What pulls at the car now (m/s²), and the next ring of a course, for the stick's aim (reach.ts). */
   gravity?: number;
+  through?: Through;
   /**
    * The other hand's anchor when its line has only just gone out (in flight or attached a moment
    * ago): the player is pressing both hands one after the other, a double swing (DESIGN §3.6).

@@ -170,6 +170,10 @@ export class SimAdapter implements SimRuntime {
     this.sim.player.gravityScale = scale;
   }
 
+  setThrough(ring: { center: Vec3; normal: Vec3; radius: number } | null): void {
+    this.sim.setThrough(ring);
+  }
+
   setArms(left: boolean, right: boolean): void {
     this.sim.player.setArms(left, right);
   }

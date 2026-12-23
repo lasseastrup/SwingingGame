@@ -19,7 +19,7 @@ import type { DriftLevel, FlowLevel, GameEvent, Hand, PlayerMode, TargetSnapshot
 import type { GroundSample, RayHit, SphereContact, StreetSample, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
 import { OBJECT_IDS, newGroundSample, newRayHit, newSphereContact, newStreetSample } from '../contracts/world';
 import { Rope } from './rope';
-import { StickSwing, type Wish } from './swing';
+import { StickSwing, newThrough, type Through, type Wish } from './swing';
 import { Tricks } from './tricks';
 import type { Tuning } from './tuning';
 import { dragCoefficient } from './tuning';
@@ -460,6 +460,8 @@ export class Player {
 
   /** The stick's swing: one line, honestly (swing.ts). */
   readonly swing: StickSwing;
+  /** The next ring of a course, if there is one: what a thumb means that points about that way. */
+  readonly through: Through = newThrough();
   private readonly wish = { dir: this.stickHere, amount: 0 };
 
   // --- Driving (DESIGN §3.10) -------------------------------------------------------------------
@@ -1022,11 +1024,13 @@ export class Player {
       if (this.time - this.downSince < T.holdRest || !this.targets.target(this.nextHand()).valid) return;
       this.downSince = this.time;
     } else {
-      // High up it falls a while first: that is where the speed is, and the street.
+      // High up it falls a while first: that is where the speed is, and the street. A flight that goes through
+      // the next ring is left alone, and one that would go under it is over sooner.
       const fall = lerp(T.holdFall, T.holdDrop, smoothstep(20, 42, this.altitude));
+      const ring = this.flight();
       // (Into a turn it reaches at once, whether the thumb went over while an arm still held or only now.)
       const turning = this.turning || this.turns();
-      if (!this.eager && climb > -fall && this.altitude > 7 && !turning && this.time - this.againSince < 2) return;
+      if (ring === 'through' || (!this.eager && ring !== 'under' && climb > -fall && this.altitude > 7 && !turning && this.time - this.againSince < 2)) return;
       if (!this.targets.target(this.nextHand()).valid) return;
     }
     h.down = false;
@@ -1044,6 +1048,22 @@ export class Player {
     if (normalize(f, f) < 4) return false;
     const off = Math.abs(this.angleTo(f, this.stickHere));
     return off > this.tuning.stickTurn * DEG && off < 115 * DEG;
+  }
+
+  /** Where the flight the car is on now gets to at the next ring: through it, under it, or neither in the time that counts. */
+  private flight(): 'through' | 'under' | 'no' {
+    const { through: ring, p, v, up } = this;
+    if (!ring.on || this.eager) return 'no';
+    const to = this.t0;
+    sub(to, ring.center, p);
+    const comes = dot(v, ring.normal);
+    const t = comes > 4 ? dot(to, ring.normal) / comes : -1;
+    if (t <= 0 || t > 1.4) return 'no';
+    addScaled(to, to, v, -t);
+    addScaled(to, to, up, 0.5 * this.tuning.gravity * this.gravityScale * t * t);
+    const over = -dot(to, up);
+    if (len(to) < 0.8 * ring.radius) return 'through';
+    return over < -0.6 * ring.radius ? 'under' : 'no';
   }
 
   /** On a wall with HAND held and the thumb at it: the arms have it, and up it goes. (Under a ledge too deep to get round, no more.) */

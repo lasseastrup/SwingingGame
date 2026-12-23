@@ -112,7 +112,7 @@ export class Simulation {
     this.aim = new AimAssist(world, this.tuning);
     this.reach = new StickAim(world, this.tuning);
     const p = this.player;
-    this.aimState = { position: p.p, velocity: p.v, up: p.up, heading: p.heading, altitude: 0, pairWith: null };
+    this.aimState = { position: p.p, velocity: p.v, up: p.up, heading: p.heading, altitude: 0, pairWith: null, through: p.through };
     if (options.spawn) this.spawn(options.spawn.position, options.spawn.heading);
   }
 
@@ -296,6 +296,20 @@ export class Simulation {
 
   clearEvents(): void {
     this.events.length = 0;
+  }
+
+  /**
+   * The next ring of a course, or nothing. With the stick a thumb that points about at it means through it,
+   * as a thumb about along a street means the street: the aim looks for a line that swings that way, and the
+   * car leans to its middle.
+   */
+  setThrough(ring: { center: Vec3; normal: Vec3; radius: number } | null): void {
+    const t = this.player.through;
+    t.on = ring !== null;
+    if (!ring) return;
+    copy(t.center, ring.center);
+    copy(t.normal, ring.normal);
+    t.radius = ring.radius;
   }
 
   /** Recompute one hand's anchor now; with the stick, `anything` that can be held on to will do. */

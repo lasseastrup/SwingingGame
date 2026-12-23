@@ -163,6 +163,8 @@ export interface SimRuntime {
   setControls(c: ControlScheme): void;
   /** How strong gravity is from now on, 1 the planet's own. */
   setGravity(scale: number): void;
+  /** The next ring of a course, or null: what the stick means when it points about that way. */
+  setThrough(ring: { center: Vec3; normal: Vec3; radius: number } | null): void;
 
   // What the play layer and the story do to the hero (VISION §4, §5).
   /** Which arms there are to throw: one may be carrying something, or be gone. */

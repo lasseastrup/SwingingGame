@@ -17,9 +17,14 @@ describe('crossRing', () => {
     expect(crossingAt.offset).toBeLessThan(6);
   });
 
+  it('counts a car that only touches the hoop: it is wider than the point in its middle', () => {
+    expect(crossRing(ring, at(299, 15, 7), at(301, 15, 7))).toBe('pass');
+    expect(crossRing(ring, at(299, 22, 0), at(301, 22, 0))).toBe('pass');
+  });
+
   it('is missed by whoever flies past it, and is no business of anybody a block away', () => {
-    expect(crossRing(ring, at(299, 22, 0), at(301, 22, 0))).toBe('miss');
-    expect(crossRing(ring, at(299, 15, 6.5), at(301, 15, 6.5))).toBe('miss');
+    expect(crossRing(ring, at(299, 23, 0), at(301, 23, 0))).toBe('miss');
+    expect(crossRing(ring, at(299, 15, 8), at(301, 15, 8))).toBe('miss');
     // Over the roofs, or over the Needle: whoever is past it is past it.
     expect(crossRing(ring, at(299, 50, 0), at(301, 50, 0))).toBe('miss');
     expect(crossRing(ring, at(299, 150, 30), at(301, 150, 30))).toBe('miss');

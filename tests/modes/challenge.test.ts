@@ -109,10 +109,14 @@ describe('ring runs', () => {
     expect(rest.find((e) => e.type === 'challengeEnd')).toMatchObject({ time: mode.time });
   });
 
-  it('counts a graze just outside the radius as a miss, not a pass', () => {
+  it('counts a touch of the hoop as through, and an arm’s length outside it as a miss', () => {
+    const touching = new ChallengeMode(descriptor('r', 'rings'), ringCourse());
+    touching.update(1 / 60, snapAt(-150, 1, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], []);
+    fly(touching, range(-150, -30, 5), 15 + 7.2, 0, 0.1);
+    expect(touching.misses).toBe(0);
     const mode = new ChallengeMode(descriptor('r', 'rings'), ringCourse());
     mode.update(1 / 60, snapAt(-150, 1, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], []);
-    const { out } = fly(mode, range(-150, -30, 5), 15, 6.4, 0.1);
+    const { out } = fly(mode, range(-150, -30, 5), 15 + 7.8, 0, 0.1);
     expect(mode.misses).toBe(1);
     expect(out).toEqual([{ type: 'ringMissed', index: 0, penalty: RING_PENALTY }]);
   });

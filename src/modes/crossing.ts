@@ -20,11 +20,16 @@ export interface RingLike {
  * whether it was taken over the roofs.
  */
 const MISS_REACH = 45;
+/**
+ * The hero is a car and not a point: with its middle this far outside the hoop (m) a wheel or a hand still goes
+ * through it, and nobody who saw themselves touch a ring wants to be told they missed it.
+ */
+export const RING_TOUCH = 1.5;
 /** Going through or past one of this many after the next ring says that the ones before it were left out. */
 const SKIP = 2;
 
 /**
- * - `pass`: crossed the ring's plane along its normal, within its radius;
+ * - `pass`: crossed the ring's plane along its normal, within its radius or touching it (`RING_TOUCH`);
  * - `miss`: crossed the plane along the normal outside the radius, but not so far to the side that it
  *   is somebody else's business (`MISS_REACH`);
  * - `back`: crossed the plane against the normal within the radius (does not count);
@@ -50,7 +55,7 @@ export function crossRing(ring: RingLike, p0: Vec3, p1: Vec3): RingCrossing {
   const off = Math.sqrt(x * x + y * y + z * z);
   crossingAt.fraction = f;
   crossingAt.offset = off;
-  crossingAt.through = off <= ring.radius;
+  crossingAt.through = off <= ring.radius + RING_TOUCH;
   if (crossingAt.through) return forward ? 'pass' : 'back';
   if (!forward) return 'none';
   // Up is away from the planet's middle.

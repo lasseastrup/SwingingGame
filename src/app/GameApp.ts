@@ -1375,6 +1375,7 @@ export class GameApp {
     const out = this.modeEvents;
     out.length = 0;
     mode.update(dt, sim.current, sim.events, out);
+    sim.setThrough(mode instanceof ChallengeMode ? mode.through : null);
     for (const e of out) {
       this.queue.push(e);
       this.modesView?.onEvent(e);

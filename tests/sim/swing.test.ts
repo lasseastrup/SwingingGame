@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, Hand } from '../../src/contracts/game';
 import { newSphereContact, type Vec3 } from '../../src/contracts/world';
+import { crossRing } from '../../src/modes/crossing';
 import { Simulation } from '../../src/sim/simulation';
 import type { Tuning } from '../../src/sim/tuning';
 import { localToChart } from '../../src/world/chart';
@@ -555,6 +556,40 @@ describe('round a corner (DESIGN §5.2)', () => {
     expect(over.length).toBeGreaterThan(3);
     expect(over[over.length >> 1]).toBeLessThan(0.15);
     expect(straight[straight.length >> 1]).toBeGreaterThan(0.35);
+  });
+});
+
+describe('through the next ring of a course (DESIGN §5.2)', () => {
+  it('the thumb about at it, the arm picks the lines that go there', () => {
+    /** Of rings hung down the avenue, now to this side and now to that, how many the car goes through. */
+    const through = (told: boolean): number => {
+      let hit = 0;
+      for (let i = 0; i < 10; i++) {
+        const sim = inTheCity(-600 + 11 * i, 14, 0, 0, 24);
+        press(sim);
+        for (let k = 0; k < 4; k++) {
+          const ring = { center: at(-480 + 60 * k, [10, 17, 12, 19][k], k % 2 ? 6 : -6), normal: toward(-480 + 60 * k, 0, 0), radius: 5 };
+          sim.setThrough(told ? ring : null);
+          const p0 = { ...sim.snapshot.position };
+          run(sim, 8, [], (s) => {
+            const p = s.snapshot.position;
+            const { x, z } = localToChart(p.x, p.y, p.z, new THREE.Vector3());
+            // A person looks at the ring, not at the end of the street.
+            const c = localToChart(ring.center.x, ring.center.y, ring.center.z, new THREE.Vector3());
+            s.setStick(toward(x, z, Math.atan2(z - c.z, Math.max(20, c.x - x))), 1);
+            const r = crossRing(ring, p0, p);
+            if (r === 'pass') hit++;
+            Object.assign(p0, p);
+            return r !== 'none';
+          });
+        }
+      }
+      return hit;
+    };
+    const blind = through(false);
+    const seeing = through(true);
+    expect(seeing, `without: ${blind}`).toBeGreaterThan(blind + 3);
+    expect(seeing).toBeGreaterThanOrEqual(28);
   });
 });
 

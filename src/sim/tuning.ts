@@ -162,6 +162,8 @@ export interface Tuning {
   swingLow: number;
   /** How much the stick's aim cares for a deep sweep, next to getting along the way wanted. */
   aimSweep: number;
+  /** And how much it counts that a swing goes through the next ring of a course, if there is one. */
+  aimThrough: number;
   /**
    * The button held: the arm lets go by itself at this swing angle (°), or slower than this with nothing
    * more to gain (m/s), and the other one reaches out once the car falls this fast (m/s).
@@ -497,6 +499,7 @@ const STANDARD: Tuning = {
   airSpeed: 10,
   swingLow: 7,
   aimSweep: 0.9,
+  aimThrough: 1.2,
   holdEnd: 40,
   holdSweet: 13,
   sweetTime: 0.32,
