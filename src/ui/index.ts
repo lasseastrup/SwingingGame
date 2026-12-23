@@ -260,6 +260,7 @@ class UIShell implements UI {
       banner: (on) => this.root.classList.toggle('is-banner', on),
       sync: () => this.nav.sync(),
       toast: (text) => this.toast(text),
+      view,
     });
     this.tutorialView = new TutorialView(this.root);
     this.nav = new Nav(this.root, { layer: () => this.layer(), back: () => this.goBack() });

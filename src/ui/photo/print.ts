@@ -6,6 +6,7 @@ import { gloveSvg } from '../art/glove';
 import { CAMERA } from '../copy/photo';
 import { button, h } from '../dom';
 import { icon } from '../icons';
+import { handwriting } from '../lettering/hand';
 import { play } from '../motion';
 
 export interface Print {
@@ -60,5 +61,7 @@ export function printSheet(line: string): { sheet: HTMLElement; img: HTMLImageEl
   const film = h('div', { class: 'ph__film' }, img);
   const hand = h('div', { class: 'ph__hand' });
   hand.innerHTML = `<div><i></i>${gloveSvg('grab', { ink: 4.6 })}</div>`;
-  return { img, film, sheet: h('div', { class: 'ph__print' }, film, h('p', null, line), hand) };
+  const words = h('p', { role: 'img', 'aria-label': line });
+  words.innerHTML = handwriting(line, { pen: 11.5 }).svg;
+  return { img, film, sheet: h('div', { class: 'ph__print' }, film, words, hand) };
 }
