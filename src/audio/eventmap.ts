@@ -182,6 +182,15 @@ const MOMENT: Readonly<Partial<Record<CueId, FoleyId>>> = {
   stamp: 'stampDown',
 };
 
+/** The same from two or three people, when it is only whoever happened to be standing there. */
+const FEW: Readonly<Partial<Record<CueId, FoleyId>>> = {
+  crowdCheer: 'woo',
+  crowdGasp: 'ooh',
+  crowdLaugh: 'haha',
+  crowdAww: 'oww',
+  crowdClap: 'patter',
+};
+
 /** After the giant high five: silence, then the wave (s). */
 export const GIANT_SILENCE = 1.15;
 /** After somebody's hand, when the story looks at it from close by: time stands still for about this long (s). */
@@ -271,9 +280,10 @@ function gust(strength: number): Cue {
 }
 
 /**
- * Write the cues for `e` into `out` (at least `MAX_CUES` long) and return how many there are.
+ * Write the cues for `e` into `out` (at least `MAX_CUES` long) and return how many there are. `few`: if
+ * it is a crowd, it is a small one.
  */
-export function cuesForEvent(e: GameEvent, out: Cue[]): number {
+export function cuesForEvent(e: GameEvent, out: Cue[], few = false): number {
   target = out;
   count = 0;
   switch (e.type) {
@@ -510,7 +520,7 @@ export function cuesForEvent(e: GameEvent, out: Cue[]): number {
       foley('objective');
       break;
     case 'cue':
-      moment(e.cue, e.position ?? null, e.strength ?? 1);
+      moment(e.cue, e.position ?? null, e.strength ?? 1, few);
       break;
     default:
       break;
@@ -521,7 +531,12 @@ export function cuesForEvent(e: GameEvent, out: Cue[]): number {
 const FAME = ['fameOne', 'fameTwo', 'fameThree'] as const;
 const FAME_HOLD = [1.7, 2.8, 3.7] as const;
 
-function moment(id: CueId, position: Vec3 | null, strength: number): void {
+function moment(id: CueId, position: Vec3 | null, strength: number, few: boolean): void {
+  const some = few ? FEW[id] : undefined;
+  if (some) {
+    foley(some, position, mapClamp(strength, 0, 1, -8, 0));
+    return;
+  }
   const gain = mapClamp(strength, 0, 1, -14, 0);
   const one = MOMENT[id];
   if (one) {
