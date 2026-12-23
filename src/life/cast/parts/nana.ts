@@ -8,7 +8,7 @@ import type { ActorOptions } from '../../../contracts/story';
 import type { Human, Style } from '../human';
 import type { Player } from '../player';
 import type { ModelSource } from '../troupe';
-import { GESTURES, mood } from '../puppet/acting';
+import { GESTURES, borrow, mood } from '../puppet/acting';
 import { Dangle } from '../puppet/dangle';
 import { MODE, PuppetGeometryBuilder } from '../puppet/geometry';
 import { baseLook } from '../puppet/look';
@@ -181,37 +181,10 @@ export function nana(o: ActorOptions): Style {
       think(p, a, c) {
         if (!knits()) return GESTURES.think(p, a, c);
         // The needles stop. That is how one can tell.
-        GESTURES.knit(p, a, { ...c, clock: 0.3 });
+        GESTURES.knit(p, a, borrow(c, c.seed, 0.3));
         mood(p, a, 'think', 0.8);
         p[a + P.headPitch] -= 0.2;
         p[a + P.headRoll] += 0.16;
-      },
-      hug(p, a, c) {
-        // As wide as they go: it is a big parcel.
-        const s = sin(c.clock * 2.1);
-        for (const right of [false, true]) {
-          const h = a + (right ? P.rx : P.lx);
-          p[h] = 0.3 - 0.03 * s;
-          p[h + 1] = 0.88 + (right ? 0.05 : -0.03);
-          p[h + 2] = 0.4 + 0.02 * s;
-          p[h + 3] = 0.25;
-          p[h + 4] = 1.05;
-          p[h + 5] = 0.1;
-          p[h + 6] = 1.35;
-          p[h + 7] = 0.45;
-          p[h + 8] = 0.1;
-          p[h + 9] = 0.16;
-          p[h + 10] = 0.15;
-          p[h + 11] = 1;
-          p[h + 12] = 0.03;
-          p[h + 13] = 0.3;
-        }
-        p[a + P.hipRoll] += 0.05 * s;
-        p[a + P.hipPitch] += 0.16;
-        p[a + P.headRoll] += 0.3;
-        p[a + P.headPitch] += 0.02;
-        mood(p, a, 'love');
-        p[a + P.lidU] = 1;
       },
       holdSign(p, a, c) {
         // One in each hand, held up by the shoulders, for somebody to put their arms in.

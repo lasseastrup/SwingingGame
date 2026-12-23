@@ -116,7 +116,7 @@ export class Human implements Part {
       c.pitch = pl.heed > 0.3 ? pl.pitch * 0.9 : -0.35;
     }
     if (g === 'highFive') c.k = min(1, max(0, 1 - (pl.far - 3.5) / 5)) * pl.heed;
-    const act = style.own?.[g] ?? GESTURES[g];
+    const act = style.own?.[g] ?? GESTURES[g] ?? GESTURES.idle;
     if (pl.leap) {
       c.k = min(1, pl.leap.t / pl.leap.for);
       GESTURES.leap(p, 0, c);

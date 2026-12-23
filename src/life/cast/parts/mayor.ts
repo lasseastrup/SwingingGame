@@ -7,7 +7,7 @@ import type { ActorOptions } from '../../../contracts/story';
 import type { Human, Style } from '../human';
 import type { Player } from '../player';
 import type { ModelSource } from '../troupe';
-import { GESTURES, mood } from '../puppet/acting';
+import { GESTURES, borrow, mood } from '../puppet/acting';
 import { Bob, Dangle } from '../puppet/dangle';
 import { PuppetGeometryBuilder } from '../puppet/geometry';
 import { baseLook } from '../puppet/look';
@@ -143,7 +143,7 @@ export function mayor(o: ActorOptions): Style {
     shade: 0.3,
     own: {
       idle(p, a, c) {
-        GESTURES.idle(p, a, { ...c, seed: 0 });
+        GESTURES.idle(p, a, borrow(c, 0));
         // A hand on the lapel: somebody may be painting this.
         if (!bare) {
           GESTURES.handsOnHips(p, a, c);
@@ -180,7 +180,7 @@ export function mayor(o: ActorOptions): Style {
         p[a + P.y] += 0.03 * max(0, sin(c.clock * 4.6));
       },
       lookUp(p, a, c) {
-        GESTURES.lookUp(p, a, { ...c, seed: 0.9 });
+        GESTURES.lookUp(p, a, borrow(c, 0.9));
         if (bare) mood(p, a, 'sad', 0.6);
       },
     },

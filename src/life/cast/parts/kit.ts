@@ -1,8 +1,8 @@
 /** What the bespoke people have in common: the body everybody has, in the detail a close-up needs. */
-import { MODE, PuppetGeometryBuilder } from '../puppet/geometry';
+import { MODE, PuppetGeometryBuilder, bodyRadius } from '../puppet/geometry';
 import { INK, LIMB, NODE, REST } from '../puppet/layout';
 import { shoes } from '../puppet/person';
-import { P, hangNode, nodes, setNode } from '../puppet/rig';
+import { P, hangNode, nodes, setNode, toBody, type Point, type Stand } from '../puppet/rig';
 import { along, curve, type Shape, type V3 } from '../puppet/shape';
 
 const { sin, cos } = Math;
@@ -74,6 +74,27 @@ export function bend(s: Shape, from: number, hang: (y: number, z: number) => [nu
   }
 }
 
+/** What makes a torso: chest, belly, hips and depth (`Look.body`), and how far the belly goes ahead (`Look.belly`). */
+export interface Girth {
+  readonly body: readonly [number, number, number, number];
+  readonly belly: number;
+}
+
+/**
+ * A point on the shirt of somebody of that girth, `lift` metres off it: at a height, `yaw` to the
+ * left of the front. The arithmetic is the vertex shader's (material.ts), so aprons and buttons lie on it.
+ */
+export function onBody(g: Girth, y: number, yaw: number, lift = 0): V3 {
+  const w = (c: number, k: number) => Math.exp(-(((y - c) / k) ** 2));
+  const [a, b, c] = [w(0.84, 0.17), w(0.6, 0.13), w(0.42, 0.12)];
+  const r = bodyRadius(y) * 1.03 * ((a * g.body[0] + b * g.body[1] + c * g.body[2]) / (a + b + c));
+  const ahead = soft(-0.4, 1, cos(yaw));
+  return [sin(yaw) * (r + lift), y, cos(yaw) * (r * g.body[3] + lift) + g.belly * Math.exp(-(((y - 0.59) / 0.15) ** 2)) * ahead];
+}
+
+/** How much of the chest (rather than the hips) moves the torso at a height. */
+export const chestAt = (y: number): number => soft(0.46, 0.82, y);
+
 /** 0 at a, 1 at b, smoothly. */
 export const soft = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -113,6 +134,22 @@ export function hold(p: Float32Array, right: boolean, x: number, y: number, z: n
   p[h + 11] = 1;
   p[h + 12] = bow;
   p[h + 13] = drop;
+}
+
+const foot: Point = { x: 0, y: 0, z: 0 };
+
+/**
+ * A pole through the left hand, upright whatever the hand does: its origin is where it is held, and
+ * its foot stays on the ground, `grip` metres below, unless it is `raised` (0–1).
+ */
+export function pole(node: number, s: Stand, raised: number, grip: number, yaw: number, pitch: number, roll: number): void {
+  const o = NODE.handL * 12;
+  const at = (r: number) => nodes[o + r + 1] * 0.085 + nodes[o + r + 2] * 0.03 + nodes[o + r + 3];
+  setNode(node, at(0), at(4), at(8), yaw, pitch, roll);
+  if (raised >= 0.05) return;
+  // Standing: it slides through the hand so that its foot stays where it is.
+  toBody(s.x, s.y, s.z, foot);
+  nodes[node * 12 + 7] = foot.y + grip;
 }
 
 export { shoes };
