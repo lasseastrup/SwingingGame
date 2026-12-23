@@ -398,8 +398,8 @@ export const PHONE: Record<string, FilmShot> = {
       yield* until(END.phone + 128);
       k.fork(k.say('armsCall.beige', { unwritten: true }));
       yield* until(END.beige);
+      // (Silently: what there is to hear at that moment is a wrong note.)
       k.host.wear({ paint: 'beige' });
-      k.cue('equip');
       k.hero.feel('neutral', 0);
       k.ui.finePrint('Colour supplied: Beige.');
       yield* until(END.beige + 44);
