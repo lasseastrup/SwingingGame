@@ -40,6 +40,13 @@ export const LOOK = {
 
 export type Look = (typeof LOOK)[keyof typeof LOOK];
 
+/**
+ * The ones with an outline, as printed: they hide what is behind them, and are drawn first, into the depth
+ * too, so that the lens treats them as the things they are (no motion blur over a high five).
+ */
+const { ring, burst, rays, star, heart, question, note, confetti, petal, leaf, feather, paper, pizza, nut, splinter, melon, chunk, coin } = LOOK;
+export const PRINTED = [ring, burst, rays, star, heart, question, note, confetti, petal, leaf, feather, paper, pizza, nut, splinter, melon, chunk, coin].reduce((bits, look) => bits | (1 << look), 0);
+
 /** How a particle's quad is held. */
 export const POSE = {
   /** Faces the camera, drawn out along its way by `stretch`. */
@@ -57,6 +64,7 @@ export const POSE = {
 export type Pose = (typeof POSE)[keyof typeof POSE];
 
 export const LOOKS_FRAGMENT = /* glsl */ `
+uniform float uPrinted;
 varying vec2 vUv;
 flat varying vec4 vInk;     // colour, opacity (its fading in it)
 flat varying vec4 vWhat;    // look, age 0…1, seed 0…1, how much of its light is its own
@@ -159,10 +167,10 @@ void main() {
     a *= 0.86;
   } else if (look == ${LOOK.ring}) {
     // Thick when it starts, a thread when it ends; soft on the inside, as if it had wiped the air.
-    float w = mix(0.22, 0.02, pow(t, 0.4));
+    float w = mix(0.17, 0.018, pow(t, 0.45));
     float outer = 1.0 - smoothstep(1.0 - 2.5 * pr - 0.01, 1.0, r);
     float line_ = smoothstep(1.0 - 1.5 * w - pr, 1.0 - w, r);
-    a = outer * (0.8 * line_ + 0.2 * smoothstep(1.0 - 5.0 * w, 1.0 - w, r));
+    a = outer * (0.85 * line_ + 0.13 * smoothstep(1.0 - 4.0 * w, 1.0 - w, r));
     light = own * 0.85;
   } else if (look == ${LOOK.burst}) {
     // Twelve or so points, no two alike, and a hole that eats it from the middle.
@@ -359,6 +367,8 @@ void main() {
   vec3 col = rgb * mix(lit, mine, max(own, light));
   col += (vFill * 0.5 + vKey + vec3(vGlint.z) * own) * gloss;
   a *= vInk.a;
+  // What is written into the depth ends where it is seen to end.
+  if (uPrinted > 0.5 && a < 0.12) discard;
   gl_FragColor = vec4(col * a, a * (1.0 - light));
 }
 `;
