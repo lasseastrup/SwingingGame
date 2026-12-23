@@ -1,0 +1,139 @@
+/**
+ * The studio without a screen: every shot and cue the story and the garage call for exists, the car
+ * comes home from it as it left, the canvas falls without flying apart, and the garage has an opinion
+ * about beige.
+ */
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { newHeroActing } from '../../src/character/acting';
+import { createCarView } from '../../src/character/carView';
+import { DEFAULT_LOADOUT } from '../../src/contracts/cosmetics';
+import { Backdrop } from '../../src/studio/canvas';
+import { StudioLight } from '../../src/studio/light';
+import { createStudio } from '../../src/studio/studio';
+
+/** What the studio asks of a renderer before it draws. */
+const renderer = {
+  getSize: (v: THREE.Vector2) => v.set(844, 390),
+  getPixelRatio: () => 3,
+  extensions: { has: () => true },
+} as unknown as THREE.WebGLRenderer;
+
+function setup() {
+  const hero = createCarView({ seed: 3 });
+  const world = new THREE.Group();
+  world.add(hero.root);
+  hero.root.position.set(1, 2, 3);
+  return { hero, world, studio: createStudio(renderer, hero) };
+}
+
+describe('the studio', () => {
+  it('has every shot and cue of the commercial, and stays sane through all of it', () => {
+    const { hero, studio } = setup();
+    const acting = newHeroActing();
+    acting.arms = 0;
+    studio.enter('advert');
+    expect(studio.active).toBe(true);
+    const run = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 30) {
+        hero.act(acting);
+        studio.update(1 / 30);
+      }
+      const c = studio.camera.camera;
+      for (const n of [...c.matrixWorld.elements, ...c.projectionMatrix.elements, ...(hero.meshes.body as THREE.SkinnedMesh).skeleton.boneMatrices!]) expect(Number.isFinite(n)).toBe(true);
+    };
+    const at: string[] = [];
+    for (const step of ['silhouette', '!sweep', 'wheel', 'roofline', 'headlight', 'badge', 'hero', '!flicker', 'wide', '!moonbeam', 'door', 'hero', 'director', 'hands', 'wide', '!knock', '!collapse', 'finale']) {
+      if (step.startsWith('!')) studio.cue(step.slice(1));
+      else studio.shot(step, step === 'wide' ? 0.9 : 0);
+      if (step === 'door') acting.arms = 1;
+      run(step === '!collapse' ? 2.6 : 0.6);
+      at.push(studio.camera.camera.position.toArray().map((x) => x.toFixed(1)).join());
+    }
+    // Each framing is somewhere else than the one before.
+    expect(new Set(at).size).toBeGreaterThan(12);
+    run(6);
+    studio.leave();
+    expect(studio.active).toBe(false);
+    studio.dispose();
+  });
+
+  it('is only a car until the lights flicker', () => {
+    const { hero, studio } = setup();
+    studio.enter('advert');
+    studio.shot('hero');
+    studio.update(0.1);
+    expect(hero.face.asleep).toBe(1);
+    studio.cue('flicker');
+    for (let t = 0; t < 1.5; t += 1 / 60) studio.update(1 / 60);
+    expect(hero.face.asleep).toBe(0);
+    studio.dispose();
+  });
+
+  it('gives the car back as it found it', () => {
+    const { hero, world, studio } = setup();
+    const material = hero.meshes.body.material;
+    const geometry = hero.meshes.body.geometry;
+    studio.enter('garage');
+    studio.update(0.1);
+    expect(hero.root.parent).not.toBe(world);
+    expect(hero.meshes.body.material).not.toBe(material);
+    studio.enter('advert');
+    studio.update(0.1);
+    studio.leave();
+    expect(hero.root.parent).toBe(world);
+    expect(hero.root.position.toArray()).toEqual([1, 2, 3]);
+    expect(hero.meshes.body.material).toBe(material);
+    expect(hero.meshes.body.geometry).toBe(geometry);
+    expect(hero.face.asleep).toBe(0);
+    studio.dispose();
+  });
+
+  it('turns dials over the time they are given', () => {
+    const { studio } = setup();
+    studio.enter('garage');
+    studio.set('shiftX', 0.3, 0.5);
+    studio.update(0.1);
+    studio.update(0.1);
+    const half = studio.camera.shift.x;
+    expect(half).toBeGreaterThan(0);
+    expect(half).toBeLessThan(0.3);
+    for (let i = 0; i < 10; i++) studio.update(0.1);
+    expect(studio.camera.shift.x).toBeCloseTo(0.3);
+    studio.dispose();
+  });
+
+  it('does not care for beige', () => {
+    const { hero, studio } = setup();
+    studio.enter('garage');
+    for (let i = 0; i < 90; i++) studio.update(1 / 30);
+    hero.applyLoadout({ ...DEFAULT_LOADOUT, paint: 'beige' });
+    let covered = false;
+    for (let i = 0; i < 40; i++) {
+      studio.update(1 / 30);
+      covered ||= studio.acting.gesture === 'coverEyes';
+    }
+    expect(covered).toBe(true);
+    studio.dispose();
+  });
+});
+
+describe('the canvas', () => {
+  it('falls when it is let go, and stays in one piece', () => {
+    const drop = new Backdrop(new StudioLight(), { x: 9.6, z: 8.2 });
+    const p = drop.mesh.geometry.getAttribute('position');
+    const top = () => Math.max(...Array.from({ length: p.count }, (_, i) => p.getY(i)));
+    const before = top();
+    drop.update(1);
+    expect(top()).toBe(before);
+    drop.drop(-1, 0.8);
+    for (let i = 0; i < 300; i++) drop.update(1 / 60);
+    expect(top()).toBeLessThan(1.5);
+    for (let i = 0; i < p.count; i++) {
+      expect(Number.isFinite(p.getX(i))).toBe(true);
+      expect(p.getY(i)).toBeGreaterThan(-0.2);
+      expect(Math.abs(p.getX(i))).toBeLessThan(9);
+    }
+    drop.dispose();
+  });
+});

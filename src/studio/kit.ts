@@ -113,11 +113,33 @@ export class Kit {
   /** Lettering, painted on something that faces +z (or bent out of glass tube: `tube`). */
   text(text: string, height: number, pen: number, x: number, y: number, z: number, look: Look, rx = 0, ry = 0, rz = 0, o: { align?: 'centre' | 'left'; tube?: boolean } = {}): this {
     const at = this.place(x, y, z, rx, ry, rz).clone();
+    const p: number[] = [];
+    const n: number[] = [];
+    const idx: number[] = [];
+    const r = pen / 2;
     for (const s of textStrokes(text, height, o.align ?? 'centre')) {
-      const pts = smoothStroke(s, o.tube ? 2 : 1).map(([px, py]) => new THREE.Vector3(px, py, 0));
-      if (pts.length < 2) continue;
-      this.m.tube(pts, pen / 2, o.tube ? 7 : 5, this.bone, look, { matrix: at, flatten: o.tube ? 1 : 0.16, caps: o.tube ?? false });
+      if (o.tube) {
+        const pts = smoothStroke(s, 2).map(([px, py]) => new THREE.Vector3(px, py, 0));
+        if (pts.length > 1) this.m.tube(pts, r, 7, this.bone, look, { matrix: at });
+        continue;
+      }
+      // A round pen, flat on the board: a strip for each stretch, a dot at each corner.
+      s.forEach(([ax, ay], i) => {
+        const c = p.length / 3;
+        for (let q = 0; q < 8; q++) p.push(ax + r * Math.cos((q / 4) * Math.PI), ay + r * Math.sin((q / 4) * Math.PI), 0), n.push(0, 0, 1);
+        for (let q = 1; q < 7; q++) idx.push(c, c + q, c + q + 1);
+        if (i + 1 >= s.length) return;
+        const [bx, by] = s[i + 1];
+        const l = Math.hypot(bx - ax, by - ay) || 1;
+        const nx = (-(by - ay) / l) * r;
+        const ny = ((bx - ax) / l) * r;
+        const e = p.length / 3;
+        p.push(ax - nx, ay - ny, 0, bx - nx, by - ny, 0, bx + nx, by + ny, 0, ax + nx, ay + ny, 0);
+        for (let q = 0; q < 4; q++) n.push(0, 0, 1);
+        idx.push(e, e + 1, e + 2, e, e + 2, e + 3);
+      });
     }
+    if (p.length) this.m.add(p, n, idx, null, this.bone, look, at);
     return this;
   }
 

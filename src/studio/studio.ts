@@ -28,6 +28,7 @@ import { HeroUniforms } from '../character/hero/shader';
 import { dressGloves, dressPaint } from '../character/hero/wardrobe';
 import { AdvertSet } from './advert';
 import { Floor } from './floor';
+import { GarageSet } from './garage';
 import { LAMPS, StudioLight } from './light';
 import { Picture } from './picture';
 import type { Backlot, StageSet, Stance } from './set';
@@ -247,6 +248,10 @@ export class Studio implements Backlot {
     return d;
   }
 
+  get onSet(): THREE.Vector4 {
+    return this.heroOnSet.value;
+  }
+
   get directed(): Readonly<HeroActing> | null {
     return this.stage?.directs ? this.acting : this.hero.acting;
   }
@@ -270,7 +275,7 @@ export class Studio implements Backlot {
   // -------------------------------------------------------------------------------------------------
 
   private build(name: SetName): StageSet {
-    return name === 'advert' ? new AdvertSet(this) : new AdvertSet(this);
+    return name === 'advert' ? new AdvertSet(this) : new GarageSet(this);
   }
 
   /** The garage tells the car what to do itself. */
