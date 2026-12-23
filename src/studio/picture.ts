@@ -92,7 +92,7 @@ void main() {
         float sum = 0.0;
         for (float k = 0.0; k < 9.0; k++) {
           vec3 P = uEye + d * mix(t0, t1, (k + jitter) / 9.0);
-          float edge = smoothstep(2.49, 1.6, distance(P, mid));
+          float edge = 1.0 - smoothstep(1.6, 2.49, distance(P, mid));
           sum += (headAt(P - uHeadAt[0]) + headAt(P - uHeadAt[1])) * edge;
         }
         // (Whoever looks into the lamps gets a flare instead of a fog.)

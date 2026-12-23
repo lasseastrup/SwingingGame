@@ -64,7 +64,7 @@ void main() {
     vec2 o = max(abs(q - vec2(uShade.z, 0.775)) - vec2(0.115, 0.05) * uShade.w, 0.0);
     float foot = exp(-length(o * vec2(12.0, 7.0)) - 9.0 * uShade.y);
     float dark = 1.0 - (1.0 - 0.5 * under.x * under.y) * (1.0 - 0.62 * foot);
-    vec2 edge = smoothstep(vec2(1.0), vec2(0.8), q / vec2(${SHADE.x.toFixed(2)}, ${SHADE.z.toFixed(2)}));
+    vec2 edge = 1.0 - smoothstep(vec2(0.8), vec2(1.0), q / vec2(${SHADE.x.toFixed(2)}, ${SHADE.z.toFixed(2)}));
     gl_FragColor = sane(vec4(0.0, 0.0, 0.0, dark * uShade.x * edge.x * edge.y));
     return;
   }

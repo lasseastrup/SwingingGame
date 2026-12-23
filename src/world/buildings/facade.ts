@@ -601,7 +601,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
       float share = windowShare(night);
       // Offices have their lights on long before the sun is gone: on the shady side of a tower they show all afternoon.
       int kindOf = (bits >> 6) & 3;
-      if (kindOf == 0 && !shops) share = max(share, 0.15 * smoothstep(0.62, 0.16, dot(U, FC_SUN)) * smoothstep(0.02, 0.1, more.w));
+      if (kindOf == 0 && !shops) share = max(share, 0.15 * (1.0 - smoothstep(0.16, 0.62, dot(U, FC_SUN))) * smoothstep(0.02, 0.1, more.w));
       vec3 dim = sParam(2).rgb;
       vec3 seen;
       bool wide = (bits & 256) != 0 && !shops;
@@ -731,7 +731,7 @@ vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
   vec3 shade = skyShade(-N, up, sunUp, s);
   // Coated glass takes some of the blue out of it; and while the sun is low its light hangs in the haze all round.
   sky = mix(vec3(dot(sky, vec3(0.3, 0.5, 0.2))), sky, 0.72);
-  float low = smoothstep(0.55, 0.12, sunUp) * smoothstep(-0.12, 0.03, sunUp) * (1.0 - uOvercast);
+  float low = (1.0 - smoothstep(0.12, 0.55, sunUp)) * smoothstep(-0.12, 0.03, sunUp) * (1.0 - uOvercast);
   sky += sun * (low * 0.26 * exp(-3.4 * max(dot(d, up), 0.0)));
 #else
   vec3 sky = mix(vec3(0.70, 0.86, 1.02), vec3(0.10, 0.25, 0.60), pow(clamp(dot(d, up), 0.0, 1.0), 0.55));
@@ -771,8 +771,8 @@ vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
       sky = mix(sky, mix(wall, inside, mix(0.25, pane, sharp)), there);
     }
     // Below the street's level: the road, sunlit or not, and by night the lamps along it.
-    sky = mix(sky, sun * max(sunUp, 0.0) * 0.12 + shade * 0.3 + vec3(0.09, 0.05, 0.022) * (1.0 - day), smoothstep(foot, -foot, p.y));
-  } else sky = mix(sky, shade * 0.4, smoothstep(0.05, -0.15, y));
+    sky = mix(sky, sun * max(sunUp, 0.0) * 0.12 + shade * 0.3 + vec3(0.09, 0.05, 0.022) * (1.0 - day), 1.0 - smoothstep(-foot, foot, p.y));
+  } else sky = mix(sky, shade * 0.4, 1.0 - smoothstep(-0.15, 0.05, y));
   float glint = max(dot(r, FC_SUN), 0.0);
   vec3 star = sun * (pow(glint, 1800.0) * 30.0 + pow(glint, 120.0) * 0.9) * fcSunVis;
   return (sky * fres + star * (0.12 + 0.88 * fres)) * fcGlass;

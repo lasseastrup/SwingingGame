@@ -29,7 +29,7 @@ vec3 studioPaint(vec3 n, vec3 P) {
   // anything moves. So every pixel mirrors all of what it covers.
   float spread = min(max(0.75 * max(length(dFdx(R)), length(dFdy(R))), gBend), 1.5);
   // (Where a round bar of it turns away from us, all of the room is in the last pixel.)
-  spread = max(spread, 0.6 * smoothstep(mix(0.14, 0.3, S.metal), mix(0.0, 0.08, S.metal), nov));
+  spread = max(spread, 0.6 * (1.0 - smoothstep(mix(0.0, 0.08, S.metal), mix(0.14, 0.3, S.metal), nov)));
   float graze = pow(1.0 - nov, 5.0);
   float ao = S.ao;
   float open = clamp(ao * 1.25 - 0.12, 0.0, 1.0);
@@ -85,10 +85,10 @@ vec3 studioPaint(vec3 n, vec3 P) {
 
   // Flakes, each catching a lamp of its own.
   if (S.flake > 0.0) {
-    float seen = smoothstep(0.0032, 0.0008, gFoot);
+    float seen = 1.0 - smoothstep(0.0008, 0.0032, gFoot);
     vec3 cell = vRest * 520.0;
     vec3 fl = hash3(floor(cell)) - 0.5;
-    seen *= smoothstep(0.62, 0.3, length(fract(cell) - 0.5 - 0.4 * fl));
+    seen *= (1.0 - smoothstep(0.3, 0.62, length(fract(cell) - 0.5 - 0.4 * fl)));
     vec3 rf = reflect(-V, normalize(N + fl * 0.5));
     vec3 lit = lampSeen(0, P, rf, 0.12) + lampSeen(1, P, rf, 0.12) + roomAt(rf, 0.3) * 0.5;
     c += S.flake * (seen * min(lit, vec3(7.0)) * 0.042 + 0.02 * mirrored(P, R, 0.55)) * mix(vec3(1.0), S.color * 1.6, 0.7);

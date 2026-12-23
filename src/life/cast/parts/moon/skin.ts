@@ -155,7 +155,7 @@ Moon moonSkin(vec3 d) {
     // The nose: a button, light on top, with a shade under it and somewhat pink, as noses are up there.
     float r = length(p);
     float away = (length(p + vec2(0.0, 0.022)) - 0.128) / 0.042;
-    light *= 1.0 - 0.24 * exp(-away * away) * smoothstep(0.06, -0.11, p.y);
+    light *= 1.0 - 0.24 * exp(-away * away) * (1.0 - smoothstep(-0.11, 0.06, p.y));
     light *= 1.0 + 0.1 * exp(-dot(p + vec2(0.025, -0.05), p + vec2(0.025, -0.05)) * 260.0);
     col *= mix(vec3(1.0), vec3(1.04, 0.84, 0.81), 0.55 * uMood.x * (1.0 - smoothstep(0.05, 0.15, r)));
 
@@ -183,8 +183,8 @@ Moon moonSkin(vec3 d) {
     vec2 g = vec2(p.x - side * ${f(FACE.eye[0])}, e.y) - eye.yz;
     float pr = length(g / (vec2(${f(FACE.eye[2])}, ${f(FACE.eye[3])}) * size));
     float pupil = under(pr, 1.0, soft * 7.0 / size);
-    vec3 white = vec3(0.98, 0.96, 0.92) * (1.0 - 0.4 * smoothstep(0.09, 0.0, upper - e.y)) * (1.0 - 0.3 * smoothstep(0.5, 1.0, oval));
-    vec3 deep = mix(vec3(0.014, 0.014, 0.034), vec3(0.055, 0.08, 0.21), 0.8 * smoothstep(0.2, 1.0, pr) * smoothstep(0.02, -0.17 * size, g.y));
+    vec3 white = vec3(0.98, 0.96, 0.92) * (1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.09, upper - e.y))) * (1.0 - 0.3 * smoothstep(0.5, 1.0, oval));
+    vec3 deep = mix(vec3(0.014, 0.014, 0.034), vec3(0.055, 0.08, 0.21), 0.8 * smoothstep(0.2, 1.0, pr) * (1.0 - smoothstep(-0.17 * size, 0.02, g.y)));
     // (Of eyes that are shut with joy nothing is left to see but the bow.)
     vec3 ball = mix(mix(white, deep, pupil), vec3(0.035, 0.03, 0.055), smoothstep(0.5, 0.85, happy));
     // A cut of light up and to the left, a small one below; more of it when something moves it.

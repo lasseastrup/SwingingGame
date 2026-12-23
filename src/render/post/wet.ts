@@ -53,7 +53,7 @@ vec2 rings(vec2 p, float t) {
     vec2 off = fract(g) - 0.28 - 0.44 * h.xy;
     float d = length(off);
     float wave = sin((d - age * 0.5) * 42.0) * exp(-abs(d - age * 0.5) * 16.0) * (1.0 - age);
-    sum += off / max(d, 1e-3) * wave * smoothstep(0.5, 0.3, d);
+    sum += off / max(d, 1e-3) * wave * (1.0 - smoothstep(0.3, 0.5, d));
   }
   return sum;
 }

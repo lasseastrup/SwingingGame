@@ -167,7 +167,7 @@ Puppet ppPlace(int row) {
       vec3 at = vec3(sign(position.x) * ${f(REST.headW * 0.96)}, ${f(REST.headUp - 0.03)}, -0.012);
       o.p = at + (position - at) * sizes.w;
     }
-    o.ao *= 1.0 - 0.30 * smoothstep(0.10, -0.02, position.y);
+    o.ao *= 1.0 - 0.30 * (1.0 - smoothstep(-0.02, 0.10, position.y));
     ppHead(row, o.p, o.n);
     ppAffine(row, ${T_NODES + NODE.head * 3}, o.p, o.n);
   } else if (kind == ${KIND.finger}) {
@@ -339,7 +339,7 @@ float ppGlow = 0.0;
     vec2 st = vec2(vRest.x + vRest.z, vRest.y) / vec2(0.022, 0.018);
     st.y += abs(fract(st.x) - 0.5) * 1.1;
     float w = max(fwidth(st.x), fwidth(st.y));
-    c *= 1.0 - 0.34 * smoothstep(0.55, 0.15, w) * (1.0 - smoothstep(0.0, 0.3, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
+    c *= 1.0 - 0.34 * (1.0 - smoothstep(0.15, 0.55, w)) * (1.0 - smoothstep(0.0, 0.3, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
   } else if (mode == ${MODE.cotton}) c *= ppCotton(vTag.z, vRest, length(vViewPosition) * length(dFdx(vRest)) / max(1e-9, length(dFdx(vViewPosition))));
   diffuseColor.rgb = c * vTone.y;
 }`;

@@ -332,7 +332,7 @@ export const GROUND_FRAGMENT = {
   }
   #ifdef GROUND_NIGHT
     vec3 gUp = normalize(vLitWorldPos - uPlanetCenter);
-    float gNight = smoothstep(0.05, -0.15, dot(gUp, uSunDir));
+    float gNight = 1.0 - smoothstep(-0.15, 0.05, dot(gUp, uSunDir));
     vec3 gLamp = vec3(1.0, 0.60, 0.29);
     if (vKind.x > 12.5 && vKind.x < 13.5) {
       // Lit like the paving, a lawn would glow lime under a warm lamp: by night grass gives back little of its red.

@@ -102,7 +102,7 @@ vec3 heroEnv(vec3 d, float rough) {
   vec3 wall = mix(vec3(0.42, 0.33, 0.27), vec3(0.5, 0.48, 0.46), fract(tone * 7.3)) * (W.sun * lit * 0.75 + W.sky * 0.75);
   // Lit floors at night, run together into warm streaks.
   float storey = e * 11.0 + 2.0 * tone;
-  float panes = smoothstep(0.4, 0.12, abs(fract(storey) - 0.5)) * smoothstep(0.35, 0.8, hash1(vec2(floor(storey), mod(id, 28.0) + 5.0))) * smoothstep(0.0, 0.18, u) * smoothstep(1.0, 0.82, u);
+  float panes = (1.0 - smoothstep(0.12, 0.4, abs(fract(storey) - 0.5))) * smoothstep(0.35, 0.8, hash1(vec2(floor(storey), mod(id, 28.0) + 5.0))) * smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.82, 1.0, u));
   panes = mix(panes, 0.2, max(smoothstep(0.012, 0.05, gSpread), smoothstep(0.05, 0.3, rough)));
   wall += W.night * vec3(1.0, 0.6, 0.24) * (0.07 + 0.62 * panes);
   c = mix(wall, c, smoothstep(roofline - 0.06 - haze_, roofline + 0.06 + haze_, e));
@@ -184,11 +184,11 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   // Flakes in the paint: tiny mirrors, each its own way, too small to see from afar.
   if (S.flake > 0.0) {
     // (One to a pixel is grain, not glitter.)
-    float seen = smoothstep(0.0019, 0.0007, gFoot);
+    float seen = 1.0 - smoothstep(0.0007, 0.0019, gFoot);
     vec3 cell = vRest * 520.0;
     vec3 fl = hash3(floor(cell)) - 0.5;
     // (Round ones, each somewhere in its cell: a grid of them shows.)
-    seen *= smoothstep(0.62, 0.3, length(fract(cell) - 0.5 - 0.4 * fl));
+    seen *= (1.0 - smoothstep(0.3, 0.62, length(fract(cell) - 0.5 - 0.4 * fl)));
     vec3 rf = reflect(-V, normalize(N + fl * 0.55));
     float s = min(pow(max(dot(rf, W.toSun), 0.0), 60.0) * 9.0, 5.0) * shown + pow(max(dot(rf, W.up), 0.0), 12.0) * 0.5;
     c += S.flake * seen * s * (W.sun * 0.35 + W.sky * 0.4) * mix(vec3(1.0), S.color * 1.6, 0.75);

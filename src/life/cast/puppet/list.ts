@@ -79,7 +79,7 @@ ${SANE_GLSL}
 varying vec3 vAt;
 void main() {
   float d = length(vAt.xy);
-  float a = vAt.z * smoothstep(1.0, 0.25, d);
+  float a = vAt.z * (1.0 - smoothstep(0.25, 1.0, d));
   if (a < 0.004) discard;
   gl_FragColor = sane(vec4(0.0, 0.0, 0.0, a));
 }`;

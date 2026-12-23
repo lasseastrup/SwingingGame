@@ -186,7 +186,7 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
     float temple = max(max(abs(p.y - 0.045) - 0.018, 0.2 - p.x), -q.z - 0.05);
     float frame = min(min(abs(ring) - max(0.02, aa * 0.4), bridge), temple);
     if (paint.x > 2.5) {
-      float glint = smoothstep(0.02, 0.0, abs(p.x + p.y * 0.7 + 0.05) - 0.03) * step(0.0, p.y + 0.02);
+      float glint = (1.0 - smoothstep(0.0, 0.02, abs(p.x + p.y * 0.7 + 0.05) - 0.03)) * step(0.0, p.y + 0.02);
       col = mix(col, mix(lineInk * 0.7, vec3(0.5, 0.6, 0.75), 0.25 * glint + 0.1), ppFill(ring, aa));
       col = mix(col, lineInk, ppFill(min(bridge, temple), aa));
     } else {
@@ -271,7 +271,7 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     vec2 s = length(p) * vec2(cos(f), sin(f));
     n = ppFill(dot(s - vec2(1.0, 0.0), vec2(0.5257, 0.8507)) * 0.06 * k, px * 1.4) * step(0.0, r.z);
   } else if (id == 13) {
-    float d = max(abs(u) - 0.125 - 0.07 * smoothstep(0.76, 0.66, v), v - 0.85);
+    float d = max(abs(u) - 0.125 - 0.07 * (1.0 - smoothstep(0.66, 0.76, v)), v - 0.85);
     n = max(ppFill(d, px * 1.4) * step(0.0, r.z), ppFill(abs(v - 0.655) - 0.012, px * 1.4));
   } else if (id == 14) n = ppFill(0.835 + 0.012 * cos(ang * 6.0) - v, px * 1.4);
   else if (id == 15) n = ppFill(abs((v - 0.75) * 0.8 - u * 0.75) - 0.032, px * 1.4);
@@ -291,7 +291,7 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     b = mix(b, b * 1.6 + vec3(0.05, 0.09, 0.16), ppFill(min(abs(s - 0.05) - 0.045, abs(s - 0.16) - 0.016), w));
     float flank = step(0.5, out_);
     float door = min(max(abs(r.z - 0.34 + (r.y - 0.3) * 0.12) - 0.004, max(r.y - 0.53, 0.09 - r.y)), max(abs(r.z + 0.47 - (r.y - 0.3) * 0.16) - 0.004, max(r.y - 0.53, 0.09 - r.y)));
-    a = mix(a, a * 0.5, ppFill(door, w) * flank * smoothstep(0.02, 0.006, px));
+    a = mix(a, a * 0.5, ppFill(door, w) * flank * (1.0 - smoothstep(0.006, 0.02, px)));
     a = mix(a, vec3(0.86, 0.9, 0.97), ppFill(max(abs(r.y - 0.345) - 0.0095, abs(r.z + 0.03) - 1.24), w) * flank);
     a = mix(a, a * 0.35, ppFill(r.y - 0.055, w));
   }
@@ -309,12 +309,12 @@ float ppStitches(vec2 st) {
   // Rows of little Vs, dark between them.
   st.y += abs(fract(st.x) - 0.5) * 1.1;
   float w = max(fwidth(st.x), fwidth(st.y));
-  return smoothstep(0.6, 0.12, w) * (1.0 - smoothstep(0.0, 0.32, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
+  return (1.0 - smoothstep(0.12, 0.6, w)) * (1.0 - smoothstep(0.0, 0.32, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
 }
 /** A fold along part of a circle: \`c\` its middle and radius, \`from\` and \`to\` where it runs in y or x. */
 float ppFold(vec2 p, vec3 c, float t, float from, float to) {
   float d = abs(length(p - c.xy) - c.z);
-  float on = smoothstep(from - 0.006, from + 0.012, t) * smoothstep(to + 0.006, to - 0.012, t);
+  float on = smoothstep(from - 0.006, from + 0.012, t) * (1.0 - smoothstep(to - 0.012, to + 0.006, t));
   float w = 0.0009 + 0.7 * fwidth(p.x) + 0.7 * fwidth(p.y);
   return on * (0.30 * exp(-d * d / (w * w)) * (0.0009 / w) + 0.12 * exp(-d * d / 0.00002));
 }
@@ -333,7 +333,7 @@ float ppCotton(int piece, vec3 r, float away) {
   // Two halves of cloth, sewn together all the way round.
   float w = ppWide(r.z);
   float seam = (1.0 - smoothstep(0.0004, 0.0008 + w, abs(r.z + 0.004))) * min(1.0, 0.0012 / w);
-  float thread = smoothstep(0.25, 0.3, abs(fract(r.y / 0.0042) - 0.5)) * (1.0 - smoothstep(0.0021, 0.0024 + w, abs(r.z + 0.004))) * smoothstep(0.0024, 0.0008, w);
+  float thread = smoothstep(0.25, 0.3, abs(fract(r.y / 0.0042) - 0.5)) * (1.0 - smoothstep(0.0021, 0.0024 + w, abs(r.z + 0.004))) * (1.0 - smoothstep(0.0008, 0.0024, w));
   k *= 1.0 - 0.42 * max(seam, 0.55 * thread);
   if (piece == 0 && r.z > 0.0) {
     // The lines of its palm: the heart's, the head's, and a long life.

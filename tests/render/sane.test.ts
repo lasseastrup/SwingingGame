@@ -67,6 +67,43 @@ describe('no pixel that is not a number', () => {
   });
 });
 
+/** Only what stands in template strings: the shaders, without the code round them. */
+function shaders(text: string): string {
+  let out = '';
+  // What we are in, from the outside in: code, with the braces open in it, or a string.
+  const inside = [{ string: false, braces: 0 }];
+  const next = (what: string, from: number) => {
+    const k = text.indexOf(what, from);
+    return k < 0 ? text.length : k;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], two = text.slice(i, i + 2), at = inside[inside.length - 1];
+    if (at.string) {
+      if (c === '\\') i++;
+      else if (c === '`') inside.pop();
+      else if (two === '${') {
+        inside.push({ string: false, braces: 0 });
+        i++;
+      }
+      else out += c;
+    } else if (two === '//') i = next('\n', i);
+    else if (two === '/*') i = next('*/', i) + 1;
+    else if (c === "'" || c === '"') while (++i < text.length && text[i] !== c) i += text[i] === '\\' ? 1 : 0;
+    else if (c === '`') inside.push({ string: true, braces: 0 });
+    else if (c === '{') at.braces++;
+    else if (c === '}' && at.braces-- === 0) inside.pop();
+  }
+  return out;
+}
+
+it('no shader asks a smoothstep whose first edge is not the lower one: that has no answer, and some phones say 0', () => {
+  const asked = sources.flatMap(({ file, text }) =>
+    [...shaders(text).matchAll(/\bsmoothstep\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,[^;]*/g)].map((m) => ({ file, from: Number(m[1]), to: Number(m[2]), asked: m[0] })),
+  );
+  expect(asked.length).toBeGreaterThan(200);
+  expect(asked.filter(({ from, to }) => from >= to)).toEqual([]);
+});
+
 it('nobody tells the GPU to forget a picture: in some browsers that is what flashes', () => {
   // WebKit bug 280799 (Safari 18): see the note in src/render/post/PostChain.ts.
   expect(sources.filter(({ text }) => /\binvalidate(?:Sub)?Framebuffer\b/.test(text)).map(({ file }) => file)).toEqual([]);

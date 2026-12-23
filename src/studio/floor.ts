@@ -158,14 +158,14 @@ void main() {
   vec3 c = (uCarInverse * vec4(vAt, 1.0)).xyz;
   // Under the car nothing gets in from the side; where its tyres stand, nothing at all.
   float under = box2(c.xz, vec2(0.74, 1.32), 0.34);
-  float near_ = smoothstep(1.2, 0.0, abs(c.y));
+  float near_ = 1.0 - smoothstep(0.0, 1.2, abs(c.y));
   float ao = mix(1.0, smoothstep(-0.55, 0.62, under), near_ * uCarShade);
   vec2 w = vec2(abs(c.x) - 0.63, abs(c.z) - 0.82);
-  ao *= 1.0 - 0.9 * near_ * uCarShade * smoothstep(0.16, -0.05, box2(w, vec2(0.1, 0.1), 0.06));
+  ao *= 1.0 - 0.9 * near_ * uCarShade * (1.0 - smoothstep(-0.05, 0.16, box2(w, vec2(0.1, 0.1), 0.06)));
   // What else stands here keeps the light off its own spot.
   if (uReveal > 0.5 || uFloorKind == 1) for (int i = 0; i < ${STANDS}; i++) {
     vec4 s = uStands[i];
-    if (s.w > 0.0) ao *= 1.0 - s.w * smoothstep(1.0, 0.1, length(p - s.xy) / s.z);
+    if (s.w > 0.0) ao *= 1.0 - s.w * (1.0 - smoothstep(0.1, 1.0, length(p - s.xy) / s.z));
   }
   light *= ao;
   for (int i = 0; i < ${LAMPS}; i++) {
@@ -182,7 +182,7 @@ void main() {
 
   // What it mirrors.
   // (Ripples as fine as a pixel is deep, down there where the floor runs away from us, would only be static.)
-  vec2 g = vec2(n2(p * 26.0) - 0.5, n2(p * 26.0 + 40.0) - 0.5) * rough * 0.12 * smoothstep(0.009, 0.002, px);
+  vec2 g = vec2(n2(p * 26.0) - 0.5, n2(p * 26.0 + 40.0) - 0.5) * rough * 0.12 * (1.0 - smoothstep(0.002, 0.009, px));
   vec3 Nr = normalize(N + vec3(g.x, 0.0, g.y));
   vec3 R = reflect(-V, Nr);
   float nov = clamp(dot(N, V), 0.0, 1.0);
@@ -215,7 +215,7 @@ void main() {
   }
   col += seen * f * mix(1.0, ao, 0.35);
   // The void: beyond the light there is not even a floor.
-  if (uFloorKind == 0 && uReveal < 0.5) col *= smoothstep(9.0, 2.2, length(p * vec2(0.9, 1.0)));
+  if (uFloorKind == 0 && uReveal < 0.5) col *= (1.0 - smoothstep(2.2, 9.0, length(p * vec2(0.9, 1.0))));
   gl_FragColor = sane(vec4(col, 1.0));
 }
 `;
