@@ -6,6 +6,7 @@
 import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
 import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } from '../../contracts/story';
 import type { UI } from '../index';
+import { fakeGarage } from './fake';
 
 const PHOTOS = ['downtown', 'oldtown', 'night', 'warm', 'space', 'garage'] as const;
 /** States that sit over the planet or bring a background of their own. */
@@ -152,6 +153,7 @@ export class Workbench {
       stick: { button: 'stick', text: 'Drive' },
       both: { button: 'both', action: 'hold', text: 'Hold both to hug' },
       release: { button: 'hand', action: 'release', text: 'Let go at the bottom' },
+      give: { button: 'hand', action: 'tap', text: 'Give a hand' },
       text: { text: 'Look up' },
     };
     this.ui.story.prompt(P[which] ?? null);
@@ -265,6 +267,11 @@ export class Workbench {
         return true;
       case 'clear':
         this.ui.story.clear();
+        return true;
+      case 'garage':
+        this.ui.meta.garage(o.off ? null : fakeGarage(num(o.bolts, 1240)));
+        if (o.slot) this.ui.root.querySelector<HTMLElement>(`.gr__tab:nth-child(${String(o.slot)})`)?.click();
+        if (o.item) this.ui.root.querySelector<HTMLElement>(`.gi[data-id="${String(o.item)}"]`)?.click();
         return true;
       case 'finished':
         this.ui.menu.setFinished(o.on !== 0);
