@@ -94,7 +94,8 @@
 .ph__result.is-on .ph__dark { opacity: .8; transition: opacity .4s linear .2s; }
 /* As large as there is room for, beside the buttons. */
 .ph__print { --w: min(100vw - max(var(--sa-l), 1.2rem) - max(var(--sa-r), 1.2rem) - 28.4rem, (100vh - var(--sa-t) - 11.2rem) * 1.7778); position: absolute; left: calc(max(var(--sa-l), 1.2rem) + 6.2rem); top: 50%; width: calc(var(--w) + 2.4rem); margin-top: calc((var(--w) / 1.7778 + 5.6rem) / -2 + var(--w) * .018); padding: 1.2rem 1.2rem 0; border-radius: .5rem; background: #fffdf6; box-shadow: 0 0 0 .3rem var(--ink), .3rem .8rem 0 .3rem rgba(5, 7, 22, .5); transform-origin: 0 62%; will-change: transform; }
-.ph__print p { height: 4.4rem; display: grid; place-items: center; font: 800 1.7rem/1 var(--font); color: #2a3a7c; }
+.ph__print p { height: 4.4rem; display: grid; place-items: center; color: #22326f; }
+.ph__print p svg { height: 2.5rem; width: auto; max-width: 100%; overflow: visible; }
 .ph__film { position: relative; height: calc(var(--w) / 1.7778); overflow: hidden; background: #d9d3c4; }
 .ph__film img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: auto; -webkit-touch-callout: default; }
 .ph__film img:not([src]) { visibility: hidden; }

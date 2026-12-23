@@ -10,6 +10,7 @@ import { DEFAULT_LOADOUT } from '../../contracts/cosmetics';
 import { newPlayerSnapshot } from '../../contracts/game';
 import { FAME_LEVELS, type GarageView } from '../../contracts/meta';
 import { CATALOGUE } from '../../meta/catalogue';
+import { dailyId, dayOf } from '../../modes/daily';
 import { newProgress } from '../storage';
 import { newHudInfo, type ChallengeDescriptor, type HudInfo } from '../types';
 
@@ -25,7 +26,12 @@ export const FAKE_CHALLENGES: ChallengeDescriptor[] = [
   { id: 'perfect-10', name: 'Perfect Ten', description: 'Chain ten perfect releases.', kind: 'flow', medalTimes: { gold: 40, silver: 55, bronze: 75 } },
 ];
 
-/** Some medals and best times, as if a few challenges had been played. */
+/** Today's course as the game would put it up (`modes/daily.ts`), wherever it goes. */
+export function fakeDaily(now = new Date()): ChallengeDescriptor {
+  return { id: dailyId(dayOf(now)), name: 'Two Wrongs Make a Left', description: 'Today’s course. Everybody has the same one. Tomorrow it is gone.', kind: 'rings', medalTimes: { gold: 41, silver: 52, bronze: 66 }, daily: true };
+}
+
+/** Some medals and best times, as if a few challenges had been played, and three days in a row up to yesterday. */
 export function fakeProgress(): Progress {
   const p = newProgress();
   p.bestTimes['ring-avenue'] = 46.82;
@@ -36,6 +42,7 @@ export function fakeProgress(): Progress {
   p.medals['ring-oldtown'] = 'bronze';
   p.bestTimes['ring-harbour'] = 104.5;
   p.sparks['1'] = Array.from({ length: 23 }, (_, i) => i * 3);
+  Object.assign(p.stats, { dayRun: 3, dayBest: 5, days: 9, dayLast: dayOf(new Date()) - 1 });
   return p;
 }
 

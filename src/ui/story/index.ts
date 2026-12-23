@@ -12,6 +12,8 @@ import { Newspaper } from './newspaper';
 export interface StoryHooks extends Omit<TitleHooks, 'active'> {
   /** The cast's words are to be written (the subtitles setting). */
   written(): boolean;
+  /** How many missions have been in the paper. */
+  edition(): number;
   /** Mark the interface's root while the stage belongs to the story. */
   mark(what: 'is-title' | 'is-cinema' | 'is-paper' | 'is-asked' | 'is-fine', on: boolean): void;
 }

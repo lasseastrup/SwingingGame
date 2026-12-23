@@ -12,7 +12,8 @@ import { INK, area, part, star, type Part } from '../art/ink';
 import { bolt, cat, cow, heart, moonFace, pizzaSlice, topHat } from '../art/props';
 import { CAPTIONS, EARS, pickFiller } from '../copy/paper';
 import { FRAME_COPY as COPY } from '../copy/photo';
-import { layoutWord, PAINTS } from '../lettering/word';
+import { LEAN, noise, written } from '../lettering/hand';
+import { PAINTS } from '../lettering/word';
 
 export interface PhotoInfo {
   /** "CAR WITH ARMS?" */
@@ -59,12 +60,6 @@ const FRAMES: Record<Exclude<PhotoFrame, 'none'>, Drawer> = { polaroid, postcard
 
 // ------------------------------------------------------------------------------------ The tools
 
-/** A steady number in 0 … 1 for each `i`. */
-const noise = (i: number, salt = 0): number => {
-  const v = Math.sin(i * 12.9898 + salt * 78.233 + 1) * 43758.5453;
-  return v - Math.floor(v);
-};
-
 function round(ctx: Ctx, { x, y, w, h }: Window, r: number): void {
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -105,29 +100,28 @@ interface PenOptions {
   /** 0 is print, 1 is somebody in a hurry. */
   hand?: number;
 }
-/** The big letters again, but with one stroke of a felt pen, by hand. */
+/** A line in the album's handwriting (`lettering/hand.ts`). */
 function pen(ctx: Ctx, text: string, x: number, y: number, height: number, o: PenOptions): void {
   const width = o.pen ?? 12;
   const hand = o.hand ?? 1;
-  const { letters, width: wide } = layoutWord(text.toUpperCase(), { pen: width, gap: 20, outline: 0, rim: 0, depth: 0 });
+  const { strokes, width: wide } = written(text, width, hand);
   const k = Math.min(height / 100, o.maxWidth ? o.maxWidth / (wide + width) : Infinity);
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(((o.turn ?? 0) * Math.PI) / 180);
-  ctx.transform(k, 0, -0.16 * hand * k, k, 0, 0);
+  ctx.transform(k, 0, -LEAN * hand * k, k, 0, 0);
   ctx.translate(o.align === 'left' ? width / 2 : o.align === 'right' ? -wide - width / 2 : -wide / 2, -50);
   ctx.strokeStyle = o.colour;
   ctx.lineWidth = width;
-  letters.forEach((l, i) => {
+  for (const s of strokes) {
     ctx.save();
-    ctx.translate(l.x + l.glyph.w / 2, 50 + (noise(i, 2) - 0.5) * 11 * hand);
-    ctx.rotate((noise(i, 5) - 0.5) * 0.13 * hand);
-    const s = 1 + (noise(i, 9) - 0.5) * 0.12 * hand;
-    ctx.scale(s, s);
-    ctx.translate(-l.glyph.w / 2, -50);
-    ctx.stroke(pathOf(l.glyph.d));
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.turn);
+    ctx.scale(s.scale, s.scale);
+    ctx.translate(-s.w / 2, -50);
+    ctx.stroke(pathOf(s.d));
     ctx.restore();
-  });
+  }
   ctx.restore();
 }
 

@@ -40,6 +40,8 @@ export interface MetaShell {
   /** A screen has put something over itself, or taken it away: the keys go with it. */
   sync(): void;
   toast(text: string): void;
+  /** The screen (px) and what of it is behind a notch. */
+  view(): { w: number; h: number; left: number; right: number };
 }
 
 export class MetaView implements MetaUI {
@@ -88,8 +90,8 @@ export class MetaView implements MetaUI {
   }
   album(view: AlbumView | null): void {
     if (!view) return this.shell.shut('album');
-    const { prefs } = this.shell;
-    const screen = (this.albumScreen ??= new AlbumScreen({ cue: this.shell.cue, tap: this.shell.tap, reduced: this.shell.reduced, seen: (id) => prefs.hasSeenSticker(id), see: (ids) => prefs.seeStickers(ids) }));
+    const { prefs, cue, tap, reduced, sync, toast, view: size } = this.shell;
+    const screen = (this.albumScreen ??= new AlbumScreen({ cue, tap, reduced, sync, toast, view: size, seen: (id) => prefs.hasSeenSticker(id), see: (ids) => prefs.seeStickers(ids) }));
     this.shell.open('album', screen.el, () => screen.show(view));
   }
   map(view: MapView | null): void {

@@ -7,7 +7,8 @@ import { CATALOGUE } from '../../meta/catalogue';
 import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
 import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } from '../../contracts/story';
 import type { UI } from '../index';
-import { fakeGarage } from './fake';
+import { dayOf } from '../../modes/daily';
+import { fakeDaily, fakeGarage } from './fake';
 import { fakeMap } from './fakeMap';
 import type { FakeCamera } from './fakePhoto';
 import { fakeAlbum } from './fakeStickers';
@@ -315,15 +316,20 @@ export class Workbench {
       }
       case 'album': {
         // `seen` keeps the old ones where they are; without it everything is new.
-        const view = fakeAlbum(num(o.share, 1));
+        const view = fakeAlbum(num(o.share, 1), o.cuttings === undefined ? undefined : num(o.cuttings, 0), o.photos === undefined ? undefined : num(o.photos, 0));
         const keep = num(o.fresh, 0);
         const got = view.stickers.filter((s) => s.earned);
         if (o.fresh !== undefined) this.ui.prefs.seeStickers(got.slice(0, got.length - keep).map((s) => s.id));
         this.ui.meta.album(view);
         // From the first page, wherever it was left.
         for (let i = 0; i < 40; i++) this.ui.root.querySelector<HTMLElement>('.al__turn--prev:not([hidden])')?.click();
-        for (let i = 0; i < num(o.turns, 0); i++) this.ui.root.querySelector<HTMLElement>('.al__turn--next')?.click();
+        const next = () => this.ui.root.querySelector<HTMLElement>('.al__turn--next')?.click();
+        for (let i = 0; o.page && i < 40 && !this.ui.root.querySelector(`.al__page--${String(o.page)}`); i++) next();
+        for (let i = 0; i < num(o.turns, 0); i++) next();
         if (o.open) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.al__half .as[data-id="${String(o.open)}"]`)?.click(), 750);
+        for (const kind of ['cutting', 'photo']) {
+          if (o[kind] !== undefined) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.al__half [data-action="album-${kind}"][data-n="${String(o[kind])}"]`)?.click(), 750);
+        }
         return true;
       }
       case 'map': {
@@ -350,6 +356,26 @@ export class Workbench {
         if (o.tool) press(`.ph__tool[data-id="${String(o.tool)}"]`);
         if (o.dial) press(`.ph__dial[data-id="${String(o.dial)}"]`);
         if (o.take) press('.ph__shutter');
+        return true;
+      }
+      case 'challenges':
+      case 'menu': {
+        // `run` days in a row, `done` today or not (`stamped`: and seen so), last looked `away` days ago.
+        const today = dayOf(new Date());
+        const { stats, bestTimes, medals } = this.ui.progress.get();
+        const { id } = fakeDaily();
+        const done = Boolean(o.done);
+        if (o.run !== undefined || o.done !== undefined) Object.assign(stats, { dayRun: num(o.run, 3), dayLast: done ? today : today - 1 });
+        delete bestTimes[id];
+        delete medals[id];
+        if (done) {
+          bestTimes[id] = 49.37;
+          medals[id] = 'silver';
+        }
+        if (o.away !== undefined) this.ui.prefs.seeDay(today - num(o.away, 0), Boolean(o.stamped));
+        this.ui.progress.save();
+        this.ui.show(name === 'menu' ? 'none' : 'menu');
+        this.ui.show(name);
         return true;
       }
       case 'calm':

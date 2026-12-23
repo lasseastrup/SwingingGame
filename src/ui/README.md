@@ -77,6 +77,13 @@ of a sticker; `paintAt(ctx, parts, …)` puts the same parts on a canvas. Colour
 `drawPhotoFrame(ctx, w, h, frame, info)` (`photo/frames.ts`) draws a frame over a picture that is already on
 the canvas; the finder and the app call the same function.
 
+## The course of the day
+
+A descriptor with `daily` hangs on the wall as a calendar (`screens/dayPoster.ts`): today's date, the days in a
+row from `progress.stats` (`daily.ts`, over the game's own `dayOf`), a stamp once it has been driven. The sheets
+of the days since the last look are torn off while the player watches, the stamp comes down once, and until
+today's is done the menu's Courses carry a leaf with the date.
+
 ## Size, safe areas, motion
 
 - `rem` is the interface's unit: 10 CSS px on an 844 × 390 phone, growing half as fast as the screen
@@ -91,7 +98,7 @@ the canvas; the finder and the app call the same function.
 ## What is kept
 
 `localStorage`: `pocketswing.settings`, `pocketswing.progress` (`Progress`), `pocketswing.album` (the stickers that
-have been watched going in). Every read is checked field by field, unreadable data is kept aside under
+have been watched going in), `pocketswing.day` (the last day looked at on the calendar, and seen stamped). Every read is checked field by field, unreadable data is kept aside under
 `<key>.corrupt`, and without storage the game runs from memory and says so in the settings.
 
 ## The first paint, icons, updates
@@ -106,7 +113,7 @@ have been watched going in). Every read is checked field by field, unreadable da
 `?scene=ui&show=<state>` opens any state by name, over a photograph of the game (`backdrop=downtown | oldtown |
 night | warm | none | world`), with `insets=`, `controls=hands`, `progress=none`, `unlock=all`. The states and their
 options are in `dev/workbench.ts`: `title`, `drop`, `play`, `chain`, `say`, `call`, `cinema`, `result`, `garage`, `album`,
-`map`, `photo`, `sticker`, `fame`, `press` …
+`map`, `photo`, `sticker`, `fame`, `challenges` (`done`, `run`, `away`), `press` …
 
 ```bash
 # several states as one contact sheet
@@ -127,6 +134,7 @@ Checks through real touches (`node tools/shoot.mjs ui --touch --no-shot --query 
 | `play.mjs` | `screen=results&medal=gold&backdrop=none&controls=hands` | Retry, Next, Menu; the whole two-hands tutorial |
 | `rotate.mjs` | `screen=hud&backdrop=none` | the portrait card pauses; turning back leaves pause up |
 | `keys.mjs` | `show=menu&backdrop=none` (without `--touch`) | every page of the menu with arrow keys, then with a pad: the focus is always on it, in sight, and comes home |
+| `cost.mjs` | `show=hud&backdrop=none&insets=notch` | script, style and layout per frame, state by state; nothing is laid out but changed numbers |
 | `contrast.mjs` | `show=menu&backdrop=downtown&insets=notch` | every text on every page against what is behind it, at least 4.5 : 1 |
 | `hand.mjs` | `show=hud` | "Give a hand": a prompt's button beats the skip layer |
 | `screens.mjs` | (add `--size`) | every plain screen, with and without a notch |

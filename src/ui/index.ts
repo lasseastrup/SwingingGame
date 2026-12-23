@@ -7,6 +7,7 @@ import type { ControlScheme, CueId, GameEvent, Hand, PlayerSnapshot, Progress, S
 import { css } from './styles';
 import { MetaView, type MetaScreen } from './meta';
 import { StoryView } from './story';
+import { daysLine, sheetOf, todayOf } from './daily';
 import { h } from './dom';
 import { Hud, type HudStick, type InputDevice } from './hud';
 import { unit, type ControlsLayout } from './hud/layout';
@@ -164,7 +165,13 @@ class UIShell implements UI {
   /** What the menu came from, so that it only makes an entrance when it has one to make. */
   private before: ScreenName = 'none';
   private readonly menuScreen = new MenuScreen();
-  private readonly challengesScreen = new ChallengesScreen();
+  private readonly challengesScreen = new ChallengesScreen({
+    cue: (cue, strength) => this.cb.onEvent?.({ type: 'cue', cue, strength }),
+    calm: () => this.reduced,
+    daySeen: () => this.prefs.daySeen,
+    dayStamped: () => this.prefs.dayStamped,
+    seeDay: (day, stamped) => this.prefs.seeDay(day, stamped),
+  });
   private readonly settingsScreen: SettingsScreen;
   private readonly newPlanetScreen: NewPlanetScreen;
   private creditsScreen: CreditsScreen | null = null;
@@ -220,15 +227,17 @@ class UIShell implements UI {
       style: 'position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;padding:var(--sa-t) var(--sa-r) var(--sa-b) var(--sa-l)',
     });
     this.root = h('div', { class: 'ps-ui' });
+    const view = () => {
+      const i = measureInsets(this.probe);
+      const { width, height } = this.viewSize();
+      return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
+    };
     this.story = new StoryView({
       cue: (cue, strength) => this.cb.onEvent?.({ type: 'cue', cue, strength }),
       reduced: () => this.root.classList.contains('is-reduced'),
-      view: () => {
-        const i = measureInsets(this.probe);
-        const { width, height } = this.viewSize();
-        return { w: width, h: height, left: i.left, right: i.right, bottom: i.bottom };
-      },
+      view,
       written: () => this.prefs.settings.subtitles,
+      edition: () => this.prefs.progress.story.done.length,
       mark: (what, on) => this.root.classList.toggle(what, on),
     }, this.hudView);
     const cue = (id: CueId, strength: number) => this.cb.onEvent?.({ type: 'cue', cue: id, strength });
@@ -258,6 +267,7 @@ class UIShell implements UI {
       banner: (on) => this.root.classList.toggle('is-banner', on),
       sync: () => this.nav.sync(),
       toast: (text) => this.toast(text),
+      view,
     });
     this.tutorialView = new TutorialView(this.root);
     this.nav = new Nav(this.root, { layer: () => this.layer(), back: () => this.goBack() });
@@ -531,7 +541,8 @@ class UIShell implements UI {
   private layer(): HTMLElement | null {
     if (this.blocked || this.loaderView.visible) return null;
     if (this.dialog.open) return this.dialog.el;
-    if (this.story.paper.open) return this.story.paper.el;
+    // A pause may be put over the front page.
+    if (this.story.paper.open && this.screen === 'play') return this.story.paper.el;
     const own = isMeta(this.screen) ? this.meta.layer(this.screen) : null;
     return own ?? this.views[this.screen]?.el ?? null;
   }
@@ -543,7 +554,7 @@ class UIShell implements UI {
       this.nav.sync();
       return true;
     }
-    if (this.story.paper.open) return true;
+    if (this.story.paper.open && this.screen === 'play') return true;
     if ((SUBSCREENS.has(this.screen) || isMeta(this.screen)) && this.stack.length > 1) {
       this.back();
       return true;
@@ -777,7 +788,7 @@ class UIShell implements UI {
   }
 
   private openResults(d: ResultsData): void {
-    this.resultsScreen.set(d);
+    this.resultsScreen.set(d, d.challenge.daily ? daysLine(this.prefs.progress.stats) : undefined);
     this.ui('open');
     this.setStack(['play', 'results']);
   }
@@ -813,8 +824,12 @@ class UIShell implements UI {
   }
 
   private refreshMenu(): void {
-    const c = medalCounts(this.prefs.progress, this.challengesScreen.items);
-    this.menuScreen.setMedals(c.gold + c.silver + c.bronze);
+    const { items } = this.challengesScreen;
+    const c = medalCounts(this.prefs.progress, items);
+    const now = new Date();
+    const today = todayOf(this.prefs.progress.stats, now);
+    const waiting = !today.done && items.some((i) => i.daily);
+    this.menuScreen.setMedals(c.gold + c.silver + c.bronze, waiting ? { number: sheetOf(now).number, fresh: this.prefs.daySeen !== today.day } : null);
   }
 
   private applyMotion(): void {
