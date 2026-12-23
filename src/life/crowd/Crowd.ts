@@ -783,6 +783,8 @@ export class Crowd implements CrowdSystem {
   /** People see the car coming, and do what people do. A few are asked each frame. */
   private notice(): void {
     const { people, hero: h, rng } = this;
+    // Nobody can tell from down here what that dot is.
+    if (h.altitude > 90) return;
     const n = people.length;
     const asked = max(6, n >> 4);
     const range = 24 + min(30, h.speed) * 0.7 + (h.altitude > 6 ? 14 : 0);
