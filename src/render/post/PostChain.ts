@@ -92,6 +92,8 @@ export class PostChain {
   private readonly bloom: Bloom;
 
   private readonly cloudRT = renderTarget('clouds');
+  /** How many times the tier's size a side the clouds are drawn at: 1 in the air … 2 from space. */
+  private cloudsBy = 1;
   private readonly litRT: THREE.WebGLRenderTarget;
   private readonly litBlurRT: THREE.WebGLRenderTarget;
   private readonly wetRT = renderTarget('wet');
@@ -193,9 +195,7 @@ export class PostChain {
     const lit = q.contact.slices > 0 || q.beams > 0;
     this.litRT.setSize(lit ? hw : 1, lit ? hh : 1);
     this.litBlurRT.setSize(lit ? hw : 1, lit ? hh : 1);
-    const cw = Math.max(1, Math.round(w * q.clouds.scale)), ch = Math.max(1, Math.round(h * q.clouds.scale));
-    this.cloudRT.setSize(cw, ch);
-    this.dome.uniforms.uCloudTexel.value.set(1 / cw, 1 / ch);
+    this.sizeClouds();
     if (this.wetRT.width > 1) this.wetRT.setSize(hw, hh);
     if (this.softRT.width > 1) this.softRT.setSize(hw, hh);
     this.bloom.setSize(w, h, q.bloom ? 6 : 0);
@@ -204,11 +204,23 @@ export class PostChain {
     this.contact.uniforms.uContact.value.set(q.contact.slices, q.contact.steps, 3.6, 1.7);
     this.blur.uniforms.uTexel.value.set(1 / hw, 1 / hh);
     this.composite.uniforms.uLitTexel.value.set(1 / hw, 1 / hh, hw, hh);
-    this.composite.uniforms.uCloudsOver.value.set(0, 1 / cw, 1 / ch, 0);
     this.wet.uniforms.uTexel.value.set(1 / w, 1 / h);
     this.wet.uniforms.uSteps.value = q.wetSteps;
     this.bokeh.uniforms.uTaps.value = q.bokehTaps;
     this.film.uniforms.uSize.value.set(w, h, 1 / w, 1 / h);
+  }
+
+  /**
+   * From space the clouds are small, and with the planet they fill less than a third of the picture: twice
+   * the size a side there means about as many rays as a whole sky of them does from the street. On the way
+   * down it goes in quarters, so that nobody sees them turn soft.
+   */
+  private sizeClouds(): void {
+    const scale = Math.min(1, this.quality.clouds.scale * this.cloudsBy);
+    const w = Math.max(1, Math.round(this.width * scale)), h = Math.max(1, Math.round(this.height * scale));
+    this.cloudRT.setSize(w, h);
+    this.dome.uniforms.uCloudTexel.value.set(1 / w, 1 / h);
+    this.composite.uniforms.uCloudsOver.value.set(0, 1 / w, 1 / h, 0);
   }
 
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, f: ChainFrame): void {
@@ -222,6 +234,11 @@ export class PostChain {
 
     // --- Clouds under the open sky -------------------------------------------------------------
     const over = f.altitude > CLOUD_BASE - 25;
+    const by = 1 + Math.round(f.space * 4) / 4;
+    if (by !== this.cloudsBy) {
+      this.cloudsBy = by;
+      this.sizeClouds();
+    }
     const cu = this.clouds.uniforms;
     const ground = this.light.uAirGround.value;
     const base = CLOUD_BASE + (CLOUD_BASE_FAR - CLOUD_BASE) * f.space;

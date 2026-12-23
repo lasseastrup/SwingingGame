@@ -83,7 +83,7 @@ The same programs everywhere: a tier is uniforms, counts and sizes, so changing 
 | --- | --- | --- | --- | --- |
 | Pixel ratio, multisamples | 0.6–1, none | 0.75–1.5, 2 | 1–2, 4 | 1–2, 4 |
 | Shadow maps: planet, hero (two squares) | 1024, 512 | 2048, 1024 | 2048, 2048 | 4096, 4096 |
-| Clouds (size, steps) | ¼, 20 | 0.3, 28 | 0.4, 38 | ½, 56 |
+| Clouds (size, twice that from space; steps) | ¼, 20 | 0.3, 28 | 0.4, 38 | ½, 56 |
 | Contact shadows, beams | – | 2×2, 5 | 2×3, 9 | 3×5, 16 |
 | Reflections in the wet | sky, lamps, walls | 11 steps | 15 | 20 |
 | Bloom, motion blur (taps at most) | –, – | yes, – | yes, 8 | yes, 20 |
