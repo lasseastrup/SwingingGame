@@ -9,18 +9,19 @@
 import type { AudioEars } from '../contracts/systems';
 import type { Vec3 } from '../contracts/world';
 import { Rng } from '../core/rng';
-import { FOLEY, FOLEY_IDS, RING_ROOTS, foleyGainDb, ringTake, type FoleyId } from './foley';
+import { FOLEY, FOLEY_IDS, RING_ROOTS, foleyGainDb, ringTake, type FoleyId, type FoleyMix } from './foley';
 import { dbToGain } from './mix';
 import type { SfxPlayer } from './sfxplayer';
 import type { SpriteBank } from './sprites';
 import { isChordTone, type Chord } from './theory';
 
-/** Inside this distance (m) nothing gets quieter: the camera is about this far from the car. */
-const NEAR = 11;
+/** Inside this distance (m) nothing gets quieter: the camera is up to ten from the car, whose arms are long. */
+const NEAR = 13;
 /** Every further this-many metres halve the pressure again, roughly. */
 const FALL = 15;
-/** Quieter than this (dB under its level) is not worth a voice, except for what the story needs heard. */
+/** Quieter than this (dB under its level) is not worth a voice. */
 const LOST = -32;
+/** What the story needs heard is never further down than this, wherever its cameras are. */
 const STORY_FLOOR = -10;
 /** Sounds that share the front of the stage: a second one waits for the first to have been heard (s). */
 const JINGLES: ReadonlySet<FoleyId> = new Set(['success', 'fail', 'unlocked', 'fameOne', 'fameTwo', 'fameThree', 'billboardGet', 'gloveGet', 'stickerPeel']);
@@ -106,7 +107,7 @@ export class FoleyPlayer {
       if (n > 1 && t >= this.lastTake[i]) t++;
       if (t >= n) t = 0;
     }
-    const spot = this.place(position, mix.priority);
+    const spot = this.place(position, mix);
     if (spot.gainDb <= LOST) return false;
     const buf = this.sprites.buffer(this.ctx, id, t);
     if (!buf) return false;
@@ -157,7 +158,7 @@ export class FoleyPlayer {
     this.row = 0;
   }
 
-  private place(p: Vec3 | null, priority: number): { pan: number; gainDb: number } {
+  private place(p: Vec3 | null, mix: FoleyMix): { pan: number; gainDb: number } {
     const s = this.spot;
     s.pan = 0;
     s.gainDb = 0;
@@ -169,8 +170,10 @@ export class FoleyPlayer {
     if (d < 0.01) return s;
     // Never hard left: both ears hear everything in the open. And what is close is wide.
     s.pan = ((x * this.right.x + y * this.right.y + z * this.right.z) / Math.max(d, 4)) * 0.75;
+    // What happens to the player rather than in a place has a side and no distance: the Moon blinks from afar.
+    if (mix.group === 'ui') return s;
     if (d > NEAR) s.gainDb = -20 * Math.log10(1 + (d - NEAR) / FALL) * 1.15;
-    if (priority >= 8 && s.gainDb < STORY_FLOOR && d < 160) s.gainDb = STORY_FLOOR;
+    if (mix.priority >= 8 && s.gainDb < STORY_FLOOR) s.gainDb = STORY_FLOOR;
     return s;
   }
 }

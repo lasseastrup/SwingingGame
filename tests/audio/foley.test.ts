@@ -204,6 +204,22 @@ describe('the foley player', () => {
     expect(heard().length).toBe(1);
   });
 
+  it('hears the Moon blink from wherever it is, and a story’s crowd from wherever its camera is', async () => {
+    const { foley, heard } = await stage();
+    foley.hear({ position: origin, right });
+    foley.play('moonBlink', 0, 0, 0, { x: 5, y: 0, z: 0 }, 1, 0, 0);
+    const near = heard()[0];
+    foley.play('moonBlink', 10, 0, 0, { x: 4000, y: 0, z: 0 }, 1, 0, 0);
+    const far = heard()[0];
+    expect(far.gain).toBeCloseTo(near.gain, 5);
+    expect(far.pan).toBeCloseTo(near.pan, 5);
+    expect(far.pan).toBeGreaterThan(0.5);
+    foley.play('cheer', 20, 0, 0, { x: 0, y: 0, z: 5 }, 1, 0, 0);
+    const here = heard()[0];
+    foley.play('cheer', 30, 0, 0, { x: 0, y: 0, z: 600 }, 1, 0, 0);
+    expect(heard()[0].gain / here.gain).toBeCloseTo(10 ** (-10 / 20), 2);
+  });
+
   it('lets one of two reports of the same slap through', async () => {
     const { foley, heard } = await stage();
     expect(foley.play('slapCar', 1)).toBe(true);
