@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crisp } from '../../src/audio/crisp';
+import { crisp, crispLoop } from '../../src/audio/crisp';
 
 /** How a tone recorded at 32 kHz comes out of a browser that plays it at 48 (dB): straight lines from sample to sample. */
 function played(f: number, x: Float32Array): number {
@@ -43,6 +43,14 @@ describe('crisp', () => {
     expect([...out]).toEqual([0.5, 0.5]);
     crisp(x, 0, 64, x);
     expect([...x]).toEqual([...whole]);
+  });
+
+  it('does not care where a loop begins', () => {
+    const x = Float32Array.from({ length: 50 }, (_, i) => Math.sin(i * i));
+    const turned = Float32Array.from({ length: 50 }, (_, i) => x[(i + 17) % 50]);
+    crispLoop(x);
+    crispLoop(turned);
+    for (let i = 0; i < 50; i++) expect(turned[i]).toBeCloseTo(x[(i + 17) % 50], 6);
   });
 
   it('is silent beyond the end', () => {

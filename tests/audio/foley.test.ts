@@ -123,7 +123,7 @@ describe('the sprite bank', () => {
     const packs = bank.memory;
     for (const id of FOLEY_IDS) if (bank.has(id)) for (let t = 0; t < takes(id); t++) bank.buffer(ctx, id, t);
     // Four megabytes of buffers at most, and whatever the last one was.
-    expect(bank.memory - packs).toBeLessThan(5.5e6);
+    expect(bank.memory - packs).toBeLessThan(4.5e6);
     expect(bank.buffer(ctx, 'five', 0)).not.toBe(first);
     const before = bank.memory;
     bank.drop('big');

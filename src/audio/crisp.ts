@@ -18,3 +18,13 @@ export function crisp(x: Float32Array | Int16Array, from: number, n: number, out
     before = v;
   }
 }
+
+/** The same for a whole loop, in place: its end is the neighbour of its beginning. */
+export function crispLoop(x: Float32Array): void {
+  const last = x.length - 1;
+  const first = x[0];
+  const end = x[last];
+  crisp(x, 0, x.length, x);
+  x[0] -= LIFT * end;
+  x[last] -= LIFT * first;
+}

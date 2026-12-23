@@ -14,7 +14,7 @@ import { takeForNote } from './sampler';
 import { isDrum, type BandSound, type Compiled } from './types';
 
 /** Decoded takes kept, unless what is being played needs more (bytes). */
-const KEEP_BYTES = 12e6;
+const KEEP_BYTES = 11e6;
 const TRIES = 3;
 
 interface Take {
