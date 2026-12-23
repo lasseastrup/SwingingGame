@@ -38,6 +38,8 @@ export interface MetaShell {
   banner(on: boolean): void;
   /** A screen has put something over itself, or taken it away: the keys go with it. */
   sync(): void;
+  /** A button of the screen's own does what the arrow does. */
+  back(): void;
   toast(text: string): void;
   /** The screen (px) and what of it is behind a notch. */
   view(): { w: number; h: number; left: number; right: number };
@@ -102,7 +104,7 @@ export class MetaView implements MetaUI {
   /** `info` is what the frames say in the finder; the app gives the same to `drawPhotoFrame` for the print. */
   photo(state: PhotoState | null, info?: PhotoInfo): void {
     if (!state) return this.shell.shut('photo');
-    const { cb, cue, tap, reduced, keys, point, sync, toast } = this.shell;
+    const { cb, cue, tap, reduced, keys, point, sync, toast, back } = this.shell;
     const screen = (this.photoScreen ??= new PhotoScreen({
       change: (patch) => cb.onPhotoChange?.(patch),
       move: (dx, dy, pan, zoom) => cb.onPhotoMove?.(dx, dy, pan, zoom),
@@ -114,6 +116,7 @@ export class MetaView implements MetaUI {
       point,
       sync,
       toast,
+      leave: back,
     }));
     // Every turn of a wheel comes back as a new state: only the first of them opens anything.
     if (screen.open) screen.show(state, info);

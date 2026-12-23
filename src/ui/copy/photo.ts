@@ -71,6 +71,7 @@ export const CAMERA = Object.freeze({
   save: 'Keep it',
   saved: 'Kept',
   again: 'One more',
+  done: 'Done',
   file: 'Car with arms',
   blank: 'That was the inside of a glove. Once more?',
   alone: 'That one would not be shared. Keep it instead?',

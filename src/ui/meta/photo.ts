@@ -33,6 +33,8 @@ export interface PhotoHooks {
   /** Something was put over the finder, or taken off it: the keys go with it. */
   sync(): void;
   toast(text: string): void;
+  /** Out of the camera altogether, as with the arrow in the corner. */
+  leave(): void;
 }
 
 const TOOLS = Object.keys(TOOL_ART) as Tool[];
@@ -196,6 +198,11 @@ export class PhotoScreen {
     else if (action === 'photo-again') {
       this.hooks.tap();
       this.again();
+    } else if (action === 'photo-done') {
+      // The print goes first, and the clear view: going back would only have closed those.
+      this.again();
+      this.bare(false);
+      this.hooks.leave();
     } else return false;
     return true;
   }
@@ -594,7 +601,7 @@ export class PhotoScreen {
     fade('.ph__fog', 1, calm ? 200 : 700, wait);
     fade('.ph__milk', 0.92, calm ? 200 : 1200, wait + (calm ? 0 : 260));
     const acts = result.querySelector('.ph__acts')!;
-    acts.replaceChildren(...(this.print ? printButtons(this.print, 'photo') : []), button('photo-again', CAMERA.again, { variant: 'teal' }));
+    acts.replaceChildren(...(this.print ? printButtons(this.print, 'photo') : []), button('photo-again', CAMERA.again, { variant: 'teal' }), button('photo-done', CAMERA.done, { variant: 'white' }));
     acts.firstElementChild?.setAttribute('data-default', '');
     this.timers.push(
       window.setTimeout(() => {

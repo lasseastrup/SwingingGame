@@ -268,6 +268,7 @@ class UIShell implements UI {
       quiet: () => this.quiet(),
       banner: (on) => this.root.classList.toggle('is-banner', on),
       sync: () => this.nav.sync(),
+      back: () => this.back(),
       toast: (text) => this.toast(text),
       view,
     });
