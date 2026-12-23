@@ -268,6 +268,9 @@ export function createHeroMaterial(uniforms: HeroUniforms, name = 'hero'): THREE
     W.ex = normalize(cross(ref, W.up));
     W.ez = cross(W.up, W.ex);
     outgoingLight = heroLight(normal, reflectedLight.directDiffuse, reflectedLight.indirectDiffuse);
+    // What the post chain darkens in corners is the fill's share of a pixel, and it takes that from here. It
+    // was measured on a white card: this is the paint's, and less of it, for clay has shaded its own corners.
+    reflectedLight.indirectDiffuse *= S.color * ((1.0 - S.metal) * S.ao * 0.4);
   }`;
     patchHero(shader, WORLD, compose);
     shader.vertexShader = shader.vertexShader.replace('varying vec3 vRest;', 'varying float vScale;\nvarying vec3 vRest;').replace('vRest = position;', 'vScale = scale;\n  vRest = position;');
