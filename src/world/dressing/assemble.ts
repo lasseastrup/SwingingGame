@@ -4,19 +4,22 @@
  * close by; one per sector of the city for what makes its skyline.
  */
 import { Rng, mixSeed } from '../../core/rng';
+import type { StreetLine } from '../../contracts/city';
 import type { LotPlan } from '../buildings/lot';
 import { CELL_SIZE, apply, cellKeyOf, placementOf, rotate3 } from '../buildings/massing';
 import { normalise } from '../buildings/mesh';
 import { chartToLocal } from '../chart';
-import { GroundLight } from '../roads/light';
 import { SignDecks, shuffled } from '../signs/deck';
 import type { Panel, SignsData } from '../signs/index';
 import { signStreet } from '../signs/place';
 import { buildMural, buildScreen, placeMurals, placeScreens, type WallPanel } from '../signs/walls';
 import { Dresser, type DressArrays, type V3 } from './builder';
 import { dressWalls } from './facades';
+import { dressGround } from './gardens';
+import { Ground } from './ground';
 import { buildRoof, type RoofPlan } from './roofs';
 import { outlinesOf, siteOf, type Site } from './site';
+import { storeysOf } from './walls';
 
 /** Sectors of the skyline pieces, chart metres: they hold few triangles, so few draws matter more than culling. */
 const SECTOR = 480;
@@ -33,6 +36,8 @@ export interface DressingInput {
   plans: readonly LotPlan[];
   /** What stands on each plan's roof (roofs.ts), as its colliders were made from. */
   roofs: readonly (RoofPlan | null)[];
+  /** The streets, for what lies between the houses and the pavement (gardens.ts); without them there is none of it. */
+  streets?: readonly StreetLine[];
 }
 
 const originAt = (x: number, z: number): V3 => {
@@ -45,7 +50,7 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
   const t0 = performance.now();
   const { plans, roofs } = input;
   const seed = plans[0]?.lot.seed ?? 1;
-  const room = new GroundLight(outlinesOf(plans));
+  const ground = new Ground(outlinesOf(plans), input.streets);
   const decks = new SignDecks(mixSeed(seed, 0x5195));
   const rng = new Rng(mixSeed(seed, 0x5196));
   const near = new Map<string, Dresser>();
@@ -69,7 +74,12 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
     const kx = Math.floor(cx / CELL_SIZE), kz = Math.floor(cz / CELL_SIZE), sx = Math.floor(cx / SECTOR + 0.5), sz = Math.floor(cz / SECTOR + 0.5);
     const n = dresser(near, cellKeyOf(cx, cz), (kx + 0.5) * CELL_SIZE, (kz + 0.5) * CELL_SIZE);
     const f = dresser(far, `${sx},${sz}`, sx * SECTOR, sz * SECTOR);
-    sites[i] = siteOf(plan, i, room, n, f);
+    const s = (sites[i] = siteOf(plan, i, ground, n, f));
+    for (const w of s.walls) {
+      if (w.k0 || storeysOf(s.b, w)[0].window?.kind !== 'storefront') continue;
+      const [ax, az] = s.chart(w.at[0], w.at[2]), [bx, bz] = s.chart(w.at[0] + w.right[0] * w.length, w.at[2] + w.right[1] * w.length);
+      ground.addShops({ ax, az, bx, bz });
+    }
   });
   yield;
 
@@ -114,6 +124,7 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
     at(s, i);
     dressWalls(s);
     signStreet(s, decks);
+    if (input.streets) dressGround(s, sites);
     const roof = roofs[i];
     if (roof) {
       let fame = 0;

@@ -90,6 +90,7 @@ function groundFloor(s: Site, w: Wall, f: Storey, t: Trim, free: number, awnings
   const { near: d, rng } = s;
   const shops = f.window?.kind === 'storefront' ? shopsOf(w, s.index) : [];
   if (shops.length) {
+    for (const u of shops) s.doors.push({ wall: w, x: u.door, half: w.bay / 2, kind: 'shop' });
     if (free < 3.4) return;
     for (const u of shops) if (awnings && rng.chance(0.62)) awning(d, w, u, f, rng.next());
     return;
@@ -98,8 +99,14 @@ function groundFloor(s: Site, w: Wall, f: Storey, t: Trim, free: number, awnings
   if (w.edge === 0) {
     const e = s.b.entrances[0];
     const x = w.length * (w.reversed ? 1 - (e?.t ?? 0.5) : e?.t ?? 0.5);
-    entrance(s, w, Math.max(2.2, Math.min(w.length - 2.2, x)), t);
-  } else if (free > 4 && w.length > 9 && rng.chance(0.55)) backDoor(d, w, w.length * rng.range(0.25, 0.75), t, rng.next());
+    const at = Math.max(2.2, Math.min(w.length - 2.2, x));
+    s.doors.push({ wall: w, x: at, half: s.district === 'downtown' || s.district === 'midtown' ? 1.9 : 1.1, kind: 'front' });
+    entrance(s, w, at, t);
+  } else if (free > 4 && w.length > 9 && rng.chance(0.55)) {
+    const at = w.length * rng.range(0.25, 0.75);
+    s.doors.push({ wall: w, x: at, half: 0.72, kind: 'back' });
+    backDoor(d, w, at, t, rng.next());
+  }
 }
 
 const STRIPES = [
