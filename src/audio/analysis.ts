@@ -433,34 +433,36 @@ export function analyse(channels: readonly Float32Array[], sampleRate: number): 
 // ---------------------------------------------------------------------------------------------
 // WAV
 
-/** 16-bit PCM WAV of the channels, interleaved. */
-export function encodeWav(channels: readonly Float32Array[], sampleRate: number): Uint8Array {
+/** WAV of the channels, interleaved: 16 bit, or 32 bit floating point for what is going to be mixed further. */
+export function encodeWav(channels: readonly Float32Array[], sampleRate: number, bits: 16 | 32 = 16): Uint8Array {
   const n = channels[0]?.length ?? 0;
   const c = channels.length;
-  const bytes = new Uint8Array(44 + n * c * 2);
+  const wide = bits / 8;
+  const bytes = new Uint8Array(44 + n * c * wide);
   const v = new DataView(bytes.buffer);
   const str = (o: number, s: string): void => {
     for (let i = 0; i < s.length; i++) bytes[o + i] = s.charCodeAt(i);
   };
   str(0, 'RIFF');
-  v.setUint32(4, 36 + n * c * 2, true);
+  v.setUint32(4, 36 + n * c * wide, true);
   str(8, 'WAVE');
   str(12, 'fmt ');
   v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true);
+  v.setUint16(20, bits === 32 ? 3 : 1, true);
   v.setUint16(22, c, true);
   v.setUint32(24, sampleRate, true);
-  v.setUint32(28, sampleRate * c * 2, true);
-  v.setUint16(32, c * 2, true);
-  v.setUint16(34, 16, true);
+  v.setUint32(28, sampleRate * c * wide, true);
+  v.setUint16(32, c * wide, true);
+  v.setUint16(34, bits, true);
   str(36, 'data');
-  v.setUint32(40, n * c * 2, true);
+  v.setUint32(40, n * c * wide, true);
   let o = 44;
   for (let i = 0; i < n; i++) {
     for (let k = 0; k < c; k++) {
-      const s = Math.max(-1, Math.min(1, channels[k][i]));
-      v.setInt16(o, Math.round(s * 32767), true);
-      o += 2;
+      const s = channels[k][i];
+      if (bits === 32) v.setFloat32(o, s, true);
+      else v.setInt16(o, Math.round(Math.max(-1, Math.min(1, s)) * 32767), true);
+      o += wide;
     }
   }
   return bytes;

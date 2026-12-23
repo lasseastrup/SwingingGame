@@ -27,7 +27,7 @@ import { MusicPlayer } from './music';
 import { SmoothParam, duck, glide } from './params';
 import { pieceOf } from './score/pieces';
 import { Rack } from './score/rack';
-import { STOCK, Soundtrack, type NowPlaying, type SceneName } from './score/soundtrack';
+import { STOCK, Soundtrack, prepareScene, type NowPlaying, type SceneName } from './score/soundtrack';
 import { SfxPlayer } from './sfxplayer';
 import { SPRITES, SpriteBank } from './sprites';
 import { SoundBank, type BankStats } from './synth/bank';
@@ -61,10 +61,15 @@ export interface AudioSystemOptions {
   offlineContext?: BaseAudioContext;
   /** The clock for `offlineContext` (s). */
   timeSource?: () => number;
+  /** For a film: keep the parts of the mix apart as far as the master (`MixGraph.parts`), and no music before this (audio time). */
+  stems?: boolean;
+  musicFrom?: number;
   /** Use these workshop sounds, these instruments, this cast instead of fetching them (offline renders share them). */
   sprites?: SpriteBank;
   rack?: Rack;
   voice?: SpeechPlayer;
+  /** Fetch the game's sounds and the band while the menu is up (default: unless `sprites` are given). */
+  stockUp?: boolean;
 }
 
 export interface AudioInfo {
@@ -117,6 +122,8 @@ export interface GameAudio extends AudioSystem {
   info(): AudioInfo;
   /** Close the context and stop listening for gestures. */
   dispose(): void;
+  /** The same, but whoever lent it a bank, packs, a band or a cast wants them back in one piece. */
+  release(): void;
 }
 
 export function createAudioSystem(options: AudioSystemOptions = {}): GameAudio {
@@ -168,6 +175,8 @@ class AudioSystemImpl implements GameAudio {
   private ctx: BaseAudioContext | null = null;
   private readonly offline: boolean;
   private readonly timeSource: (() => number) | null;
+  private readonly stems: boolean;
+  private readonly musicFrom: number;
 
   private readonly ctxClass: AudioContextClass | null;
   private readonly seed: number;
@@ -252,9 +261,11 @@ class AudioSystemImpl implements GameAudio {
     // Without packs to fetch there is no band either (tests, mostly).
     this.rack = o.rack ?? new Rack({ offlineClass: o.offlineClass, fetch: o.sprites ? null : undefined });
     // The menu first: the workshop's sounds are fetched when the bank has stopped working.
-    if (!o.sprites) void this.ready.then(() => this.stockUp());
+    if (o.stockUp ?? !o.sprites) void this.ready.then(() => this.stockUp());
     this.offline = !!o.offlineContext;
     this.timeSource = o.timeSource ?? null;
+    this.stems = o.stems ?? false;
+    this.musicFrom = o.musicFrom ?? -Infinity;
     if (o.offlineContext) {
       this.ctx = o.offlineContext;
       this.build(o.offlineContext);
@@ -489,13 +500,17 @@ class AudioSystemImpl implements GameAudio {
   }
 
   dispose(): void {
+    this.release();
+    this.sprites.dispose();
+    this.rack.dispose();
+  }
+
+  release(): void {
     this.disposed = true;
     this.disarm();
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.context?.close().catch(noop);
-    this.sprites.dispose();
-    this.rack.dispose();
     this.ctx = null;
     this.graph = null;
   }
@@ -539,6 +554,7 @@ class AudioSystemImpl implements GameAudio {
       streetIR: this.bank.impulse('street', ctx.sampleRate),
       musicVolume: volumeToGain(this.musicVolume),
       sfxVolume: volumeToGain(this.sfxVolume),
+      stems: this.stems,
     });
     this.graph = g;
     // The adaptive music has faders of its own: the band takes its place in the story.
@@ -548,12 +564,14 @@ class AudioSystemImpl implements GameAudio {
     send.connect(g.musicSend);
     this.music = new MusicPlayer(ctx, out, send, this.bank, this.seed);
     this.soundtrack = new Soundtrack(ctx, g.music, g.musicSend, g.music.gain, this.music, [out.gain, send.gain], this.rack, this.seed, this.under());
+    if (this.offline) this.soundtrack.ahead = 0;
+    this.soundtrack.from = this.musicFrom;
     this.world = new SfxPlayer(ctx, g.world, g.worldSend, 40, 28);
     this.ui = new SfxPlayer(ctx, g.ui, null, 12, 9);
     this.foley = new FoleyPlayer(ctx, this.world, this.ui, this.sprites, this.seed);
     this.amb = new AmbienceLayers(ctx, g.ambience, this.bank, this.seed);
     // The car is on the effects bus (dry, close): the effects volume and pause apply to it.
-    this.car = new CarLayers(ctx, g.world, this.bank, this.seed);
+    this.car = new CarLayers(ctx, g.car, this.bank, this.seed);
     this.fall = new SmoothParam(g.musicFall.frequency, 0.03, 0.03, 0.03, 5);
     this.lift = new SmoothParam(g.worldLift.frequency, 0.3, 0.05, 0.03, 5);
     for (const name of this.sprites.held) this.onPack(name);
@@ -567,14 +585,14 @@ class AudioSystemImpl implements GameAudio {
   /**
    * Fetch everything the game plays, in the order it is likely to be missed: the titles' slams, which
    * come unannounced; what the player does; the rest of the band; and then the first scenes there are.
+   * All of it before anybody has touched the screen: the story begins with the touch.
    */
   private async stockUp(): Promise<void> {
     if (this.disposed) return;
     for (const name of STOCK) await this.rack.prepare(pieceOf(name), true);
     await this.sprites.loadAll([...FOLEY_PACKS, `horn-${this.hornId}`]);
     await this.rack.fetchAll(BAND_PACKS);
-    if (this.disposed) return;
-    for (const scene of ['advert', 'dialogue'] as const) await this.soundtrack?.expect(scene);
+    for (const scene of ['advert', 'dialogue'] as const) if (!this.disposed) await prepareScene(this.rack, scene);
   }
 
   /** A pack of the workshop's has arrived (or the graph has, after it). */
@@ -698,7 +716,7 @@ class AudioSystemImpl implements GameAudio {
         else this.ringChord(c.value, now);
         return;
       case 'foley':
-        this.foley?.play(c.foley, now, c.gainDb, c.pan, c.position, c.rate, c.delay, c.take);
+        this.foley?.play(c.foley, now, c.gainDb, c.pan, c.position, c.rate, c.delay, c.take, c.clear);
         return;
       case 'honk':
         this.foley?.honk(c.value, this.chordAt(now + c.delay), now, c.gainDb, c.position, c.delay);
@@ -711,8 +729,9 @@ class AudioSystemImpl implements GameAudio {
         return;
       case 'hush':
         if (!this.graph) return;
-        duck(this.graph.musicDuck.gain, now, dbToGain(c.value), c.hold, 0.03, 1.6);
-        duck(this.graph.worldHush.gain, now, dbToGain(c.value), c.hold, 0.03, 1.6);
+        // The longer the silence, the slower the world comes back.
+        duck(this.graph.musicDuck.gain, now, dbToGain(c.value), c.hold, 0.03, c.hold * 1.4);
+        duck(this.graph.worldHush.gain, now, dbToGain(c.value), c.hold, 0.03, c.hold * 1.4);
         return;
       case 'gust':
         this.amb?.gust(c.value, now);
