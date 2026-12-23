@@ -4,7 +4,7 @@
  * at by a white glove on a long arm, which comes in from the nearest edge of the screen.
  */
 import { gloveSvg } from './art/glove';
-import { edgesOf, h, type Edges } from './dom';
+import { edgesOf, gamepads, h, type Edges } from './dom';
 import { lerp } from './motion';
 
 export type Way = 'left' | 'right' | 'up' | 'down';
@@ -219,12 +219,12 @@ export class Nav {
 
   /** Watch the pads while a menu is up; there is nothing to watch without one. */
   poll(): void {
-    if (this.frame || !anyPad()) return;
+    if (this.frame || gamepads().length === 0) return;
     // What is held when a menu opens was meant for the game.
     this.armed = false;
     const step = (now: number) => {
       this.frame = 0;
-      if (!this.hooks.layer() || !anyPad()) {
+      if (!this.hooks.layer() || gamepads().length === 0) {
         this.held.clear();
         return;
       }
@@ -236,8 +236,7 @@ export class Nav {
 
   private read(now: number): void {
     const down = new Set<string>();
-    for (const p of navigator.getGamepads()) {
-      if (!p?.connected) continue;
+    for (const p of gamepads()) {
       p.buttons.forEach((b, i) => b.pressed && down.add(PAD[i] ?? `b${i}`));
       const [x = 0, y = 0] = p.axes;
       if (Math.max(Math.abs(x), Math.abs(y)) > 0.6) down.add(Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : y > 0 ? 'down' : 'up');
@@ -280,12 +279,6 @@ export class Nav {
     // The shoulders turn pages and change tabs, where there are any.
     else if (k === 'b4' || k === 'b5') layer.querySelector<HTMLElement>(k === 'b4' ? '[data-page="prev"]' : '[data-page="next"]')?.click();
   }
-}
-
-function anyPad(): boolean {
-  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return false;
-  for (const p of navigator.getGamepads()) if (p?.connected) return true;
-  return false;
 }
 
 function targets(layer: HTMLElement): HTMLElement[] {
