@@ -215,21 +215,45 @@ export class Headroom {
   }
 }
 
+/** How long a size that was too much is left alone (s), twice as long each time it still is, and at most. */
+const PATIENCE = 15;
+const PATIENCE_MOST = 600;
+/** The same where the size makes no difference. */
+const PATIENCE_CAPPED = 45;
+/** Too much within this time of a step up (s): it was the step. */
+const BLAME = 20;
+
 /**
  * Dynamic resolution for Auto: lowers the pixel ratio when frames run long and raises it again
  * when there is headroom, and asks for a lower tier when even the lowest pixel ratio is too slow.
  *
- * A display capped at 30 Hz (iOS Low Power Mode) looks like a slow GPU from frame times alone. So
- * a step down that does not make frames any faster is undone, and the adapter holds still for a
- * while: lowering the resolution cannot beat a refresh-rate cap.
+ * It looks for the size that fits and then leaves it alone. A change is not free: new pictures for every
+ * pass, a frame that takes longer for it, and everything a little softer or sharper at once. So it
+ * remembers what was too much, goes half the way up to that and stops short of it, and tries it again only
+ * after a while, and after longer each time.
+ *
+ * Frame times alone do not say what is slow. A display capped at 30 Hz (iOS Low Power Mode) looks like a
+ * slow GPU, and so does a busy processor. And where frames wait for the screen's next refresh, a GPU that
+ * is a little too slow takes twice the time, and goes on taking it until the picture is small enough. So
+ * when a step down does not make frames any faster, the smallest picture is tried before anything is made
+ * of that. If they are no faster even then, it is not the pixels: back to where it was, and still for a while.
  */
 export class DynamicResolution {
   pixelRatio: number;
   private readonly samples: number[] = [];
   private cooldown = 0;
   private hold = 0;
-  private lastDown: { from: number; before: number } | null = null;
+  /** How long the next hold will be (s). */
+  private still = PATIENCE_CAPPED;
+  /** A step down whose worth is not known yet: where it came from, and how long frames took there. */
+  private trial: { from: number; before: number } | null = null;
   private slowAtFloor = 0;
+  /** The smallest size known to be too much, how much longer that is to be believed (s), and for how long the last time. */
+  private ceiling = Infinity;
+  private believed = 0;
+  private patience = PATIENCE;
+  /** Seconds since the last step up. */
+  private sinceUp = Infinity;
 
   constructor(
     private min: number,
@@ -239,10 +263,14 @@ export class DynamicResolution {
     this.pixelRatio = max;
   }
 
+  /** Another tier: what was too much before may not be now. */
   setRange(min: number, max: number): void {
     this.min = min;
     this.max = max;
     this.pixelRatio = Math.min(max, Math.max(min, this.pixelRatio));
+    this.trial = null;
+    this.believed = 0;
+    this.patience = PATIENCE;
   }
 
   /**
@@ -254,26 +282,37 @@ export class DynamicResolution {
     if (dt <= 0 || dt > 0.25) return null; // hitches (tab switches, loading) say nothing
     this.cooldown -= dt;
     this.hold -= dt;
+    this.believed -= dt;
+    this.sinceUp += dt;
     this.samples.push(dt);
     if (this.samples.length < this.window) return null;
     const sorted = this.samples.slice().sort((a, b) => a - b);
     this.samples.length = 0;
     // The median ignores the odd garbage-collection pause; the 80th percentile catches judder.
     const typical = 0.5 * sorted[Math.floor(sorted.length * 0.5)] + 0.5 * sorted[Math.floor(sorted.length * 0.8)];
-    if (this.lastDown) {
-      const { from, before } = this.lastDown;
-      this.lastDown = null;
-      if (typical > before * 0.95) {
-        // No faster at a lower resolution: a refresh-rate cap, not the GPU. Undo and hold.
-        this.pixelRatio = from;
-        this.hold = 20;
+    const { trial } = this;
+    this.trial = null;
+    if (trial && typical > trial.before * 0.95) {
+      if (this.pixelRatio > this.min + 1e-3) {
+        this.trial = trial;
+        this.ceiling = this.pixelRatio;
+        this.pixelRatio = this.min;
         return 'resize';
       }
+      // Not the pixels. Undo, and hold.
+      this.pixelRatio = trial.from;
+      this.believed = 0;
+      this.hold = this.still;
+      this.still = Math.min(2 * this.still, PATIENCE_MOST);
+      return 'resize';
     }
     if (this.cooldown > 0 || this.hold > 0) return null;
     if (typical > 1 / 50) {
       if (this.pixelRatio > this.min + 1e-3) {
-        this.lastDown = { from: this.pixelRatio, before: typical };
+        this.trial = { from: this.pixelRatio, before: typical };
+        this.patience = this.sinceUp < BLAME ? Math.min(2 * this.patience, PATIENCE_MOST) : PATIENCE;
+        this.believed = this.patience;
+        this.ceiling = this.pixelRatio;
         this.pixelRatio = Math.max(this.min, this.pixelRatio - (typical > 1 / 35 ? 0.25 : 0.1));
         this.cooldown = 1.5;
         return 'resize';
@@ -287,7 +326,12 @@ export class DynamicResolution {
     }
     this.slowAtFloor = 0;
     if (typical < 1 / 57 && this.pixelRatio < this.max - 1e-3) {
-      this.pixelRatio = Math.min(this.max, this.pixelRatio + 0.1);
+      const known = this.believed > 0;
+      const next = Math.min(this.max, this.pixelRatio + (known ? Math.max(0.1, 0.5 * (this.ceiling - this.pixelRatio)) : 0.1));
+      // As near to too much as makes no difference.
+      if (known && next > this.ceiling - 0.05) return null;
+      this.pixelRatio = next;
+      this.sinceUp = 0;
       this.cooldown = 2.5;
       return 'resize';
     }

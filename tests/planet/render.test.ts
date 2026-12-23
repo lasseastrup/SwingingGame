@@ -70,10 +70,52 @@ describe('dynamic resolution', () => {
 
   it('does not chase a refresh-rate cap', () => {
     const dr = new DynamicResolution(0.75, 1.5);
-    // 30 Hz whatever the resolution (iOS Low Power Mode): one step down, undone, then a long hold.
-    const events = run(dr, 1 / 30, 15);
+    // 30 Hz whatever the resolution (iOS Low Power Mode): a step down, the smallest, undone, then a long hold,
+    // and a longer one after each further try.
+    expect(run(dr, 1 / 30, 40).length).toBeLessThanOrEqual(3);
     expect(dr.pixelRatio).toBe(1.5);
-    expect(events.length).toBeLessThanOrEqual(2);
+    expect(run(dr, 1 / 30, 560).length).toBeLessThanOrEqual(12);
+  });
+
+  /**
+   * Five minutes on a screen of 60 Hz where every frame waits for the next refresh: a GPU a little too slow for
+   * it shows half as many. `cost`: a frame's milliseconds at a pixel ratio, give or take a few percent.
+   */
+  const waiting = (dr: DynamicResolution, cost: (ratio: number) => number) => {
+    let changes = 0, late = 0, frames = 0, wobble = 0;
+    for (let t = 0; t < 300; frames++) {
+      wobble = (wobble + 0.618034) % 1;
+      const refreshes = Math.ceil((cost(dr.pixelRatio) * (0.94 + 0.12 * wobble)) / (1000 / 60));
+      if (refreshes > 1) late++;
+      t += refreshes / 60;
+      if (dr.update(refreshes / 60)) changes++;
+    }
+    return { changes, late: late / frames };
+  };
+
+  it('finds the size that fits, though a step toward it makes nothing faster yet', () => {
+    const dr = new DynamicResolution(0.75, 1.5);
+    // On time below a ratio of about 1.2; at 1.25, the first step down, still every other refresh.
+    const seen = waiting(dr, (p) => 5 + 18 * (p / 1.5) ** 2);
+    expect(seen.late).toBeLessThan(0.06);
+    expect(dr.pixelRatio).toBeGreaterThan(1);
+    expect(dr.pixelRatio).toBeLessThan(1.25);
+  });
+
+  it('leaves the size alone once it fits, instead of trying the next one up again and again', () => {
+    // Just too slow at the top. (It used to go up and down every two or three seconds.)
+    const seen = waiting(new DynamicResolution(0.75, 1.5), (p) => 5 + 13 * (p / 1.5) ** 2);
+    expect(seen.late).toBeLessThan(0.06);
+    expect(seen.changes).toBeLessThanOrEqual(16);
+  });
+
+  it('goes back up by itself after a slow stretch', () => {
+    const dr = new DynamicResolution(0.75, 1.5);
+    run(dr, 1 / 28, 6);
+    const low = dr.pixelRatio;
+    run(dr, 1 / 60, 90);
+    expect(dr.pixelRatio).toBeGreaterThanOrEqual(low);
+    expect(dr.pixelRatio).toBe(1.5);
   });
 });
 
