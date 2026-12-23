@@ -355,6 +355,13 @@ export class Workbench {
       case 'continue':
         this.ui.menu.setContinue(o.on !== 0, o.next === undefined ? 'CAR WITH HAT?' : String(o.next) || undefined);
         return true;
+      case 'boot':
+        // The page's own first picture again, which a sandbox takes away as it starts.
+        void fetch('./').then(async (r) => {
+          const page = new DOMParser().parseFromString(await r.text(), 'text/html');
+          document.body.append(document.adoptNode(page.getElementById('boot')!));
+        });
+        return true;
       case 'loading':
         this.ui.loader.show(str(o.label, 'Raising the city'), o.tip as string | undefined);
         this.ui.loader.progress(num(o.f, 0.62), str(o.label, 'Raising the city'));
