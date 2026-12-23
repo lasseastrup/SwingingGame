@@ -45,6 +45,8 @@ export interface ChainFrame {
   altitude: number;
   /** 0 down in the air … 1 out in space. */
   space: number;
+  /** Whether there is anything near enough to touch anything: not so in orbit. */
+  close: boolean;
   metre: number;
   /** How far into the view the hero is (world units), or 0 when nobody is there: motion blur leaves it sharp. */
   subject: number;
@@ -71,7 +73,7 @@ export class PostChain {
   readonly haze: THREE.Vector4;
 
   private readonly screen = new ScreenPass();
-  private readonly airOver: THREE.IUniform<number>;
+  private readonly airOver: THREE.IUniform<THREE.Vector2>;
   private readonly focus: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(0.02, 0.01, 0, 0) };
 
   private readonly clouds: { material: THREE.ShaderMaterial; uniforms: CloudUniforms };
@@ -212,8 +214,7 @@ export class PostChain {
     const base = CLOUD_BASE + (CLOUD_BASE_FAR - CLOUD_BASE) * f.space;
     cu.uShell.value.x = ground + base * f.metre;
     cu.uShell.value.y = ground + (base + CLOUD_DEPTH + (CLOUD_DEPTH_FAR - CLOUD_DEPTH) * f.space) * f.metre;
-    // From space the rays run a long way along the layer, and there is little else to draw.
-    cu.uShell.value.w = q.clouds.steps * (f.altitude > 900 ? 2 : 1);
+    cu.uShell.value.w = q.clouds.steps;
     this.dome.uniforms.uCloudsOn.value = over ? 0 : 1;
     if (!over) {
       cu.uUseDepth.value = 0;
@@ -237,10 +238,8 @@ export class PostChain {
 
     // --- Contact shadows and beams ---------------------------------------------------------------
     const cm = this.composite.uniforms;
-    // From space nothing is near enough to anything.
-    const close = f.altitude < 900;
-    const contact = q.contact.slices > 0 && close;
-    const beams = q.beams > 0 && close && f.beams;
+    const contact = q.contact.slices > 0 && f.close;
+    const beams = q.beams > 0 && f.close && f.beams;
     if (contact || beams) {
       const u = this.contact.uniforms;
       u.uContact.value.x = contact ? q.contact.slices : 0;
@@ -256,7 +255,7 @@ export class PostChain {
     cm.uLitOn.value.set(contact ? 1 : 0, beams ? 1 : 0);
 
     // --- Wet ------------------------------------------------------------------------------------
-    const wet = look.wet > 0.02 && close;
+    const wet = look.wet > 0.02 && f.close && f.space < 1;
     if (wet) {
       if (this.wetRT.width === 1) this.wetRT.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
       this.pass(renderer, 'wet', this.wet.material, this.wetRT);
