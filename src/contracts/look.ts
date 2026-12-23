@@ -41,6 +41,7 @@ export interface LookState {
   grain: number;
   /** Colour fringes, for hits and boosts: written as a pulse, decays by itself. */
   fringe: number;
+  /** How long the shutter stays open: 1 is a 60th of a second (a film camera's, at 30 pictures a second). */
   motionBlur: number;
   bloom: number;
   /** Depth of field: 0 off … 1 strong; `focus` metres from the camera is sharp, over about `focusRange`. */

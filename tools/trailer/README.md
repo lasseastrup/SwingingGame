@@ -21,10 +21,10 @@ draw it, and cut to a piece of music written for it, in which every number is a 
 node tools/audio/score/render.mjs --cue tools/audio/score/cues/trailer.ts --wav tools/trailer/music/trailer.wav --stems
 
 # the pictures: an hour or two on a machine without a graphics card
-node tools/film.mjs tools/trailer/take.mjs --size 1920x1080 --css 1120x630 --quality high --out film/trailer
+node tools/film.mjs tools/trailer/take.mjs --size 1920x1080 --css 1120x630 --quality ultra --out film/trailer
 
 # a shot or two again
-SHOTS=nose,palm node tools/film.mjs tools/trailer/take.mjs --size 1920x1080 --css 1120x630 --quality high --out film/trailer
+SHOTS=nose,palm node tools/film.mjs tools/trailer/take.mjs --size 1920x1080 --css 1120x630 --quality ultra --out film/trailer
 
 # the film
 node tools/trailer/cut.mjs --takes film/trailer --music tools/trailer/music/trailer.wav --button tools/trailer/music/button.wav --out film/car-with-arms.mp4

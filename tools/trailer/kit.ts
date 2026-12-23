@@ -53,12 +53,15 @@ export const bars = (n: number): Flow => frames(n * BAR);
 // ---------------------------------------------------------------------------------------------
 // Light
 
-/** The sun as it stands over `at` at an hour, at once; with everything else about the picture put back. */
+/**
+ * The sun as it stands over `at` at an hour, at once; with everything else about the picture put back. The
+ * shutter is a film camera's, open for half of every frame: in play it is half of that.
+ */
 export function light(k: Stage, at: Pick<Spot, 'x'>, hour: number, o: Parameters<Stage['look']>[0] = {}): void {
   // Players are shown what they could hold on to. An audience is not.
   k.host.staging(true);
   k.own(() => k.host.staging(false));
-  k.look({ hour: hourAt(at, hour), rain: 0, wet: 0, fog: 0, wind: 0.35, snow: 0, moonSize: 1, moonFace: 0, moonEyes: 0, moonArms: false, moonToward: null, ...o, snap: true });
+  k.look({ hour: hourAt(at, hour), rain: 0, wet: 0, fog: 0, wind: 0.35, snow: 0, moonSize: 1, moonFace: 0, moonEyes: 0, moonArms: false, moonToward: null, motionBlur: 1, ...o, snap: true });
 }
 
 // ---------------------------------------------------------------------------------------------
