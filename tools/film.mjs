@@ -135,7 +135,9 @@ try {
         const look = wanted && (!stills || f % stills === 0 || f === frames - 1);
         await step(look && draw);
         if (!look) continue;
-        const { data } = await cdp.send('Page.captureScreenshot', stills ? { format: 'jpeg', quality: 86 } : { format: 'png', optimizeForSpeed: true });
+        // Without a clip Chrome hands the picture over in CSS pixels, scaled down: 1120 of the 1920 that were drawn.
+        const clip = { x: 0, y: 0, width: cssWidth, height: cssHeight, scale: width / cssWidth };
+        const { data } = await cdp.send('Page.captureScreenshot', stills ? { format: 'jpeg', quality: 86, clip } : { format: 'png', optimizeForSpeed: true, clip });
         const picture = Buffer.from(data, 'base64');
         if (encoder) await encoder.write(picture);
         else writeFileSync(join(out, `${name}-${String(f).padStart(4, '0')}.jpg`), picture);

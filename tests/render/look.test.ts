@@ -6,7 +6,7 @@ import { CITY_CENTRE, CITY_LONGITUDE } from '../../src/world/chart';
 import { gradeAt, gradeOut, newGrade } from '../../src/render/grade';
 import { LookGlide } from '../../src/render/look';
 import { DAY_SECONDS, HOURS, SunClock, hoursBetween, moonDirection, sunDirection } from '../../src/render/sunClock';
-import { MoonRig, moonRadius } from '../../src/render/sky/moonRig';
+import { MoonRig, moonRadius, wayForMoon } from '../../src/render/sky/moonRig';
 
 const up = new THREE.Vector3(CITY_CENTRE.x, CITY_CENTRE.y, CITY_CENTRE.z);
 const sunAt = (h: number) => sunDirection(h, CITY_LONGITUDE, new THREE.Vector3());
@@ -165,6 +165,31 @@ describe('the Moon', () => {
       expect(Math.abs(v.dot(rig.dir))).toBeLessThan(1e-5);
     }
     expect(rig.up.dot(up)).toBeGreaterThan(0);
+  });
+
+  it('keeps its clouds until it has a face, and then they make way', () => {
+    const out = new THREE.Vector4();
+    const r = moonRadius(2.8);
+    expect(wayForMoon(r, 0, 0, 1, out).x).toBe(0);
+    expect(wayForMoon(r, 0.15, 0, 1, out).x).toBe(0);
+    let last = 0;
+    for (const face of [0.3, 0.45, 0.6, 0.85]) {
+      const { x } = wayForMoon(r, face, 0, 1, out);
+      expect(x).toBeGreaterThan(last);
+      last = x;
+    }
+    // Mission ten: all gone over the disc and half a radius round it, all back at 2.6, and wider for its arms.
+    wayForMoon(r, 1, 1, 1, out);
+    expect(out.x).toBe(1);
+    expect(out.y / r).toBeCloseTo(1.5, 1);
+    expect(out.z / r).toBeCloseTo(2.6, 1);
+    expect(out.w).toBeLessThan(0.8);
+    // Arms alone are reason enough; from space the clouds are the planet's.
+    expect(wayForMoon(r, 0, 1, 1, out).x).toBe(1);
+    expect(wayForMoon(r, 1, 1, 0, out).x).toBe(0);
+    // However big it gets, it leaves the rest of the sky its clouds.
+    const huge = moonRadius(9);
+    expect(wayForMoon(huge, 1, 0, 1, out).z - huge).toBeLessThan((21 * Math.PI) / 180);
   });
 });
 
