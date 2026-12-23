@@ -5,7 +5,7 @@
 //
 // Measure against a production build, so Vite's dev transforms are not counted:
 //
-//   npm run build && npx vite preview --port 4173 &
+//   SOURCEMAPS=1 npm run build && npx vite preview --port 4173 &
 //   node tools/shoot.mjs game --url http://127.0.0.1:4173/ --touch --no-shot --wait 0 --script tools/scripts/load.mjs
 //
 // The page is loaded a second time with observers installed before any of the game's code runs
