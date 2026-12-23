@@ -120,6 +120,15 @@ export class Career {
     return items;
   }
 
+  /** Something between two missions went well (`story/moments.ts`): word gets round, the first time most. */
+  moment(id: string): void {
+    this.count('moments');
+    const first = this.count(`moment.${id}`) === 1;
+    if (first) this.count('momentKinds');
+    this.fans((first ? 90 : 35) * this.audience);
+    this.bolts(first ? 30 : 10);
+  }
+
   /** A medal, or one more lost glove: what is waiting for that many. */
   recount(): CosmeticItem[] {
     const medals = Object.keys(this.progress.medals).length;

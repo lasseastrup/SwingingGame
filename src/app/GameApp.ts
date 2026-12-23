@@ -520,6 +520,7 @@ export class GameApp {
         return { width: app.viewWidth, height: app.viewHeight };
       },
     };
+    host.places.survey();
     this.story = new Story(host, STORY, {
       mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => {
         // The gloves somebody knitted are worn home. Everything else waits in the garage.
@@ -532,6 +533,8 @@ export class GameApp {
       },
       news: (photo, headline) => world.signs?.photo(photo, headline),
       credits: () => void this.career.count('credits'),
+      moment: (m) => this.career.moment(m.id),
+      moments: (id) => this.career.stat(`moment.${id}`),
     });
     this.gloves = placeGloves(host.places, playable.content.seed);
     this.hide();
