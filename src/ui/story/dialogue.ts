@@ -90,6 +90,9 @@ export class Dialogue {
   private readonly needle = h('i', { class: 'dl__needle' });
 
   private line: SubtitleView | null = null;
+  /** Whose face it is, or is about to be: whoever skips a scene is quicker than the turn of a head. */
+  private who: SpeakerId | null = null;
+  private turning = 0;
   private caller: SpeakerId | null = null;
   private connected = false;
   private on = false;
@@ -190,16 +193,18 @@ export class Dialogue {
     }
     const who = line?.speaker ?? caller!;
     const fresh = !this.on || mode !== this.mode;
-    const other = who !== this.face.speaker;
+    const other = who !== this.who;
+    this.who = who;
     this.mode = mode;
     this.el.dataset.channel = mode;
     this.el.classList.toggle('is-ringing', ringing);
     // On the phone and nobody talking: what was said last stays, dimmed.
     this.el.classList.toggle('is-quiet', !line && !ringing);
     if (fresh || other) {
+      clearTimeout(this.turning);
       if (!fresh && !this.hooks.reduced()) {
         kick(this.faceBox, TURN_OUT);
-        window.setTimeout(() => {
+        this.turning = window.setTimeout(() => {
           this.setFace(who);
           kick(this.faceBox, TURN_IN);
         }, 80);

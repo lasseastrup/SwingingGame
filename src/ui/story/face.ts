@@ -15,7 +15,6 @@ export class Face {
   private mouth: HTMLElement | null = null;
   private light: HTMLElement | null = null;
   private step = -1;
-  private who: SpeakerId | null = null;
 
   constructor() {
     this.el.append(this.body);
@@ -24,7 +23,6 @@ export class Face {
   /** Whose face it is. Returns the colour of their name tag. */
   set(who: SpeakerId): string {
     const p = portrait(who);
-    this.who = who;
     const layer = (cls: string, markup: string): HTMLElement | null => {
       if (!markup) return null;
       const el = h('div', { class: `fa__layer ${cls}` });
@@ -42,10 +40,6 @@ export class Face {
     this.step = -1;
     this.level(0);
     return p.tag;
-  }
-
-  get speaker(): SpeakerId | null {
-    return this.who;
   }
 
   /** How loud they are, 0…1. Every frame: writes only when it would look different. */
