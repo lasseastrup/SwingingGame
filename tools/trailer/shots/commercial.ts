@@ -76,7 +76,7 @@ export const COMMERCIAL: Record<string, FilmShot> = {
         ui.titleCard({ lead: 'CAR WITH', word: 'ARMS?', colour: 'coral', beat: TITLE_BEAT, seconds: (at(9) - at(7) + LANDS) / FPS });
         yield* until(at(7) + 6);
       });
-      FIRST_FLIGHT(k);
+      yield* FIRST_FLIGHT(k, until, at(9) - 8);
       yield* forever();
     },
   },

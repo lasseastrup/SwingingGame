@@ -1,20 +1,57 @@
 /** B. What one does with arms: the city at every hour of the day, at the end of a line. */
 import type { Point2 } from '../../../src/contracts/city';
-import { addScaled, along, beside, copy, cross, fly, frames, hand, hang, Late, lerpV, light, normalize, pan, projectOnPlane, rotateAround, scale, smooth, upAt, v3, type Stage } from '../kit';
+import { above, addScaled, along, beside, copy, cross, empty, fly, frames, hand, hang, hold, hook, Late, len, letGo, lerpV, light, normalize, pan, projectOnPlane, rotateAround, scale, smooth, sub, swing, upAt, v3, type Flow, type Spot, type Stage } from '../kit';
 import { forever, type FilmShot } from './shot';
 
 /** Up the high street, from the ring road past the Needle to the other end. */
 const HIGH: Point2[] = [[-52, 171], [-26, 85], [0, 0], [28, -92], [53, -177]];
-/** Across it, west: into the evening sun. */
-const WEST: Point2[] = [[174, 54], [88, 27], [0, 0], [-88, -27], [-170, -52]];
 
 /** Down the high street from the foot of the Needle. */
 const DOWN: Point2[] = [[-20, -30], [0, 0], [-26, 85], [-52, 171]];
 
-/** What is behind the title when the hand takes it away. */
-export function FIRST_FLIGHT(k: Stage): void {
-  light(k, { x: 0 }, 17.6);
-  fly(k, { route: WEST, height: (i) => (i % 2 ? 16 : 9), up: 14, speed: 16 });
+/** On the street across, `x` metres east of the middle of town: `along` it to the west, so high above it. */
+function west(k: Stage, x: number, height = 0): Spot {
+  return k.places.spot(x, x * 0.31, -0.955, -0.296, height);
+}
+
+/** Those who are about, on both pavements, looking up: `from` and `to` in metres along from `s`. */
+function lookers(k: Stage, s: Spot, places: readonly (readonly [along: number, side: 1 | -1, count: number])[]): void {
+  for (const [along, side, count] of places) {
+    const p = k.places.floor(beside(s.point, s.ahead, along, 0, side * 6.4, v3()), s.ahead);
+    k.crowd({ center: p.point, count, radius: 2.2, inner: 0, focus: k.hero.at, mood: along % 2 ? 'handsUp' : 'cheer' });
+  }
+}
+
+/**
+ * What is behind the title when the hand takes it away: down off the end of a line, along over the
+ * roofs of the taxis, and up into the evening sun. `until` counts the frames of the film.
+ */
+export function* FIRST_FLIGHT(k: Stage, until: (f: number) => Flow, seen: number): Flow {
+  const low = west(k, 34);
+  light(k, low, 17.55);
+  const L = 26;
+  const free = k.hero.hold();
+  k.own(free);
+  const top = above(low.point, L + 3.6);
+  const start = addScaled(v3(), addScaled(v3(), top, upAt(low.point), -L * Math.cos(1.17)), low.ahead, -L * Math.sin(1.17));
+  let waits = true;
+  k.each(() => {
+    if (waits) k.host.sim.teleport({ ...start }, low.ahead);
+  });
+  k.clearRoad(low.point, 60, 60);
+  lookers(k, low, [[-9, 1, 6], [-2, -1, 7], [7, 1, 7], [16, -1, 6], [25, 1, 6], [34, -1, 6]]);
+  k.hero.feel('joy', 9);
+  yield* until(seen - 27);
+  waits = false;
+  swing(k, 'right', { low: above(low.point, 3.6), way: low.ahead, length: L, angle: 67, speed: 3 });
+  k.camera.handheld = 0.006;
+  k.camera.cut(along(k, { ahead: -6.8, up: 1.9, right: 2.1, to: { ahead: -5.4, up: 0.2, right: -1.5 }, seconds: 2.6, fov: 74, fovTo: 80, roll: 5, look: 4 }));
+  // Hand over hand.
+  yield* until(seen + 39);
+  letGo(k, 'right');
+  yield* frames(4);
+  const next = above(beside(k.hero.at, low.ahead, 15, 0, -7, v3()), 19);
+  k.own(hold(k, 'left', hook(k, next), next));
 }
 
 /** From the lens to the middle of a car whose nose is on the glass in front of it (m). */
@@ -23,14 +60,34 @@ const GLASS = 2.62;
 const LOW = 0.32;
 
 export const FLYING: Record<string, FilmShot> = {
-  /** From the pavement as it comes over. */
+  /** From the middle of the road. Here comes a car. And here comes a car. */
   over: {
-    lead: 50,
+    lead: 40,
     frames: 62,
     *play(k) {
-      light(k, { x: 0 }, 17.2);
-      const f = fly(k, { route: WEST, height: 9, up: 10, speed: 16 });
-      k.camera.cut(pan(k, f.along(150, 3.4, 1.1), { fov: 62, late: 20 }));
+      const here = west(k, 30);
+      light(k, here, 17);
+      empty(k, beside(here.point, here.ahead, -26, 0, 0, v3()), 44, { people: true });
+      lookers(k, here, [[-17, 1, 7], [-12, -1, 7], [-6, 1, 5], [9, -1, 6], [18, 1, 6]]);
+      const free = k.hero.hold();
+      k.own(free);
+      // The one that is as it should be keeps to the right, and to the speed limit.
+      const dull = k.hire('dnv', west(k, 60));
+      const lane = [54, 20, -10].map((x) => west(k, x)).map((s) => k.places.chart(beside(s.point, s.ahead, 0, 0, 1.75, v3())));
+      dull?.drive(lane, 11);
+      k.hero.feel('joy', 9);
+      yield* frames(26);
+      const side = beside(here.point, here.ahead, 2, 0, -1.5, v3());
+      swing(k, 'left', { low: above(side, 3.3), way: here.ahead, length: 24, angle: 68, speed: 1.5 });
+      k.camera.handheld = 0.004;
+      // Both of them to begin with, one above the other; then the one that is worth turning round for.
+      const eye = beside(here.point, here.ahead, 0, 0.55, 0.3, v3());
+      const whole = pan(k, eye, { fov: 46, fovTo: 72, seconds: 1.4, late: 24, lead: 0.03 });
+      k.camera.cut((t, out) => {
+        whole(t, out);
+        const both = 1 - smooth((t - 0.45) / 0.55);
+        addScaled(out.target, out.target, out.up, -0.21 * both * len(sub(v3(), out.target, eye)));
+      });
       yield* forever();
     },
   },
@@ -119,7 +176,7 @@ export const FLYING: Record<string, FilmShot> = {
     lead: 30,
     frames: 60,
     *play(k) {
-      light(k, { x: 60 }, 16.4);
+      light(k, { x: 60 }, 15.5);
       const free = k.hero.hold();
       k.own(free);
       const from = k.places.spot(140, 43, -1, -0.32, 34);
@@ -127,7 +184,7 @@ export const FLYING: Record<string, FilmShot> = {
       const up = upAt(from.point);
       // The lens hangs in the air over the crossing, and so does the glass in front of it.
       const lens = beside(from.point, way, 62, 6, 0, v3());
-      const start = beside(from.point, way, 27, 13, -5, v3());
+      const start = beside(from.point, way, 35, 12, -4, v3());
       const p = v3();
       let f = -30;
       const HIT = 42;

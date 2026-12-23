@@ -6,6 +6,7 @@
 import type { SimAdapter } from '../../src/app/sim';
 import type { Point2 } from '../../src/contracts/city';
 import type { DynamicBody } from '../../src/contracts/life';
+import type { GameEvent } from '../../src/contracts/game';
 import type { ActorOptions, CastId, GloveShape } from '../../src/contracts/story';
 import type { Vec3 } from '../../src/contracts/world';
 import { goalFor, PlannerBot } from '../../src/modes/bot';
@@ -138,11 +139,20 @@ export function hold(k: Stage, side: 'left' | 'right', body: DynamicBody, point:
   rope.phase = 'attached';
   rope.length = rope.targetLength = rope.maxLength = length;
   rope.active = true;
+  happened(k, { type: 'lineFired', hand: side, target: { ...point } });
+  happened(k, { type: 'lineAttached', hand: side, point: { ...point }, surface: 'prop' });
   return () => letGo(k, side);
 }
 
 export function letGo(k: Stage, side: 'left' | 'right'): void {
-  (k.host.sim as unknown as SimAdapter).sim.player.rope(side).reset();
+  const rope = (k.host.sim as unknown as SimAdapter).sim.player.rope(side);
+  if (rope.active) happened(k, { type: 'lineReleased', hand: side, quality: 0.8, perfect: false, boost: 0, streak: 0 });
+  rope.reset();
+}
+
+/** What was arranged here instead of done by a player is heard and seen like everything else. */
+function happened(k: Stage, e: GameEvent): void {
+  ((k.host.sim as unknown as SimAdapter).sim.player as unknown as { emit(e: GameEvent): void }).emit(e);
 }
 
 /** Something to hold on to where there is nothing: `length` metres above the lowest point of a swing. */
