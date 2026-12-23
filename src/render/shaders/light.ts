@@ -53,6 +53,8 @@ export type LightUniforms = ShadowUniforms & {
   uWeather: THREE.IUniform<THREE.Vector4>;
   uWindVel: THREE.IUniform<THREE.Vector3>;
   uNoise: THREE.IUniform<THREE.Data3DTexture | null>;
+  /** The same, one level at a time: for the march through the clouds alone, which declares it (sky/clouds.ts). */
+  uHeaps: THREE.IUniform<THREE.Data3DTexture | null>;
   uCloudShade: THREE.IUniform<THREE.Vector3>;
   uCloudDrift: THREE.IUniform<THREE.Vector3>;
   uCloudGap: THREE.IUniform<THREE.Vector4>;
@@ -82,6 +84,7 @@ export function lightUniforms(): LightUniforms {
     uWeather: { value: new THREE.Vector4() },
     uWindVel: { value: new THREE.Vector3() },
     uNoise: { value: null },
+    uHeaps: { value: null },
     uCloudShade: { value: new THREE.Vector3(1.4, 0, 0.5) },
     uCloudDrift: { value: new THREE.Vector3() },
     uCloudGap: { value: new THREE.Vector4(0, 1, 0, 0) },

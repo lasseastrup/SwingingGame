@@ -331,6 +331,7 @@ export class PlanetWorld {
     u.uAirSky.value = t.sky;
     u.uAirShade.value = t.shade;
     u.uNoise.value = t.shapes;
+    u.uHeaps.value = t.heaps;
     this.view.oceanUniforms.uFlow.value = t.flow;
   }
 
@@ -1011,7 +1012,7 @@ export class PlanetWorld {
     this.precipitation.dispose();
     this.shadows.dispose();
     this.cityGlow.dispose();
-    if (this.sky) for (const t of [this.sky.sky, this.sky.shade, this.sky.shapes, this.sky.flow]) t.dispose();
+    if (this.sky) for (const t of [this.sky.sky, this.sky.shade, this.sky.shapes, this.sky.heaps, this.sky.flow]) t.dispose();
     this.sky = null;
     this.view.dispose();
     for (const g of this.colliders) g.dispose();
