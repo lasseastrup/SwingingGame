@@ -10,7 +10,7 @@
  */
 import { BackSide, DataTexture, FloatType, NearestFilter, RGBAFormat, ShaderMaterial, type IUniform, type Material, type Side, type Texture } from 'three';
 import { createLitMaterial } from '../../../render/litMaterial';
-import { FACE_GLSL, PRINT_GLSL } from './face.glsl';
+import { COTTON_GLSL, FACE_GLSL, PRINT_GLSL } from './face.glsl';
 import { MODE } from './geometry';
 import { KIND, LOOK, LOOK_TEXELS, NODE, POSE_TEXELS, REST, T_FACE, T_HANDS, T_LIMBS, T_MISC, T_NODES, T_ROOT, T_SKIRT } from './layout';
 
@@ -264,6 +264,11 @@ vec3 objectNormal = pup.n;
     vInkB = PP_LOOK(ppRow, pup.ink + 1).rgb;
     // Along a hose the wool is measured by the metre, on anything else by its height.
     if (int(aPart.x + 0.5) == ${KIND.hose}) vRest = vec3(atan(aPart.w > 1.0 ? 0.0 : position.y, position.x) * 0.06, pup.rest.x * pup.rest.y, 0.0);
+  } else if (pup.mode == ${MODE.cotton}) {
+    // A finger, the cuff, or the hand itself, whose lines are drawn for a right one.
+    bool finger = int(aPart.x + 0.5) == ${KIND.finger};
+    print = finger ? 1 : position.y < 0.008 ? 2 : 0;
+    if (!finger && int(aPart.y + 0.5) == ${NODE.handL}) vRest.x = -vRest.x;
   }
   vTag = ivec3(pup.mode, ppRow, print);
 }
@@ -288,6 +293,7 @@ flat varying vec2 vOwn;
 #define PP_FACE ${T_FACE}
 ${FACE_GLSL}
 ${PRINT_GLSL}
+${COTTON_GLSL}
 `;
 
 const FRAGMENT_COLOR = /* glsl */ `
@@ -329,7 +335,7 @@ float ppGlow = 0.0;
     st.y += abs(fract(st.x) - 0.5) * 1.1;
     float w = max(fwidth(st.x), fwidth(st.y));
     c *= 1.0 - 0.34 * smoothstep(0.55, 0.15, w) * (1.0 - smoothstep(0.0, 0.3, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
-  }
+  } else if (mode == ${MODE.cotton}) c *= ppCotton(vTag.z, vRest);
   diffuseColor.rgb = c * vTone.y;
 }`;
 

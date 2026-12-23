@@ -293,3 +293,47 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
   return mix(a, b, clamp(n, 0.0, 1.0));
 }
 `;
+
+/**
+ * Cotton from nearer than anybody has been to it, in units of a hand (a fifth of one from the wrist to a
+ * fingertip): what is left of the light. `piece`: 0 the hand (a right one, its palm towards z), 1 a finger,
+ * 2 the cuff. All of it fades out where it would be finer than the pixels.
+ */
+export const COTTON_GLSL = /* glsl */ `
+float ppStitches(vec2 st) {
+  // Rows of little Vs, dark between them.
+  st.y += abs(fract(st.x) - 0.5) * 1.1;
+  float w = max(fwidth(st.x), fwidth(st.y));
+  return smoothstep(0.6, 0.12, w) * (1.0 - smoothstep(0.0, 0.32, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
+}
+/** A fold along part of a circle: \`c\` its middle and radius, \`from\` and \`to\` where it runs in y or x. */
+float ppFold(vec2 p, vec3 c, float t, float from, float to) {
+  float d = abs(length(p - c.xy) - c.z);
+  float on = smoothstep(from - 0.006, from + 0.012, t) * smoothstep(to + 0.006, to - 0.012, t);
+  float w = 0.0009 + 0.7 * fwidth(p.x) + 0.7 * fwidth(p.y);
+  return on * (0.30 * exp(-d * d / (w * w)) * (0.0009 / w) + 0.12 * exp(-d * d / 0.00002));
+}
+float ppCotton(int piece, vec3 r) {
+  const vec2 CELL = vec2(0.0021, 0.0018);
+  float dark;
+  if (piece == 0) {
+    // Flat enough to be measured straight across; round the edges the rows follow the other way.
+    float edge = smoothstep(0.62, 0.8, abs(r.x) / (abs(r.x) + 1.3 * abs(r.z)));
+    dark = mix(ppStitches(vec2(r.x, r.y) / CELL), ppStitches(vec2(r.z, r.y) / CELL), edge);
+  } else dark = ppStitches(vec2(abs(atan(r.x, r.z)) * (piece == 1 ? 0.0275 : 0.07), r.y) / CELL);
+  float k = 1.0 - 0.17 * dark;
+  if (piece == 2) return k;
+  // Two halves of cloth, sewn together all the way round.
+  float w = fwidth(r.z);
+  float seam = (1.0 - smoothstep(0.0004, 0.0008 + w, abs(r.z + 0.004))) * min(1.0, 0.0012 / w);
+  float thread = smoothstep(0.25, 0.3, abs(fract(r.y / 0.0042) - 0.5)) * (1.0 - smoothstep(0.0021, 0.0024 + w, abs(r.z + 0.004))) * smoothstep(0.0024, 0.0008, w);
+  k *= 1.0 - 0.42 * max(seam, 0.55 * thread);
+  if (piece == 0 && r.z > 0.0) {
+    // The lines of its palm: the heart's, the head's, and a long life.
+    float folds = max(ppFold(r.xy, vec3(-0.030, 0.200, 0.112), r.x, -0.064, 0.026), ppFold(r.xy, vec3(0.020, -0.060, 0.135), r.x, -0.036, 0.052));
+    folds = max(folds, ppFold(r.xy, vec3(0.062, 0.034, 0.047), r.y, 0.010, 0.076) * step(r.x, 0.062));
+    k *= 1.0 - folds;
+  }
+  return k;
+}
+`;

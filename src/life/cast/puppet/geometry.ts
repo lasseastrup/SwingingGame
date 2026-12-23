@@ -21,6 +21,8 @@ export const MODE = {
   glow: 8,
   /** Knitted: stripes of the vertex's ink and the next one in the palette, in ribs. */
   knit: 9,
+  /** The cotton of a glove that a car can stand in: its weave, the seam round its edge, the lines of its palm. */
+  cotton: 10,
 } as const;
 
 export interface ClothPoint {
@@ -289,10 +291,10 @@ export class PuppetGeometryBuilder {
   }
 
   /** One finger (0 index … 2 last, 3 thumb), made along +y from its knuckle: the shader puts it on its hand, spreads and curls it. */
-  finger(right: boolean, f: number, shape: Shape, segments: number, ink: number, gloss: number): this {
+  finger(right: boolean, f: number, shape: Shape, segments: number, ink: number, gloss: number, mode: number = MODE.plain): this {
     const g = shape.bake(segments);
     const base = this.vertices;
-    for (let o = 0; o < g.rings * g.segments * 3; o += 3) this.vertex(g.pos, o, g.nrm, o, [KIND.finger, right ? 1 : 0, f, right ? 1 : -1], [ink, MODE.plain, gloss, 1]);
+    for (let o = 0; o < g.rings * g.segments * 3; o += 3) this.vertex(g.pos, o, g.nrm, o, [KIND.finger, right ? 1 : 0, f, right ? 1 : -1], [ink, mode, gloss, 1]);
     this.indexBaked(g, base);
     return this;
   }
