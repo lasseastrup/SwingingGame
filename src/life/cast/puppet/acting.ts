@@ -1086,11 +1086,17 @@ tune(P.swayX, 4, 11, 0.32);
 tune(P.extraA, 2, 0, 0);
 
 /**
+ * The longest step the springs take (s). The quickest of them, the eyes and the mouth, fly apart
+ * beyond 26 ms, which is less than one frame of a game that runs at thirty.
+ */
+const STEP = 0.02;
+
+/**
  * Move a pose towards its target. Substeps keep the springs stable when a far puppet is only updated
  * every few frames.
  */
 export function relax(pose: Float32Array, vel: Float32Array, target: Float32Array, at: number, t: number, dt: number): void {
-  const n = dt > 0.034 ? Math.ceil(dt / 0.034) : 1;
+  const n = dt > STEP ? Math.ceil(dt / STEP) : 1;
   const h = dt / n;
   for (let i = 0; i < POSE_SIZE; i++) {
     const w2 = W2[i];
