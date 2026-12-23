@@ -234,6 +234,7 @@ class UIShell implements UI {
     const cue = (id: CueId, strength: number) => this.cb.onEvent?.({ type: 'cue', cue: id, strength });
     this.meta = new MetaView(this.hudView, {
       cb: this.cb,
+      prefs: this.prefs,
       open: (name, el) => {
         if (!this.views[name]) {
           this.views[name] = { el };
@@ -422,6 +423,7 @@ class UIShell implements UI {
   back(): void {
     const top = this.screen;
     if (this.stack.length < 2 || !(SUBSCREENS.has(top) || isMeta(top))) return;
+    if (isMeta(top) && this.meta.escape(top)) return;
     this.ui('back');
     if (isMeta(top)) this.meta.close(top);
     // The app may have closed it already, being told.
@@ -518,7 +520,8 @@ class UIShell implements UI {
     if (this.blocked || this.loaderView.visible) return null;
     if (this.dialog.open) return this.dialog.el;
     if (this.story.paper.open) return this.story.paper.el;
-    return this.views[this.screen]?.el ?? null;
+    const own = isMeta(this.screen) ? this.meta.layer(this.screen) : null;
+    return own ?? this.views[this.screen]?.el ?? null;
   }
 
   /** Esc or B, in a menu. */
@@ -554,7 +557,12 @@ class UIShell implements UI {
   }
 
   private act(action: string, el: HTMLElement): void {
-    if (this.meta.handle(action, el)) return;
+    const was = this.layer();
+    if (this.meta.handle(action, el)) {
+      // It may have put something over itself, or taken it away: the keys go with it.
+      if (this.layer() !== was) this.nav.sync();
+      return;
+    }
     switch (action) {
       case 'play':
         this.ui('tap');

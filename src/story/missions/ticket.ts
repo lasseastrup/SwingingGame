@@ -32,6 +32,7 @@ export const ticket: Mission = {
   reward: { fans: 10_000, bolts: 300 },
   front: { headline: 'DEPARTMENT CLAMPS SELF', subhead: '“That was the whole budget,” says man in coat' },
   scenes: ['ticket', 'ticketRadio'],
+  furniture: ['clamp', 'clampomatic'],
   *play(k, giver) {
     const { a: norm, at } = meet(k, ticket, giver, 6);
     k.traffic(0.08);

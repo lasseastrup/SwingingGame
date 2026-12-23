@@ -45,6 +45,8 @@ const CREDITS: readonly Credit[] = [
   { word: 'MOON', small: () => 'Original arms' },
   { word: 'YOU', small: () => 'Hands' },
 ];
+/** Every letter they are written in, for whoever has to make them. */
+export const LETTERS = CREDITS.map((c) => c.word).join('');
 
 export function* credits(k: Stage): Flow {
   const home = homeOf(k.places);

@@ -615,7 +615,7 @@ function buildPlant(m: HeroMesh, b: HatBones, S: number): void {
     if (y > 0.28 && y < 0.3) out.color = 0x3a2418;
   });
   for (const s of [1, -1]) {
-    m.decal(DECAL.fernanda, 0.3, 0.0875, 0xfbf4e2, b.base, placed(0, 0.125, s * 0.247, s * -0.21, s > 0 ? 0 : Math.PI, 0));
+    m.decal(DECAL.fernanda, 0.26, 0.076, 0xfbf4e2, b.base, placed(0, 0.125, s * 0.262, s * -0.21, s > 0 ? 0 : Math.PI, 0));
   }
   const rand = mulberry32(31);
   const n = 17;

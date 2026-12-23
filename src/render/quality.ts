@@ -44,7 +44,7 @@ export interface GameQuality {
   contact: { slices: number; steps: number };
   /** Samples along the view for the sun's beams through the haze (0 = none). */
   beams: number;
-  /** The clouds' picture: its size as a fraction of the screen's, and steps through the layer. */
+  /** The clouds' picture: its size as a fraction of the screen's, and the most steps a ray takes through the layer. */
   clouds: { scale: number; steps: number };
   /** Steps of the reflections in wet streets (0: they mirror the sky alone). */
   wetSteps: number;
@@ -84,7 +84,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowTaps: 4,
         contact: { slices: 0, steps: 0 },
         beams: 0,
-        clouds: { scale: 0.25, steps: 9 },
+        clouds: { scale: 0.25, steps: 20 },
         wetSteps: 0,
         motionTaps: 0,
         bokehTaps: 16,
@@ -104,7 +104,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowTaps: 9,
         contact: { slices: 1, steps: 3 },
         beams: 5,
-        clouds: { scale: 0.3, steps: 12 },
+        clouds: { scale: 0.3, steps: 28 },
         wetSteps: 11,
         motionTaps: 0,
         bokehTaps: 26,
@@ -124,7 +124,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowTaps: 16,
         contact: { slices: 3, steps: 5 },
         beams: 16,
-        clouds: { scale: 0.5, steps: 26 },
+        clouds: { scale: 0.5, steps: 56 },
         wetSteps: 20,
         motionTaps: 12,
         bokehTaps: 64,
@@ -144,7 +144,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowTaps: 16,
         contact: { slices: 2, steps: 3 },
         beams: 9,
-        clouds: { scale: 0.4, steps: 16 },
+        clouds: { scale: 0.4, steps: 38 },
         wetSteps: 15,
         motionTaps: 7,
         bokehTaps: 40,

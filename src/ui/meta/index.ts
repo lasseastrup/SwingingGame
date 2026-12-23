@@ -7,6 +7,8 @@ import type { CosmeticItem } from '../../contracts/cosmetics';
 import type { AlbumView, FameView, GarageView, HudMetaView, MapView, MetaCallbacks, MetaUI, PhotoState, StickerView } from '../../contracts/meta';
 import type { CueId } from '../../contracts/game';
 import type { Hud } from '../hud';
+import type { Preferences } from '../storage';
+import { AlbumScreen } from './album';
 import { GarageScreen } from './garage';
 
 export type MetaScreen = 'garage' | 'album' | 'map' | 'photo';
@@ -14,6 +16,7 @@ export type MetaScreen = 'garage' | 'album' | 'map' | 'photo';
 /** What the shell does for these screens. */
 export interface MetaShell {
   readonly cb: Partial<MetaCallbacks>;
+  readonly prefs: Preferences;
   /** Put it on top of the screens (or leave it there). */
   open(name: MetaScreen, el: HTMLElement): void;
   shut(name: MetaScreen): void;
@@ -24,6 +27,7 @@ export interface MetaShell {
 
 export class MetaView implements MetaUI {
   private garageScreen: GarageScreen | null = null;
+  private albumScreen: AlbumScreen | null = null;
 
   constructor(
     private readonly hudView: Hud,
@@ -50,13 +54,30 @@ export class MetaView implements MetaUI {
     this.garageScreen.show(view);
     this.shell.open('garage', this.garageScreen.el);
   }
-  album(_view: AlbumView | null): void {}
+  album(view: AlbumView | null): void {
+    if (!view) return this.shell.shut('album');
+    const { prefs } = this.shell;
+    this.albumScreen ??= new AlbumScreen({ cue: this.shell.cue, tap: this.shell.tap, reduced: this.shell.reduced, seen: (id) => prefs.hasSeenSticker(id), see: (ids) => prefs.seeStickers(ids) });
+    // On the page first: what it sticks in has to be seen to land.
+    this.shell.open('album', this.albumScreen.el);
+    this.albumScreen.show(view);
+  }
   map(_view: MapView | null): void {}
   photo(_state: PhotoState | null): void {}
 
   /** A press on something with one of these screens' actions. */
   handle(action: string, el: HTMLElement): boolean {
-    return this.garageScreen?.handle(action, el) ?? false;
+    return (this.garageScreen?.handle(action, el) || this.albumScreen?.handle(action, el)) ?? false;
+  }
+
+  /** What has the keys on that screen, when it is not all of it. */
+  layer(name: MetaScreen): HTMLElement | null {
+    return name === 'album' ? (this.albumScreen?.layer ?? null) : null;
+  }
+
+  /** Back, inside a screen: true when there was something of its own to close first. */
+  escape(name: MetaScreen): boolean {
+    return name === 'album' ? (this.albumScreen?.escape() ?? false) : false;
   }
 
   /** The player goes back from a screen: tell the app. */
@@ -72,5 +93,6 @@ export class MetaView implements MetaUI {
   /** It is off the screen, whoever took it off. */
   left(name: MetaScreen): void {
     if (name === 'garage') this.garageScreen?.leave();
+    else if (name === 'album') this.albumScreen?.leave();
   }
 }

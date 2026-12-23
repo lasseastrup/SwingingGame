@@ -717,6 +717,23 @@ export class Toy {
     }
   }
 
+  /** A flat sheet in the current x–y plane, seen from both sides, with holes cut in it. */
+  sheet(outline: readonly (readonly [number, number])[], holes: readonly (readonly (readonly [number, number])[])[], s: Stuff): void {
+    const rings = [outline, ...holes];
+    const flat = rings.flat();
+    const v2 = (r: readonly (readonly [number, number])[]): THREE.Vector2[] => r.map(([x, y]) => new THREE.Vector2(x, y));
+    const faces = THREE.ShapeUtils.triangulateShape(v2(outline), holes.map(v2));
+    for (const side of [1, -1]) {
+      const base = flat.map(([x, y]) => this.vertex(x, y, 0, 0, 0, side, 0, 0, s));
+      for (const [a, b, c] of faces) {
+        const [ax, ay] = flat[a], [bx, by] = flat[b], [cx, cy] = flat[c];
+        const area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+        if (area * side > 0) this.triangle(base[a], base[b], base[c]);
+        else this.triangle(base[a], base[c], base[b]);
+      }
+    }
+  }
+
   /**
    * A flat picture: a rectangle of half-size (hx, hy) in the current x–y plane, facing +z. Whoever
    * reads it from there has x on their right, and so has the picture.

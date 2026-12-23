@@ -2,8 +2,9 @@
  * `?scene=cast`: the people of Handover and the named cast, on a bit of pavement under the planet's
  * own light. (For the crowd at work on a street, see the real game: `?scene=game`.)
  *
- *   who=<name>[,<name>]            named characters instead of a line-up of citizens
- *   play=<gesture>                 what they do
+ *   who=<name>[:variant[:seed]],…  named characters instead of a line-up of citizens
+ *   play=<gesture>[,<gesture>…]    what they do, one after the other along the line
+ *   turn=<rad> talk mark=question  turned that far to their left; talking; with a mark over the head
  *   seed=<n> n=<count>             which citizens, how many
  *   same                           the same citizen all along the line, a step apart: an animation strip
  *   tod=golden|day|morning|night   the light (default golden)
@@ -12,6 +13,11 @@
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
 import type { TimeOfDay } from '../../contracts/game';
+import type { LifeContext } from '../../contracts/life';
+import type { Actor, ActorGesture, ActorOptions, CastId } from '../../contracts/story';
+import type { Vec3 } from '../../contracts/world';
+import { newLifeFocus } from '../../life/index';
+import { createCast, type Cast } from '../../life/cast/index';
 import { gameQuality, type QualityTier } from '../../render/quality';
 import { pixelRatioFor } from '../../render/renderer';
 import { createLitMaterial } from '../../render/litMaterial';
@@ -131,12 +137,54 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
     render.end();
   };
 
+  // The named cast ---------------------------------------------------------------------------------
+  let troupe: Cast | null = null;
+  let actors: Actor[] = [];
+  const focus = newLifeFocus();
+  let mouths = params.has('talk');
+  let clock = 0;
+  /** Put named characters on the stage: `who:variant:seed`, each with a gesture. Replaces everybody. */
+  const cast = (list: string[], plays: string[], turn = 0, mark: 'question' | 'done' | null = null, gap = Number(params.get('gap') ?? 1.3)) => {
+    render.root.visible = false;
+    if (!troupe) {
+      troupe = createCast({ seed: 1, quality: 'high', emit() {} } as unknown as LifeContext);
+      dynamic.add(troupe.root);
+    }
+    for (const a of actors) troupe.remove(a);
+    actors = list.map((name, i) => {
+      const [who, variant, seed, scale] = name.split(':');
+      const o: ActorOptions = { variant: (variant || undefined) as ActorOptions['variant'], seed: seed ? Number(seed) : undefined, scale: scale ? Number(scale) : undefined };
+      const a = troupe!.create(who as CastId, o);
+      const x = sx + (i - (list.length - 1) / 2) * -gap;
+      const p = chartToLocal(x, 0, sz, new THREE.Vector3());
+      const f = frameAt(x, sz, newFrame());
+      const h = new THREE.Vector3().addScaledVector(new THREE.Vector3(f.east.x, f.east.y, f.east.z), Math.sin(turn)).addScaledVector(new THREE.Vector3(f.south.x, f.south.y, f.south.z), Math.cos(turn));
+      a.place(p, h);
+      a.face(null);
+      a.play((plays[i % plays.length] || 'idle') as ActorGesture);
+      a.mark(mark);
+      return a;
+    });
+  };
+  const direct = (dt: number) => {
+    clock += dt;
+    const p = view.position, q = view.target;
+    const away = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) || 1;
+    Object.assign(focus.camera, { x: p.x, y: p.y, z: p.z });
+    Object.assign(focus.cameraForward, { x: (q.x - p.x) / away, y: (q.y - p.y) / away, z: (q.z - p.z) / away });
+    if (mouths) actors.forEach((a, i) => a.mouth(Math.max(0, Math.sin(clock * 9 + i) * Math.sin(clock * 3.1 + i))));
+    troupe?.update(dt, focus);
+  };
+  const names = params.get('who');
+  if (names) cast(names.split(','), (params.get('play') ?? 'idle').split(','), Number(params.get('turn') ?? 0), params.get('mark') as 'question' | null);
+
   let dt = 1 / 60;
   let frozen = false;
+  const tick = (d: number) => (troupe ? direct(d) : animate(d));
   ctx.onFrame((d) => {
     dt = d;
     world.update(d);
-    if (!frozen) animate(d);
+    if (!frozen) tick(d);
   });
   ctx.setRender((renderer, _scene, camera) => {
     world.placeCamera(camera, view, 'street');
@@ -161,8 +209,25 @@ export default async function cast(ctx: SandboxContext): Promise<void> {
   // Run the acting for a while at a fixed step, then hold it for the picture.
   ctx.hook('run', (seconds: number, step = 1 / 60) => {
     frozen = true;
-    for (let t = 0; t < seconds; t += step) animate(step);
+    for (let t = 0; t < seconds; t += step) tick(step);
   });
+  ctx.hook('cast', cast);
+  ctx.hook('talk', (on: boolean) => void (mouths = on));
+  /** Tell an actor something: `tell(0, 'goTo', …)`; points are metres on the stage. */
+  ctx.hook('tell', (i: number, what: 'play' | 'goTo' | 'face' | 'mark', ...args: unknown[]) => {
+    const a = actors[i] as unknown as Record<string, (...x: unknown[]) => void>;
+    const spot = (p: number[]) => new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(stage.matrix);
+    if (what === 'goTo') a.goTo(spot(args[0] as number[]), args[1]);
+    else if (what === 'face') a.face(args[0] ? spot(args[0] as number[]) : null);
+    else a[what](...args);
+  });
+  /** The night's share in the light the studio adds, and where the hero is (stage metres). */
+  ctx.hook('focus', (night: number, hero?: number[]) => {
+    focus.night = night;
+    if (hero) Object.assign(focus.position, spotOf(hero));
+  });
+  const spotOf = (p: number[]): Vec3 => new THREE.Vector3(p[0], p[1], p[2]).applyMatrix4(stage.matrix);
+  ctx.hook('sizes', () => ({ sizes: troupe?.troupe.sizes(), slowest: troupe?.troupe.slowest, triangles: troupe?.troupe.triangles, calls: troupe?.troupe.calls }));
   ctx.hook('tod', (name: TimeOfDay) => world.setTimeOfDay(name, CITY_LONGITUDE));
   // At night the crowd's own fill light grows (Crowd.follow); here somebody has to say so.
   ctx.hook('fill', (x: number, y: number) => void Object.assign(render.materials.uniforms.uStudio.value, { x, y }));

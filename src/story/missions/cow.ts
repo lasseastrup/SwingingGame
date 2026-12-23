@@ -37,6 +37,7 @@ export const cow: Mission = {
   reward: { fans: 25_000, bolts: 350 },
   front: { headline: 'COWS DOWN', subhead: 'Farmer: “They do that.” Professor: “They do not.”' },
   scenes: ['cow', 'cowRadio'],
+  furniture: ['pen'],
   *play(k, giver) {
     const { a: bo, at } = meet(k, cow, giver, 5);
     const field = meadow(k.places);

@@ -3,12 +3,12 @@
  * street from the layout alone, as little scenes rather than single things: a terrace, a greengrocer,
  * a heap for the dustmen, a meeting of gnomes.
  *
- * They keep to two strips of the footway, along the kerb and along the houses, and leave the middle to
- * the people. Where cars are parked half on the pavement the kerb strip is theirs.
+ * They keep to two strips, along the kerb and in the yards before the houses, and leave the footway
+ * between them to the people. Where cars are parked half on the pavement the kerb strip is theirs.
  */
 import type { CityLayout, DistrictId, Point2 } from '../../contracts/city';
 import type { PropKind } from '../../contracts/life';
-import type { SphereContact, WorldQuery } from '../../contracts/world';
+import type { RayHit, SphereContact, WorldQuery } from '../../contracts/world';
 import { mixSeed, mulberry32 } from '../../core/rng';
 import { chartToLocal, frameAt, newFrame } from '../../world/chart';
 import { CURB_WIDTH, ROAD_CLASSES, halfCarriageway } from '../../world/layout/params';
@@ -56,13 +56,21 @@ type Scene =
   | 'bench' | 'planters' | 'newsboxes' | 'mailbox' | 'meters' | 'sign' | 'terrace' | 'hydrant' | 'rubbish' | 'drums' | 'free' | 'boxes'
   | 'grocer' | 'barrels' | 'slate' | 'hats' | 'crates' | 'ducks' | 'cones' | 'moving' | 'toys' | 'balloons';
 
+/** What another scene has within this distance (m) is in the way. */
+const APART = 0.7;
+
 const contacts: SphereContact[] = [{ point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, depth: 0, surface: 'wall', objectId: -1 }];
 const f = newFrame();
 const P = { x: 0, y: 0, z: 0 };
+const Q = { x: 0, y: 0, z: 0 };
+const ray: RayHit = { point: { x: 0, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 0 }, distance: 0, surface: 'wall', objectId: -1 };
 
 class Layer {
   private piles = 0;
   private turns = 0;
+  /** What stands where, by cells of 2 m, with the scene it belongs to: two scenes never share a place. */
+  private readonly cells = new Map<number, number[]>();
+  private act = 0;
 
   constructor(
     private readonly town: Town,
@@ -75,14 +83,55 @@ class Layer {
     return this.piles++;
   }
 
+  /** What is put from here on belongs together. */
+  begin(): void {
+    this.act++;
+  }
+
+  /** How far the houses are from the kerb along a scene, or as much of it as a yard would have. */
+  deep(s: Strip, half: number): number {
+    const most = s.wide + YARD;
+    let deep = most;
+    for (const along of [-half, 0, half]) {
+      const x = s.x + s.dx * along, z = s.z + s.dz * along;
+      chartToLocal(x, 0.8, z, P);
+      chartToLocal(x + s.nx * RAY, 0.8, z + s.nz * RAY, Q);
+      const l = Math.hypot(Q.x - P.x, Q.y - P.y, Q.z - P.z);
+      Q.x = (Q.x - P.x) / l;
+      Q.y = (Q.y - P.y) / l;
+      Q.z = (Q.z - P.z) / l;
+      // What stands on the footway itself is a tree or a lamp: things are kept off those one by one.
+      if (this.query.raycast(P, Q, most, ray) && ray.distance > s.wide + 0.3) deep = Math.min(deep, ray.distance);
+    }
+    return deep;
+  }
+
+  private free(x: number, z: number): boolean {
+    const i = Math.floor(x / 2), k = Math.floor(z / 2);
+    for (let a = i - 1; a <= i + 1; a++) {
+      for (let b = k - 1; b <= k + 1; b++) {
+        const cell = this.cells.get(a * 4096 + b);
+        if (!cell) continue;
+        for (let n = 0; n < cell.length; n += 3) if (cell[n] !== this.act && Math.hypot(cell[n + 1] - x, cell[n + 2] - z) < APART) return false;
+      }
+    }
+    return true;
+  }
+
   /**
    * One thing at a chart point, facing along (dx, dz), `h` over whatever is there; `face` turns it on
    * (radians, to its left). Nothing is put inside a wall or a tree. True when it stands.
    */
   put(kind: PropKind, x: number, z: number, dx: number, dz: number, o: { h?: number; face?: number; version?: number; pile?: number; works?: boolean; tilt?: number; clear?: number } = {}): boolean {
+    if (!this.free(x, z)) return false;
     const over = this.town.ground.over(x, z) + (o.h ?? 0);
     chartToLocal(x, over + 0.55, z, P);
     if (this.query.collideSphere(P, o.clear ?? 0.3, contacts) > 0) return false;
+    if (kind === 'parasol') {
+      // Room to be open in: awnings and trees are up there as well.
+      chartToLocal(x, over + 2.1, z, P);
+      if (this.query.collideSphere(P, 1, contacts) > 0) return false;
+    }
     chartToLocal(x, over, z, P);
     frameAt(x, z, f);
     const l = Math.hypot(dx, dz) || 1;
@@ -105,6 +154,10 @@ class Layer {
       fz = az;
     }
     const turn = this.turns++;
+    const key = Math.floor(x / 2) * 4096 + Math.floor(z / 2);
+    const cell = this.cells.get(key);
+    if (cell) cell.push(this.act, x, z);
+    else this.cells.set(key, [this.act, x, z]);
     this.out.push({ kind: PROP[kind], version: o.version ?? 0, turn, works: o.works ?? false, x: P.x, y: P.y, z: P.z, fx, fy, fz, ux, uy, uz, rx, ry, rz, pile: o.pile ?? -1 });
     return true;
   }
@@ -119,10 +172,15 @@ interface Strip {
   /** Towards the houses. */
   nx: number;
   nz: number;
-  /** From the kerb to the back of the footway (m), and whether cars stand on its edge. */
+  /** From the kerb to the back of the footway and to the houses (m), and whether cars stand on its edge. */
   wide: number;
+  deep: number;
   parked: boolean;
 }
+
+/** How deep a yard is ever used (m), and how far to look for the houses. */
+const YARD = 2.3;
+const RAY = 14;
 
 /** How long each scene is along the street (m). */
 const LONG: Record<Scene, number> = {
@@ -133,8 +191,12 @@ const LONG: Record<Scene, number> = {
 function scene(y: Layer, name: Scene, s: Strip, r: Random): void {
   // (along, out): metres from the middle of the scene along the street, and from the kerb.
   const at = (along: number, out: number): [number, number] => [s.x + s.dx * along + s.nx * out, s.z + s.dz * along + s.nz * out];
-  const kerb = s.parked ? s.wide - 0.45 : 0.45;
-  const wall = s.wide - 0.4;
+  // The yard, where there is one worth the name; the back of the footway where there is none.
+  const yard = s.deep - s.wide;
+  const wall = yard > 1 ? s.deep - 0.55 : s.wide - 0.4;
+  const kerb = s.parked ? (yard > 1 ? s.wide + 0.4 : wall) : 0.45;
+  /** What people put out: by the kerb, unless there are cars. */
+  const outside = s.parked || r() < 0.4 ? wall : 0.42;
   /** Facing the road, the houses, or along. */
   const road: [number, number] = [-s.nx, -s.nz];
   const put = (kind: PropKind, along: number, out: number, dir: [number, number], o: Parameters<Layer['put']>[5] = {}): boolean => {
@@ -148,9 +210,11 @@ function scene(y: Layer, name: Scene, s: Strip, r: Random): void {
       if (r() < 0.5) put('bin', 1.35, kerb, road);
       if (r() < 0.12) put('teddy', 0.3, (s.parked ? wall : kerb + 0.1) + (s.parked ? -0.02 : 0.02), s.parked ? road : [s.nx, s.nz], { h: 0.46 });
       return;
-    case 'planters':
-      for (let i = 0; i < 3; i++) put('planter', (i - 1) * 2.3, r() < 0.7 ? wall : kerb, road, { face: r() * 6 });
+    case 'planters': {
+      const row = r() < 0.7 ? wall : kerb;
+      for (let i = 0; i < 3; i++) put('planter', (i - 1) * 2.3, row, road, { face: r() * 6 });
       return;
+    }
     case 'newsboxes': {
       const n = 1 + Math.floor(r() * 2.6);
       for (let i = 0; i < n; i++) put('newsbox', (i - (n - 1) / 2) * 0.62, kerb, [s.nx, s.nz], { version: r() < 0.6 ? 0 : 1, face: a(0.08) });
@@ -163,14 +227,15 @@ function scene(y: Layer, name: Scene, s: Strip, r: Random): void {
       for (let i = 0; i < 3; i++) put('parkingMeter', (i - 1) * 6, s.parked ? kerb : 0.35, road);
       return;
     case 'sign':
-      put('sign', 0, s.parked ? wall : 0.42, [-s.dx, -s.dz]);
+      put('sign', 0, s.parked ? kerb : 0.42, [-s.dx, -s.dz]);
       return;
     case 'hydrant':
-      put('hydrant', 0, s.parked ? wall : 0.5, [s.nx, s.nz]);
+      put('hydrant', 0, s.parked ? kerb : 0.5, [s.nx, s.nz]);
       return;
     case 'terrace': {
+      // Far enough from the shop to open a parasol, and out of the way of those who only look.
       const n = s.wide > 2.4 ? 3 : 2;
-      const out = wall - 0.3;
+      const out = yard > 1 ? s.wide + Math.max(0.95, yard / 2) : wall - 0.3;
       for (let i = 0; i < n; i++) {
         const c = (i - (n - 1) / 2) * 2.5;
         if (!put('cafeTable', c, out, road)) continue;
@@ -179,18 +244,18 @@ function scene(y: Layer, name: Scene, s: Strip, r: Random): void {
         if (r() < 0.5) put('parasol', c + 1.22, out + 0.1, road, { face: r() });
         else if (r() < 0.2) put('hat', c + 0.72, out, road, { h: 0.47 });
       }
-      put('sign', -LONG.terrace / 2 + 0.1, wall - 0.5, [-s.dx, -s.dz], { version: 1, face: a(0.3) });
+      put('sign', -LONG.terrace / 2 + 0.1, out - 0.4, [-s.dx, -s.dz], { version: 1, face: a(0.3) });
       return;
     }
     case 'slate':
       put('sign', 0, wall - 0.2, [s.dx, s.dz], { version: 1, face: a(0.4) });
       return;
     case 'rubbish': {
-      put('bin', -0.9, wall, road);
+      put('bin', -0.9, outside, road);
       const n = 2 + Math.floor(r() * 3);
-      for (let i = 0; i < n; i++) put('binBag', -0.2 + i * 0.52, wall - r() * 0.25, road, { face: r() * 6 });
-      if (r() < 0.6) put('cardboardBox', 0.2, wall - 0.75, road, { face: a(1) });
-      if (r() < 0.3) put('pizzaBox', -0.9, wall, road, { h: 0.99, face: a(2) });
+      for (let i = 0; i < n; i++) put('binBag', -0.2 + i * 0.52, outside + a(0.16), road, { face: r() * 6 });
+      if (r() < 0.6) put('cardboardBox', -1.65, outside, road, { face: a(1) });
+      if (r() < 0.3) put('pizzaBox', -0.9, outside, road, { h: 0.99, face: a(2) });
       return;
     }
     case 'drums': {
@@ -206,10 +271,10 @@ function scene(y: Layer, name: Scene, s: Strip, r: Random): void {
       return;
     case 'boxes': {
       const p = y.pile();
-      put('cardboardBox', -0.3, wall, road, { face: a(0.3), pile: p });
-      put('cardboardBox', 0.33, wall - 0.03, road, { face: a(0.3), pile: p });
-      put('cardboardBox', 0.02, wall - 0.01, road, { h: 0.405, face: a(0.6), pile: p });
-      if (r() < 0.3) put('teddy', 0.02, wall - 0.01, road, { h: 0.81, pile: p, face: a(0.6) });
+      put('cardboardBox', -0.3, outside, road, { face: a(0.3), pile: p });
+      put('cardboardBox', 0.33, outside - 0.03, road, { face: a(0.3), pile: p });
+      put('cardboardBox', 0.02, outside - 0.01, road, { h: 0.405, face: a(0.6), pile: p });
+      if (r() < 0.3) put('teddy', 0.02, outside - 0.01, road, { h: 0.81, pile: p, face: a(0.6) });
       return;
     }
     case 'moving': {
@@ -288,15 +353,15 @@ function pick(list: readonly (readonly [Scene, number])[], r: Random, not: Scene
 /** Every loose thing in town. */
 export function* layProps(town: Town, layout: CityLayout, query: WorldQuery, seed: number, out: Spot[]): Generator<void> {
   const y = new Layer(town, query, out);
-  yield* streets(y, town, layout, seed);
+  // The gardens first: the street makes do with what is left between them.
+  for (const w of town.works) roadworks(y, town.roads.edges[w.edge], w.side, w.from, w.to);
   yield* gardens(y, layout, seed);
   yield* parks(y, layout, seed);
-  for (const w of town.works) roadworks(y, town.roads.edges[w.edge], w.side, w.from, w.to);
+  yield* streets(y, town, layout, seed);
 }
 
 function* streets(y: Layer, town: Town, layout: CityLayout, seed: number): Generator<void> {
   const c = { x: 0, z: 0 }, d = { x: 0, z: 0 };
-  let n = 0;
   for (const e of town.roads.edges) {
     const k = ROAD_CLASSES[e.cls];
     const half = halfCarriageway(k);
@@ -312,7 +377,7 @@ function* streets(y: Layer, town: Town, layout: CityLayout, seed: number): Gener
         // The right of the way along is (−dz, dx).
         const nx = -dz * side, nz = dx * side;
         const o = half + CURB_WIDTH;
-        return { x: c.x + nx * o, z: c.z + nz * o, dx, dz, nx, nz, wide: k.sidewalkWidth, parked };
+        return { x: c.x + nx * o, z: c.z + nz * o, dx, dz, nx, nz, wide: k.sidewalkWidth, deep: k.sidewalkWidth + 0.6, parked };
       };
       const mid = strip((e.from + e.to) / 2);
       const where = districtAt(layout, mid.x + mid.nx * 9, mid.z + mid.nz * 9) ?? 'residential';
@@ -321,6 +386,7 @@ function* streets(y: Layer, town: Town, layout: CityLayout, seed: number): Gener
       for (const s of [e.from + 3.6, e.to - 3.6]) {
         const q = strip(s);
         const o = q.parked ? q.wide - 0.42 : 0.42;
+        y.begin();
         if (r() < 0.78) y.put('bin', q.x + q.nx * o, q.z + q.nz * o, q.nx, q.nz);
       }
       let s = e.from + 6.5 + r() * 4;
@@ -329,11 +395,14 @@ function* streets(y: Layer, town: Town, layout: CityLayout, seed: number): Gener
         const name = pick(list, r, last);
         const long = LONG[name];
         if (s + long > e.to - 5.5) break;
-        scene(y, name, strip(s + long / 2), r);
+        const place = strip(s + long / 2);
+        place.deep = y.deep(place, long / 2);
+        y.begin();
+        scene(y, name, place, r);
         last = name;
         s += long + 2.2 + r() * 7;
       }
-      if (++n % 4 === 0) yield;
+      yield;
     }
   }
 }
@@ -357,6 +426,7 @@ function* gardens(y: Layer, layout: CityLayout, seed: number): Generator<void> {
       if (q < 0.8 || q > len - 0.8) return;
       y.put(kind, a[0] + dx * q + nx * out, a[1] + dz * q + nz * out, -nx, -nz, { face, version, h, pile, clear: 0.18 });
     };
+    y.begin();
     const theme = r();
     if (theme < 0.16) {
       // The meeting: one of them on a box, the rest listening.
@@ -415,6 +485,7 @@ function* parks(y: Layer, layout: CityLayout, seed: number): Generator<void> {
         const at = (along: number, out: number): Point2 => [a[0] + dx * (q + along) + nx * out, a[1] + dz * (q + along) + nz * out];
         const p = at(0, 8.5);
         if (!inside(p[0], p[1])) continue;
+        y.begin();
         y.put('bench', p[0], p[1], nx, nz);
         const w = at(1.5, 8.4);
         if (r() < 0.5) y.put('bin', w[0], w[1], nx, nz);
@@ -423,6 +494,7 @@ function* parks(y: Layer, layout: CityLayout, seed: number): Generator<void> {
     }
     yield;
     const spot = (tries = 12): Point2 | null => {
+      y.begin();
       for (let t = 0; t < tries; t++) {
         const a = r() * 6.283, d = Math.sqrt(r()) * 85;
         const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;

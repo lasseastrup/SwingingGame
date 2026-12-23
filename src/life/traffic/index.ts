@@ -398,7 +398,7 @@ export class CityTraffic implements TrafficSystem {
     for (let i = 0; i < slots.length; i++) {
       if (this.owner[i] >= 0) continue;
       const s = slots[i];
-      if (Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) > reach) continue;
+      if (Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) > reach || this.isKept(s)) continue;
       while (next < end && this.vehicles[next].role !== ROLE.none) next++;
       if (next === end) break;
       const v = this.vehicles[next];
@@ -961,6 +961,25 @@ export class CityTraffic implements TrafficSystem {
   clear(center: Vec3, radius: number, seconds: number): void {
     if (!this.built) this.later.finish();
     this.sim.zones.push({ x: center.x, y: center.y, z: center.z, r: radius, left: seconds });
+  }
+
+  /** Where nobody may park for now. */
+  private readonly kept = new Set<{ x: number; y: number; z: number; r: number }>();
+
+  vacate(center: Vec3, radius: number): () => void {
+    if (!this.built) this.later.finish();
+    const zone = { x: center.x, y: center.y, z: center.z, r: radius };
+    this.kept.add(zone);
+    for (let i = MOVING_MAX; i < MOVING_MAX + PARKED_MAX; i++) {
+      const v = this.vehicles[i];
+      if (v.role === ROLE.parked && Math.hypot(v.seat.x - zone.x, v.seat.y - zone.y, v.seat.z - zone.z) < radius) this.dismiss(v);
+    }
+    return () => void this.kept.delete(zone);
+  }
+
+  private isKept(s: { x: number; y: number; z: number }): boolean {
+    for (const z of this.kept) if (Math.hypot(s.x - z.x, s.y - z.y, s.z - z.z) < z.r) return true;
+    return false;
   }
 
   hire(kind: VehicleKind): DynamicBody | null {

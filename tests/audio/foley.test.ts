@@ -12,10 +12,13 @@ import { FakeBaseContext, type FakeBuffer, type FakeParam } from './fakeaudio';
 import { bankWith } from './fakesprites';
 
 const takes = (id: string): number => SPRITES.sounds[id][1].length;
+/** The band's instruments (src/audio/score) come out of the same workshop, in packs of their own. */
+const isBand = (pack: string): boolean => pack.startsWith('band-');
 
 describe('the packs', () => {
   it('hold every sound the mix names, and nothing it does not', () => {
-    expect([...FOLEY_IDS, ...FOLEY_LOOPS].sort()).toEqual(Object.keys(SPRITES.sounds).sort());
+    const effects = Object.keys(SPRITES.sounds).filter((id) => !isBand(SPRITES.sounds[id][0]));
+    expect([...FOLEY_IDS, ...FOLEY_LOOPS].sort()).toEqual(effects.sort());
     // The two kinds of effect share the players: an id must mean one thing.
     for (const id of FOLEY_IDS) expect((SFX_IDS as readonly string[]).includes(id), id).toBe(false);
   });
@@ -50,7 +53,7 @@ describe('the packs', () => {
   });
 
   it('are all fetched: with the game, or with the horn and the engine', () => {
-    const packs = new Set(Object.keys(SPRITES.packs));
+    const packs = new Set(Object.keys(SPRITES.packs).filter((p) => !isBand(p)));
     for (const p of FOLEY_PACKS) expect(packs.delete(p), p).toBe(true);
     for (const item of CATALOGUE) {
       if (item.slot === 'horn') expect(packs.delete(`horn-${item.id}`), item.id).toBe(true);
@@ -64,11 +67,11 @@ describe('the packs', () => {
 });
 
 describe('the mix of the workshop', () => {
-  it('asks for no more gain than a render at full level can give', () => {
+  it('asks for no more gain than the limiter can swallow', () => {
     for (const id of FOLEY_IDS)
       for (let t = 0; t < takes(id); t++) {
         const g = foleyGainDb(id, SPRITES.sounds[id][1][t][2]);
-        expect(g, id).toBeLessThan(4);
+        expect(g, id).toBeLessThan(6);
         expect(g, id).toBeGreaterThan(-32);
       }
   });

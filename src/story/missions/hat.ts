@@ -32,6 +32,7 @@ export const hat: Mission = {
   reward: { fans: 3000, bolts: 200 },
   front: { headline: 'MAYOR SPEAKS SENSE AT LAST', subhead: 'Promises more benches; has grown wheels' },
   scenes: ['hat', 'hatRadio'],
+  furniture: ['podium', 'hat', 'smallHat'],
   *play(k, giver) {
     const { a: mayor, at } = meet(k, hat, giver, 8);
     k.traffic(0.3);

@@ -30,6 +30,8 @@ const NATURE: Record<BitKind, Nature> = {
   peel: { fall: 0.8, drag: 0.4, flutter: 0, bounce: 0.2, spin: 8, life: 15 },
   scrap: { fall: 0.9, drag: 0.4, flutter: 0, bounce: 0.35, spin: 14, life: 8 },
   seed: { fall: 1, drag: 0.15, flutter: 0, bounce: 0.25, spin: 12, life: 7 },
+  clod: { fall: 1, drag: 0.1, flutter: 0, bounce: 0.15, spin: 7, life: 8 },
+  slat: { fall: 0.85, drag: 0.5, flutter: 0, bounce: 0.35, spin: 15, life: 9 },
 };
 const GRAVITY = 13;
 

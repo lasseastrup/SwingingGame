@@ -29,6 +29,7 @@ export const pizza: Mission = {
   reward: { fans: 1500, bolts: 150 },
   front: { headline: 'PIZZA ARRIVES HOT; RESIDENTS SUSPICIOUS', subhead: 'Crane operator: “Finally, a restaurant that looks up”' },
   scenes: ['pizza', 'pizzaRadio'],
+  furniture: ['balloon'],
   *play(k, giver) {
     const { a: olive, at } = meet(k, pizza, giver);
     k.traffic(0.5);
