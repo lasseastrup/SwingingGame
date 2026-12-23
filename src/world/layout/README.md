@@ -120,6 +120,27 @@ sandbox scenes use with any layout seed; the game passes its planet's own.
    stands on it is planned here too (`../dressing/yards.ts`), before the trees and lamps, which keep
    clear of it.
 
+## The same city in every browser
+
+Engines agree on +, −, ×, ÷ and `Math.sqrt` to the last bit, and on nothing else: `Math.sin`, `atan2` or `hypot` may end
+in another bit on a phone than here. That alone is harmless, a ten-billionth of a millimetre. But the plan is full of
+exact ties (rectangles have equal sides, corners are square, streets are 120.000 m long, the middle of a street is the
+border of two districts), and a `>` between two equal numbers turns that bit into another lot, another seed, another
+house. Before this was put right, Chrome had 319 lots where Node had 321, and 274 houses were not the ones the tests, the
+bots and the medals knew.
+
+So nothing is decided by a hair (`polygon.ts`): `SAME` is a thousandth of a millimetre, `sideOf` has a third answer for
+"on the line", and `steps` turns a length or an angle into a whole number to sort by. In practice:
+
+- of several that are equally long, wide or near, the **first** wins: `if (l > longest + SAME)`;
+- sort by `steps(…)`, with something exact to tell equals apart;
+- counting how often one length goes into another: `Math.ceil(l / step - SAME)`, `Math.floor(l / step + SAME)`;
+- a test against a border (`contains`, a grid's cell) moves the point by a hair first, to the same side everywhere.
+
+It holds for everything made from the plan: `../buildings`, `../dressing`, `../roads`, `../content` and
+`src/story/places.ts`. `tests/roads/engines.test.ts` makes the city with a mathematics whose last bit is thrown by dice
+and wants the same one back.
+
 ## The ground's shader (`../roads/ground.ts`)
 
 One program for every road, footway, yard and lawn. A vertex carries its kind (`GROUND`), its place on
@@ -150,7 +171,8 @@ paving's vertices add a brighter middle under each lamp and light spilt at the f
 ## Tests
 
 `tests/roads/`: `layout.test.ts` (determinism, districts, lot contract, clearance, no overlaps,
-landmarks, streets), `network.test.ts` (no dead ends, tees, angles, cache equivalence),
+landmarks, streets), `engines.test.ts` (the same city whatever engine makes it), `network.test.ts` (no dead ends, tees,
+angles, cache equivalence),
 `meshes.test.ts`, `furniture.test.ts`, `yards.test.ts`, and `vendor/` (the road generator's own tests);
 `tests/buildings/squares.test.ts` for what stands in the yards.
 `tests/buildings/buildings.test.ts` builds every lot of the real city on two seeds.

@@ -12,7 +12,7 @@ import type { Point2 } from '../../contracts/city';
 import type { FlatPiece } from '../roads/flat';
 import type { MaterialKey } from '../../vendor/roads/model/Profile';
 import { MIN_LOT_ANGLE_DEG } from './params';
-import { area, clipHalfPlane, contains, interiorAngle, pointSegment2, segmentDistance2, validOutline, type Polygon } from './polygon';
+import { SAME, area, clipHalfPlane, contains, interiorAngle, pointSegment2, segmentDistance2, validOutline, type Polygon } from './polygon';
 
 const CELL = 8;
 /** The grid covers the chart within this of the city's centre: the whole city. */
@@ -218,7 +218,7 @@ export function clearLot(
     let worstD = Infinity;
     for (let i = 0; i < poly.length; i++) {
       const d = index.pointClearance(poly[i][0], poly[i][1], required + 20);
-      if (d < worstD) {
+      if (d < worstD - SAME) {
         worstD = d;
         worst = i;
       }

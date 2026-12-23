@@ -13,6 +13,7 @@ import { newAnchorFeature, newGroundSample, newRayHit, OBJECT_IDS, type AnchorFe
 import { chartToLocal, frameAt, localToChart, newFrame } from '../world/chart';
 import { chartDirection, chartLength, pointAlong, subRoute } from '../world/content/route';
 import { roofAt } from '../world/content/sparks';
+import { SAME } from '../world/layout/polygon';
 
 export interface Spot {
   /** Where feet go (planet-local metres). */
@@ -213,7 +214,7 @@ export class Places {
       if (Math.hypot(known.x - near[0], known.z - near[1]) - known.r >= bestCost) continue;
       const half = Math.round(length / 2 / STEP);
       const whole = 2 * Math.floor(length / STEP / 2);
-      for (let s = 0; s + length <= total; s += 12) {
+      for (let s = 0; s + length <= total + SAME; s += 12) {
         const i = s / STEP;
         const m = Math.min(known.xs.length - 1, i + half);
         if (Math.hypot(known.xs[m] - near[0], known.zs[m] - near[1]) - STEP >= bestCost) continue;
@@ -223,7 +224,8 @@ export class Places {
         if (o.avoid?.some((a) => Math.hypot(a[0] - mid.x, a[1] - mid.z) < (o.clear ?? 80))) continue;
         const bend = known.bends[Math.min(known.bends.length - 1, i + whole)] - known.bends[i];
         const cost = far + ((bend * 180) / Math.PI) * (o.turn ?? 6);
-        if (cost >= bestCost) continue;
+        // (Of two that are the same, as in a city full of right angles, the first: in every engine.)
+        if (cost >= bestCost - SAME) continue;
         bestCost = cost;
         const points = subRoute(line, s, s + length);
         best = { street, points, length: chartLength(points), width: street.width };
@@ -243,7 +245,7 @@ export class Places {
         const x = line.reduce((n, p) => n + p[0], 0) / line.length;
         const z = line.reduce((n, p) => n + p[1], 0) / line.length;
         const total = chartLength(line);
-        const n = Math.floor(total / STEP) + 1;
+        const n = Math.floor(total / STEP + SAME) + 1;
         const at = Array.from({ length: n }, (_, i) => pointAlong(line, i * STEP));
         const bends = new Float64Array(n);
         for (let i = 2; i < n; i++) bends[i] = bends[i - 2] + Math.acos(Math.min(1, Math.max(-1, at[i].dx * at[i - 2].dx + at[i].dz * at[i - 2].dz)));
@@ -327,7 +329,7 @@ export class Places {
       if (r.height < o.min || r.height > o.max) continue;
       if (o.district && r.lot.district !== o.district) continue;
       const d = Math.hypot(r.x - near[0], r.z - near[1]);
-      if (d >= bestD || d < (o.atLeast ?? 0)) continue;
+      if (d >= bestD - SAME || d < (o.atLeast ?? 0)) continue;
       if (o.avoid?.some((a) => Math.hypot(a[0] - r.x, a[1] - r.z) < (o.clear ?? 30))) continue;
       best = r;
       bestD = d;
@@ -373,7 +375,7 @@ export class Places {
       if (lot.landmark !== kind) continue;
       const [x, z] = middle(lot.outline);
       const d = Math.hypot(x - near[0], z - near[1]);
-      if (d >= bestD) continue;
+      if (d >= bestD - SAME) continue;
       const above = chartToLocal(x, 600, z, { x: 0, y: 0, z: 0 });
       frameAt(x, z, this.frame);
       const down = { x: -this.frame.up.x, y: -this.frame.up.y, z: -this.frame.up.z };
@@ -404,7 +406,7 @@ export class Places {
       const room = insideBy(outline, x, z);
       if (room < 9) continue;
       const cost = Math.hypot(x - near[0], z - near[1]) - Math.min(40, room) * 2;
-      if (cost >= bestCost) continue;
+      if (cost >= bestCost - SAME) continue;
       if (this.blocked(x, z)) continue;
       bestCost = cost;
       best = { ...this.spot(x, z, near[0] - x, near[1] - z + 1e-6), room };
@@ -457,7 +459,7 @@ export class Places {
         const wx = Math.cos(a) * (r + out);
         const wz = Math.sin(a) * (r + out);
         const d = Math.hypot(wx - near[0], wz - near[1]);
-        if (d < bestD && this.query.groundAt(chartToLocal(wx, 0, wz, p), this.ground).water) {
+        if (d < bestD - SAME && this.query.groundAt(chartToLocal(wx, 0, wz, p), this.ground).water) {
           bestD = d;
           best = this.spot(wx, wz, -Math.sin(a), Math.cos(a));
         }

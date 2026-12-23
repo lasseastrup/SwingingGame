@@ -6,6 +6,7 @@
  * rays at the finished world, so it stands on whatever the buildings workstream built: points on a
  * 6 m grid, nearest the wanted spot first. Engine-free and deterministic per world.
  */
+import { steps } from '../world/layout/polygon';
 import type { CityLayout, DistrictId, Point2 } from '../contracts/city';
 import { STAND_HEIGHT, newPlayerSnapshot, type Hand } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
@@ -55,7 +56,8 @@ export function findSpawn(query: WorldQuery, layout: CityLayout, near: Point2 = 
   const points: Point2[] = [];
   const n = Math.ceil(REACH / STEP);
   for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) if (Math.hypot(i, j) * STEP <= REACH) points.push([near[0] + i * STEP, near[1] + j * STEP]);
-  points.sort((a, b) => Math.hypot(a[0] - near[0], a[1] - near[1]) - Math.hypot(b[0] - near[0], b[1] - near[1]) || a[0] - b[0] || a[1] - b[1]);
+  const far = (p: Point2) => steps(Math.hypot(p[0] - near[0], p[1] - near[1]));
+  points.sort((a, b) => far(a) - far(b) || a[0] - b[0] || a[1] - b[1]);
   for (const [x, z] of points) {
     const district = districtAt(layout, x, z);
     if (!anyDistrict && district !== 'downtown') continue;

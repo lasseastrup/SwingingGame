@@ -7,18 +7,20 @@ import type { CityLayout, DistrictId, Point2, RoadRole, StreetLine } from '../..
 import { STAND_HEIGHT } from '../../contracts/game';
 import type { Vec3 } from '../../contracts/world';
 import { chartToLocal, frameAt, newFrame } from '../chart';
+import { SAME } from '../layout/polygon';
 import type { Placement } from './types';
 
 /** Corners of a route in chart metres, joined by straight legs. */
 export type ChartRoute = Point2[];
 
-/** A chart polyline with no leg longer than `step` (corners kept). */
+/** A chart polyline with no leg longer than `step`, but for a hair (corners kept). */
 export function densify(route: ChartRoute, step: number): Point2[] {
   const out: Point2[] = [];
   for (let i = 0; i + 1 < route.length; i++) {
     const [x0, z0] = route[i];
     const [x1, z1] = route[i + 1];
-    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / step));
+    // (The hair: a street of ten steps to the last bit has ten, whatever its last bit is in this engine.)
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / step - SAME));
     for (let k = 0; k < n; k++) out.push([x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n]);
   }
   if (route.length > 0) out.push([route[route.length - 1][0], route[route.length - 1][1]]);
@@ -48,7 +50,7 @@ export function chartLength(route: readonly Point2[]): number {
   return l;
 }
 
-/** The point `s` chart metres along a chart polyline, and the unit direction of the leg it is on. */
+/** The point `s` chart metres along a chart polyline, and the unit direction of the leg it is on (at a corner, the one that ends there). */
 export function pointAlong(route: readonly Point2[], s: number): { x: number; z: number; dx: number; dz: number } {
   let rest = Math.max(0, s);
   for (let i = 0; i + 1 < route.length; i++) {
@@ -56,7 +58,7 @@ export function pointAlong(route: readonly Point2[], s: number): { x: number; z:
     const [x1, z1] = route[i + 1];
     const l = Math.hypot(x1 - x0, z1 - z0);
     if (l < 1e-9) continue;
-    if (rest <= l || i + 2 === route.length) {
+    if (rest <= l + SAME || i + 2 === route.length) {
       const f = Math.min(1, rest / l);
       return { x: x0 + (x1 - x0) * f, z: z0 + (z1 - z0) * f, dx: (x1 - x0) / l, dz: (z1 - z0) / l };
     }
@@ -74,7 +76,8 @@ export function subRoute(route: readonly Point2[], a: number, b: number): Point2
   let s = 0;
   for (let i = 0; i + 1 < route.length; i++) {
     s += Math.hypot(route[i + 1][0] - route[i][0], route[i + 1][1] - route[i][1]);
-    if (s > a && s < b) out.push([route[i + 1][0], route[i + 1][1]]);
+    // (A part that begins at a corner has that corner once.)
+    if (s > a + SAME && s < b - SAME) out.push([route[i + 1][0], route[i + 1][1]]);
   }
   const pb = pointAlong(route, b);
   out.push([pb.x, pb.z]);
@@ -246,7 +249,7 @@ export function walkStreets(
       const [dx, dz] = leaveDirection(graph, e, at);
       let err = Math.abs(Math.atan2(dz, dx) - want) % (2 * Math.PI);
       if (err > Math.PI) err = 2 * Math.PI - err;
-      if (err < bestErr) {
+      if (err < bestErr - SAME) {
         bestErr = err;
         best = e;
       }

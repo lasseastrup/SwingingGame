@@ -12,6 +12,7 @@ import { newRayHit } from '../../contracts/world';
 import { AimAssist, type AimState } from '../../sim/aim';
 import { tuningFor } from '../../sim/tuning';
 import { localToChart } from '../chart';
+import { steps } from '../layout/polygon';
 import { chartDirection, chartLength, groundPlacement, pointAlong } from './route';
 import { roofAt } from './sparks';
 import type { Placement } from './types';
@@ -30,7 +31,7 @@ function roofsNear(layout: CityLayout, query: WorldQuery, x: number, z: number, 
     .filter((l) => !l.landmark)
     .map((l) => ({ l, c: centroid(l.outline) }))
     .filter(({ c }) => Math.hypot(c[0] - x, c[1] - z) < radius)
-    .sort((a, b) => Math.hypot(a.c[0] - x, a.c[1] - z) - Math.hypot(b.c[0] - x, b.c[1] - z));
+    .sort((a, b) => steps(Math.hypot(a.c[0] - x, a.c[1] - z)) - steps(Math.hypot(b.c[0] - x, b.c[1] - z)));
   const out: Candidate[] = [];
   for (const { l, c } of lots) {
     const roof = roofAt(query, c[0], c[1]);
@@ -109,7 +110,7 @@ export function findFreeSpawn(layout: CityLayout, query: WorldQuery): Placement 
 
 /** The longest radial avenue's centreline, from the Ring out to the Edge Road. */
 function longestRadial(layout: CityLayout): Point2[] {
-  const radials = layout.streets.filter((s) => s.role === 'radial').sort((a, b) => chartLength(b.points) - chartLength(a.points));
+  const radials = layout.streets.filter((s) => s.role === 'radial').sort((a, b) => steps(chartLength(b.points)) - steps(chartLength(a.points)));
   return radials[0].points.map((p) => [p[0], p[1]] as Point2);
 }
 
@@ -126,7 +127,7 @@ export function findTutorialSpots(layout: CityLayout, query: WorldQuery): { star
   const start = groundPlacement(at.x, at.z, at.dx, at.dz);
   const probe = new AnchorProbe(query);
   const tall = roofsNear(layout, query, 0, 0, 330, 30, 200).filter((c) => c.district === 'downtown' || c.district === 'midtown');
-  tall.sort((a, b) => b.height - a.height);
+  tall.sort((a, b) => steps(b.height) - steps(a.height));
   for (const c of tall.slice(0, 12)) {
     const spot = standingOn(c.point, 1, 0);
     let any = false;

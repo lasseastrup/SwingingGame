@@ -13,7 +13,7 @@
 import type { CityLayout, DistrictId } from '../../contracts/city';
 import { Rng, mixSeed } from '../../core/rng';
 import { scaleAt } from '../chart';
-import { contains, pointSegment2 } from '../layout/polygon';
+import { SAME, contains, pointSegment2 } from '../layout/polygon';
 import type { WallSpan } from '../roads/light';
 import type { Yard } from '../roads/yards';
 
@@ -158,7 +158,7 @@ function fieldOf(yard: Yard, loops: readonly (readonly Segment[])[]): Field {
   const scale = scaleAt(ox, oz);
   const us = p.map(([x, z]) => (x - ox) * ux + (z - oz) * uz), vs = p.map(([x, z]) => (z - oz) * ux - (x - ox) * uz);
   const u0 = Math.min(...us), v0 = Math.min(...vs);
-  const nu = Math.floor((Math.max(...us) - u0) / CELL) + 1, nv = Math.floor((Math.max(...vs) - v0) / CELL) + 1;
+  const nu = Math.floor((Math.max(...us) - u0) / CELL + SAME) + 1, nv = Math.floor((Math.max(...vs) - v0) / CELL + SAME) + 1;
   const xs = p.map((q) => q[0]), zs = p.map((q) => q[1]);
   const [x0, x1, z0, z1] = [Math.min(...xs) - OPEN, Math.max(...xs) + OPEN, Math.min(...zs) - OPEN, Math.max(...zs) + OPEN];
   const close = loops.filter((l) => l.some((s) => s.ax > x0 && s.ax < x1 && s.az > z0 && s.az < z1));
@@ -193,7 +193,8 @@ function fieldOf(yard: Yard, loops: readonly (readonly Segment[])[]): Field {
 
 /** Clearance at a point of the yard's own axes, m. */
 function clearAt(f: Field, u: number, v: number): number {
-  const a = (u - f.u0) / CELL, b = (v - f.v0) / CELL, i = Math.floor(a), j = Math.floor(b);
+  // (Often asked about a point of the grid itself: a hair makes it that point's own cell, and not the one before.)
+  const a = (u - f.u0) / CELL + SAME, b = (v - f.v0) / CELL + SAME, i = Math.floor(a), j = Math.floor(b);
   if (i < 0 || j < 0 || i >= f.nu - 1 || j >= f.nv - 1) return -1;
   const s = a - i, t = b - j, k = i * f.nv + j;
   const c = f.clear;

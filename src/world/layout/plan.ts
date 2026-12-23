@@ -42,7 +42,7 @@ import {
   STREET_SPACING,
   type RoadClassId,
 } from './params';
-import { area, type Polygon } from './polygon';
+import { SAME, area, steps, type Polygon } from './polygon';
 
 export type RoadRole = 'ring' | 'radial' | 'edge' | 'grid';
 
@@ -236,7 +236,7 @@ function assignDistricts(cells: PlanCell[], rng: Rng): void {
   // The old town: the two neighbouring neighbourhoods most on the shore.
   let old = 0;
   const pair = (i: number) => hoods[i].shore + hoods[(i + 1) % n].shore;
-  for (let i = 1; i < n; i++) if (pair(i) > pair(old)) old = i;
+  for (let i = 1; i < n; i++) if (pair(i) > pair(old) + SAME) old = i;
   const isOld = (i: number) => i === old || i === (old + 1) % n;
   // The park: the most inland neighbourhood at least two away from the old town.
   let park = -1;
@@ -392,7 +392,7 @@ class Cutter {
     const done: PlanPiece[] = [];
     while (queue.length > 0) {
       // The biggest piece first, so the long streets are laid before the short ones.
-      queue.sort((p, q) => area(q.polygon) - area(p.polygon));
+      queue.sort((p, q) => steps(area(q.polygon)) - steps(area(p.polygon)));
       const piece = queue.shift()!;
       const halves = this.cut(piece);
       if (halves) queue.push(...halves);
@@ -412,7 +412,7 @@ class Cutter {
     const target = ((mx * this.bx + mz * this.bz) / m) * this.cell.band;
     const spacing = STREET_SPACING[this.cell.inner === 'park' ? this.cell.outer : this.cell.inner];
     // On the grid within about a block of the band, else off it close to the band.
-    const lines = this.gridLines(true, spacing, target - 0.75 * spacing, target + 0.75 * spacing).sort((p, q) => Math.abs(p - target) - Math.abs(q - target));
+    const lines = this.gridLines(true, spacing, target - 0.75 * spacing, target + 0.75 * spacing).sort((p, q) => steps(Math.abs(p - target)) - steps(Math.abs(q - target)));
     for (let k = 0; k <= 3; k++) lines.push(...(k === 0 ? [target] : [target - (k * spacing) / 4, target + (k * spacing) / 4]));
     for (const c of lines) {
       const halves = this.tryCut(piece, true, c);
@@ -432,13 +432,13 @@ class Cutter {
     const spanB = (b1 - b0) / spacing;
     if (spanA <= BLOCK_SPAN && spanB <= BLOCK_SPAN) return null;
     // Across the longer extent first: a first-family street (along a) cuts the b extent.
-    const order: boolean[] = spanB >= spanA ? [true, false] : [false, true];
+    const order: boolean[] = spanB >= spanA - SAME ? [true, false] : [false, true];
     for (const first of order) {
       const [lo, hi] = first ? [b0, b1] : [a0, a1];
       if ((hi - lo) / spacing <= BLOCK_SPAN) continue;
       const mid = (lo + hi) / 2;
       const margin = spacing * 0.42;
-      const lines = this.gridLines(first, spacing, lo + margin, hi - margin).sort((p, q) => Math.abs(p - mid) - Math.abs(q - mid));
+      const lines = this.gridLines(first, spacing, lo + margin, hi - margin).sort((p, q) => steps(Math.abs(p - mid)) - steps(Math.abs(q - mid)));
       // Off the grid, as a last resort: lines a quarter spacing apart round the middle.
       for (let k = 0; k <= 4; k++) {
         for (const c of k === 0 ? [mid] : [mid - (k * spacing) / 4, mid + (k * spacing) / 4]) {

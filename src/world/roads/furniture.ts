@@ -25,7 +25,7 @@ import { squareSolids, type SquareSolids } from '../dressing/squares';
 import { toSpot, yardLamps, type YardSpot } from '../dressing/yards';
 import type { CityPlan } from '../layout/index';
 import { ROAD_CLASSES, halfCarriageway, CURB_WIDTH } from '../layout/params';
-import { contains, pointSegment2, type Polygon } from '../layout/polygon';
+import { SAME, contains, pointSegment2, type Polygon } from '../layout/polygon';
 import { DEFAULT_CHUNK_GRID, chunkOf, chunksPerSide, type ChunkGrid } from './chunks';
 import type { MedianStrip, ParkGeometry } from './extras';
 import { segmentOf } from './flat';
@@ -118,14 +118,14 @@ export function placeFurniture(
     const spacing = LAMP_SPACING[record.kind];
     const usable = len - 2 * LAMP_END_CLEAR;
     if (usable < 0) continue;
-    const count = Math.max(1, Math.round(usable / spacing) + 1);
+    const count = Math.max(1, Math.round(usable / spacing - SAME) + 1);
     const both = record.kind !== 'street';
     let at = 0;
     for (let k = 0; k < count; k++) {
       const s = count === 1 ? len / 2 : LAMP_END_CLEAR + (usable * k) / (count - 1);
       // The frame at s (frames are a few metres apart; the Edge Road bends between junctions).
       const d = first.distance + s;
-      while (at + 1 < frames.length - 1 && frames[at + 1].distance <= d) at++;
+      while (at + 1 < frames.length - 1 && frames[at + 1].distance <= d + SAME) at++;
       const f0 = frames[at];
       const f1 = frames[at + 1] ?? f0;
       const t = f1.distance > f0.distance ? (d - f0.distance) / (f1.distance - f0.distance) : 0;
@@ -148,7 +148,7 @@ export function placeFurniture(
   };
   for (const m of medians) {
     const len = Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]);
-    const count = Math.max(1, Math.floor((len - 6) / 10) + 1);
+    const count = Math.max(1, Math.floor((len - 6) / 10 + SAME) + 1);
     for (let k = 0; k < count; k++) {
       const s = count === 1 ? len / 2 : 3 + ((len - 6) * k) / (count - 1);
       tree(m.a[0] + m.dir[0] * s, m.a[1] + m.dir[1] * s, 0.75 + rng.next() * 0.2);
@@ -163,8 +163,8 @@ export function placeFurniture(
         minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
       }
       const cell = 11;
-      for (let gx = minX + cell / 2; gx < maxX; gx += cell) {
-        for (let gz = minZ + cell / 2; gz < maxZ; gz += cell) {
+      for (let gx = minX + cell / 2; gx < maxX - SAME; gx += cell) {
+        for (let gz = minZ + cell / 2; gz < maxZ - SAME; gz += cell) {
           if (rng.next() < 0.25) continue;
           const x = gx + (rng.next() - 0.5) * cell * 0.8;
           const z = gz + (rng.next() - 0.5) * cell * 0.8;
@@ -182,8 +182,10 @@ export function placeFurniture(
     const spots: [number, number][] = [];
     const us = y.polygon.map(([x, z]) => (x - y.origin[0]) * y.dir[0] + (z - y.origin[1]) * y.dir[1]);
     const vs = y.polygon.map(([x, z]) => (z - y.origin[1]) * y.dir[0] - (x - y.origin[0]) * y.dir[1]);
-    for (let u = Math.min(...us) + 2; u < Math.max(...us); u += style.spacing / 2) {
-      for (let v = Math.min(...vs) + 2; v < Math.max(...vs); v += style.spacing / 2) {
+    // (Yards are often a whole number of these steps across: the hair keeps the dice in step in every engine.)
+    const uMost = Math.max(...us) - SAME, vMost = Math.max(...vs) - SAME;
+    for (let u = Math.min(...us) + 2; u < uMost; u += style.spacing / 2) {
+      for (let v = Math.min(...vs) + 2; v < vMost; v += style.spacing / 2) {
         const a = u + yardRng.range(-1, 1), b = v + yardRng.range(-1, 1);
         spots.push([y.origin[0] + a * y.dir[0] - b * y.dir[1], y.origin[1] + a * y.dir[1] + b * y.dir[0]]);
       }

@@ -12,7 +12,7 @@ import { PavingIndex } from '../layout/clearance';
 import type { YardSpot } from '../dressing/yards';
 import type { CityPlan } from '../layout/index';
 import { halfWidths } from '../layout/blocks';
-import { area, centroid, clipHalfPlane, edgeLength, type Polygon } from '../layout/polygon';
+import { SAME, area, centroid, clipHalfPlane, edgeLength, type Polygon } from '../layout/polygon';
 import { sampleAt } from '../site';
 import type { ExtraPiece } from './chunks';
 import { GROUND, LAWN_COLOR, type GroundKind, type Rgb } from './ground';
@@ -68,7 +68,7 @@ export function cityYards(city: CityPlan): Yard[] {
     const rng = new Rng(mixSeed(city.seed, 0x9a4d + out.length));
     const style = PALETTE[district];
     let long = 0;
-    for (let i = 1; i < polygon.length; i++) if (edgeLength(polygon, i) > edgeLength(polygon, long)) long = i;
+    for (let i = 1; i < polygon.length; i++) if (edgeLength(polygon, i) > edgeLength(polygon, long) + SAME) long = i;
     const a = polygon[long], b = polygon[(long + 1) % polygon.length];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const yard: Yard = {

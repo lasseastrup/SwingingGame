@@ -2,10 +2,29 @@
  * Small polygon tools for the layout, in chart metres. Polygons are `Point2[]` with a positive
  * shoelace area (the contract's orientation, `contracts/city.ts`): walking the outline, the inside
  * is on the left, so an edge a → b has its inward normal at (−dz, dx).
+ *
+ * **The same city everywhere.** Sines, arctangents and `Math.hypot` may end in another last bit in another
+ * JavaScript engine. That is no matter as long as nothing is decided by it; but the city is full of equal sides,
+ * and the one of two equals that is "longer" by a rounding error would put other houses on everybody's planet
+ * than the ones the tests and the bots know. So whatever is closer than `SAME` counts as equal, and the first of
+ * equals wins (tests/roads/engines.test.ts).
  */
 import { shoelace2, type Point2 } from '../../contracts/city';
 
 export type Polygon = Point2[];
+
+/** Lengths and distances (m), and angles (degrees), closer than this are equal. */
+export const SAME = 1e-6;
+
+/** A length (or an area, or an angle) in whole steps, to put things in order by: equals stay in the order they are in. */
+export function steps(x: number): number {
+  return Math.round(x / SAME);
+}
+
+/** Which side of a line a point is on, from its distance: 1 inside, −1 outside, 0 on it. */
+export function sideOf(d: number): -1 | 0 | 1 {
+  return d > SAME ? 1 : d < -SAME ? -1 : 0;
+}
 
 export function area(p: Polygon): number {
   return shoelace2(p) / 2;
@@ -40,8 +59,9 @@ export function clipHalfPlane(p: Polygon, nx: number, nz: number, c: number): Po
     const b = p[(i + 1) % n];
     const da = nx * a[0] + nz * a[1] - c;
     const db = nx * b[0] + nz * b[1] - c;
-    if (da >= 0) out.push(a);
-    if ((da >= 0) !== (db >= 0)) {
+    const sa = sideOf(da);
+    if (sa >= 0) out.push(a);
+    if (sa * sideOf(db) < 0) {
       const t = da / (da - db);
       out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
     }
@@ -174,8 +194,14 @@ function orient(a: Point2, b: Point2, c: Point2): number {
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
 
-/** Whether a point is inside a polygon (even–odd). */
+/**
+ * Whether a point is inside a polygon (even–odd). Points on the border itself are common (the middle of a street
+ * between two districts, the edge of a yard), and there the rounding would decide: so the point is moved a hair
+ * first, to the same side everywhere.
+ */
 export function contains(p: Polygon, x: number, z: number): boolean {
+  x += 1.3 * SAME;
+  z += 0.7 * SAME;
   let inside = false;
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
     const [xi, zi] = p[i];

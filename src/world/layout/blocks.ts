@@ -16,7 +16,7 @@ import { buildCrossSection, type Profile } from '../../vendor/roads/model/Profil
 import { sampleAt } from '../site';
 import { LOT_SETBACK, QUAY_DISTRICT, type RoadClassId } from './params';
 import type { RoadRole, StreetPlan } from './plan';
-import { area, interiorAngle, type Polygon } from './polygon';
+import { area, interiorAngle, sideOf, type Polygon } from './polygon';
 
 export type Facing = 'avenue' | 'boulevard' | 'street' | 'none';
 
@@ -112,14 +112,17 @@ export function clipLabelled(p: Polygon, labels: readonly Facing[], nx: number, 
     const b = p[(i + 1) % n];
     const da = nx * a[0] + nz * a[1] - c;
     const db = nx * b[0] + nz * b[1] - c;
-    const crossing = (da >= 0) !== (db >= 0);
+    const sa = sideOf(da);
+    const sb = sideOf(db);
+    const crossing = sa * sb < 0;
     const at = (): Point2 => {
       const t = da / (da - db);
       return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     };
-    if (da >= 0) {
+    if (sa >= 0) {
       out.push(a);
-      outLabels.push(labels[i]);
+      // (From a corner on the line, out: the next side runs along the cut.)
+      outLabels.push(sa === 0 && sb < 0 ? cutLabel : labels[i]);
       if (crossing) {
         out.push(at());
         outLabels.push(cutLabel);

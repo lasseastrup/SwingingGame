@@ -20,6 +20,7 @@ import type { CityLayout, Point2, RoadRole } from '../../contracts/city';
 import type { Vec3, WorldQuery } from '../../contracts/world';
 import { newAnchorFeature, newRayHit } from '../../contracts/world';
 import { chartToLocal, localToChart } from '../chart';
+import { SAME, steps } from '../layout/polygon';
 import {
   chartDirection,
   chartLength,
@@ -97,7 +98,7 @@ export const RING_RUNS: readonly RingRunSpec[] = [
     // and then blocks on both sides.
     id: 'rings-avenue',
     route: (layout) => {
-      const radials = layout.streets.filter((s) => s.role === 'radial').sort((a, b) => chartLength(b.points) - chartLength(a.points));
+      const radials = layout.streets.filter((s) => s.role === 'radial').sort((a, b) => steps(chartLength(b.points)) - steps(chartLength(a.points)));
       return radials.length > 0 ? radials[0].points.map((p) => [p[0], p[1]] as Point2) : null;
     },
     spacing: 70,
@@ -213,7 +214,7 @@ function districtWalk(graph: StreetGraph, district: string, also: readonly RoadR
       const length = walk.edges.reduce((sum, e) => sum + graph.edges[e].length, 0);
       const ownLength = walk.edges.reduce((sum, e) => sum + (own(graph.edges[e]) ? graph.edges[e].length : 0), 0);
       if (length < minLength || ownLength < length / 2) continue;
-      if (length > bestLength) {
+      if (length > bestLength + SAME) {
         best = walk.route;
         bestLength = length;
       }
@@ -323,7 +324,7 @@ function cornerDistances(route: ChartRoute): number[] {
       if (turn > Math.PI) turn = 2 * Math.PI - turn;
     }
     if (turn > limit) {
-      if (turn > bestTurn) {
+      if (turn > bestTurn + SAME) {
         bestTurn = turn;
         best = d;
       }
@@ -619,14 +620,14 @@ function spireTip(query: WorldQuery, cx: number, cz: number): Vec3 | null {
  * their path (for bots and the camera) runs in to the Ring and once round it.
  */
 function flowCourse(layout: CityLayout, id: string, goal: FlowCourse['goal']): FlowCourse {
-  const radial = layout.streets.filter((s) => s.role === 'radial').sort((a, b) => chartLength(b.points) - chartLength(a.points))[0];
+  const radial = layout.streets.filter((s) => s.role === 'radial').sort((a, b) => steps(chartLength(b.points)) - steps(chartLength(a.points)))[0];
   const ring = layout.streets.find((s) => s.role === 'ring')!;
   const out = radial.points.map((p) => [p[0], p[1]] as Point2);
   const corner = out[0];
   // The Ring from the radial's corner, once round.
   let k = 0;
   for (let i = 1; i < ring.points.length; i++) {
-    if (Math.hypot(ring.points[i][0] - corner[0], ring.points[i][1] - corner[1]) < Math.hypot(ring.points[k][0] - corner[0], ring.points[k][1] - corner[1])) k = i;
+    if (Math.hypot(ring.points[i][0] - corner[0], ring.points[i][1] - corner[1]) < Math.hypot(ring.points[k][0] - corner[0], ring.points[k][1] - corner[1]) - SAME) k = i;
   }
   const round = [...ring.points.slice(k), ...ring.points.slice(0, k + 1)].map((p) => [p[0], p[1]] as Point2);
   const inward = subRoute(out, 0, 60).reverse();

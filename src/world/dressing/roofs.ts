@@ -16,6 +16,7 @@ import { fpAt, isPitched, roofParts, roofY, styleAt, type StoreyBuilding, type X
 import type { LotPlan } from '../buildings/lot';
 import { area2, areaCentroid } from '../buildings/polygon';
 import { scaleAt } from '../chart';
+import { SAME } from '../layout/polygon';
 import { shuffled } from '../signs/deck';
 import { ADVERTS, ROOF_LETTERS } from '../signs/jokes';
 import { lettersWidth } from '../signs/letters';
@@ -202,7 +203,7 @@ function chimneysOn(r: Roof): void {
   if (!ridge.length) return;
   // The two ridge points furthest apart: the ridge itself.
   let a = ridge[0], c = ridge[0];
-  for (const p of ridge) for (const q of ridge) if (Math.hypot(p[0] - q[0], p[1] - q[1]) > Math.hypot(a[0] - c[0], a[1] - c[1])) [a, c] = [p, q];
+  for (const p of ridge) for (const q of ridge) if (Math.hypot(p[0] - q[0], p[1] - q[1]) > Math.hypot(a[0] - c[0], a[1] - c[1]) + SAME) [a, c] = [p, q];
   const l = Math.hypot(a[0] - c[0], a[1] - c[1]);
   const n = l > 12 ? 2 : 1;
   for (let i = 0; i < n; i++) {
@@ -340,7 +341,8 @@ export function clear(outline: readonly (readonly [number, number])[], x: number
   for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) if (!inside(outline, x + a * hw, z + b * hd)) return false;
   for (let i = 0; i < outline.length; i++) {
     const p = outline[i], q = outline[(i + 1) % outline.length];
-    if (toRectangle(p, q, x, z, hw, hd) < edge) return false;
+    // (What stands along the front is exactly `edge` from it: no rounding error may push it off the roof.)
+    if (toRectangle(p, q, x, z, hw, hd) < edge - SAME) return false;
   }
   return true;
 }

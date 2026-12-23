@@ -14,6 +14,7 @@ import type { CityLayout, DistrictId, LandmarkKind, Lot } from '../../contracts/
 import type { AnchorKind } from '../../contracts/world';
 import { chartToLocal, placementMatrix, sagitta } from '../chart';
 import { planRoofs, roofSolids, type RoofPlan } from '../dressing/roofs';
+import { steps } from '../layout/polygon';
 import { SURFACE_KINDS } from '../physics/staticWorld';
 import {
   ParamTable,
@@ -354,8 +355,10 @@ function buildingAnchors(b: StoreyBuilding, out: LocalAnchor[]): void {
       for (const p of R.parts) if (p.kind === 'roof') for (const q of p.pts) {
         if (q[1] < hi - 0.05 || seen.some((s) => Math.hypot(s[0] - q[0], s[2] - q[2]) < 0.5)) continue;
         seen.push([q[0], q[1], q[2]]);
-        out.push({ p: [q[0], q[1], q[2]], n: [0, 1, 0], kind: 'roofCorner' });
       }
+      // (In an order of their own: a roof lists its faces as rounding has it, which is not the same in every engine.)
+      seen.sort((p, q) => steps(p[0]) - steps(q[0]) || steps(p[2]) - steps(q[2]));
+      for (const p of seen) out.push({ p, n: [0, 1, 0], kind: 'roofCorner' });
       // Eave corners: the roof's lowest points over a convex corner of the top outline.
       cornerAnchors(top, lo, 'roofCorner', out, (x, z) => {
         let best: V3 | null = null;

@@ -23,6 +23,7 @@ import { newAnchorFeature, newGroundSample, newRayHit, newSphereContact } from '
 import { Rng, mixSeed } from '../../core/rng';
 import { chartToLocal, localToChart } from '../chart';
 import { districtAt } from '../layout/index';
+import { steps } from '../layout/polygon';
 import { pointAlong } from './route';
 import type { Spark, SparkKind } from './types';
 
@@ -134,9 +135,13 @@ function centroid(outline: readonly Point2[]): Point2 {
   return [x / outline.length, z / outline.length];
 }
 
-/** The roof straight below chart (x, z): the top of whatever a ray from high above meets, or null. */
+/**
+ * The roof straight below chart (x, z): the top of whatever a ray from high above meets, or null. The middle of a
+ * roof is where its two triangles meet, and a ray down that seam may slip through it or not, by a rounding error:
+ * so it looks a few centimetres beside.
+ */
 export function roofAt(query: WorldQuery, x: number, z: number): { point: Vec3; height: number } | null {
-  const top = chartToLocal(x, 320, z, { x: 0, y: 0, z: 0 });
+  const top = chartToLocal(x + 0.043, 320, z + 0.017, { x: 0, y: 0, z: 0 });
   const r = Math.hypot(top.x, top.y, top.z);
   const down = { x: -top.x / r, y: -top.y / r, z: -top.z / r };
   if (!query.raycast(top, down, 330, hit) || hit.surface !== 'roof') return null;
@@ -149,7 +154,7 @@ function roofSparks({ seed, layout, query }: SparkSource): Draft[] {
   const n = SPARK_TARGETS.roof;
   // Sectors of the city: lots in order round the centre, in n runs of about equal count.
   const centres = layout.lots.filter((l) => !l.landmark).map((l) => centroid(l.outline));
-  centres.sort((a, b) => Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0]));
+  centres.sort((a, b) => steps(Math.atan2(a[1], a[0])) - steps(Math.atan2(b[1], b[0])));
   const bins: Point2[][] = Array.from({ length: n }, (_, k) => centres.slice(Math.floor((k * centres.length) / n), Math.floor(((k + 1) * centres.length) / n)));
   const out: Draft[] = [];
   for (const bin of bins) {

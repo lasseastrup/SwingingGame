@@ -16,7 +16,7 @@ import { lotsForBlocks, type LotDraft } from './lots';
 import { CORNER_BEND, buildCityNetwork, type CityNetwork } from './network';
 import { EDGE_FALLOFF, FALLOFF_RADIUS, FALLOFF_START, LOT_STYLE, QUAY_DISTRICT, ROAD_CLASSES, halfCarriageway } from './params';
 import { generateStreetPlan, type PlanRoad, type StreetPlan } from './plan';
-import { area, centroid, contains, pointSegment2, type Polygon } from './polygon';
+import { SAME, area, centroid, contains, pointSegment2, steps, type Polygon } from './polygon';
 import type { Junction } from '../../vendor/roads/graph/NetworkGraph';
 
 /** Lots are kept at least this far from any road surface (the contract asks for 1 m). */
@@ -158,9 +158,17 @@ export function storeysFor(district: DistrictId, radius: number): [number, numbe
 
 function finishLots(drafts: LotDraft[], seed: number, blocks: readonly Block[]): Lot[] {
   const rng = new Rng(mixSeed(seed, 0x1a4d));
-  // A stable order: by angle round the centre, then outward.
-  const shaped = drafts.map((d) => ({ ...d, c: centroid(d.outline) }));
-  shaped.sort((a, b) => Math.atan2(a.c[1], a.c[0]) - Math.atan2(b.c[1], b.c[0]) || Math.hypot(...a.c) - Math.hypot(...b.c));
+  // A stable order: by angle round the centre, then outward. In whole steps, so that lots in line with the centre
+  // are in line in every engine, and those right behind it are at one end of the list and not at either.
+  const turn = (c: Point2) => {
+    const a = steps(Math.atan2(c[1], c[0]));
+    return a <= steps(-Math.PI) + 1 ? steps(Math.PI) : a;
+  };
+  const shaped = drafts.map((d) => {
+    const c = centroid(d.outline);
+    return { ...d, c, at: turn(c), out: steps(Math.hypot(...c)) };
+  });
+  shaped.sort((a, b) => a.at - b.at || a.out - b.out);
 
   const quayLots = new Set<Point2[]>(shaped.filter((d) => blocks[d.block].single).map((d) => d.outline));
   const lots: Lot[] = shaped.map((d, id) => ({
@@ -198,7 +206,7 @@ function pick(lots: Lot[], ok: (l: Lot) => boolean, score: (l: Lot) => number): 
   for (const l of lots) {
     if (!ok(l)) continue;
     const s = score(l);
-    if (s > bestScore) {
+    if (s > bestScore + SAME) {
       bestScore = s;
       best = l;
     }
@@ -232,7 +240,7 @@ function aspect(p: Polygon): number {
     const [x0, z0] = p[i];
     const [x1, z1] = p[(i + 1) % p.length];
     const l = Math.hypot(x1 - x0, z1 - z0);
-    if (l > longest) {
+    if (l > longest + SAME) {
       longest = l;
       ux = (x1 - x0) / l;
       uz = (z1 - z0) / l;
@@ -287,7 +295,7 @@ function streetLines(plan: StreetPlan, network: CityNetwork): StreetLine[] {
     for (let i = 0; i < n; i++) {
       const a = pts[i];
       const b = pts[(i + 1) % pts.length];
-      const k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10));
+      const k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 10 - SAME));
       for (let j = 0; j < k; j++) res.push([a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k]);
     }
     if (!closed) res.push(pts[pts.length - 1]);

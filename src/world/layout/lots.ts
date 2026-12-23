@@ -17,7 +17,7 @@ import type { DistrictId, Point2 } from '../../contracts/city';
 import { Rng } from '../../core/rng';
 import { FACING_RANK, type Block, type Facing } from './blocks';
 import { LOT_STYLE, MIN_LOT_ANGLE_DEG, MIN_LOT_WIDTH } from './params';
-import { area, cleanPolygon, edgeLength, interiorAngle, minWidth, validOutline, type Polygon } from './polygon';
+import { SAME, area, cleanPolygon, edgeLength, interiorAngle, minWidth, sideOf, validOutline, type Polygon } from './polygon';
 
 export interface LotDraft {
   outline: Polygon;
@@ -170,7 +170,7 @@ function splitLots(block: Block, rng: Rng): Piece[] {
     let li = 0;
     for (let i = 0; i < piece.poly.length; i++) {
       const l = edgeLength(piece.poly, i);
-      if (l > longest) {
+      if (l > longest + SAME) {
         longest = l;
         li = i;
       }
@@ -204,15 +204,19 @@ function splitPiece(piece: Piece, nx: number, nz: number, c: number): Piece {
     const b = p[(i + 1) % n];
     const da = nx * a[0] + nz * a[1] - c;
     const db = nx * b[0] + nz * b[1] - c;
-    const crossing = (da >= 0) !== (db >= 0);
+    const sa = sideOf(da);
+    const sb = sideOf(db);
+    const crossing = sa * sb < 0;
     const at = (): Point2 => {
       const t = da / (da - db);
       return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     };
-    if (da >= 0) {
+    if (sa >= 0) {
       poly.push(a);
-      front.push(piece.front[i]);
-      facing.push(piece.facing[i]);
+      // (From a corner on the line, out: the next side runs along the cut.)
+      const along = sa === 0 && sb < 0;
+      front.push(!along && piece.front[i]);
+      facing.push(along ? 'none' : piece.facing[i]);
       if (crossing) {
         poly.push(at());
         front.push(false);
@@ -239,7 +243,7 @@ function chamferAcute(piece: Piece, length = 3): Piece {
     let worstAngle = MIN_LOT_ANGLE_DEG;
     for (let i = 0; i < p.length; i++) {
       const ang = interiorAngle(p, i);
-      if (ang < worstAngle) {
+      if (ang < worstAngle - SAME) {
         worstAngle = ang;
         worst = i;
       }
@@ -331,7 +335,7 @@ function finish(piece: Piece, district: DistrictId, block: number): LotDraft | n
     const k = matchEdge(piece, a, b);
     if (k < 0 || !piece.front[k]) continue;
     const score = FACING_RANK[piece.facing[k]] * 1000 + edgeLength(poly, i);
-    if (score > best) {
+    if (score > best + SAME) {
       best = score;
       frontEdge = i;
     }
