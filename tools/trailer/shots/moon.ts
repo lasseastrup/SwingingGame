@@ -690,11 +690,11 @@ export const THERE: Record<string, FilmShot> = {
       k.burst('moondust', near, 6, down);
       k.burst('confetti', near, 3, down);
       k.burst('fireworks', addScaled(v3(), near, luna.f, 1), 2.6);
-      k.look({ exposure: 3.2, bloom: 1.6, snap: true });
+      k.look({ exposure: 2.6, bloom: 1.5, snap: true });
       yield;
       yield;
       // (White, in the sun: any more than this, and there is no cloth to be seen.)
-      k.fork(k.turn('exposure', 0.3, 0.36));
+      k.fork(k.turn('exposure', 0.16, 0.22));
       k.fork(k.turn('bloom', 0.5, 0.4));
       yield* frames(6);
       k.burst('fireworks', around(9, -4), 1.8);
