@@ -49,7 +49,8 @@ uniform vec4 uCabin;
 uniform vec4 uHose[2];
 uniform vec4 uGlove;
 uniform vec4 uArm;
-uniform vec4 uSleeve;
+uniform vec3 uSleeve[6];
+uniform vec2 uKnit;
 uniform vec4 uMisc;
 uniform sampler2D uDecals;
 `;
@@ -457,7 +458,13 @@ float mouthD(vec2 p, out float top) {
   float d = (abs(p.y - mid) - half_) / sqrt(1.0 + slope * slope);
   float outX = (abs(u) - 1.0) * w;
   if (outX > 0.0) d = length(vec2(outX, abs(p.y - mid)));
-  return d;
+  // An O: a proper round one, whistling size to yawning size.
+  vec2 e = vec2(w * 0.66, 0.022 + 0.092 * o);
+  vec2 q = vec2(p.x - uMouth.w * 0.03, p.y + 0.012);
+  float k0 = length(q / e);
+  float round_ = k0 * (k0 - 1.0) / max(length(q / (e * e)), 1e-3);
+  top = mix(top, e.y - 0.012, uMouth2.z);
+  return mix(d, round_, uMouth2.z);
 }
 
 void mouth(vec3 p, vec3 n) {
@@ -882,6 +889,24 @@ void disc(vec3 p, int which) {
   }
 }
 
+// Knitting: columns of Vs, two leaning strands to a stitch. x: stitches across, y: rows. Returns how
+// proud the wool is (0 … 1) and the stitch it belongs to, so that a colour can change with a row.
+float knit(vec2 q, out vec2 stitch) {
+  float c = floor(q.x);
+  float x = abs(q.x - c - 0.5) * 2.0;
+  float y = q.y - x * 0.62;
+  stitch = vec2(c, floor(y));
+  float leg = (x - 0.52) / 0.5;
+  float row = (y - stitch.y - 0.5) * 2.0;
+  return (1.0 - 0.9 * leg * leg) * (1.0 - 0.72 * row * row);
+}
+
+// Stitches: their shape and their shadows, as long as they are big enough to see.
+void stitched(float h, float near, float deep) {
+  S.height += deep * h * near;
+  S.color *= mix(1.0, 0.62 + 0.5 * clamp(h, 0.0, 1.0), near);
+}
+
 void glove(vec3 p, vec3 n) {
   int fabric = int(uGlove.x + 0.5);
   S.soft = 0.55;
@@ -890,7 +915,7 @@ void glove(vec3 p, vec3 n) {
   S.metal = max(S.metal, uGlove.w);
   S.glow = S.color * uArm.a;
   // Three darts stitched on the back, as every good glove has.
-  if (n.y > 0.1 && p.z > 0.03 && fabric < 2) {
+  if (n.y > 0.1 && p.z > 0.03 && fabric == 0) {
     float zk = (p.z - 0.09) / 0.05;
     for (int k = -1; k <= 1; k++) {
       float d = length(vec2(p.x - float(k) * (0.036 + 0.007 * zk), max(abs(p.z - 0.092) - 0.036, 0.0)));
@@ -899,12 +924,17 @@ void glove(vec3 p, vec3 n) {
     }
   }
   if (fabric == 1) {
-    // Knit.
-    vec2 q = vec2(p.x + p.y * 0.4, p.z) * 62.0;
-    float st = sin((q.y + abs(fract(q.x) - 0.5) * 2.0) * 4.4);
-    float near = smoothstep(0.012, 0.004, fwidth(p.z) + fwidth(p.x));
-    S.height += 0.0022 * st * near;
-    S.color *= 1.0 + 0.1 * st * near;
+    // Knitted: round the hand, whichever way it faces.
+    vec2 q = vec2(mix(p.x, p.y, step(abs(n.y), abs(n.x))), p.z) * vec2(84.0, 104.0);
+    vec2 stitch;
+    float px = fwidth(p.x) + fwidth(p.y) + fwidth(p.z);
+    float h = knit(q, stitch);
+    if (uKnit.y > 0.5 && n.y > 0.15) {
+      // A heart, one stitch at a time.
+      vec2 c = (stitch + 0.5) / vec2(84.0, 104.0) - vec2(0.0, 0.103);
+      if (heart(c / 0.098 * vec2(1.0, -1.0)) < 0.02) S.color = uSleeve[0];
+    }
+    stitched(h, smoothstep(0.014, 0.005, px), 0.0032);
   }
 }
 
@@ -912,18 +942,18 @@ void hose(float u, float side) {
   // A ribbed rubber hose; stretched thin, the ribs flatten out.
   vec4 h = side > 0.0 ? uHose[0] : uHose[1];
   S.color = uArm.rgb;
-  if (uSleeve.a > 0.5) {
-    // Knitted: stripes, and rows of stitches round the arm.
-    float s_ = u * 17.0 - 0.25;
-    S.color = mix(S.color, uSleeve.rgb, coverSoft((abs(fract(s_) - 0.5) - 0.25) * 0.09, 0.002));
-    vec2 q = vec2(atan(vRest.y, vRest.x) * 3.2, u * 88.0);
-    float px = fwidth(q.y);
-    float st = sin((q.y + abs(fract(q.x) - 0.5) * 1.6) * 6.28318);
-    float near = smoothstep(0.7, 0.2, px);
-    S.height += 0.0025 * st * near;
-    S.color *= 1.0 + 0.16 * st * near;
+  if (uKnit.x > 0.5) {
+    // Knitted: stripes of four rows, in all its colours in turn, changing stitch by stitch.
+    vec2 stitch;
+    vec2 q = vec2((atan(vRest.y, vRest.x) / 6.28318 + 0.5) * 16.0, u * 52.0);
+    float px = max(fwidth(q.y), length(fwidth(vRest.xy)) * 30.0);
+    float h = knit(q, stitch);
+    // From afar the edge between two stripes is where it is on average.
+    float row = mix((q.y - 0.31) * 0.25, floor((stitch.y + 0.01) * 0.25) + 0.5, smoothstep(0.9, 0.5, px));
+    S.color = uSleeve[int(mod(floor(row) + 60.0, uKnit.x) + 0.5)];
+    stitched(h, smoothstep(0.8, 0.3, px), 0.005);
     S.gloss = 0.03;
-    S.soft = 0.7;
+    S.soft = 0.75;
     return;
   }
   S.gloss = 0.5;
@@ -959,6 +989,15 @@ void cloth(vec3 p, int weave) {
     float d = 0.5 - max(e.x, e.y);
     S.height += 0.006 * smoothstep(0.0, 0.35, d);
     S.color *= 0.78 + 0.22 * smoothstep(0.0, 0.08, d);
+  } else if (weave == 6) {
+    // Ribbing, round the wrist: two stitches in, two stitches out.
+    float a = atan(p.y, p.x) * 11.0;
+    float near = smoothstep(0.02, 0.006, px);
+    float rib = 0.5 + 0.5 * cos(a);
+    float st = 0.5 + 0.5 * cos(p.z * 560.0 + abs(sin(a * 0.5)) * 2.6);
+    S.height += (0.006 * rib + 0.0016 * st) * near;
+    S.color *= mix(0.88, 0.62 + 0.36 * rib + 0.08 * st, near);
+    S.soft = 0.75;
   } else if (weave == 5) {
     float fl = sin((p.x + p.z) * 230.0) * smoothstep(0.016, 0.004, px);
     S.color *= 0.96 + 0.05 * fl + 0.08 * (vnoise(p * 12.0) - 0.5);
@@ -1006,6 +1045,24 @@ void surface() {
     float blink = param > 254.5 ? 1.0 : step(0.5, fract(uMisc.x * 1.9 + param / 255.0));
     S.glow = S.color * (0.25 + 2.6 * blink) * (0.4 + 0.6 * S.gloss);
     S.coat = 0.6;
+  } else if (kind == K_DECAL) {
+    // Lettering on a panel; where on the drawing rides in what is gloss and metal elsewhere.
+    bool white = param > 127.5;
+    float ink = decal(int(param + 0.5) - (white ? 128 : 0), vMat.yz / 255.0);
+    S.color = mix(S.color, white ? vec3(0.9) : vec3(0.016, 0.018, 0.03), ink);
+    S.gloss = 0.05;
+    S.metal = 0.0;
+    S.soft = 0.5;
+  } else if (kind == K_LENS) {
+    vec3 tint = S.color;
+    eye(vec3(vRest.xy / (param > 1.5 ? 1.36 : 1.0), vRest.z), mod(param + 0.1, 2.0) < 1.0 ? 1.0 : -1.0);
+    S.color *= tint;
+    S.glow *= tint;
+    S.gloss = 0.95;
+    S.metal = 0.0;
+    S.flake = 0.0;
+    S.height = 0.0;
+    S.coat = 1.0;
   } else if (kind == K_SOFT) {
     S.soft = 0.7;
     S.coat = 0.5 * S.gloss;
