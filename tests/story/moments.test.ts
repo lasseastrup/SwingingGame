@@ -63,6 +63,19 @@ describe('What goes on in the streets', () => {
     expect(t.play.hands.things.size).toBe(0);
   }, 60_000);
 
+  it('waits until whoever is on the phone has hung up', () => {
+    const t = theatre({ script: { ...NOTHING, missions: [MISSIONS[0]] }, done: ['arms'] });
+    t.story.begin();
+    let over = 0;
+    t.untilBy(() => {
+      if (t.notes.said.includes('I’ll take that as a yes.')) over ||= t.story.s.time;
+      return t.story.s.markers.size > 0;
+    }, 90, () => undefined, false);
+    expect(over).toBeGreaterThan(15);
+    expect(t.story.s.time).toBeGreaterThan(over);
+    expect(t.story.s.time).toBeLessThan(over + 25);
+  }, 60_000);
+
   it('keeps those one has not met for later', () => {
     const t = theatre({ script: only(MISSIONS[1]), done: ['arms'] });
     const early = MOMENTS.filter((m) => !m.after);

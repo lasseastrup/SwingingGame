@@ -13,7 +13,7 @@ import type { Actor, WaypointView } from '../contracts/story';
 import type { Vec3 } from '../contracts/world';
 import { addScaled, dist, normalize, scale, v3 } from '../sim/vec';
 import type { View } from './camera';
-import type { Flow } from './flow';
+import type { Flow, Task } from './flow';
 import type { StoryHost } from './host';
 import type { Mission } from './mission';
 import { highStreet } from './missions/arms';
@@ -264,11 +264,12 @@ export class Story {
     this.quips.gary = true;
     k.own(() => void (this.quips.gary = false));
     // What was left to say about the last one.
+    this.call = null;
     for (const m of this.script.missions) {
       const flag = `after.${m.id}`;
       if (!m.after || !this.isDone(m.id) || host.progress.flags.includes(flag)) continue;
       const after = m.after.bind(m);
-      k.fork(
+      this.call = k.fork(
         (function* () {
           yield* k.wait(4);
           yield* after(k);
@@ -330,8 +331,12 @@ export class Story {
     k.fork(streets(k, this.sidewalk, taken));
   }
 
+  /** Whoever rings between two missions, until they have hung up. */
+  private call: Task | null = null;
+
   private readonly sidewalk: MomentHost = {
     asked: null,
+    onThePhone: () => this.call !== null && !this.call.done,
     isDone: (id) => this.isDone(id),
     seen: (id) => this.rewards.moments?.(id) ?? 0,
     won: (m, k) => {

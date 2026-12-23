@@ -1628,6 +1628,8 @@ export class GameApp {
       const p = story.host.progress;
       p.opened = true;
       p.done.splice(0, p.done.length, ...done);
+      // (Whoever rings after them has rung.)
+      for (const d of done) if (!p.flags.includes(`after.${d}`)) p.flags.push(`after.${d}`);
       story.abort();
       story.arrange(id);
       story.begin();

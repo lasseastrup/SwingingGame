@@ -646,6 +646,8 @@ export interface MomentHost {
   /** How often it has gone well before. */
   seen(id: string): number;
   won(m: Moment, k: Stage): void;
+  /** Somebody is ringing about the last mission: nobody in the street wants to talk over them. */
+  onThePhone(): boolean;
   /** This one next, and now, whether it is its turn or not. Forgotten once it is on. */
   asked: string | null;
 }
@@ -657,6 +659,7 @@ export function* streets(k: Stage, host: MomentHost, taken: Point2 | null, momen
   let n = 0;
   const breather = (seconds: number) => k.until(() => host.asked !== null, seconds);
   yield* breather(PAUSE.first);
+  yield* k.until(() => host.asked !== null || !host.onThePhone());
   for (;;) {
     const m = moments.find((x) => x.id === host.asked) ?? choose(moments, host, lately, rng);
     const at = m && (yield* somewhere(k, m, taken, n++));
