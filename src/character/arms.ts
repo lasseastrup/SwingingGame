@@ -68,6 +68,9 @@ interface Arm {
   readonly rest: VecSpring;
   readonly point: VecSpring;
   readonly palm: VecSpring;
+  /** How briskly it follows its wish just now (Hz), and whether it had anything to do a moment ago. */
+  brisk: number;
+  busy: boolean;
   /** Where a retract started (root frame), the hand's turn then (car frame), its clock and length. */
   readonly from: THREE.Vector3;
   readonly fromQ: THREE.Quaternion;
@@ -105,6 +108,9 @@ interface Arm {
   readonly centres: Float32Array;
   readonly radii: Float32Array;
 }
+
+/** How briskly a hand goes home from whatever it was doing (Hz). */
+const HOMEWARD = 2.3;
 
 // Scratch.
 const S = new THREE.Vector3();
@@ -455,9 +461,15 @@ export class CarArms {
   /** The hand's own pose: on its line, or where the actor's wish and the springs have it. Into palmAt, a.q. */
   private own(a: Arm, wish: HandWish, rope: RopeFrame, f: FrameState, pose: CarPose, dt: number): void {
     // The resting hand is always kept up, so there is somewhere to come back to.
-    a.rest.omega = hz(wish.hz);
+    // It gets going before it is quick: a brisk move starts from a standstill, not with a jolt. And with
+    // nothing left to do it takes its time going home.
+    const busy = wish.eager > 0.65;
+    if (a.busy && !busy) a.brisk = Math.min(a.brisk, HOMEWARD);
+    a.busy = busy;
+    a.brisk = wish.hz < a.brisk ? wish.hz : a.brisk + (wish.hz - a.brisk) * (1 - Math.exp(-dt / (busy ? 0.085 : 0.5)));
+    a.rest.omega = hz(a.brisk);
     a.rest.zeta = wish.zeta;
-    a.point.omega = a.palm.omega = hz(wish.hz * 1.25);
+    a.point.omega = a.palm.omega = hz(a.brisk * 1.25);
     a.point.zeta = a.palm.zeta = Math.min(1, wish.zeta + 0.1);
     if (Number.isFinite(a.rest.x.x)) {
       a.rest.step(wish.wrist, dt);
@@ -937,6 +949,8 @@ function newArm(hand: Hand, side: number): Arm {
     rest,
     point: new VecSpring(hz(6), 0.6),
     palm: new VecSpring(hz(6), 0.6),
+    brisk: 3.8,
+    busy: false,
     from: new THREE.Vector3(),
     fromQ: new THREE.Quaternion(),
     t: 0,
