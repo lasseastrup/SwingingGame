@@ -64,6 +64,10 @@ kilometres. So nothing about a building is ever swapped: there are no finer mesh
 - **Walls** are bricks, stone, plaster, corrugated iron, boards, tiles, with grime under sills and dark at their foot.
   Line patterns are integrated over the pixel (`fcLines`), and what is small fades to its own average before it is
   smaller than a pixel: nothing shimmers, and nothing is discarded.
+- **The rim of a flat roof** (its parapet from inside, and the coping) is geometry, not pattern, and just as thin from
+  afar: one of a pixel's samples hits it or doesn't, and from orbit the edges of all the roofs blinked. The massing
+  notes how thin each one is (`markRims`, in the first number of `aFac`), and the shader lets it melt into the roof
+  before it is thinner than a pixel. The top of the wall outside joins the storey below in the same way.
 - **Shops** have a window, a name for what is in it (`DISPLAYS`: hats, fish, clocks, tyres…) and their lights on.
 - **At night** a share of the windows lights up, more and more as the sun sinks: `windows.ts` says which, how bright
   and how warm, with one integer hash in TypeScript and in GLSL (`windowHash`), per building, facade run, storey and

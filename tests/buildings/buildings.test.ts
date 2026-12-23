@@ -179,6 +179,26 @@ describe('city massing, colliders and anchors', () => {
     }
   });
 
+  it('tells the shader how thin the rims of the flat roofs are, and of nothing else', () => {
+    const rimmed = new Set<number>();
+    for (const c of data.cells) {
+      for (let v = 0; v < c.slot.length; v++) {
+        const kind = c.fac2[v * 2 + 1], thin = c.fac[v * 4];
+        if (kind < 2 || thin === 0) continue;
+        const r = data.records[c.tag[v]];
+        expect(kind).toBeGreaterThan(2);
+        const upright = Math.abs(c.nrm[v * 3] * r.matrix[4] + c.nrm[v * 3 + 1] * r.matrix[5] + c.nrm[v * 3 + 2] * r.matrix[6]) < 13;
+        // A coping is as wide as the wall is thick; what it lies on stands 1.1 m over the roof, or a curb's 0.3.
+        const off = upright ? Math.min(Math.abs(thin - 1.1), Math.abs(thin - 0.3)) : Math.abs(thin - T_EXT);
+        expect(off, `building ${r.index}`).toBeLessThan(0.01);
+        rimmed.add(r.index);
+      }
+    }
+    const flat = data.records.filter((r) => { const b = planLot(lots[r.index]).building; return b && !isPitched(b); });
+    expect(flat.length).toBeGreaterThan(30);
+    expect(flat.filter((r) => !rimmed.has(r.index)).map((r) => r.index)).toEqual([]);
+  });
+
   it('has closed, outward-facing colliders: rays from outside meet front faces first', () => {
     const g = colliderGeometry(data);
     const bvh = new MeshBVH(g);

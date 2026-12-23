@@ -3,8 +3,8 @@
  * (VISION §7). One program for all of it, on the massing geometry alone (material.ts hooks it into the lit
  * material), so nothing about a wall changes as the car comes closer.
  *
- * What a facade is, per fragment: `aFac` gives metres along the wall and up from the base of its run of storeys,
- * the run's parameter row (`FACADE_TEXELS` below, `uParams`) gives the storey height, the window's rectangle and
+ * What a facade is, per fragment: `aFac` gives metres along the wall and up from the base of its run of storeys (on
+ * the rim of a flat roof, how thin it is instead: massing.ts), the run's parameter row (`FACADE_TEXELS` below, `uParams`) gives the storey height, the window's rectangle and
  * the look: wall material, window style, frame and accent colours. From those the shader ray-casts, in the wall's
  * own frame (x along, y up, z in):
  *
@@ -180,6 +180,8 @@ float fcLines(float x, float period, float w, float f) {
 float fcBox(float x, float a, float f) { return clamp((a - abs(x)) / f + 0.5, 0.0, 1.0); }
 // Not nought, and never the other way round: something to divide by.
 float fcNz(float x) { return (x < 0.0 ? -1.0 : 1.0) * max(abs(x), 1e-4); }
+// How much of a pixel at x lies inside [a, b], whichever of the two is the smaller.
+float fcSpan(float x, float a, float b, float f) { return clamp((min(b, x + 0.5 * f) - max(a, x - 0.5 * f)) / f, 0.0, 1.0); }
 float fcIn(float x, float a, float b, float f) { return clamp((x - a) / f + 0.5, 0.0, 1.0) * clamp((b - x) / f + 0.5, 0.0, 1.0); }
 
 // ------------------------------------------------------------------------------------------------ walls
@@ -411,6 +413,15 @@ vec3 fcRoom(vec2 o, vec3 v, vec3 size, vec4 win, vec3 s, float h1, float h2, flo
 
 // ------------------------------------------------------------------------------------------------ the facade
 
+// The roof's colour here, on a surface facing N (a pitched roof's side, or up); its normal goes to fcN.
+vec3 fcRoofed(vec3 N, float roofing, float f) {
+  vec3 T = abs(dot(N, vFacUp)) > 0.985 ? vFacFront : normalize(cross(N, vFacUp)), S = cross(T, N), c = sParam(3).rgb;
+  vec2 lean = vec2(0.0);
+  fcRoof(int(roofing + 0.5), vec2(dot(vFacP, T), dot(vFacP, S)), f, c, lean);
+  fcN = normalize(N + T * lean.x + S * lean.y);
+  return c;
+}
+
 /** The colour the lighting gets, for a fragment with normal N seen along V (both unit, world). */
 vec3 facadeShade(vec3 N, vec3 V) {
   fcN = N; fcEmit = vec3(0.0); fcGlass = 0.0; fcGlassN = N; fcMirror = 0.0; fcSunBehind = vec3(0.0);
@@ -419,7 +430,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
   vec2 f = max(fwidth(vFac.xy), 1e-4);
   vec3 dx = dFdx(vFacP), dy = dFdy(vFacP);
   float foot = max(sqrt(max(length(dx) * length(dy), 1e-10)), 1e-4);
-  float grain = max(max(length(dx), length(dy)) * 0.6, 1e-4);
+  float wide = max(max(length(dx), length(dy)), 1e-4), grain = max(wide * 0.6, 1e-4);
   fcFoot = foot;
   float kind = vFac2.y;                    // 1 facade, 2 roof, 3 trim, 4 plain wall
   vec4 look = sParam(6), more = sParam(7);
@@ -430,28 +441,38 @@ vec3 facadeShade(vec3 N, vec3 V) {
   vec3 U = vFacUp;
 
   if (kind > 1.5) {
+    if (kind < 2.5) return fcRoofed(N, more.z, grain);
     bool flatTop = abs(dot(N, U)) > 0.985;
     vec3 T = flatTop ? vFacFront : normalize(cross(N, U)), S = cross(T, N);
     vec2 q = vec2(dot(vFacP, T), dot(vFacP, S));
     vec3 c;
-    if (kind < 2.5) {
-      c = sParam(3).rgb;
-      fcRoof(int(more.z + 0.5), q, grain, c, lean);
-    } else if (kind < 3.5) {
+    if (kind < 3.5) {
       c = sParam(1).rgb * (0.94 + 0.12 * fcNoise(q * 0.8));
     } else {
       c = sParam(0).rgb;
       if (!flatTop) fcWall(mat, q, vec2(grain), c, lean);
       c *= 1.0 - 0.34 * exp(-max(high, 0.0) * 1.3);
     }
-    fcN = normalize(N + T * lean.x + S * lean.y);
+    vec3 n = normalize(N + T * lean.x + S * lean.y);
+    fcN = n;
+    // A flat roof's rim, once it is thinner than a pixel: whether one of a pixel's samples lands on it is chance, and
+    // from orbit the edges of all the city's roofs blinked. By then it is part of the roof.
+    float rim = vFac.x > 0.0 ? 1.0 - smoothstep(0.5, 1.5, vFac.x / wide) : 0.0;
+    if (rim > 0.0) {
+      c = mix(c, fcRoofed(U, more.z, grain), rim);
+      fcN = normalize(mix(n, fcN, rim));
+    }
     return c;
   }
 
   vec4 sp = sParam(4), run = sParam(5);    // window: gap (<0: fixed width), width, sill, head; run: storey, bands, height, parapet
   vec3 wall = sParam(0).rgb, trim = sParam(1).rgb;
-  // Under multisampling a fragment at a quad's lower edge can lie a hair below it: that is not the storey underneath.
-  float u = vFac.x, v = max(vFac.y, 0.0), uS = vFac.z, uE = vFac.w, bay = vFac2.x, h = run.x;
+  // Under multisampling a fragment at a quad's edge can lie beside it, by many metres where the wall is seen from above:
+  // that is not the storey underneath, nor anything over the top (1.1 m of parapet, or a curb of 0.3).
+  float v = clamp(vFac.y, 0.0, run.z + (run.w > 1.5 ? 0.3 : 1.1));
+  // From afar that top is less than a pixel, and a pixel on it now and then would blink: it is one with the storey below.
+  if (f.y > 1.2) v = min(v, run.z - 0.01);
+  float u = vFac.x, uS = vFac.z, uE = vFac.w, bay = vFac2.x, h = run.x;
   vec3 T = normalize(cross(N, U));
   float H = more.x + v;                    // metres above the ground
   fcAt = vec2(u, H);
@@ -461,9 +482,12 @@ vec3 facadeShade(vec3 N, vec3 V) {
   float fl = floor(v / h), lv = v - fl * h;
   if (top) {
     // The parapet above the last storey: the wall goes on, with its coping.
-    vec3 c = (run.w > 1.5 || v > run.z + 1.0) ? trim : wall;
-    if (v <= run.z + 1.0) fcWall(mat, vec2(u, v), f, c, lean);
-    c *= 1.0 - 0.45 * smoothstep(0.62, 1.0, v - run.z) * step(v, run.z + 1.0);
+    vec3 c = run.w > 1.5 ? trim : wall;
+    float up = v - run.z, coping = run.w > 1.5 ? 0.0 : fcSpan(up, 1.0, 1.1, f.y);
+    fcWall(mat, vec2(u, v), f, c, lean);
+    c *= 1.0 - 0.45 * smoothstep(0.62, 1.0, up) * fcSpan(up, 0.62, 1.0, f.y);
+    c = mix(c, trim, coping);
+    lean *= 1.0 - coping;
     fcN = normalize(N + T * lean.x + U * lean.y);
     return c * shade;
   }

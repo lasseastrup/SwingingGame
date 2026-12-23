@@ -184,6 +184,7 @@ export function buildingGeometry(plan: LotPlan, index: number, onRoof: RoofPlan 
 
   if (b) {
     const L = buildLOD2(b, index, rec);
+    markRims(L);
     parts.push({ pos: L.posD, nrm: L.nrm, fac: L.fac, fac2: L.fac2, slot: L.slot, win: L.win, idx: L.idx });
     writeLooks(b, rec.slots ?? [], plan.look);
     const surface: number[] = new Array(L.count);
@@ -270,6 +271,26 @@ export function buildingGeometry(plan: LotPlan, index: number, onRoof: RoofPlan 
 
 function toPart(m: MassingBuilder): LocalMassing {
   return { pos: m.pos, nrm: m.nrm.map((v) => Math.round(v * 127)), fac: null, fac2: m.fac2, slot: m.slot, win: null, idx: m.idx };
+}
+
+/**
+ * How thin a flat roof's rim is: its parapet from inside and the coping on top of it, in metres, for the facade shader,
+ * in the first of the four numbers Storey leaves at nought on whatever has no windows. From afar both are thinner than
+ * a pixel, and what is thinner than a pixel blinks, unless the shader knows it and lets it melt into the roof. Storey
+ * writes the two one after the other, the coping beginning where the inside ends: that is what they are known by.
+ */
+function markRims({ posD: p, nrm: n, fac, fac2, count }: ReturnType<typeof buildLOD2>): void {
+  const same = (a: number, b: number) => p[a * 3] === p[b * 3] && p[a * 3 + 1] === p[b * 3 + 1] && p[a * 3 + 2] === p[b * 3 + 2];
+  for (let v = 0, c = 4; c + 4 <= count; v++, c++) {
+    if (fac2[v * 2 + 1] < 3 || n[v * 3 + 1] !== 0 || fac2[c * 2 + 1] !== 3 || n[c * 3 + 1] !== 127) continue;
+    if (!same(v + 3, c) || !same(v + 2, c + 1)) continue;
+    const high = p[c * 3 + 1] - p[v * 3 + 1];
+    const wide = Math.abs((p[(c + 3) * 3] - p[c * 3]) * n[v * 3] + (p[(c + 3) * 3 + 2] - p[c * 3 + 2]) * n[v * 3 + 2]) / 127;
+    for (let j = 0; j < 4; j++) {
+      fac[(v + j) * 4] = high;
+      fac[(c + j) * 4] = wide;
+    }
+  }
 }
 
 const LANDMARK_MATERIALS = { crane: 'plaster', waterTower: 'corrugated', spire: 'panel' } as const;
