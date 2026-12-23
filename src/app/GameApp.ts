@@ -1574,6 +1574,17 @@ export class GameApp {
       }
       return true;
     };
+    /** A script of somebody else's on the story's stage: for films (tools/trailer). */
+    h.direct = (play: Parameters<Story['direct']>[0]) => {
+      if (!this.story) return false;
+      this.story.host.progress.opened = true;
+      this.story.direct(play);
+      if (this.state === 'menu') {
+        this.ui.show('play');
+        this.enter('play');
+      }
+      return true;
+    };
     h.robot = (on: boolean, o: { skip?: boolean; pace?: number } = {}) => {
       const { story, sim } = this;
       this.robot = on && story && sim ? new Robot(story, { ...o, teleport: (p, a) => sim.teleport(p, a) }) : null;
