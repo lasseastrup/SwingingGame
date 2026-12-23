@@ -1,20 +1,18 @@
 # CAR WITH ARMS?: the design as built
 
-A cartoon car with arms, late for its delivery, on a planet so small that you can see it bend. You
-drive it like a kart, send an arm out of the window at a building and swing, and high-five a city that
-has never seen anything like it. Landscape, a phone first; a keyboard or a gamepad on a desktop.
+A cartoon car with arms, late for its delivery, on a planet so small that you can see it bend. You drive it like a kart,
+send an arm out of the window at a building and swing, and high-five a city that has never seen anything like it.
+Landscape, a phone first; a keyboard or a gamepad on a desktop.
 
-This document describes the game that is in the repository. It is a reference: look up the section you
-need. Three things to know before you use it:
+A reference to the game that is in the repository: look up the section you need. Three things to know first:
 
-- **The code refers to these sections by number** ("DESIGN §3.4"). The numbers are fixed: add new
-  sections at the end or below an existing one, and never renumber.
-- **Numbers are quoted from the code** and name the file that holds them. If the two disagree, the code
-  is right and this document needs a correction.
-- **Why things are the way they are** is in [`VISION.md`](VISION.md): tone, promises to the player, what
-  each part should feel like. [`PLAN.md`](PLAN.md) records how the game was built, how each part is
-  checked and what has not been checked. [`VENDOR.md`](VENDOR.md) lists every change to the three
-  generators.
+- **The code refers to these sections by number** ("DESIGN §3.4"). The numbers are fixed: add new sections at the end or
+  below an existing one, and never renumber.
+- **Numbers are quoted from the code** and name the file that holds them. If the two disagree, the code is right and
+  this document needs a correction.
+- **Why things are the way they are** is in [`VISION.md`](VISION.md): tone, promises to the player, what each part
+  should feel like. [`PLAN.md`](PLAN.md) records how the game was built, how each part is checked and what has not been
+  checked. [`VENDOR.md`](VENDOR.md) lists every change to the three generators.
 
 | Movement | World and picture | Game | Technique |
 | --- | --- | --- | --- |
@@ -27,74 +25,61 @@ need. Three things to know before you use it:
 | §23 What the hands do | §28 The studio | §24 Fame, bolts, garage, stickers, map | |
 | | §13 Sound | §26 Photographs | |
 
-**Words used throughout.** The *hero* is the car. The game began as *Pocket Swing*, about a person who
-swung on lines, and the simulation still calls an arm that holds a building a *line* or a *rope*. *HAND*
-and *SLAP* are the two buttons. A *flow* is a script of the story (§19), not to be confused with the *flow
-meter* (§3.8). *The chart* is the flat map of the city (§15.3).
-
----
+**Words used throughout.** The *hero* is the car. The game began as *Pocket Swing*, about a person who swung on lines,
+and the simulation still calls an arm that holds a building a *line* or a *rope*. *HAND* and *SLAP* are the two buttons.
+A *flow* is a script of the story (§19), not to be confused with the *flow meter* (§3.8). *The chart* is the flat map of
+the city (§15.3).
 
 ## 1. What the game is
 
-1. **One idea.** The car has arms. Everything you do is something one does with arms: swing, wave, slap,
-   carry, throw, catch, hug.
-2. **A story worth telling.** It opens as a commercial that goes wrong, runs through ten missions, and
-   ends. The question mark in the title is part of it (§19 to §22).
-3. **A city that answers.** People put their hands up, cars honk, loose things fly, billboards show what
-   you just did. The better the car is known, the more it gets (§24, §25).
-4. **Easy to swing, hard to master.** The aim assist picks the anchor and the assists keep a swing off the
-   ground (§3.3, §5). Release timing, dives, tricks and the choice of line are what there is to get
-   better at (§6).
-5. **Kind.** There is no damage, no death and no way to lose something by failing. A crash is a bounce and
-   dizzy headlights; a failed attempt starts again where it began.
-6. **A whole world in your pocket.** The planet is 4.4 km round. Streets disappear over the horizon, and
-   from high up you see all of it.
-7. **Smooth on a phone.** Every tier runs the same programs with other numbers (§27.4), and nothing in a
-   frame of play allocates or builds (§16).
-
----
+1. **One idea.** The car has arms. Everything you do is something one does with arms: swing, wave, slap, carry, throw,
+   catch, hug.
+2. **A story worth telling.** It opens as a commercial that goes wrong, runs through ten missions, and ends. The
+   question mark in the title is part of it (§19 to §22).
+3. **A city that answers.** People put their hands up, cars honk, loose things fly, billboards show what you just did.
+   The better the car is known, the more it gets (§24, §25).
+4. **Easy to swing, hard to master.** The aim assist picks the anchor and the assists keep a swing off the ground (§3.3,
+   §5). Release timing, dives, tricks and the choice of line are what there is to get better at (§6).
+5. **Kind.** No damage, no death, nothing lost by failing. A crash is a bounce and dizzy headlights; a failed attempt
+   starts again.
+6. **A whole world in your pocket.** The planet is 4.4 km round. Streets disappear over the horizon, and from high up
+   you see all of it.
+7. **Smooth on a phone.** Every tier runs the same programs with other numbers (§27.4); nothing in a frame of play
+   allocates or builds (§16).
 
 ## 2. Controls
 
-There are two schemes, chosen in the settings (`controls`): **the stick** (default, §2.4) and **two
-hands** (§2.1). The setting holds between missions and on the courses. During a mission the car always
-has the stick (`Story.run` asks for it), because missions are written for two free hands. Everything ends
-up in one `InputFrame` (`contracts/game.ts`), so the simulation cannot tell a thumb from a key or a bot.
+There are two schemes, chosen in the settings (`controls`): **the stick** (default, §2.4) and **two hands** (§2.1). The
+setting holds between missions and on the courses. During a mission the car always has the stick (`Story.run` asks for
+it), because missions are written for two free hands. Everything ends up in one `InputFrame` (`contracts/game.ts`), so
+the simulation cannot tell a thumb from a key or a bot.
 
 ### 2.1 Two touch zones
 
-The first scheme the game had. The screen is split down the middle. A touch that **starts** in the left
-half belongs to the left hand until it ends, wherever the finger slides; the same for the right. A second
-finger on a side that is already held is ignored.
+The first scheme the game had. The screen is split down the middle: a touch that **starts** in the left half belongs to
+the left hand until it ends, wherever the finger slides; the same for the right.
 
 | Input | What happens |
 | --- | --- |
 | **Press** a side | That hand fires a line at the anchor marked on that side (§5). The tip travels at 400 m/s, about 0.1 s to a typical anchor. |
-| **Hold** | The line holds and you swing from it. |
-| **Release** | Let go. You keep all your momentum, and at the right moment you gain some (§3.4). |
+| **Hold**, then **release** | You swing from it, and let go with all your momentum, at the right moment with more (§3.4). Held past 0.6 s, a side takes the next street that way (§4). |
 | **Tap** (within 0.18 s) | **Zip**: a sharp pull towards the anchor (§3.5). |
 | **Hold both** | Two lines, one each side: a straight swing through the gap. |
 | **Press both together** (within 0.12 s) | **Slingshot** (§3.6). |
 
-- **A swing carries you along the street; holding it turns you.** Alternating left and right goes
-  straight. One side held past 0.6 s takes the next street on that side (§3.3, §4).
-- **With no anchor in reach**, holding a side turns you towards it (120°/s on the ground, a lean in the
-  air), and a tap on the ground side-steps 45°.
-- **When there is an anchor, a press always fires.** A press that finds none shows a fizzle at the hand,
-  and the marker on that side is absent beforehand.
+- **When there is an anchor, a press always fires.** A press that finds none shows a fizzle at the hand, and that side's
+  marker is absent beforehand. Holding then turns towards that side (120°/s on the ground, a lean in the air), and a tap
+  on the ground side-steps 45°.
 - On the ground the car runs by itself: 9 m/s, 12 m/s after two seconds.
-- There is no SLAP button on a phone in this scheme, so raised palms within reach are taken automatically
-  (§23.1).
+- There is no SLAP button on a phone in this scheme: raised palms within reach are taken by themselves (§23.1).
 
 ### 2.2 Input buffering and time stamps
 
-- A press with no anchor waits **150 ms** for one while the finger stays down (`PRESS_BUFFER`,
-  `src/sim/player.ts`).
-- Every press and release carries the time at which the finger touched or left the glass
-  (`event.timeStamp`). The simulation applies it in the 1/120 s step it belongs to. A release that arrives
-  after its step has run is judged on the swing angle recorded at that moment (16 steps of history).
-- When the window loses the focus or the page is hidden, everything is let go; hiding the page also pauses
-  the game.
+- A press with no anchor waits **150 ms** for one while the finger stays down (`PRESS_BUFFER`, `src/sim/player.ts`).
+- Every press and release carries the time at which the finger touched or left the glass (`event.timeStamp`) and is
+  applied in the 1/120 s step it belongs to. A release that arrives late is judged on the swing angle recorded at that
+  moment.
+- When the window loses the focus or the page is hidden, everything is let go; hiding the page also pauses the game.
 
 ### 2.3 Keyboard, mouse and gamepad
 
@@ -107,8 +92,8 @@ finger on a side that is already held is ignored.
 | Mouse | counts as one more finger | counts as one more finger |
 | Gamepad | left stick or d-pad; A or a trigger is HAND; X, B or a shoulder is SLAP; Start pauses | the triggers are the hands; A slaps; Start pauses |
 
-The interface shows the glyphs of whatever was used last (`InputDeviceKind`), and every menu can be used
-with keys or a pad alone.
+The interface shows the glyphs of whatever was used last (`InputDeviceKind`), and every menu can be used with keys or a
+pad alone.
 
 ### 2.4 The stick and the two buttons
 
@@ -118,113 +103,99 @@ with keys or a pad alone.
 | **HAND** (right half) | tap: hop. Hold: hop, throw an arm at the marked anchor and swing | hold: grab and swing. Tap: zip. On a wall: jump off. From a perch: leap |
 | **SLAP** (right half, further in) | tap: slap or high-five the best thing near, or honk. Hold: both arms out | tap or hold: a trick chosen by the stick (§23.3) |
 
-- A touch in the right half means the button whose centre is nearer, so a thumb that misses the drawing
-  still hits. Two fingers hold both.
-- **The arm goes where the stick says.** Pushed to one side, that side's arm goes; pushed ahead or left
-  centred, the arms take turns.
-- **The stick steers a swing.** Within 12° of the way, or centred, the swing follows the street (§3.3).
-  Further off, it turns towards the stick; past 40° it takes the next street that way when there is one.
+- A touch in the right half means the button whose centre is nearer, so a thumb that misses the drawing still hits. Two
+  fingers hold both.
+- **The arm goes where the stick says.** Pushed to one side, that side's arm goes; pushed ahead or left centred, the
+  arms take turns.
+- **The stick steers a swing.** Within 12° of the way, or centred, the swing follows the street (§3.3). Further off, it
+  turns towards the stick; past 40° it takes the next street that way when there is one.
 - In free air the travel turns by at most 45°/s, and less the faster the car flies (15 m/s² at most).
-
----
 
 ## 3. Movement
 
-The simulation is `src/sim/`, described part by part in [its README](../src/sim/README.md). Every number
-below is a named value in `src/sim/tuning.ts`.
+The simulation is `src/sim/`, described part by part in [its README](../src/sim/README.md). Every number below is a
+named value in `src/sim/tuning.ts`.
 
 ### 3.1 The model
 
-The hero is a point mass with a collision sphere of 0.45 m, its centre 1 m above whatever it stands on,
-stepped at a fixed **120 Hz**; the picture interpolates between two steps.
+The hero is a point mass with a collision sphere of 0.45 m, its centre 1 m above whatever it stands on, stepped at a
+fixed **120 Hz**; the picture interpolates between two steps.
 
-- **Gravity points at the planet's centre** and is constant: 20 m/s² on Standard. The story scales it
-  (`setGravity`: 0.6 in CAR WITH COW?, down to 0.33 on the way to the Moon, 0.42 on it).
+- **Gravity points at the planet's centre** and is constant: 20 m/s² on Standard. The story scales it (`setGravity`: 0.6
+  in CAR WITH COW?, down to 0.33 on the way to the Moon, 0.42 on it).
 - **Air drag** is quadratic, set so that free fall ends at 55 m/s. A dive has 45 % of it.
 - The car is a point mass with a pose: what tumbles in a trick is the picture. The point flies on.
 
 ### 3.2 The line
 
-A line is an anchor point on something solid, or on something that moves, and a length.
+A line is a length and an anchor point on something solid, or on something that moves (§25.1).
 
-- **Inextensible.** Beyond its length the hero is put back on the sphere and the outward part of the
-  velocity is removed.
-- **No slack, no snap.** Moving towards the anchor, the line takes up its own slack. A fast fall away from
-  it pays line out while the speed is turned along the arc. Only at the clearance limit does a short
-  spring (0.15 s, 8 % of stretch) catch the rest.
-- **The carry.** The speed along a line that lands is turned into speed along the arc over a few tenths of
-  a second, the total kept.
-- **Reel-in.** If the chosen length is shorter than the distance, the line reels in at up to 20 m/s, built
-  up at 60 m/s². The shortest line is 5 m.
-- **Round corners.** A line neither breaks nor wraps when the swing carries it through a building's corner.
-- **On moving things.** An anchor on a bus, a boat, the blimp or a balloon moves with it (§25.1).
+- **Inextensible.** Beyond its length the hero is put back on the sphere and the outward part of the velocity is
+  removed.
+- **No slack, no snap.** Moving towards the anchor, the line takes up its own slack. A fast fall away from it pays line
+  out while the speed is turned along the arc; only at the clearance limit does a short spring (0.15 s, 8 % of stretch)
+  catch the rest.
+- **The carry.** The speed along a line that lands becomes speed along the arc within a few tenths of a second, the
+  total kept.
+- **Reel-in.** A line longer than it should be reels in at up to 20 m/s, built up at 60 m/s². The shortest line is 5 m.
+- **Round corners.** It neither breaks nor wraps when the swing carries it through a building's corner.
 
 ### 3.3 Swing assists
 
-- **Straight swings.** The swing hangs from a pivot over your line of travel, not from the facade the
-  anchor is on, and keeps the radius of the line drawn. The line is still drawn to the anchor.
-- **Street steering.** Swinging within 45° of the street you are in, the swing turns to run along it (up to
-  40°/s) and a little towards its middle.
-- **Hold to turn.** A lone line held past 0.6 s takes the next street on its side within 48 m: the swing
-  hangs from over the crossing, goes down into the corner, round it, and up into the new street. Away from
-  streets it takes the tightest circle that is clear of walls (10 m, wider when fast).
+- **Straight swings.** The swing hangs from a pivot over your line of travel, not from the facade the anchor is on, and
+  keeps the radius of the line drawn. The line is still drawn to the anchor.
+- **Street steering.** Swinging within 45° of the street you are in, the swing turns to run along it (up to 40°/s) and a
+  little towards its middle.
+- **Hold to turn.** A lone line held past 0.6 s takes the next street on its side within 48 m: the swing hangs from over
+  the crossing, goes down into the corner, round it, and up into the new street. Away from streets it takes the tightest
+  circle that is clear of walls (10 m, wider when fast).
 - **Ground clearance.** The length is capped so that the bottom of the arc stays 2.5 m above the ground.
-- **Pump.** Below the anchor and moving, the swing gets a push along its travel: 6 m/s² at the bottom,
-  fading out over the last 12 m/s below the soft cap of 45 m/s.
-- **Lift-off.** A line fired from the ground jumps (6 m/s with the hands, 8 m/s with the stick) and reels
-  in, so the swing starts in the air.
+- **Pump.** Below the anchor and moving, the swing gets a push along its travel: 6 m/s² at the bottom, fading out over
+  the last 12 m/s below the soft cap of 45 m/s.
+- **Lift-off.** A line fired from the ground jumps (6 m/s with the hands, 8 m/s with the stick) and reels in, so the
+  swing starts in the air.
 
 ### 3.4 Release
 
-- The **swing angle** θ is the angle of the line from straight down, positive once past the bottom and
-  rising.
-- Letting go while rising with θ inside the **window** (25° to 55°) adds up to 6 m/s along the travel,
-  pushed in over 0.15 s. The **perfect** part is 34° to 46°: a chime, one step higher for each perfect in a
-  row, and a large step on the flow meter.
-- Early is low and turns tighter; late trades speed for height. Neither is punished beyond the missing
-  boost.
-- A swing has to last 0.35 s to earn anything, so mashing does not pay.
+- The **swing angle** θ is the angle of the line from straight down, positive once past the bottom and rising.
+- Letting go while rising with θ inside the **window** (25° to 55°) adds up to 6 m/s along the travel, pushed in over
+  0.15 s. The **perfect** part is 34° to 46°: a chime, one step higher for each perfect in a row, and a large step on
+  the flow meter.
+- Early is low and turns tighter; late trades speed for height. Neither is punished beyond the missing boost. A swing
+  has to last 0.35 s to earn anything, so mashing does not pay.
 
 ### 3.5 Zip and perch
 
-A tap pulls towards the anchor at 14 m/s, plus 4 m/s up, and lets go. A second zip within 0.8 s has half
-the strength. A zip to an anchor within 12 m of a roof's edge ends **perched** on it; from a perch, a press
-is a leap (11 m/s forward, 8 m/s up) with a swing in it.
+A tap pulls towards the anchor at 14 m/s, plus 4 m/s up, and lets go. A second zip within 0.8 s has half the strength. A
+zip to an anchor within 12 m of a roof's edge ends **perched** on it; from a perch, a press is a leap (11 m/s forward,
+8 m/s up) with a swing in it.
 
 ### 3.6 Double swing and slingshot
 
-- **Hold both**, pressed more than 0.12 s apart: a straight and steady swing through the gap between the
-  two anchors.
-- **Press both** within 0.12 s: both lines go elastic and fling the car through the gap, at up to 58 m/s,
-  then let go. The cooldown is 3 s. Only the two-hands scheme can do this: the stick has one HAND button.
+Pressed more than 0.12 s apart, two held lines make a straight and steady swing through the gap between the anchors.
+Pressed **together**, both go elastic and fling the car through the gap at up to 58 m/s, then let go; the cooldown is
+3 s. Only the two-hands scheme can do this: the stick has one HAND button.
 
 ### 3.7 Ground, roofs, walls, water
 
 - **Ledges** up to 1.1 m high are driven over. Driving off a roof is a leap that keeps the speed.
-- **Walls.** A wall met at less than 60° is a **wall-run** for up to 1.5 s at 30 % of gravity; a press
-  jumps off it (9 m/s out, 7 m/s up). Head-on it is a bounce and a stumble of 0.5 s; on Relaxed the car
-  drives up it instead.
+- **Walls.** A wall met at less than 60° is a **wall-run** for up to 1.5 s at 30 % of gravity; a press jumps off it
+  (9 m/s out, 7 m/s up). Head-on it is a bounce and a stumble of 0.5 s; on Relaxed the car drives up it instead.
 - **Landing.** Above 18 m/s downwards it is a roll that keeps 85 % of the speed.
-- **Diving.** No line, faster than 15 m/s and more than 35° down: less drag. A line caught after at least
-  0.6 s of dive starts with a bonus of 5 m/s.
+- **Diving.** No line, faster than 15 m/s and more than 35° down: less drag. A line caught after at least 0.6 s of dive
+  starts with a bonus of 5 m/s.
 - **Water** carries the car: it skims with spray and slows to 6 m/s. There is always a shore.
 
 ### 3.8 Flow
 
-A meter from 0 to 100 for skilled movement. At 30, 60 and 90 it reaches levels 1 to 3; each level raises
-the soft cap and the release boost by 10 % and adds a layer to the music (§13.2).
+A meter from 0 to 100 for skilled movement. At 30, 60 and 90 it reaches levels 1 to 3; each level raises the soft cap
+and the release boost by 10 % and adds a layer to the music (§13.2).
 
-| Gain | |
-| --- | --- |
-| Swing that ends in the air | 8 |
-| Perfect release | 15 |
-| Slingshot | 12 |
-| Near miss (1.5 m from a wall above 25 m/s) | 10 |
-| Trick landed | 9 |
-| Zip | 5 |
-
-It drains at 3 a second in the air and 12 on the ground, faster the fuller it is, and standing still for a
-second empties it (never on Relaxed). It is not the *chain* (§23.6), which pays fans.
+- **Fills by:** a perfect release 15, a slingshot 12, a near miss 10 (1.5 m from a wall above 25 m/s), a trick landed 9,
+  any swing that ends in the air 8, a zip 5.
+- **Drains** at 3 a second in the air and 12 on the ground, faster the fuller it is; standing still for a second empties
+  it (never on Relaxed).
+- It is not the *chain* (§23.6), which pays fans.
 
 ### 3.9 Tuning
 
@@ -233,7 +204,6 @@ second empties it (never on Relaxed). It is not the *chain* (§23.6), which pays
 | | Relaxed | Standard | Pro |
 | --- | --- | --- | --- |
 | Gravity (m/s²) | 18 | 20 | 22 |
-| Terminal speed (m/s) | 50 | 55 | 60 |
 | Pump (m/s²) | 9 | 6 | 4 |
 | Swing soft cap (m/s) | 38 | 45 | 55 |
 | Release boost, most (m/s) | 5 | 6 | 9 |
@@ -241,11 +211,9 @@ second empties it (never on Relaxed). It is not the *chain* (§23.6), which pays
 | Boost for any rising release | 35 % | none | none |
 | Ground clearance (m) | 4 | 2.5 | 1 |
 | Aim cone, half-angle | 50° | 38° | 30° |
-| Air steering (m/s²) | 5 | 3 | 2 |
 | Street steering | 60°/s within 45° | 40°/s within 45° | 25°/s within 30° |
 | Trick landing, off the wheels by | 115° | 75° | 50° |
 | Head-on wall | drives up it | bounces | bounces |
-| Flow on the ground | drains at 5 a second | 12 | 12 |
 
 `?scene=movement&debug` opens a panel on the live table. After changing a number, run the bots
 (`node tools/bots/run.mjs`, `node tools/scripts/realbots.mjs`) and set the medals again (§11.2).
@@ -254,48 +222,41 @@ second empties it (never on Relaxed). It is not the *chain* (§23.6), which pays
 
 With the stick the car drives like a kart (`drive*`, `drift*`, `boost*` in the tuning table).
 
-- **Throttle.** The stick's push is the throttle: 21 m/s flat out, reached in a little over a second. Let
-  go and it rolls to a stop.
-- **Steering.** The nose turns towards the stick at up to 115°/s, and the tyres grip, so the car goes where
-  its nose points a moment later.
-- **Drifting.** Pushed 55° or more off the nose above 11 m/s, the car slides: the nose turns a quarter
-  faster and the tyres hold far less.
-- **Mini-turbo.** A drift charges: blue after 0.55 s, orange after 1.2 s, purple after 2 s. When the nose
-  has come round to the stick, or the stick is let go, it fires 0.5, 0.9 or 1.4 s of boost to 29 m/s. A
-  drift that ends in a line, on a wall, in the air or at a crawl gives nothing.
-- **Tricks** pay in the same coin: 1, 2 or 3 whole turns landed on the wheels are 0.4, 0.8 or 1.3 s of
-  boost (§23.3).
-
----
+- **Throttle.** The stick's push is the throttle: 21 m/s flat out, reached in a little over a second. Let go and it
+  rolls to a stop.
+- **Steering.** The nose turns towards the stick at up to 115°/s, and the tyres grip, so the car goes where its nose
+  points a moment later.
+- **Drifting.** Pushed 55° or more off the nose above 11 m/s, the car slides: the nose turns a quarter faster and the
+  tyres hold far less.
+- **Mini-turbo.** A drift charges: blue after 0.55 s, orange after 1.2 s, purple after 2 s. When the nose has come round
+  to the stick, or the stick is let go, it fires 0.5, 0.9 or 1.4 s of boost to 29 m/s. A drift that ends in a line, on a
+  wall, in the air or at a crawl gives nothing.
+- **Tricks** pay in the same coin: 1, 2 or 3 whole turns landed on the wheels are 0.4, 0.8 or 1.3 s of boost (§23.3).
 
 ## 4. Turning, in practice
 
-- **Corners.** Hold the inside arm 25 to 40 m before the junction. The swing goes down into the corner and
-  comes out in the middle of the side street, ready for a release on the upswing. Pressed at the corner it
-  comes too late. With the stick, push it past 40° to the side instead of holding longer.
+- **Corners.** Hold the inside arm 25 to 40 m before the junction. The swing goes down into the corner and comes out in
+  the middle of the side street, ready for a release on the upswing. Pressed at the corner it comes too late. With the
+  stick, push it past 40° to the side instead of holding longer.
 - **Holding on** takes the next street, and the next. Away from streets the car circles a tree or a plaza.
-- **Straight on.** Alternating arms follow the street round its bends. A turn let go halfway lines up with
-  whichever street is nearer.
+- **Straight on.** Alternating arms follow the street round its bends. A turn let go halfway lines up with whichever
+  street is nearer.
 - **On wheels** a hard push and a drift take a corner faster than braking does.
 
-`node tools/bots/corners.mjs` measures this on the real city: how well alternating keeps to each radial
-avenue, and how often a held arm comes out cleanly in the side street, from four press points at 24
-junctions.
-
----
+`node tools/bots/corners.mjs` measures this on the real city: how well alternating keeps to each radial avenue, and how
+often a held arm comes out cleanly in the side street, from four press points at 24 junctions.
 
 ## 5. Aim assist: choosing anchors
 
-Nobody aims. Each hand always has a current anchor, recomputed 30 times a second and drawn in the world as
-a marker. What you see is what you get.
+Nobody aims. Each hand always has a current anchor, recomputed 30 times a second and drawn in the world as a marker.
+What you see is what you get.
 
-**Frame.** Up is away from the planet's centre. Forward is the horizontal velocity, or the heading below
-3 m/s. **The ideal line** leaves the car to the hand's side of forward (40° when fast, 62° when slow),
-above the horizon (40° fast, 65° slow or low), and is 18 to 45 m long, longer with speed.
+**Frame.** Up is away from the planet's centre. Forward is the horizontal velocity, or the heading below 3 m/s. **The
+ideal line** leaves the car to the hand's side of forward (40° when fast, 62° when slow), above the horizon (40° fast,
+65° slow or low), and is 18 to 45 m long, longer with speed.
 
-**Candidates** (`src/sim/aim.ts`) are a fan of 25 rays round the ideal line, out to 70 m, and the anchor
-features near the hero: corners of roofs and ledges, tips of spires, cranes, tanks, trees and moving
-things.
+**Candidates** (`src/sim/aim.ts`) are a fan of 25 rays round the ideal line, out to 70 m, and the anchor features near
+the hero: corners of roofs and ledges, tips of spires, cranes, tanks, trees and moving things.
 
 | Term | Weight |
 | --- | --- |
@@ -311,17 +272,13 @@ things.
 
 The best four are then checked with a line of sight and a ray along the first part of the arc.
 
-**Never offered:** anchors on the wrong side of the hero, more than 2 m behind it, nearer than 0.45 s of
-travel (at least 6 m), the ground, the sea and open terrain. Trees in the parks and in the countryside are
-anchors.
-
----
+**Never offered:** anchors on the wrong side of the hero, more than 2 m behind it, nearer than 0.45 s of travel (at
+least 6 m), the ground, the sea and open terrain. Trees in the parks and in the countryside are anchors.
 
 ## 6. Skill, and the bots that measure it
 
-In the order players tend to find them: alternating arms in rhythm; releasing in the window every time;
-diving and catching the swing low; taking corners without slowing; a zip to save a bad line; tricks between
-two swings; drifts that end in a swing; a line round the whole city.
+What there is to get better at: alternating arms in rhythm, the release window, diving and catching the swing low,
+corners without slowing, a zip that saves a bad line, tricks between two swings, a line round the whole city.
 
 Bots play the simulation without a screen. They are how movement is tuned, and the tests hold them to it:
 
@@ -332,16 +289,14 @@ Bots play the simulation without a screen. They are how movement is tuned, and t
 | *Planner* | `src/modes/bot/` | Thinks ahead by simulating its moves. It drives every course with both control schemes, sets the medal times and picks the daily courses (§11). |
 | *Robot* | `src/story/robot.ts` | Plays the story when nobody else does (§19.9). |
 
-**One target is not met.** The skilled bot was meant to be 1.8 times as fast as the masher. On the
-stand-in world it is 1.0 to 1.3 times as fast. `tests/sim/bots.test.ts` keeps the target as a test that is
-expected to fail, so that the day it is met is noticed.
-
----
+**One target is not met.** The skilled bot was meant to be 1.8 times as fast as the masher. On the stand-in world it is
+1.0 to 1.3 times as fast. `tests/sim/bots.test.ts` keeps the target as a test that is expected to fail, so that the day
+it is met is noticed.
 
 ## 7. Assist levels and accessibility
 
-**Swing assist** (Settings → Driving) is Relaxed, Standard or Pro; §3.9 has the numbers. It also sets how
-exact a high five must be: perfect within 0.15, 0.10 or 0.065 s (§23.1).
+**Swing assist** (Settings → Driving) is Relaxed, Standard or Pro; §3.9 has the numbers. It also sets how exact a high
+five must be: perfect within 0.15, 0.10 or 0.065 s (§23.1).
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -352,17 +307,13 @@ exact a high five must be: perfect within 0.15, 0.10 or 0.065 s (§23.1).
 | Reduce motion | off | the camera keeps 40 % of its roll and half its shake and does not kick; fewer speed lines and particles; the interface fades instead of moving (there the system's own setting counts too) |
 | Music, effects, voices | 80 %, 90 %, 100 % | three volumes |
 
-- The two hands differ in shape as well as in colour (cyan left, magenta right).
-- Nothing is lost by failing, and scenes can be skipped.
-- Every text in the menus is checked for a contrast of at least 4.5 : 1
-  (`tests/ui/harness/contrast.mjs`).
-
----
+Nothing is lost by failing, scenes can be skipped, and the two hands' markers differ in shape as well as in colour
+(§12.2). Every text in the menus is checked for a contrast of at least 4.5 : 1 (`tests/ui/harness/contrast.mjs`).
 
 ## 8. Camera
 
-There is no camera control, so the rig (`src/sim/camera.ts`) has to be right on its own. It frames the
-hero, never the anchors.
+There is no camera control, so the rig (`src/sim/camera.ts`) has to be right on its own. It frames the hero, never the
+anchors.
 
 | | |
 | --- | --- |
@@ -374,82 +325,63 @@ hero, never the anchors.
 | Banks | up to 6° into a turn |
 | Shakes | at most 0.35 m and 2.5° |
 
-- **Never inside a wall.** Rays look where the camera is, where a fall will take it in 0.4 s and where a
-  turn will in 0.12 s. With no room behind, it climbs over the hero (25° or 50°, at most 70° down);
-  otherwise it slides in along the line of sight and comes back out more slowly. Trees, lamps and other
-  furniture it passes through.
-- **Narrow screens.** Views narrower than 3 : 2 widen the field of view to keep what a 3 : 2 screen shows
-  across (`fitFov` in `src/app/world.ts`).
-- **The dive** (`startDiveIn`) flies from orbit to the chase pose along a great circle in 2.8 s; the height
-  drops late, so the path curves over the planet.
-- **The story's camera** (`src/story/camera.ts`) takes over during scenes: a shot is a function of time
-  (`around`, `beside`, `dolly`) and is moved out of houses before it is shown (§19.7).
+- **Never inside a wall.** Rays look where the camera is, where a fall will take it in 0.4 s and where a turn will in
+  0.12 s. With no room behind, it climbs over the hero (25° or 50°, at most 70° down); otherwise it slides in along the
+  line of sight and comes back out more slowly. Trees, lamps and other furniture it passes through.
+- **Narrow screens.** Views narrower than 3 : 2 widen the field of view to keep what a 3 : 2 screen shows across
+  (`fitFov` in `src/app/world.ts`).
+- **The dive** from the menu (`divePose` in `src/app/GameApp.ts`) flies from orbit to the chase pose along a great
+  circle in 2.8 s; most of the turn happens high up, the drop comes after.
+- **The story's camera** (`src/story/camera.ts`) takes over during scenes: a shot is a function of time (`around`,
+  `beside`, `dolly`) and is moved out of houses before it is shown (§19.7).
 - `node tools/camera/jank.mjs` measures how smooth the rig is behind the bots on the real city.
-
----
 
 ## 9. World
 
-Three generators make the world: the planet is **Tiny Planet**'s, the streets are **Spline-road-mesh**'s,
-the buildings' shapes are **BuildingInterior**'s (Storey). The game adds the plan that ties them together:
-where the city lies, where its streets run, which building stands on which lot, what it looks like close
-up, and who lives there (§25).
+Three generators make the world: the planet is **Tiny Planet**'s, the streets are **Spline-road-mesh**'s, the buildings'
+shapes are **BuildingInterior**'s (Storey). The game adds the plan that ties them together: where the city lies, where
+its streets run, which building stands on which lot, what it looks like close up, and who lives there (§25).
 
 ### 9.1 The planet
 
-- **Shape.** Tiny Planet's *Pocket* preset with the seed 5150 (`src/world/planet/config.ts`), or any number
-  from the *New planet* screen: one or two continents, big soft hills, a sea, forests by climate, villages.
-- **Size.** The city's ground is a sphere of 700 m:
-
-  | | |
-  | --- | --- |
-  | Round the planet | 4.4 km: about 2.5 minutes at 30 m/s |
-  | Horizon from a street, 30 m up, 100 m up | 50 m, 205 m, 375 m |
-  | The ground falls away | 7 m over 100 m |
-  | Tallest building | a quarter of the radius |
-
-- **Human scale.** Pocket is a diorama. The game sets trees at about 10 m, keeps villages and props out of
-  the city, and lifts the clouds to 232 m over it. From orbit they hug the planet and the towers stand out
-  of them.
+- **Shape.** Tiny Planet's *Pocket* preset with the seed 5150 (`src/world/planet/config.ts`), or any number from the
+  *New planet* screen: one or two continents, big soft hills, a sea, forests by climate, villages.
+- **Size.** The city's ground is a sphere of 700 m. Round the planet it is 4.4 km, about 2.5 minutes at 30 m/s. The
+  horizon lies 50 m away from a street, 205 m from 30 m up and 375 m from 100 m up; the ground falls away 7 m over
+  100 m.
+- **Human scale.** Pocket is a diorama. The game sets trees at about 10 m, keeps villages and props out of the city, and
+  lifts the clouds to 232 m over it. From orbit they hug the planet and the towers stand out of them.
 - **It holds still.** No spin and no tilt: planet-local space is world space, and the sun goes round (§9.7).
-- **The same on every device.** Terrain mesh (144,000 vertices) and prop budget (5,000) do not depend on
-  the quality tier, because the simulation stands on them.
+- **The same on every device.** Terrain mesh (144,000 vertices) and prop budget (5,000) do not depend on the quality
+  tier, because the simulation stands on them.
 - Clouds, Moon, sky, sea and night lights are the game's own (§27).
 
 ### 9.2 One city on the coast
 
-**Handover** is one round city on the coast of the main continent, about a kilometre across. The rest is
-nature.
+**Handover** is one round city on the coast of the main continent, about a kilometre across. The rest is nature.
 
-- **Where.** Its centre is at 21° N, 72° W on every planet. `tools/city/site.mjs` chose that spot for the
-  default planet; on others the terrain decides what the city looks like there.
-- **Outline** (`src/world/site.ts`). About 520 m from the centre in 128 directions, less where the sea or
-  steep land is nearer, never under 330 m. Inlets under 60 m are filled in.
-- **Ground.** Flattened to one level, 4.6 m above the sea, with a ramp back into the terrain: 80 m long
-  inland, 15 m at the shore.
-- **The map.** The city is laid out flat (*the chart*, §15.3) and bent onto the sphere: the scale is 1.03 at
-  the centre, 1 at about 250 m and 0.9 at the edge, and angles are true everywhere.
+- **Where.** Its centre is at 21° N, 72° W on every planet. `tools/city/site.mjs` chose that spot for the default
+  planet; on others the terrain decides what the city looks like there.
+- **Outline** (`src/world/site.ts`). About 520 m from the centre in 128 directions, less where the sea or steep land is
+  nearer, never under 330 m. Inlets under 60 m are filled in.
+- **Ground.** Flattened to one level, 4.6 m above the sea, with a ramp back into the terrain: 80 m long inland, 15 m at
+  the shore.
+- **The map.** The city is laid out flat (*the chart*, §15.3) and bent onto the sphere: the scale is 1.03 at the centre,
+  1 at about 250 m and 0.9 at the edge, and angles are true everywhere.
 
 ### 9.3 Street plan
 
 `src/world/layout/` makes the plan from the seed ([README](../src/world/layout/README.md)).
 
-- **The Ring**, a boulevard with a planted median, circles downtown 200 m from the centre.
-- **Eight radials** run from the Ring's corners to the edge.
-- **The Edge Road** closes the city: along the hills inland, along the quays on the sea side. Every street
-  ends on another road; there are no dead ends.
-- **Neighbourhood grids** fill the cells in between, 76 to 118 m apart by district and turned up to 12°, so
-  the street direction changes from one neighbourhood to the next. No two roads meet at less than 38°.
-
-| Road | Width with footways | Traffic drives at most |
-| --- | --- | --- |
-| Boulevard (the Ring) | 26.4 m | 13.9 m/s |
-| Avenue | 21.4 m | 13.9 m/s |
-| Street | 13.1 m | 11.1 m/s |
-| Lane (old town) | 11.3 m | 8.3 m/s |
-
-Street canyons are 16 to 30 m from facade to facade: wide enough to see down, narrow enough to swing
-across. The default city has 96 roads, 122 junctions, 321 lots, 561 street lamps and 472 trees.
+- **The Ring**, a boulevard with a planted median, circles downtown 200 m from the centre. **Eight radials** run from
+  its corners to the edge. **The Edge Road** closes the city, along the hills inland and along the quays on the sea
+  side. There are no dead ends.
+- **Neighbourhood grids** fill the cells in between, 76 to 118 m apart by district and turned up to 12°, so the street
+  direction changes from one neighbourhood to the next. No two roads meet at less than 38°.
+- **Widths with footways:** boulevard 26.4 m, avenue 21.4 m, street 13.1 m, old-town lane 11.3 m. Traffic drives at most
+  13.9 m/s on the first two, 11.1 on streets, 8.3 in lanes.
+- **Street canyons** are 16 to 30 m from facade to facade: wide enough to see down, narrow enough to swing across.
+- The default city has 96 roads, 122 junctions, 321 lots, 561 street lamps and 472 trees.
 
 ### 9.4 Districts
 
@@ -462,80 +394,73 @@ across. The default city has 96 roads, 122 junctions, 321 lots, 561 street lamps
 | **Harbour** | along the shore | warehouses, cranes, a water tower | 8–20 m, cranes about 40 m | few anchors: plan your line |
 | **Residential** | beyond about 330 m inland | five- to fourteen-storey blocks | 15–45 m | steady rhythm |
 
-Heights fall towards the edge, so the skyline is one peak. **Landmarks:** the Needle (roof at about 146 m,
-the tip of its spire at 180 m), three harbour cranes, a water tower, and one plinth in a square that waits
-for a statue (§24.1).
+Heights fall towards the edge, so the skyline is one peak. **Landmarks:** the Needle (roof at about 146 m, the tip of
+its spire at 180 m), three harbour cranes, a water tower, and one plinth in a square that waits for a statue (§24.1).
 
 ### 9.5 Buildings
 
-Every lot is a building from Storey: an outline, storeys, setbacks, a style per district, a flat, hip,
-gable or shed roof ([README](../src/world/buildings/README.md)).
+Every lot is a building from Storey: an outline, storeys, setbacks, a style per district, a flat, hip, gable or shed
+roof ([README](../src/world/buildings/README.md)).
 
-- **One mesh at every distance.** A building is its *massing*, about 70 triangles, merged into one mesh per
-  128 m cell. One shader draws everything on it: windows as holes in the wall, the glass, the room behind it
-  with somebody in it, shops with their goods, lit windows by night. Nothing is swapped, so nothing pops.
+- **One mesh at every distance.** A building is its *massing*, about 70 triangles, merged into one mesh per 128 m cell.
+  One shader draws everything on it: windows as holes in the wall, the glass, the room behind it with somebody in it,
+  shops with their goods, lit windows by night. Nothing is swapped, so nothing pops.
 - **The massing is also the collider**, closed and grounded, and whatever is solid on a roof is added to it.
-- **Anchor features** are read off the building's data: corners of roofs and ledges, tops of fire escapes,
-  the spire's tip, crane jibs, the water tower's rim.
-- **Dressing** ([README](../src/world/dressing/README.md)): awnings, balconies, laundry, tanks, roof gardens,
-  one giant bagel. Near pieces fold into the wall over the last third of their range; what makes the skyline
-  is always there. What is solid and what is drawn come from the same code, so a thing cannot be solid where
-  it is not seen.
-- **Signs** ([README](../src/world/signs/README.md)): 134 shops, posters, murals, billboards, screens, all in
-  one painted atlas. They show the player's own photographs and turn to the car as its fame grows (§24.1).
+- **Anchor features** are read off the building's data: corners of roofs and ledges, tops of fire escapes, the spire's
+  tip, crane jibs, the water tower's rim.
+- **Dressing** ([README](../src/world/dressing/README.md)): awnings, balconies, laundry, tanks, roof gardens, one giant
+  bagel. Near pieces fold into the wall over the last third of their range; what makes the skyline is always there. What
+  is solid and what is drawn come from the same code, so a thing cannot be solid where it is not seen.
+- **Signs** ([README](../src/world/signs/README.md)): 134 shops, posters, murals, billboards, screens, all in one
+  painted atlas. They show the player's own photographs and turn to the car as its fame grows (§24.1).
 
-Dressing and signs are made after one can already play, and appear about a second later.
+Dressing and signs are made after one can already play, and appear a second or two later.
 
 ### 9.6 Countryside and street furniture
 
-- **Beyond the city:** about 5,000 trees, rocks and houses, 2,000 of them the forest round the city, which is
-  thickest at its edge, so one can swing out of the streets into the trees. Trees are anchors.
-- **In the city:** street lamps along every road, trees along the boulevard and in the park, benches, hydrants,
-  stalls and everything else that flies when it is hit (§25.3).
+- **Beyond the city:** about 5,000 trees, rocks and houses, 2,000 of them the forest round the city, which is thickest
+  at its edge, so one can swing out of the streets into the trees. Trees are anchors.
+- **In the city:** street lamps along every road, trees along the boulevard and in the park, benches, hydrants, stalls
+  and everything else that flies when it is hit (§25.3).
 
 ### 9.7 Day and night are places
 
-The planet does not turn. The sun goes round it, so the hour depends on **where** you are: drive far enough
-and it is evening.
+The planet does not turn. The sun goes round it, so the hour depends on **where** you are: drive far enough and it is
+evening.
 
-- **The setting** (Morning 7.45, Day 13.2, Golden 17.02, Night 23.3) is the solar time at the city's centre.
-  *Around the clock* (`cycle`) starts at 15.6 and lets a day pass in 12 minutes.
+- **The setting** (Morning 7.45, Day 13.2, Golden 17.02, Night 23.3) is the solar time at the city's centre. *Around the
+  clock* (`cycle`) starts at 15.6 and lets a day pass in 12 minutes.
 - **A mission has its own hour** and returns to the player's afterwards.
-- By night windows, shops, neon and lamps light up, the headlamps throw light on the road, and the Moon casts
-  the shadows. About 3,700 lamps are one small map of the city that every surface looks up (§27.2).
+- By night windows, shops, neon and lamps light up, the headlamps throw light on the road, and the Moon casts the
+  shadows. About 3,700 lamps are one small map of the city that every surface looks up (§27.2).
 
 ### 9.8 Finding your way
 
-- The city is crossed in half a minute. The Needle stands at the centre and is seen from everywhere; the sea is
-  on one side, the hills on the other.
-- What the story or a course wants has a **pin**: over the thing when it is in view, else an arrow at the edge
-  of the screen, clear of the controls and the cards.
-- **The map** (§24.6) shows streets, courses, the next mission, landmarks and what has been found, and puts the
-  car down at any of them.
+- The city is crossed in half a minute. The Needle stands at the centre and is seen from everywhere; the sea is on one
+  side, the hills on the other.
+- What the story or a course wants has a **pin**: over the thing when it is in view, else an arrow at the edge of the
+  screen, clear of the controls and the cards.
+- **The map** (§24.6) shows streets, courses, the next mission, landmarks and what has been found, and puts the car down
+  at any of them.
 
 ### 9.9 Scale at a glance
 
-| | |
-| --- | --- |
-| Ground radius | 700 m |
-| City | about 1 km across, 319 buildings |
-| Street canyons | 16–30 m from facade to facade |
-| Tallest | the Needle, 180 m to the tip |
-| The car | 2.62 m long, 1.48 m wide, 1.40 m high |
-| Speeds | 21 m/s driving, 29 boosting, 20 to 45 swinging, 55 falling |
+| Ground radius | City | Buildings | Street canyons | Tallest | The car |
+| --- | --- | --- | --- | --- | --- |
+| 700 m | about 1 km across | 319 | 16–30 m | the Needle, 180 m | 2.62 × 1.48 × 1.40 m |
 
----
+Speeds: 21 m/s driving, 29 boosting, 20 to 45 swinging, 55 falling.
 
 ## 10. The hero: a car with arms
 
-There are no animation clips. The pose is computed every frame from the simulation's state, so whatever the
-physics does, the car follows. `src/character/index.ts` is the guide to this part: what the app must call,
-what it costs, how the wardrobe works.
+There are no animation clips. The pose is computed every frame from the simulation's state, so whatever the physics
+does, the car follows. `src/character/index.ts` is the guide to this part: what the app must call, what it costs, how
+the wardrobe works.
 
-**The car.** A small round car, two colours, headlights for eyes, a grille for a mouth, with black rubber-hose
-arms in white gloves out of its side windows. Three fingers and a thumb, a cyan cuff left and a magenta one
-right. It is modelled in code as clay (`clay.ts`), has about a hundred bones and one material, and is three draw
-calls and about 35,000 triangles. It never speaks: everybody talks to it, and it answers with its hands.
+**The car.** A small round car, two colours, headlights for eyes, a grille for a mouth, with black rubber-hose arms in
+white gloves out of its side windows. Three fingers and a thumb, a cyan cuff left and a magenta one right. It is
+modelled in code as clay (`clay.ts`), has about a hundred bones and one material, and is three draw calls and about
+35,000 triangles. It never speaks: everybody talks to it, and it answers with its hands.
 
 **How it moves** (`carPose.ts`, `arms.ts`, `face.ts`):
 
@@ -551,26 +476,21 @@ calls and about 35,000 triangles. It never speaks: everybody talks to it, and it
 | Crash | crumples and bounces; the eyes go dizzy |
 | Left alone | drums on its roof, checks its nails, waves at whoever holds the phone, falls asleep |
 
-**Who moves a hand**, strongest first: the play layer and the story (`HeroActing`: at full weight the palm is
-exactly on its target in that frame), the simulation's line, the actor's own wishes (`actor.ts`). An arm is
-rubber: it reaches as far as it is asked, sags when slack, is straight when taut, and snaps back into its window.
-An arm that has been taken away leaves a spring in its socket.
+**Who moves a hand**, strongest first: the play layer and the story (`HeroActing`: at full weight the palm is exactly on
+its target in that frame), the simulation's line, the actor's own wishes (`actor.ts`). An arm is rubber: it reaches as
+far as it is asked, sags when slack, is straight when taut, and snaps back into its window. An arm that has been taken
+away leaves a spring in its socket.
 
-**What it is told** (`contracts/story.ts`): a gesture (`gestures.ts`), a mood, somewhere to look, something to
-carry (`loads`), a disguise, arms in or gone. Every pose goes through springs, so gestures start with a wind-up
-and end with an overshoot.
+**What it is told** (`contracts/story.ts`): a gesture (`gestures.ts`), a mood, somewhere to look, something to carry, a
+disguise, arms in or gone. Every pose goes through springs, so gestures start with a wind-up and end with an overshoot.
+**The wardrobe** (§24.3): paints and eyes are numbers in the one material; gloves, hats, wheels and glasses are meshes
+built on first use. Changing clothes compiles nothing.
 
-**The wardrobe** (§24.3): paints and eyes are numbers in the one material; gloves, hats, wheels and glasses are
-meshes built on first use. Changing clothes compiles nothing.
-
-**The first hero** was a person in a suit and a scarf, and its code is still in `src/character/`
-(`createCharacterView`: `view`, `model`, `rig`, `pose`, `layers`, `ik`, `gait`, `scarf`, `lines`). The game no longer
-creates it; the sandbox scenes `character` and `modes` do, and `fx` with `biped=1`. It works like this: pose
-layers, blended by state and speed; a procedural gait and two-bone IK for the legs; joints follow their targets
-through critically damped springs, with a hand reaching in about a tenth of a second and a crouch that deepens with
-the landing; the scarf is a chain in the wind.
-
----
+**The first hero** was a person in a suit and a scarf, and its code is still in `src/character/` (`createCharacterView`:
+`view`, `model`, `rig`, `pose`, `layers`, `ik`, `gait`, `scarf`, `lines`). The game no longer creates it; the sandbox
+scenes `character` and `modes` do, and `fx` with `biped=1`. It works like this: pose layers, blended by state and speed;
+a procedural gait and two-bone IK for the legs; joints follow their targets through critically damped springs, with a
+hand reaching in about a tenth of a second and a crouch that deepens with the landing; the scarf is a chain in the wind.
 
 ## 11. Free Swing, courses, planets
 
@@ -579,9 +499,9 @@ A mode decides what is being attempted and draws its own hoops and sparks
 
 ### 11.1 Free Swing and sparks
 
-The city with no timer. The run keeps tallies: style points, top speed, longest chain, circuits round the Ring.
-Up to about 150 **sparks** (140 on the default planet) hang along good swing lines, on roofs, on landmarks, in the
-park and in the countryside; each is found once per planet.
+The city with no timer. The run keeps tallies: style points, top speed, longest chain, circuits round the Ring. Up to
+about 150 **sparks** (140 on the default planet) hang along good swing lines, on roofs, on landmarks, in the park and in
+the countryside; each is found once per planet.
 
 ### 11.2 Nine courses
 
@@ -606,34 +526,31 @@ not get up there in 400 s.
 
 ### 11.3 The course of the day
 
-The same for everybody, a different one every day by the calendar of the device, only on planet 5150. The courses
-come from 60 numbers in `src/modes/daily.json` that the bot has driven beforehand (540 to 940 m, eight rings or more,
-19 to 60 s); `node tools/modes/daily.mjs` finds new ones. Finishing pays once a day, more for each day in a row up to
-seven (§24.2). Its time is forgotten the day after.
+The same for everybody, a different one every day by the calendar of the device, only on planet 5150. The courses come
+from 60 numbers in `src/modes/daily.json` that the bot has driven beforehand (540 to 940 m, eight rings or more, 19 to
+60 s); `node tools/modes/daily.mjs` finds new ones. Finishing pays once a day, more for each day in a row up to seven
+(§24.2). Its time is forgotten the day after.
 
 ### 11.4 Planets
 
 The default planet, 5150, is the same for everybody. *New planet* takes a number or rolls a die; story progress,
 clothes, fame and medals go with the player, sparks, gloves and billboards belong to the planet.
 
----
-
 ## 12. Interface
 
 Plain TypeScript, DOM, CSS and SVG over the canvas: no framework, no images, one typeface drawn for the game
-([`src/ui/README.md`](../src/ui/README.md)). It is told what to show through `StoryUI`, `MetaUI` and the HUD's
-`update`, and answers through callbacks; it imports nothing of the simulation or the renderer. One unit (`rem`) is
-10 px on a phone of 844 × 390 and grows half as fast as the screen.
+([`src/ui/README.md`](../src/ui/README.md)). It is told what to show through `StoryUI`, `MetaUI` and the HUD's `update`,
+and answers through callbacks; it imports nothing of the simulation or the renderer. One unit (`rem`) is 10 px on a
+phone of 844 × 390 and grows half as fast as the screen.
 
 ### 12.1 Main menu
 
-The title on the left, the planet turning on the right, both live. The big button says *Play*, later *Continue* with
-the name of the next mission; round it are Garage, Map, Album, Courses (with a calendar leaf while today's course is
+The title on the left, the planet turning on the right, both live. The big button says *Play*, later *Continue* with the
+name of the next mission; round it are Garage, Map, Album, Courses (with a calendar leaf while today's course is
 undriven) and Settings, and in the corner the planet's number and the Credits.
 
 **Play dives the camera from orbit to the hero on a rooftop** (2.8 s). In a new game it goes straight into the
-commercial instead. Pressed before the city is ready, it waits under the loader. The first press also unlocks the
-sound.
+commercial instead. Pressed before the city is ready, it waits under the loader. The first press also unlocks the sound.
 
 ### 12.2 HUD
 
@@ -675,9 +592,9 @@ memory.
 With the stick the first mission teaches: driving, HAND, SLAP and letting go, each when it is first needed. Hints name
 the key, button or touch control in use.
 
-With **two hands** a short tutorial runs in Free Swing the first time: hold right → let go → hold left →
-alternate → release on the upswing → tap to zip → hold one side longer to turn. It can be skipped, and *Show me the ropes
-again* (Settings → Comfort) has it shown at the next Play; with the stick there is nothing for it to show.
+With **two hands** a short tutorial runs in Free Swing the first time: hold right → let go → hold left → alternate →
+release on the upswing → tap to zip → hold one side longer to turn. It can be skipped, and *Show me the ropes again*
+(Settings → Comfort) has it shown at the next Play; with the stick there is nothing for it to show.
 
 ### 12.6 Pause and results
 
@@ -686,8 +603,6 @@ again* (Settings → Comfort) has it shown at the next Play; with the stick ther
 - **After a course:** the medal, the time and where it lies between the medals, the best time, again or next.
 - **After a mission:** the front page of *The Handover* with a photograph from the mission, what it paid and what it
   unlocked.
-
----
 
 ## 13. Sound
 
@@ -703,15 +618,14 @@ level; this section says how it fits together.
 
 ### 13.1 Effects
 
-- **The car** is an engine whose revs follow speed and throttle, tyres that scrub and squeal with a drift, the crackle
-  of the mini-turbo's sparks and a roar while it boosts. Its *footsteps* are the tyres on asphalt, gravel, grass, planks
-  and water.
-- **The arms** shoot out with a "byoing", slap onto the wall, and snap back, each panned to the hand's side.
-- **A perfect release** is a bell on the music's current chord, one step of the scale higher for each in a row.
+- **The car** is an engine whose revs follow speed and throttle, tyres that scrub and squeal in a drift, and a roar
+  while it boosts. Its *footsteps* are the tyres on asphalt, gravel, grass, planks and water.
+- **The arms** shoot out with a "byoing", slap onto the wall and snap back, each panned to the hand's side. **A perfect
+  release** is a bell on the music's current chord, one step of the scale higher for each in a row.
 - **The high five** is the most important sound in the game: a clap and a ring in tune, higher with every one in a row.
 - **Everything that can be hit** has its own character, louder with speed. Horns answer in the music's key.
-- **The place:** wind by speed and height, city hum and traffic near the streets, birds by day and crickets by night,
-  the pavement's murmur. Heard from where the camera is.
+- **The place:** wind by speed and height, city hum near the streets, birds by day and crickets by night, the pavement's
+  murmur, heard from where the camera is.
 
 ### 13.2 Soundtrack
 
@@ -738,8 +652,8 @@ finale, credits, the garage's radio.
 
 - Three volumes (music, effects, voices) into one limited output. Music gives way 6 dB when somebody speaks and makes
   room for big moments.
-- Levels are set at the output, in LUFS: conversation −26, play and chases −16.5, finale and credits −15.5,
-  voices −13 to −16. `tools/audio/levels.mjs` measures them. The mix was set by measuring, not by ear (PLAN §11).
+- Levels are set at the output, in LUFS: conversation −26, play and chases −16.5, finale and credits −15.5, voices −13
+  to −16. `tools/audio/levels.mjs` measures them. The mix was set by measuring, not by ear (PLAN §11).
 - iOS unlocks sound only in a gesture (`touchend`, `pointerup`, `click`). It follows the silent switch, is suspended
   while the page is hidden, and comes back with the next touch after a call.
 - With every cache full the sound holds about 60 MB.
@@ -756,8 +670,6 @@ Every line is in `src/story/script.ts`: its id is its file name. Four channels s
   character), with its subtitle. So a mission never depends on sound.
 - One speaker at a time. Barks from the pavement go round the queue.
 
----
-
 ## 14. Effects
 
 `src/fx/view.ts` answers events by itself and offers `burst(kind, at, direction, scale)` to everybody else. All that
@@ -771,24 +683,23 @@ processor once, at birth.
 | **Dust, dirt, spray, tyre smoke** | driving, landing, wall-runs, water, rain |
 | **Drift sparks** | white-gold, then blue, orange, purple as the drift charges, with a burst at each colour |
 | **Boost flames** | from the exhaust while the mini-turbo lasts |
-| **Rubber on the road, headlamp light** | drifts and hard braking; by night |
+| **On the road:** rubber, headlamp light, the shade under the car | drifts and hard braking; by night; always |
 | **Ribbons and trails** | from flow level 2, off the hands on lines, and the trail chosen in the garage |
 | **Speed lines** | from 26 m/s, denser with the flow level; a jolt with a good high five |
 | **Anchor markers** | always, unless switched off (§5) |
+| **Sparks and rings** of the modes (`src/modes/view.ts`) | glowing orbs that bob; glowing hoops with an arrow to the next one |
 
-Reduce motion halves the particles and thins the speed lines. The effects are at most six draw calls.
-
----
+Reduce motion halves the particles and thins the speed lines. The effects are at most six draw calls. Lit windows and
+lamps at night belong to §9.7.
 
 ## 15. Technical design
 
 ### 15.1 Stack
 
 TypeScript (strict, ES modules), Three.js 0.186 and WebGL 2, built with Vite, shipped as static files. Two more
-libraries: `three-mesh-bvh` for ray casts and `polygon-clipping` for the road generator. The game runs in the browser
-because all three generators already did, and because a browser game can be run, photographed and played by bots in
-the container it is written in. The simulation imports nothing of the renderer (§15.5), so another engine could take it
-over whole.
+libraries: `three-mesh-bvh` for ray casts, `polygon-clipping` for the road generator. The game runs in the browser
+because all three generators did, and because a browser game can be run, photographed and played by bots in the
+container it is written in.
 
 ### 15.2 The three generators
 
@@ -803,13 +714,14 @@ Each is **vendored**: copied under `src/vendor/`, pinned to the commit it came f
 
 ### 15.3 Coordinates and units
 
-- **Planet-local metres:** the origin at the planet's centre, +Y through the north pole. The simulation, the world
-  queries and everything the game builds use this frame.
-- **Chart metres:** the flat city, the origin at its centre, x east, z south, y up; a stereographic map of the city's
-  side of the planet. `src/world/chart.ts` is the only mapping between the two.
-- **Planet radii:** the vendored renderer's unit. The game's group is scaled by 1/M under the planet, M about 689 m.
-- **Roads** are cut to pieces of 2.5 m while flat and bent vertex by vertex. **Buildings** are made in their own frame
-  and placed whole, standing on the local up, with a skirt that reaches below the curved ground.
+| Frame | Is | Used by |
+| --- | --- | --- |
+| **Planet-local metres** | the origin at the planet's centre, +Y through the north pole | simulation, world queries, everything the game builds |
+| **Chart metres** | the flat city: the origin at its centre, x east, z south, y up; a stereographic map | layout, map, places; `src/world/chart.ts` is the only mapping between the two |
+| **Planet radii** | the game's group scaled by 1/M, M about 689 m | the vendored planet renderer |
+
+**Roads** are cut to pieces of 2.5 m while flat and bent vertex by vertex. **Buildings** are made in their own frame and
+placed whole, standing on the local up, with a skirt that reaches below the curved ground.
 
 ### 15.4 Loading
 
@@ -825,8 +737,8 @@ The menu shows as soon as the planet can be drawn; *Play* works when step 4 is d
 furniture are built between frames, a few milliseconds at a time. `LoadTimings` (`src/app/world.ts`) has the time of
 every stage.
 
-**Targets:** menu in under 3 s, playable in under 8 s on an iPhone 12. Measured only on desktops and in software so far
-(PLAN §11).
+**Targets:** menu in under 3 s, playable in under 8 s on an iPhone 12. Nobody has measured them on a phone yet (PLAN
+§11).
 
 ### 15.5 Simulation
 
@@ -836,8 +748,8 @@ every stage.
 - **Order of a step:** input due in this step → timers and buffered presses → lines in flight → hold to turn, street
   steering, release boost → forces → integrate → line constraints → collision → contacts become modes → heading → flow
   and near misses → aim → snapshot.
-- **It sees the world only through `WorldQuery`** (`contracts/world.ts`): ray, sphere, ground at a point, anchor features
-  near a point, the street near a point, how fast a thing moves.
+- **It sees the world only through `WorldQuery`** (`contracts/world.ts`): ray, sphere, ground at a point, anchor
+  features near a point, the street near a point, how fast a thing moves.
 - **What it outputs:** a `PlayerSnapshot` every step, and a list of `GameEvent`s for everybody else.
 - **What others may ask of it** (`SimRuntime`, `src/app/runtime.ts`): `setGravity`, `setArms`, `setTricks`,
   `setSpeedLimit`, `push`, `tow`, `addFlow`, `teleport`, and of its camera `look`, `zoom` and `punch`. Nothing else
@@ -858,11 +770,11 @@ and update, player collision at most 0.3 ms a step (`node tools/bots/bench.mjs`)
 ### 15.7 Rendering
 
 - **One light for everything.** City, planet, car, people and Moon take their light from one chunk of shader code
-  (`src/render/shaders/light.ts`) through the material factory (`litMaterial.ts`): sun or Moon through the shadow maps, sky,
-  lamps, weather. §27 describes it, [`src/render/README.md`](../src/render/README.md) explains it.
+  (`src/render/shaders/light.ts`) through the material factory (`litMaterial.ts`): sun or Moon through the shadow maps,
+  sky, lamps, weather. §27 describes it, [`src/render/README.md`](../src/render/README.md) explains it.
 - **Culling.** The horizon hides everything beyond about 650 m from 30 m up. Each cell and chunk is horizon- and
-  frustum-culled; road paint is hidden beyond 250 m; countryside props beyond a distance use a mesh with a fifth to a tenth of
-  the triangles.
+  frustum-culled; road paint is hidden beyond 250 m; countryside props beyond a distance use a mesh with a fifth to a
+  tenth of the triangles.
 - **From high up**, the buildings' cells are drawn merged by sector and the roads from a coarser build.
 - **Repeated things are instanced**, one draw per system. A tier changes uniforms and counts, never a program.
 - **No mesh building on the main thread**: workers, or a few milliseconds a frame.
@@ -872,18 +784,18 @@ and update, player collision at most 0.3 ms a step (`node tools/bots/bench.mjs`)
 
 ### 15.8 Phones, offline, lost context
 
-- **Installed from the browser** (Add to Home Screen): full screen, its own icon, starts without the network. There is no
-  native build.
-- **Offline.** A service worker (`scripts/sw-template.js`, production builds only) keeps every file of the build except the
-  voices; a line is kept when it is first heard. A new version waits until the player accepts it.
-- **Landscape.** A web app cannot lock the orientation on iOS: held upright, the game pauses behind a card that says to turn
-  the phone.
-- **Safe areas** come from `env(safe-area-inset-*)`; `?insets=` pretends to have them. The HUD keeps clear of the notch, the
-  picture goes under it.
+- **Installed from the browser** (Add to Home Screen): full screen, its own icon, starts without the network. There is
+  no native build.
+- **Offline.** A service worker (`scripts/sw-template.js`, production builds only) keeps every file of the build except
+  the voices; a line is kept when it is first heard. A new version waits until the player accepts it.
+- **Landscape.** A web app cannot lock the orientation on iOS: held upright, the game pauses behind a card that says to
+  turn the phone.
+- **Safe areas** come from `env(safe-area-inset-*)`; `?insets=` pretends to have them. The HUD keeps clear of the notch,
+  the picture goes under it.
 - **The picture follows the box it is in**, as observed after layout and checked every half second, because iOS can
   report a rotation before the new layout exists.
-- **Hidden page:** pause, and the sound is suspended. **Lost WebGL context** (iOS does it when memory is short): pause, and
-  everything is uploaded again when it returns.
+- **Hidden page:** pause, and the sound is suspended. **Lost WebGL context** (iOS does it when memory is short): pause,
+  and everything is uploaded again when it returns.
 
 ### 15.9 Testing
 
@@ -897,12 +809,13 @@ and update, player collision at most 0.3 ms a step (`node tools/bots/bench.mjs`)
 | The real game in a browser | `tools/shoot.mjs` with `tools/scripts/*.mjs` | headless Chromium with software WebGL: screenshots, console errors, a mission at a time (`story.mjs`), the flow through the menus (`flow.mjs`) |
 | The interface with real touches | `tests/ui/harness/` | multi-touch, rotation, keyboard, contrast, cost of a frame |
 
-A test that is expected to fail (`it.fails`) records a target that is not met. What none of this can tell is in PLAN §11.
+A test that is expected to fail (`it.fails`) records a target that is not met. What none of this can tell is in PLAN
+§11.
 
 ### 15.10 One frame, and how to drive the game from outside
 
-`src/app/GameApp.ts` is one loop and one state machine: loading → menu → dive → play ⇄ pause, and results after a course. A
-frame of play runs in this order; every event on the way goes through one queue to everybody:
+`src/app/GameApp.ts` is one loop and one state machine: loading → menu → dive → play ⇄ pause, and results after a
+course. A frame of play runs in this order; every event on the way goes through one queue to everybody:
 
 > input, or the story's while it holds the reins → clock (slow motion, hit-stops) → city life → simulation, then the
 > camera rig → mode → play layer → story → hero, posed between the last two steps → camera, the chase's or the story's →
@@ -918,7 +831,7 @@ For tools the game hangs its hooks on `window.__sandbox` (see `installHooks`). T
 | `ready`, `playable`, `state()` | how far loading is, which state the app is in |
 | `play()`, `pause()`, `resume()`, `quit()` | the buttons |
 | `stick(x, y)`, `action(down)`, `slap(down)` | the controls |
-| `mission(id, done)`, `moment(id, done)`, `challenge(id)` | start something, with the missions before it counted as done |
+| `mission(id, done)`, `moment(id, done)`, `challenge(id)` | start something, with the missions in `done` counted as done |
 | `robot(on, options)` | the story plays itself (§19.9) |
 | `ff(seconds, fps, draw)` | runs the game ahead without waiting for the clock |
 | `teleport(position, heading)`, `teleportNear(x, z)` | puts the car somewhere |
@@ -926,8 +839,6 @@ For tools the game hangs its hooks on `window.__sandbox` (see `installHooks`). T
 
 `tools/film.mjs` films the game frame by frame with a stopped clock, so that it is smooth however slow the machine is;
 `tools/trailer/` holds the shots of the trailer. Both use the same hooks.
-
----
 
 ## 16. Performance budgets
 
@@ -941,11 +852,11 @@ For tools the game hangs its hooks on `window.__sandbox` (see `installHooks`). T
 | Work on the main thread at once | 8 ms | 8 ms |
 | Download before play | 4 MB; voices are loaded as they are needed | |
 
-The first game was planned for at most 150 draws and 800,000 triangles on an iPhone 12. Several comments quote that number,
-and parts of the city still keep to it.
+The first game was planned for at most 150 draws and 800,000 triangles on an iPhone 12. Several comments quote that
+number, and parts of the city still keep to it.
 
-**How they are measured.** Tests hold single parts to their costs (the aim, the hero's pose, the garbage a crowd makes). The
-whole game is measured by hand, before and after a change:
+**How they are measured.** Tests hold single parts to their costs (the aim, the hero's pose, the garbage a crowd makes).
+The whole game is measured by hand, before and after a change:
 
 | Command | Tells |
 | --- | --- |
@@ -955,8 +866,6 @@ whole game is measured by hand, before and after a change:
 | `?stats=1` in the game | frame rate, main-thread time, draws, tier, pixel ratio, load times, on any device |
 
 Counts are exact everywhere. Times in the container come from software rendering and do not say what a phone takes.
-
----
 
 ## 17. Risks when changing something
 
@@ -972,10 +881,8 @@ Counts are exact everywhere. Times in the container come from software rendering
 | something that builds geometry in play | a dropped frame on a phone | `perf.mjs`, long tasks in `load.mjs` |
 | what a mission puts on the street | it is still there afterwards | the mission tests leave each one in the middle |
 
-Fill rate on phones is the largest unknown: a sky, an atmosphere and a city on every pixel. The tiers and Auto (§27.4) are the
-answer; on a phone nobody has measured them yet.
-
----
+Fill rate on phones is the largest unknown: a sky, an atmosphere and a city on every pixel. The tiers and Auto (§27.4)
+are the answer; on a phone nobody has measured them yet.
 
 ## 18. Not in the game
 
@@ -984,3 +891,359 @@ Multiplayer, leaderboards, combat, damage, anything that costs money, analytics,
 Ideas that were set aside: ghosts of your best run (the simulation is deterministic within one browser engine, but
 `Math.sin` and its relatives may round differently in another, so runs could not be compared between browsers), other
 kinds of planet from the generator, bridges across the harbour.
+
+## 19. The story and how a script runs
+
+Everything under `src/story/`. A mission is written once, in the words a script would use, and plays on every planet, in
+the game and in a Node test.
+
+### 19.1 The campaign
+
+`story.ts` runs it: the commercial once, mission 1, and then in turns
+
+1. **roaming:** somebody stands in the city with a **?** over their head. The next mission starts when you **high-five
+   them**. Until then the city is yours, street moments go on (§22), and Nana may ring about the last mission, once.
+2. **a mission**, at its own hour of the day, ending with the front page of *The Handover* and a photograph that was
+   taken during it. Mission 9 runs straight into 10.
+
+After the last mission, every time it is played, come the credits. Finished missions can be played again from the map (a
+tenth of the fans, a quarter of the bolts). With every mission done the Moon hangs nearer and larger over the high
+street; it opens its eyes after the eighth. `Progress.story` keeps what is done and which calls have been made.
+
+### 19.2 Flows
+
+A script is a **flow** (`flow.ts`): a generator that yields once per frame of play. `yield* k.wait(1)` looks at the
+clock, `yield* k.until(…)` at the world. There are no promises, so a flow stands still when the game is paused, can be
+dropped at any point (its `finally` blocks run), and does the same in every run.
+
+### 19.3 The stage
+
+A flow is handed a **stage** `k` (`stage.ts`): everything a mission may ask for. Whatever a stage puts out (people,
+vehicles, markers, a sky, a rule) belongs to it and is cleared away when it ends, however it ends.
+
+| | Words |
+| --- | --- |
+| Structure | `part` (a stage within the stage), `fork` (beside the script), `attempt` and `fail` (try again), `own` (undo this at the end) |
+| Time | `wait`, `until`, `event`, `each`, `slow` |
+| Speech | `say`, `talk`, `chat` (while the play goes on), `call` (the phone), `cast` (this body speaks for that voice) |
+| For the player | `objective`, `prompt`, `hint`, `teach`, `marker`, `reach`, `title`, `shout`, `fade` |
+| People and things | `actor`, `adopt`, `walk`, `crowd`, `hire` (a vehicle), `piece` (furniture), `body` (a moving solid), `traffic`, `sweep`, `clearRoad` |
+| Hands | `five` (somebody holds a hand up), `thing` (something to slap), `catcher` (somebody to throw to), `armless`, `armed`, `wish` |
+| Picture and sound | `look`, `turn`, `photograph`, `burst`, `cue`, `music`, `visit` (another world) |
+| Scenes | `scene`, `converse`, `answer`, `closeUp`, `overCar`, `overThem`, `portrait`, `moonView`, `drive` |
+
+### 19.4 The host
+
+`host.ts` lists everything of the game the story may touch, as one interface. The app fills it in `GameApp.ts`; the
+tests fill it with "cardboard people and an interface that only takes notes" (`tests/story/theatre.ts`). A script never
+reaches past it.
+
+### 19.5 Places
+
+Scripts name no coordinates of a particular city. `places.ts` is the location scout: it reads the layout, checks by
+asking the world, and answers with a **spot** (a point for the feet, an up, a way to face).
+
+| Ask for | With |
+| --- | --- |
+| a piece of road | `stretch(near, length, {district, minWidth, maxWidth, turn, avoid, clear})`, then `on`, `lane`, `kerb`, `reversed` |
+| a roof | `roof(near, {min, max, within, atLeast, district, view, …})`, `room` round it, its `edge` |
+| somewhere open | `square`, `meadow`, `water`, `landmark` |
+| the state of a spot | `sees`, `clearView`, `lookout`, `blocked`, `floor` |
+
+### 19.6 Words
+
+`script.ts` holds every spoken line as `[name, speaker, text]`; its id, `<scene>.<name>`, is the name of the recording
+and what scripts, tests and tools call it. `speech.ts` gives the floor to one speaker at a time and drives subtitles,
+mouths and the place a voice comes from. `quips.ts` lets the Announcer comment on what the player does, and passers-by
+shout. One rule of the plot is written into the words: in the commercial the Director shouts for *a hand*, and somebody
+hears it.
+
+### 19.7 Scenes and skipping
+
+- `k.scene(…)` takes the reins (`hero.ts`: the car drives through a scene by the same physics, on input the story makes
+  up), puts up the cinema bars and hands the camera to a **shot** (`camera.ts`), a function of time. `converse` finds
+  its own angles.
+- At every cut whatever stands between the lens and its subject steps out of the picture (`lens.ts`).
+- **Skipping** plays the rest of the scene at once in the dark, in steps of 1/30 s, so the world is as the scene would
+  have left it. A scene that has not ended after 4,000 steps is an error.
+
+### 19.8 Furniture, vehicles, another world
+
+`pieces.ts` and `sets/` make 22 kinds of stage furniture (podium, clamps, Nana's house, letters as big as a car),
+instanced, with room for 192 at once; a mission names what it needs (`furniture`) and it is built between frames
+beforehand. `ride.ts` is a hired vehicle. `visit` swaps the ground for a ball with a relief: the Moon (`sets/moon.ts`).
+
+### 19.9 The robot
+
+`robot.ts` plays the story when nobody does: goes to whatever is marked, meets every hand, slaps every thing, throws to
+every catcher and turns every page; what takes real skill is granted (`k.wish`). It says whether a mission **can be
+finished**, not whether it is fun. `tests/story/missions.test.ts` uses it on every mission, and so does the real game
+for pictures:
+
+```bash
+MISSION=pizza DONE=arms EVERY=3 FOR=120 node tools/shoot.mjs game --size 1280x640 --dpr 1 --no-shot \
+  --query quality=medium --script tools/scripts/story.mjs --out shots/pizza
+```
+
+### 19.10 Adding a mission
+
+1. A file in `missions/` that exports a `Mission` (`mission.ts`): giver, place, hour, reward, front page, scenes,
+   furniture, `play`. Its header comment says in three lines what it is and what it teaches. Add it to
+   `missions/index.ts`.
+2. Its lines in `script.ts`; until they are recorded they are silent and take their time.
+3. New furniture in `sets/`, a new kind of thing to the contracts first.
+4. `npx vitest run tests/story`: played, skipped, left in the middle, on several planets.
+5. Look at it with the command above, at 844 × 390 and 1280 × 640, then play it.
+
+## 20. The missions
+
+| # | Title | Giver, hour | What happens | What it teaches | The joke | Fans, bolts |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | **A CAR.** (`advert.ts`) | – | The commercial. Somebody asks for a hand; two arrive; the set collapses; you fall towards the planet | one press | the fine print: "Hill not included." | – |
+| 1 | **CAR WITH ARMS?** `arms` | –, 16.9 | Pip holds a hand up, then a whole street does; a cat has to come down from a roof | driving, SLAP, HAND, letting go | a city that has waited for this | 500, 100 |
+| 2 | **CAR WITH PIZZA?** `pizza` | Olive, 14.4 | Five pizzas before they are cold: a balcony, a balloon, a crane, the roof of a bus, Norm's table | carrying, throwing; the city has an upstairs | people on cranes get hungry too | 1,500, 150 |
+| 3 | **CAR WITH HAT?** `hat` | Mayor, 9.4 | A chase after a hat along the ring road, then the Mayor's speech, in five gestures | a chase, gestures | the best speech the town has ever been given | 3,000, 200 |
+| 4 | **CAR WITH LEGS?** `legs` | Legs, 15.6 | A race over the roofs to the Needle against the professional | swinging with speed | the rival has a full stop where the car has a question | 6,000, 250 |
+| 5 | **CAR WITH TICKET?** `ticket` | Norm, 17.7 | Shake a clamp off, send eight back, then the Clamp-o-Matic, three rounds | slapping things out of the air | "That was the whole budget" | 10,000, 300 |
+| 6 | **CAR WITH COW?** `cow` | Bo, 16.9 | Gravity is down to 0.6 and six cows float; an arm's worth of car brings one down | holding on to what moves | "They do that." "They do not." | 25,000, 350 |
+| 7 | **CAR WITH DISGUISE?** `disguise` | Norm, 10.8 | 200 m past six temptations in a cardboard box; then a pram full of melons runs away | holding both buttons, and not touching | a car drawn on a box on a car | 50,000, 400 |
+| 8 | **CAR WITH FRIENDS?** `friends` | Perigee, dusk | People drift off the ground; catch ten and Norm in one chain, lighter with each | flying gently with a load | MAN WITH WHEELS? | 100,000, 450 |
+| 9 | **CAR WITH MOON?** `moon` | Perigee, 22.6 | Up the Needle and through the sky, an arm 1,500 m long, a drive on the Moon, and the arms go back to whom they belong | climbing; a tiny world | the Moon never fell, it wanted to see | 250,000, 500 |
+| 10 | **CAR WITH NANA?** `nana`, then **CAR WITH ARMS.** | –, 16.6 | The fall home without arms; the city catches the car; a drive at a normal speed; Nana has knitted sleeves | nothing: it is the ending | the question mark falls off | 500,000, 1,000 |
+
+- **What can go wrong:** the race (4) can be lost and the test (7) failed, and both start again from near by. Pizzas
+  (2), friends (8) and height (9) can be lost and are got back.
+- **The credits** (`credits.ts`) are a road with twelve names in letters as big as the car, which can be driven over.
+  The fine print uses the player's own numbers. After them the Moon waves, and after the Moon comes the morning, with
+  sunglasses.
+- The Moon moves with the chapters: 1 to 9 times its size, 15° to 72° up, back to 2.6 times and 20° when the story is
+  over.
+
+## 21. The cast
+
+| Id | Who | In a line |
+| --- | --- | --- |
+| – | **The Car** | You. Never speaks. |
+| `gary` | **The Announcer** | Has read four thousand commercials and must finish this one |
+| `nana` | **Nana** | Ordered the car. Rings to ask where it is. Is knitting something long |
+| `pip` | **Pip** | Nine. The first to put a hand up |
+| `mayor` | **Mayor Biggs** | A very small mayor under a very tall hat |
+| `norm` | **Inspector Norm** | Department of Normal Vehicles. Glides |
+| `perigee` | **Professor Perigee** | Has been trying to tell somebody about the Moon |
+| `legs` | **Car With Legs** | The established act. No question mark |
+| `olive` | **Chef Olive** | *Slice of Life*. A late pizza is a tragedy |
+| `bo` | **Farmer Bo** | Has cows and a relaxed attitude to where they are |
+| `director` | **The Director** | Of the commercial. Only ever heard |
+| `moon` | **The Moon** | Very old, and shy |
+| `cat` | **Mister Business** | Always on top of something |
+| `crowd1` … `crowd6` | **The people of Handover** | Six voices for the pavement |
+
+Actors live in `src/life/cast/`: a `Player` (where it is, what it was told) with a `Part` (what it is made of), all
+drawn by one `Troupe` (full detail within 34 m, a shadow within 70 m, further through a longer lens). Which gestures and
+moods there are is in `contracts/story.ts`; `?scene=cast` shows everybody.
+
+## 22. Street moments
+
+Small scenes for whoever comes by (`moments.ts`): written like missions, one at a time, about 110 m ahead of the car,
+half a minute long. Nobody is sent to them. The first comes 16 s after roaming begins, the next 34 s after one that was
+seen or 12 s after one that was missed; the one seen least is next, and none of the last five.
+
+| Moment | From | What it wants |
+| --- | --- | --- |
+| `queue` | start | a high five for everybody in a bus queue |
+| `learner` | start | a friendly push for a learner driver who has been at the junction since Thursday |
+| `balloon` | start | Pip's balloon back; its name is Kevin |
+| `photo` | start | a picture of two tourists, taken by the car; it goes up on every screen in the city |
+| `cleaner` | start | a way down for a window cleaner |
+| `dance` | start | six steps after a street dancer |
+| `olive`, `mayor`, `legs`, `norm`, `cow`, `perigee` | after their missions (`perigee` after `cow`) | a pizza caught, applause, a race to the corner, a secret high five, a cow off a crossing, a wave at the Moon |
+
+A moment that goes well pays 90 fans times the audience (§24.1) and 30 bolts the first time, 35 and 10 after that.
+
+## 23. What the hands do
+
+`src/play/` lies between the simulation, which knows a car with two lines, and the city. It runs after the simulation's
+steps, decides what each hand does, passes knocks on, and scores what happened. The names and numbers are in `hands.ts`,
+`moves.ts`, `chain.ts`, `carry.ts`, `throws.ts`.
+
+### 23.1 The high five
+
+A palm within 5.6 m is met by SLAP. A press counts up to 0.55 s early or 0.16 s late. **Perfect** is within 0.15, 0.10
+or 0.065 s (Relaxed, Standard, Pro) of the moment the hands are level. Holding SLAP puts both arms out and takes every
+palm on the way, good but never perfect. High fives in a row count up while no more than 7 s pass between them. With two
+hands palms are taken by themselves.
+
+### 23.2 What SLAP means
+
+In this order: something carried is **thrown** to whoever in reach wants it; else the best thing near is **slapped**
+(something of the story's, a palm, a loose thing within 3.7 m, a vehicle within 3.9 m, a wall within 3.2 m); else, on
+the road, it is the **horn**; in free air with nothing in reach it is a **trick**. Held near a vehicle's bumper, a hand
+holds on and is **towed**.
+
+### 23.3 Tricks
+
+The stick chooses: ahead a front flip, back a back flip, aside a roll or a spin, centred jazz hands. A tap is one whole
+turn, holding goes on. Landing within 75° of the wheels (Standard) pays boost (§3.10) and points; otherwise the car
+wipes out for 1.1 s.
+
+### 23.4 Carrying and throwing
+
+What is carried costs the hand that holds it: that arm throws no lines. A tower leans with every turn and drops its
+topmost piece when it leans too far. A load on the roof leaves both hands free. A throw always arrives: what the player
+does is get near enough and look good.
+
+### 23.5 Time
+
+`GameClock` stops the world for a blink on a high five or a crash, and slows it when a script asks. It counts real
+seconds, so nothing gets stuck.
+
+### 23.6 The chain
+
+Everything stylish adds a link. The fuse is 3.4 s on the ground and burns slower in the air (0.4) and on a line (0.3).
+
+> fans = points × multiplier × 0.25 × audience
+
+The multiplier is the number of **different** things in the chain and one more for every ten links, at most 30. The same
+move again is worth less each time. When the fuse runs out, the chain is banked. A wipe-out takes the multiplier and
+leaves the points.
+
+| Points | |
+| --- | --- |
+| Lines | swing 5 to 13, perfect release 20 and more in a row, slingshot 30, zip 6 |
+| Tricks | 16 to 24 a turn, jazz hands 6 for each half second |
+| Hands | high five 14, perfect 28, more in a row; a slap 10; holding on 14; a delivery 25 to 45 |
+| Wheels | drift 10, 20, 35 by its charge; landing on a vehicle 25; riding on one or behind one 12 a second |
+| Places | near miss 12, wall drive 15, water 15, hang time up to 60, a glove or a billboard 60 |
+
+## 24. Fame, bolts, garage, stickers, map
+
+`src/meta/` listens to the game and keeps `Progress` true; it draws nothing.
+
+### 24.1 Fame
+
+| Level | Fans | Audience | | Level | Fans | Audience |
+| --- | --- | --- | --- | --- | --- | --- |
+| Normal Car | 0 | 1 | | Famous | 50,000 | 50 |
+| Unusual Car | 500 | 2 | | Household Name | 120,000 | 100 |
+| Local Oddity | 2,500 | 5 | | Legend | 300,000 | 220 |
+| Talk of the Street | 8,000 | 11 | | Bigger Than the Moon | 1,000,000 | 400 |
+| Talk of the Town | 20,000 | 24 | | | | |
+
+The audience multiplies what a chain is worth, so a level takes about as long at the top as at the bottom. The city
+shows fame: more hands along the street, adverts and murals that turn to the car, the blimp's news, from Legend a statue
+with six arms.
+
+### 24.2 Bolts
+
+Sparks 10, a lost glove 50, a billboard 25, a perfect high five 1, a new fame level 100, medals 25, 50 and 100, missions
+100 to 1,000, and the course of the day 30 times the days in a row (up to 7). A few hide in parking meters and garden
+gnomes. Bolts buy looks and sounds, nothing that helps.
+
+### 24.3 The garage
+
+95 things in eight slots (`catalogue.ts`): 18 paints, 13 gloves, 20 hats, 10 eyes, 9 wheels, 9 trails, 10 horns, 6
+engines. 8 are there from the start, 58 cost bolts, 17 come from missions, 7 from fame, 3 from lost gloves, 2 from
+medals. Looking is trying on. The ids are in every save: never rename one.
+
+### 24.4 Stickers
+
+118 on ten pages (`stickers.ts`), 14 of them rare, 7 behind a riddle. Every one reads the tallies that are kept anyway
+(`Progress.stats`), so an old save gets its stickers when it is opened.
+
+### 24.5 Things to find
+
+On every planet 24 lost gloves, all left ones, wave from roofs, meadows and pavements and are found by a high five. The
+billboards are paper: drive through one and it is pasted up again later (`finds.ts`).
+
+### 24.6 Map and album
+
+The **map** is a paper one: the next mission, missions to play again, courses, landmarks, the gloves that were found. A
+pin says what is there, and *Go* takes the car there. The **album** holds the stickers, the front pages, the player's
+photographs and a page of numbers nobody asked for.
+
+## 25. City life
+
+`src/life/` puts everything alive into the city: traffic, people, loose things, the sky, the cast, updated in this order
+before the simulation steps. Everything lives round the car and is used again. Building it is spread over frames, and
+each system is drawn in one or a few draw calls.
+
+- **25.1 Moving solids.** A `DynamicBody` (`contracts/life.ts`) is a box with a velocity: a bus, a boat, the blimp, a
+  cow. Its owner writes it once a frame; the simulation moves it on within the frame. The car can stand on it, hang from
+  it, be towed by it and knock it, and the owner hears about it (`onTouch`: bump, land, slap, grab).
+- **25.2 Traffic.** 15 kinds of vehicle on the real street plan, driven twenty times a second. They stop for the car,
+  honk, drive round it, and wake up when touched. A few roads are being dug up. There are boats in the harbour.
+- **25.3 Loose things.** 32 kinds, from bins and hydrants to melons and gnomes, laid out by district. They sleep where
+  they belong; a blow wakes them; they are put back when nobody looks. A hydrant's jet lifts the car.
+- **25.4 People** live within 112 m of the car. A **director** plans raised hands along the kerbs ahead, a run on one
+  side, then a gap, then a run on the other, spaced in seconds of the car's own speed. They jump out of the way of a car
+  that comes too near. Groups for scenes come from the same crowd.
+- **25.5 The sky.** A blimp that always turns left and comments on the news, four hot-air balloons, pigeons and gulls.
+
+| | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| Vehicles moving, parked | 18, 40 | 26, 60 | 60, 140 | 70, 160 |
+| People, dogs | 64, 3 | 84, 4 | 160, 7 | 320, 12 |
+| Loose things drawn, lying about | 170, 48 | 230, 60 | 460, 120 | 520, 140 |
+
+## 26. Photographs
+
+- **The story's.** `k.photograph()` takes the next frame as the player sees it. It goes onto the front page, the city's
+  screens and a third of its billboards.
+- **The player's.** Photo mode, from the pause screen: the world stands still and the camera does not. Hour, exposure,
+  focus, eight filters, six frames, a pose for the car (`src/app/photo.ts`, `src/ui/photo/`). The picture is 1920 ×
+  1080.
+- **Kept** in the browser's database (`src/app/pictures.ts`), 960 px wide: every front page and the player's 24 latest.
+  Nothing is uploaded.
+
+## 27. The look
+
+[`src/render/README.md`](../src/render/README.md) explains this part to whoever changes it. Two rules: everybody asks
+for the picture through one `LookState` (`contracts/look.ts`), and one piece of shader code lights everything.
+
+### 27.1 Hour, weather, look
+
+`LookState` has the hour, rain, snow, wet, fog, wind, the Moon, exposure and colours, blur and focus, a filter.
+Missions, the photo mode and tools write into it, and the renderer glides there. With `snap` it cuts. A mission's
+weather is over when its stage ends.
+
+### 27.2 Light
+
+One key light with shadows, the sun or late at night the Moon, and a fill from the sky. Added to it: the city's light
+map (every lamp, shop and screen, one lookup), lit windows, neon, headlamps, wet ground that mirrors. A street under
+bright signs is still a dark street: the map's light has an upper limit.
+
+### 27.3 Passes
+
+Shadow maps (two squares round the car every frame; the planet's map a slice a frame while the light moves) → clouds,
+when the camera is below them → scene → clouds, when it is among or above them → contact shadows and beams, half size →
+reflections in the wet, half size → composite (haze, fog, exposure) → bokeh → bloom → film (motion blur, focus, film
+curve, grade, grain, lens).
+
+### 27.4 Quality tiers
+
+| | Low | Medium | High | Ultra |
+| --- | --- | --- | --- | --- |
+| Pixel ratio, samples | 0.6–1, none | 0.75–1.5, 2 | 1–2, 4 | 1–2, 4 |
+| Shadow maps: planet, car | 1024, 512 | 2048, 1024 | 2048, 2048 | 4096, 4096 |
+| Clouds: size, steps | 0.25, 20 | 0.3, 28 | 0.4, 38 | 0.5, 56 |
+| Contact shadows, beams | – | 2×2, 5 | 2×3, 9 | 3×5, 16 |
+| Reflections in the wet | sky only | 11 steps | 15 | 20 |
+| Bloom; motion blur | –; – | yes; – | yes; 8 taps | yes; 20 |
+| Rooms behind windows | – | rooms | and people in them | and people in them |
+| Dressing on the walls, small things within | 130, 60 m | 180, 90 m | 220, 110 m | 300, 150 m |
+
+**What a tier costs.** Low needs four passes on a dry street: clouds, scene, composite, film. The others add two at half
+size for contact shadows and beams and nine to eleven ever smaller ones for the bloom; rain adds one, focus another.
+What costs a phone most is pixels, so the pixel ratio is the first thing to go.
+
+**Auto** starts on Medium on phones and tablets and on High elsewhere, moves the pixel ratio with the frame time, and
+drops a tier when that is not enough. A step that did not help is taken back (a display held at 30 Hz). A desktop with
+time to spare climbs to Ultra. Switching compiles nothing.
+
+## 28. The studio
+
+`src/studio/` draws sets of its own instead of the world, with the same car on them: the **commercial** (a black void
+with moving light, then the studio round it, which falls over) and the **garage** (a warm workshop with a turntable).
+`enter`, `shot`, `cue`, `set`, `leave`; `warm` makes a set ready in the background. It has its own light: six softboxes
+mirrored exactly in the paint and a floor that mirrors, without shadow maps. The car directs itself in the garage and
+has opinions about what it is given.
