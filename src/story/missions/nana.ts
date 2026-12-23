@@ -14,7 +14,7 @@ import type { Piece } from '../pieces';
 import type { Places, Spot } from '../places';
 import type { Stage } from '../stage';
 import { highStreet } from './arms';
-import { above, facing, hourAt, Track, upAt } from './kit';
+import { above, block, facing, hourAt, Track, upAt } from './kit';
 
 /** How high above the high street the Moon lets go of it (m). */
 const HEIGHT = 900;
@@ -340,11 +340,7 @@ function* delivered(k: Stage, home: Home, pip: Actor, norm: Actor): Flow {
   /** From the gate: `forward` into the road (or up the path: negative), `right` as one looks out of it. */
   const place = (forward: number, right: number, ahead = gate.ahead): Spot => k.places.floor(beside(gate.point, gate.ahead, forward, 0, right, v3()), ahead);
   const house = k.piece('nanasHouse', gate);
-  const walls = k.body('platform', { x: 5, y: 2.6, z: 2.6 });
-  copy(walls.position, beside(gate.point, gate.ahead, -10, 2.6, 0, v3()));
-  copy(walls.up, upAt(gate.point));
-  copy(walls.forward, gate.ahead);
-  rightOf(walls.right, walls.forward, walls.up);
+  block(k, beside(gate.point, gate.ahead, -10, 0, 0, v3()), gate.ahead, { x: 5, y: 2.6, z: 2.6 });
   const nana = k.actor('nana', place(-6.6, 0), { variant: 'knitting' });
   nana.visible = false;
   const cat = k.actor('cat', place(0.4, 1.7));

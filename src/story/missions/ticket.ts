@@ -11,7 +11,7 @@ import type { Mission } from '../mission';
 import type { Piece } from '../pieces';
 import type { Places, Spot, Stretch } from '../places';
 import type { Objective, Stage } from '../stage';
-import { above, Escort, meet, ringRoad, titleShot, Track } from './kit';
+import { above, Escort, facing, meet, ringRoad, titleShot, Track } from './kit';
 
 const RETURNS = 8;
 /** How fast the car crawls with a clamp on (m/s), and for how long at the most (s). */
@@ -128,6 +128,8 @@ function* shakeItOff(k: Stage, norm: Actor, at: Spot): Flow {
   k.burst('paper', head, 1.4);
   norm.play('panic', 0.7);
   yield* k.scene(function* (k) {
+    // Whoever has shaken it off three streets away hears about it here.
+    if (k.hero.to(at.point) > 14) k.hero.place(facing(k, at, 8));
     k.camera.cut(k.closeUp(norm, 1));
     yield* k.wait(0.8);
     norm.play('write');

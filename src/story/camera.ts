@@ -33,6 +33,9 @@ export function smooth(t: number): number {
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
+/** Shots of somebody, which may as well be taken from a little further round. */
+const portraits = new WeakSet<Shot>();
+
 export interface AroundOptions {
   /** Metres away, and where round it: 0 is in front (looking back at what faces `ahead`), 180 behind; degrees, left-handed as seen from above is negative. */
   distance: number;
@@ -48,6 +51,8 @@ export interface AroundOptions {
   lift?: number;
   fov?: number;
   fovTo?: number;
+  /** From exactly there, whatever is in the way: what is behind them matters. */
+  exact?: boolean;
 }
 
 /** Round something that faces `ahead` (a direction along the ground): the portrait, the three-quarter, the reveal. */
@@ -55,7 +60,7 @@ export function around(center: At, ahead: At, o: AroundOptions): Shot {
   const f = v3();
   const d = v3();
   const side = v3();
-  return (t, out) => {
+  const shot: Shot = (t, out) => {
     const k = smooth(t / (o.seconds ?? 4));
     const c = get(center);
     normalize(out.up, c);
@@ -69,6 +74,8 @@ export function around(center: At, ahead: At, o: AroundOptions): Shot {
     addScaled(out.position, out.target, d, lerp(o.distance, o.distanceTo ?? o.distance, k));
     out.fov = lerp(o.fov ?? 45, o.fovTo ?? o.fov ?? 45, k);
   };
+  if (!o.exact) portraits.add(shot);
+  return shot;
 }
 
 export interface OverOptions {
@@ -86,7 +93,7 @@ export interface OverOptions {
 export function over(near: At, far: At, o: OverOptions = {}): Shot {
   const d = v3();
   const side = v3();
-  return (t, out) => {
+  const shot: Shot = (t, out) => {
     const a = get(near);
     const b = get(far);
     normalize(out.up, a);
@@ -100,6 +107,8 @@ export function over(near: At, far: At, o: OverOptions = {}): Shot {
     lerpV(out.position, out.position, b, (o.creep ?? 0) * smooth(t / (o.seconds ?? 5)));
     out.fov = o.fov ?? 38;
   };
+  portraits.add(shot);
+  return shot;
 }
 
 /** From one place to another, looking at something. */
@@ -112,6 +121,12 @@ export function dolly(from: At, to: At, target: At, o: { seconds: number; fov?: 
     out.fov = lerp(o.fov ?? 45, o.fovTo ?? o.fov ?? 45, k);
   };
 }
+
+/** How far a shot may be walked round its subject to see it (degrees), the least first; when in the shot that is looked at (s). */
+const SIDES = [0, 14, -14, 28, -28, 45, -45, 65, -65, 90, -90, 130, -130] as const;
+const MOMENTS = [0, 1.5, 3] as const;
+/** Beyond this it is not about a subject but about a view (m). */
+const ROUND = 40;
 
 export class StageCamera {
   private shot: Shot | null = null;
@@ -138,13 +153,13 @@ export class StageCamera {
     return this.shot !== null || this.glide < 1;
   }
 
-  /** To this shot, at once. */
+  /** To this shot, at once; from another side if there is a tree or a corner in the way of one that is about somebody. */
   cut(shot: Shot): void {
-    this.shot = shot;
+    this.shot = portraits.has(shot) ? this.clearSide(shot) : shot;
     this.time = 0;
     this.glide = 1;
     this.leaving = false;
-    this.onCut?.(shot);
+    this.onCut?.(this.shot);
   }
 
   /** To this shot from wherever the camera is. */
@@ -201,6 +216,44 @@ export class StageCamera {
     this.shot = null;
     this.glide = 1;
     this.leaving = false;
+  }
+
+  /** The same shot, walked round what it looks at until nothing solid stands in between: not at all, mostly. */
+  private clearSide(shot: Shot): Shot {
+    const { query } = this;
+    if (!query) return shot;
+    const v = newView();
+    const d = v3();
+    let best = 0;
+    let bestScore = -1;
+    for (const degrees of SIDES) {
+      const a = (degrees * Math.PI) / 180;
+      let score = -0.12 * Math.abs(a);
+      for (const t of MOMENTS) {
+        shot(t, v);
+        sub(d, v.position, v.target);
+        const far = normalize(d, d);
+        // A view of something far away is a view from here.
+        if (far < 0.5 || far > ROUND) return shot;
+        if (a !== 0) rotateAround(d, d, v.up, a);
+        const blocked = query.raycast(v.target, d, far + 0.4, this.hit);
+        score += (blocked ? Math.min(1, this.hit.distance / (far + 0.4)) : 1.25) / MOMENTS.length;
+      }
+      if (degrees === 0 && score > 1.2) return shot;
+      if (score > bestScore + 0.02) {
+        best = a;
+        bestScore = score;
+      }
+    }
+    if (best === 0) return shot;
+    return (t, out) => {
+      shot(t, out);
+      sub(d, out.position, out.target);
+      rotateAround(d, d, out.up, best);
+      out.position.x = out.target.x + d.x;
+      out.position.y = out.target.y + d.y;
+      out.position.z = out.target.z + d.z;
+    };
   }
 
   /** Nothing solid between the camera and what it looks at: it comes closer rather than look at bricks. */

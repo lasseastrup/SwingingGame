@@ -22,6 +22,7 @@ export class Lens {
   private readonly view = newView();
   private readonly d = v3();
   private readonly end = v3();
+  private readonly close = v3();
 
   constructor(private readonly host: Pick<StoryHost, 'traffic' | 'props' | 'crowd'>) {}
 
@@ -40,6 +41,8 @@ export class Lens {
           far < PORTRAIT ? host.traffic.vacate?.(view.target, view.target, 4.6) : undefined,
           host.props.vacate?.(view.position, end, 1.1),
           host.crowd.vacate?.(view.position, end, 0.8),
+          // Nor does anybody's hat come right up to the glass.
+          host.crowd.vacate?.(view.position, addScaled(this.close, view.position, d, Math.min(2.6, far / 2)), 1.7),
         ]) if (free) back.push(free);
       }
     }
