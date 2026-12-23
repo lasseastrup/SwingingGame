@@ -46,12 +46,19 @@ export function savePrint(p: Print, el: HTMLElement, calm: boolean): void {
   if (!calm) play(el, [{ transform: 'scale(1.18) rotate(-4deg)' }, { transform: 'none' }], 320, 'cubic-bezier(.3,1.7,.5,1)');
 }
 
+/**
+ * Whether the page may hand a file to the device. Shown inside somebody else's page it may not, and
+ * nobody says so: the browser drops the download, and the button would claim that the picture was kept.
+ * (The album has it either way.)
+ */
+const canSave = (): boolean => window.self === window.top;
+
 /** What can be done with it, `prefix` being whose buttons they are; showing it comes first where that can be done. */
 export function printButtons(p: Print, prefix: string): HTMLElement[] {
   const can = canShare(p);
   return [
     ...(can ? [button(`${prefix}-share`, CAMERA.share, { variant: 'coral big' })] : []),
-    button(`${prefix}-save`, CAMERA.save, { variant: can ? 'white' : 'coral big' }),
+    ...(canSave() ? [button(`${prefix}-save`, CAMERA.save, { variant: can ? 'white' : 'coral big' })] : []),
   ];
 }
 
