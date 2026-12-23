@@ -29,6 +29,14 @@ export function promptParts(text: string): { text: string; control?: 'hand' | 's
   return out;
 }
 
+/** A long hint in two lines of about the same length, for where it is narrow. */
+export function twoLines(text: string, most = 18): string {
+  if (text.length <= most) return text;
+  let best = -1;
+  for (let i = text.indexOf(' '); i >= 0; i = text.indexOf(' ', i + 1)) if (best < 0 || Math.abs(i - text.length / 2) < Math.abs(best - text.length / 2)) best = i;
+  return best < 0 ? text : `${text.slice(0, best)}\n${text.slice(best + 1)}`;
+}
+
 export class PromptBubble {
   readonly el: HTMLElement;
   private readonly bubble: HTMLElement;
@@ -77,8 +85,10 @@ export class PromptBubble {
     this.demo.dataset.button = p.button ?? 'none';
     this.demo.hidden = !p.action || !p.button || p.button === 'stick';
     const names = this.device === 'touch' ? null : KEY_NAMES[this.device];
+    // Beside SLAP it has to stay clear of HAND, which is as likely to be what the thumb is on.
+    const text = this.el.dataset.at === 'slap' ? twoLines(p.text) : p.text;
     this.words.replaceChildren(
-      ...promptParts(p.text).map((w) =>
+      ...promptParts(text).map((w) =>
         w.control ? h('span', { class: names ? 'key key--in' : `hq__word hq__word--${w.control}` }, names ? names[w.control] : w.text) : document.createTextNode(w.text),
       ),
     );

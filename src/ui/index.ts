@@ -547,12 +547,12 @@ class UIShell implements UI {
     return false;
   }
 
-  /** Whether news can be shown now: not over a scene, a card, a front page or a menu, and rather not over a voice. */
+  /** Whether news can be shown now: not over a scene, a card, a front page or a menu, and rather not over a voice or a big word. */
   private quiet(): 'yes' | 'talk' | 'no' {
     const c = this.root.classList;
     if (this.screen !== 'play' || this.blocked || this.loaderView.visible) return 'no';
     if (c.contains('is-title') || c.contains('is-cinema') || c.contains('is-paper') || c.contains('is-asked')) return 'no';
-    return this.story.speaking ? 'talk' : 'yes';
+    return this.story.speaking || this.hudView.shouts.busy ? 'talk' : 'yes';
   }
 
   private get reduced(): boolean {
