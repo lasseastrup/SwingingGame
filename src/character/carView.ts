@@ -77,7 +77,8 @@ export class CarView implements CharacterView, HeroPoints {
   private readonly aerial = new Dangle(4.2, 0.09, 0.011, 0.42);
   private readonly plate = new Dangle(5.5, 0.12, 0.012, 0.3);
   private readonly lastPos = new THREE.Vector3();
-  private acting: HeroActing | null = null;
+  /** The directions it is following (null: none yet). */
+  acting: HeroActing | null = null;
   private shownLoad = '';
   private shownCount = 0;
   private dressed = false;

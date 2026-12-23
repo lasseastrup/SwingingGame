@@ -28,6 +28,7 @@ import { HeroUniforms } from '../character/hero/shader';
 import { dressGloves, dressPaint } from '../character/hero/wardrobe';
 import { AdvertSet } from './advert';
 import { Floor } from './floor';
+import { GarageSet } from './garage';
 import { LAMPS, StudioLight } from './light';
 import { Picture } from './picture';
 import type { Backlot, StageSet, Stance } from './set';
@@ -60,6 +61,8 @@ export class Studio implements Backlot {
   readonly material: THREE.Material;
   readonly acting: HeroActing = newHeroActing();
   time = 0;
+  /** Called when something on a set makes a noise: `thud`, `lights`, `ropes`, `chain`; how hard, 0 … 1. */
+  onNoise: ((what: string, hard: number) => void) | null = null;
   private readonly heroMaterial: THREE.Material;
   private readonly heroOnSet = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly dials = new Map<string, Dial>();
@@ -245,6 +248,18 @@ export class Studio implements Backlot {
     return d;
   }
 
+  get onSet(): THREE.Vector4 {
+    return this.heroOnSet.value;
+  }
+
+  get directed(): Readonly<HeroActing> | null {
+    return this.stage?.directs ? this.acting : this.hero.acting;
+  }
+
+  noise(what: string, hard: number): void {
+    this.onNoise?.(what, hard);
+  }
+
   act(gesture: HeroGesture | null, seconds: number, mood?: FaceMood, moodSeconds = seconds): void {
     const a = this.acting;
     a.gesture = gesture;
@@ -260,7 +275,7 @@ export class Studio implements Backlot {
   // -------------------------------------------------------------------------------------------------
 
   private build(name: SetName): StageSet {
-    return name === 'advert' ? new AdvertSet(this) : new AdvertSet(this);
+    return name === 'advert' ? new AdvertSet(this) : new GarageSet(this);
   }
 
   /** The garage tells the car what to do itself. */

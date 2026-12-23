@@ -44,8 +44,14 @@ export interface Backlot {
   readonly material: THREE.Material;
   /** Seconds since the set was entered. */
   time: number;
+  /** The car's own switches (surface.ts, OnSet): y draws a shine on its glass. */
+  readonly onSet: THREE.Vector4;
   /** What the car is doing, when nobody else directs it (the garage). */
   readonly acting: HeroActing;
+  /** What the story last told the car, when it is the story that does (or null). */
+  readonly directed: Readonly<HeroActing> | null;
+  /** Something on the set made a noise: for whoever makes the sounds. */
+  noise(what: string, hard: number): void;
   act(gesture: HeroGesture | null, seconds: number, mood?: FaceMood, moodSeconds?: number): void;
 }
 

@@ -103,6 +103,8 @@ vec3 studioPaint(vec3 n, vec3 P) {
   // The clear coat, which is where a car lives.
   float fc = (mix(0.075, 0.07, gGlass) + 0.8 * graze) * S.coat;
   c = c * (1.0 - fc) + (mirrored(P, R, 0.0) * open + spark * 2.0) * fc;
+  // The cloth of a lamp that is on the set shows what the lamp is doing.
+  if (int(vMat.x + 0.5) == K_LIGHT && vMat.w > 239.5 && vMat.w < 246.5) S.glow = min(uLampLight[int(vMat.w - 239.5)].rgb, vec3(1.9)) * S.color;
   // (A hair of chrome brighter than any film can hold would be a row of dots once it is a pixel wide.)
   return min(c, vec3(3.5)) + S.glow;
 }
