@@ -266,6 +266,7 @@ export class CarView implements CharacterView, HeroPoints {
     this.lastPos.copy(f.position);
     this.weather();
     const { pose, actor } = this;
+    if (actor.news) this.palm(actor.news, actor.newsAt);
     actor.update(f, pose, this.acting, dt);
     pose.facing = this.acting?.facing ?? null;
     pose.update(f, actor.wishes, dt);
@@ -381,6 +382,7 @@ export class CarView implements CharacterView, HeroPoints {
     this.worn.jolt(0.2, -side * 1.6, 1.4);
     this.aerial.kick(0, side * 5);
     this.face.startle();
+    this.actor.discover(popped.left ? 'left' : 'right');
   }
 
   /** Hat, glasses, load and box: which of them are there, and where they have swung to. */

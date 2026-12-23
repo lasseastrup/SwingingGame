@@ -12,7 +12,7 @@
  * Springs further on (carPose, arms, face) give all of it weight, so poses here may switch at once.
  */
 import { Quaternion, Vector3 } from 'three';
-import type { GameEvent } from '../contracts/game';
+import type { GameEvent, Hand } from '../contracts/game';
 import type { CarryId, FaceMood, HeroActing, HeroGesture } from '../contracts/story';
 import { mulberry32 } from '../core/rng';
 import { CAR } from './carModel';
@@ -26,6 +26,8 @@ const qInv = new Quaternion();
 const v = new Vector3();
 /** Between the headlights: where it looks from (car frame). */
 const FACE = new Vector3(0, 0.62, 1.05);
+/** How long it has eyes for nothing but a new arm (s). */
+const DISCOVERY = 1.6;
 
 const TAU = Math.PI * 2;
 const wave = (t: number, hz: number, phase = 0): number => Math.sin(t * hz * TAU + phase);
@@ -235,6 +237,10 @@ export class Actor {
   private tada = 0;
   private startled = 0;
   private readonly startleAt = new Vector3();
+  /** The hand that has just burst out of its window, and where it has got to (the view keeps that up to date). */
+  news: Hand | null = null;
+  readonly newsAt = new Vector3();
+  private newsLeft = 0;
   private readonly rand: () => number;
   private readonly stage: Stage;
 
@@ -249,6 +255,19 @@ export class Actor {
     this.sleep = 0;
     this.flash.t = this.flash.len = 0;
     this.tada = 0;
+    this.news = null;
+  }
+
+  /**
+   * An arm has come out. It is as new to the car as to everybody else: until the story wants
+   * something of it that hand is all it looks at, and it does not drum with fingers it has only just
+   * found out about.
+   */
+  discover(hand: Hand): void {
+    this.news = hand;
+    this.newsLeft = DISCOVERY;
+    this.fidget = -1;
+    this.bored = -DISCOVERY;
   }
 
   /** Make a face for a moment: `k` how much of it. */
@@ -400,6 +419,8 @@ export class Actor {
   private watch(f: FrameState, pose: CarPose, acting: HeroActing | null, dt: number): void {
     const l = this.look;
     this.startled = Math.max(0, this.startled - dt);
+    this.newsLeft -= dt;
+    if (this.newsLeft <= 0) this.news = null;
     if (acting?.looking && Number.isFinite(acting.lookAt.x + acting.lookAt.y + acting.lookAt.z)) {
       this.toFace(acting.lookAt, pose, l);
       this.hold = 1;
@@ -414,6 +435,9 @@ export class Actor {
       this.hold = 1;
     } else if (this.startled > 0) {
       this.toFace(this.startleAt, pose, l);
+      this.hold = 1;
+    } else if (this.news && !acting?.gesture) {
+      this.toFace(this.newsAt, pose, l);
       this.hold = 1;
     } else if (f.left.active || f.right.active) {
       // Where it is going, with a look up the arm.
@@ -655,6 +679,15 @@ export class Actor {
     const allowed = acting === null || (acting.mood !== 'sad' && acting.mood !== 'worried' && acting.mood !== 'dizzy' && !acting.looking && acting.arms > 0.98);
     if (!allowed || (g.leftGone && g.rightGone)) {
       this.fidget = -1;
+      this.sleep = 0;
+      return;
+    }
+    if (this.news) {
+      // Do these belong to it? One finger after the other: they do.
+      const t = DISCOVERY - this.newsLeft;
+      const h = this.news === 'left' ? w.left : w.right;
+      const go = smoothstep(0.45, 0.6, t) * (1 - smoothstep(1.35, 1.6, t));
+      for (let k = 0; k < 3; k++) h.curl[k] += go * 0.85 * pulse(t, 2.1, -k * 0.95);
       this.sleep = 0;
       return;
     }
