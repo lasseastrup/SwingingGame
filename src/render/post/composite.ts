@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { LIGHT_GLSL, type LightUniforms } from '../shaders/light';
-import { SOFTLY_GLSL, passMaterial } from './pass';
+import { EVENLY_GLSL, STREAKED_GLSL, passMaterial } from './pass';
 import { RAYS_GLSL, type RayUniforms } from './rays';
 import { PACK_GLSL } from './screenLight';
 
@@ -21,7 +21,8 @@ const FRAG = /* glsl */ `
 ${LIGHT_GLSL}
 ${RAYS_GLSL}
 ${PACK_GLSL}
-${SOFTLY_GLSL}
+${EVENLY_GLSL}
+${STREAKED_GLSL}
 varying vec2 vUv;
 varying vec3 vRay;
 uniform sampler2D uScene;
@@ -117,11 +118,17 @@ void main() {
     // Light in a corner comes off its own warm walls: it is never grey (Jimenez's fit, for a sandy wall).
     float a = mix(1.0, lit.x, uLitOn.x);
     vec3 shade = max(vec3(a), ((a * vec3(0.688, 0.443, 0.321) + vec3(-1.756, -1.181, -0.893)) * a + vec3(2.068, 1.737, 1.572)) * a);
-    col *= mix(vec3(1.0), shade, clamp(scene.a, 0.0, 1.0));
+    // (Half of it: a toy city wants its corners.)
+    col *= mix(vec3(1.0), 0.5 * (shade + a), clamp(scene.a, 0.0, 1.0));
   }
   if (uWetOn > 0.5 && !sky) {
-    vec4 wet = softly(uWet, vUv, uLitTexel.xy);
-    col = col * (1.0 - wet.a) + wet.rgb;
+    // Only what is wet itself looks round for the rest of its reflection, and takes none from its neighbours' edges.
+    float own = textureLod(uWet, vUv, 0.0).a;
+    if (own > 0.002) {
+      vec4 wet = streaked(uWet, vUv, uLitTexel.xy);
+      wet *= own / max(wet.a, 1e-3);
+      col = col * (1.0 - wet.a) + wet.rgb;
+    }
   }
 
   vec3 q = uEye - uPlanetCenter;
@@ -171,7 +178,7 @@ void main() {
   if (uAirOver < 0.999) rimOfAir(q, dir, sky ? 100.0 : far, col);
 
   if (uCloudsOver.x > 0.5) {
-    vec4 cloud = softly(uClouds, vUv, uCloudsOver.yz);
+    vec4 cloud = evenly(uClouds, vUv, uCloudsOver.yz);
     if (uAirOver > 0.01 && !sky) {
       // Among them, near a tower: only what looked about as far as this pixel does.
       vec2 base = floor(vUv / uCloudsOver.yz - 0.5);

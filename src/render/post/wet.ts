@@ -31,6 +31,8 @@ uniform vec2 uTexel;
 uniform float uSteps;
 
 vec3 worldAt(vec2 uv) {
+  // The ray through the texel's own middle (screenLight.ts says why).
+  uv = (floor(uv / uTexel) + 0.5) * uTexel;
   return rayAt(uv) * viewDepth(textureLod(uDepth, uv, 0.0).r);
 }
 vec3 hash32(vec2 p) {
@@ -57,14 +59,15 @@ vec2 rings(vec2 p, float t) {
 
 void main() {
   gl_FragColor = vec4(0.0);
-  float d = textureLod(uDepth, vUv, 0.0).r;
+  vec2 here = (floor(gl_FragCoord.xy) * 2.0 + 0.5) * uTexel;
+  float d = textureLod(uDepth, here, 0.0).r;
   if (d >= 1.0) return;
   float z = viewDepth(d);
   float metres = z / uMetre;
   if (metres > 240.0) return;
-  vec3 P = vRay * z; // from the eye
-  vec3 rx = worldAt(vUv + vec2(uTexel.x, 0.0)) - P, lx = P - worldAt(vUv - vec2(uTexel.x, 0.0));
-  vec3 uy = worldAt(vUv + vec2(0.0, uTexel.y)) - P, dy = P - worldAt(vUv - vec2(0.0, uTexel.y));
+  vec3 P = rayAt(here) * z; // from the eye
+  vec3 rx = worldAt(here + vec2(uTexel.x, 0.0)) - P, lx = P - worldAt(here - vec2(uTexel.x, 0.0));
+  vec3 uy = worldAt(here + vec2(0.0, uTexel.y)) - P, dy = P - worldAt(here - vec2(0.0, uTexel.y));
   vec3 N = normalize(cross(dot(rx, rx) < dot(lx, lx) ? rx : lx, dot(uy, uy) < dot(dy, dy) ? uy : dy));
   vec3 q = uEye + P - uPlanetCenter;
   float r = length(q);
@@ -83,8 +86,8 @@ void main() {
   float rough = mix(0.085, 0.012, puddle);
   // Rough water tips the mirror toward and away from us: it draws lights out into streaks down the road.
   vec3 along = normalize(V - up * dot(V, up));
-  // Sixteen tips of the mirror in a tile, which the composite reads back as one.
-  float n0 = tileNoise(gl_FragCoord.xy), n1 = fract(n0 * 5.0 + 0.4);
+  // Thirty-two tips of the mirror in two tiles, which the composite reads back as one.
+  float n0 = tileNoise(gl_FragCoord.xy) - 0.03125 * mod(floor(gl_FragCoord.y * 0.25), 2.0), n1 = fract(n0 * 5.0 + 0.4);
   vec3 tilt = along * (n0 - 0.5) * rough * 2.0 + cross(up, along) * (n1 - 0.5) * rough * 0.5;
   vec3 slope = texture(uNoise, vec3(g * 0.35, uTime * 0.03)).rgb - 0.5;
   tilt += (slope - up * dot(slope, up)) * rough * 0.35;
@@ -123,7 +126,7 @@ void main() {
         if (cm.w > viewDepth(textureLod(uDepth, um, 0.0).r)) { b = mid; hit = um; } else a = mid;
       }
       vec2 edge = smoothstep(vec2(0.0), vec2(0.08), hit) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit);
-      seen = mix(sky * 0.5, min(textureLod(uScene, hit, 0.0).rgb, vec3(12.0)), edge.x * edge.y);
+      seen = mix(sky * 0.5, min(textureLod(uScene, hit, 0.0).rgb, vec3(5.0)), edge.x * edge.y);
       break;
     }
     before = reach;
@@ -136,7 +139,7 @@ void main() {
   vec3 key = uKeyMoon > 0.5 ? uMoonlight * (1.0 - smoothstep(-0.16, -0.02, s)) : uSunColor * airTransmittance(s);
   seen += key * min(lobe * 0.09, 6.0) * sunShadowMap(uEye + P, up) * (1.0 - uOvercast);
 
-  float fresnel = 0.03 + 0.97 * pow(1.0 - max(-dot(V, n), 0.0), 5.0);
+  float fresnel = 0.03 + 0.97 * pow(1.0 - max(-dot(V, up), 0.0), 5.0);
   float amount = wet * mix(fresnel * 0.8 + 0.04, fresnel + 0.05, puddle);
   gl_FragColor = vec4(seen * amount, amount * 0.9);
 }

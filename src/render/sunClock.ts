@@ -130,15 +130,16 @@ function direction<T extends Vec3Like>(hourAngle: number, declination: number, l
 /**
  * The Moon's path: [hour, degrees west of the city's meridian, declination]. A real moon this full
  * would be down all day. This one hangs about: pale in the eastern sky all afternoon, over old town at
- * golden hour, high at midnight, in the west by morning, and it only hurries round the far side while
- * nobody is thinking of it, late in the morning.
+ * golden hour, in the north-east at midnight, in the west by morning, and it only hurries round the far
+ * side while nobody is thinking of it, late in the morning. It keeps north of the zenith, never more than
+ * some fifty degrees up, where one can meet its eye without lying down.
  */
 const MOON_PATH: readonly (readonly [number, number, number])[] = [
   [13.2, -61, 24],
   [17, -57, 21],
-  [19.5, -46, 24],
-  [23.3, -14, 40],
-  [27.5, 22, 38],
+  [19.5, -51, 29],
+  [23.3, -42, 45],
+  [27.5, 16, 58],
   [31.45, 60, 26],
   [33, 88, 20],
   [35.2, 238, 16],
