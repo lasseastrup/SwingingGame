@@ -24,6 +24,9 @@ import { Bodies, LivingWorld } from '../../src/world/bodies';
 import { DEFAULT_PLANET_SEED } from '../../src/world/planet/config';
 import { Underfoot } from '../../src/world/roundWorld';
 
+/** How long a frame lasts (s), unless it is said otherwise: thirty a second. A slow phone has ten (FPS=10), a fast one 120. */
+export const FRAME = 1 / Number(process.env.FPS || 30);
+
 const cities = new Map<number, HeadlessCity>();
 export function cityOf(seed = DEFAULT_PLANET_SEED): HeadlessCity {
   let c = cities.get(seed);
@@ -204,7 +207,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     list.push({ kind: down ? 'press' : 'release', time: now });
   };
   /** One frame of the game, as the app runs it. */
-  function frame(dt = 1 / 30, drive = true): void {
+  function frame(dt = FRAME, drive = true): void {
     now += dt * 1000;
     if (drive) robot.update(dt);
     button(input.action, input.actions, drive && robot.fingers.hand);
@@ -233,7 +236,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       return subtitle;
     },
     /** Play on until something is so, or `seconds` have gone by. */
-    until(so: () => boolean, seconds: number, dt = 1 / 30): boolean {
+    until(so: () => boolean, seconds: number, dt = FRAME): boolean {
       for (let t = 0; t < seconds; t += dt) {
         if (so()) return true;
         frame(dt);
@@ -241,7 +244,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       return so();
     },
     /** The same with an eye on it, and with the robot's hands off the buttons if need be. */
-    untilBy(so: () => boolean, seconds: number, each: () => void, buttons = true, dt = 1 / 30): boolean {
+    untilBy(so: () => boolean, seconds: number, each: () => void, buttons = true, dt = FRAME): boolean {
       for (let t = 0; t < seconds; t += dt) {
         if (so()) return true;
         frame(dt, buttons);
@@ -250,7 +253,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       return so();
     },
     /** Play on until something is so; false as soon as nothing new has been said, asked or shown for `patience` seconds. */
-    onward(so: () => boolean, patience = 75, dt = 1 / 30): boolean {
+    onward(so: () => boolean, patience = 75, dt = FRAME): boolean {
       let since = 0;
       let seen = -1;
       while (since < patience) {
