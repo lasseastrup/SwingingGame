@@ -16,6 +16,8 @@
  * { dist, yaw, up }` stands about the hero (yaw from the way it faces; `hero: [x, z]` on the shot puts
  * it on a roof near there first), and `fly` (m/s) moves the camera ahead, for motion blur. `sunrise: h`
  * is the last shot of the credits: straight at the sun from over a meadow, at h o'clock there.
+ * `photo: "HEADLINE"` on a shot also photographs it as the story does, saves that as <name>-photo.png
+ * and puts it on the city's screens for the shots after it; `at: { screen: n }` stands before one.
  * TOD, LOOK (JSON) and QUALITY give the defaults for every shot. `read: ["litBlurRT"]` also saves
  * those targets of the post chain, as <name>-<target>.png (their alpha as <name>-<target>-a.png).
  */
@@ -73,6 +75,11 @@ export async function run(h) {
       writeFileSync(join(dir, `${s.name}-${target}.png`), Buffer.from(rgb.split(',')[1], 'base64'));
       writeFileSync(join(dir, `${s.name}-${target}-a.png`), Buffer.from(a.split(',')[1], 'base64'));
     }
+    if (s.photo) {
+      const out = process.argv.indexOf('--out');
+      const url = await h.page.evaluate(photograph, s.photo);
+      writeFileSync(join(resolve(out > 0 ? process.argv[out + 1] : 'shots/game'), `${s.name}-photo.png`), Buffer.from(url.split(',')[1], 'base64'));
+    }
     h.log(s.name, `${Math.round(ms)} ms`);
   }
   h.log(JSON.stringify(await h.page.evaluate(() => {
@@ -80,6 +87,16 @@ export async function run(h) {
     const s = window.__sandbox.stats?.() ?? {};
     return { programs: app.renderer.info.programs?.length, textures: app.renderer.info.memory.textures, geometries: app.renderer.info.memory.geometries, gpuMB: app.world.stats().gpuMB, load: app.world.stats().load, stats: Object.keys(s) };
   })));
+}
+
+/** In the page: the next frame as the front page gets it, on the city's screens with its headline. */
+async function photograph(headline) {
+  const { app } = window.__sandbox;
+  const taken = app.world.photograph(960, 600);
+  app.world.render(app.renderer, app.camera, 1 / 60);
+  const c = await taken;
+  app.world.signs?.photo(c, headline);
+  return c.toDataURL('image/png');
 }
 
 /** In the page: a target of the post chain as two pictures, its colour and its alpha. */
@@ -146,6 +163,15 @@ async function draw({ at, look, settle, keep }) {
     pose.target.copy(hero).addScaledVector(up, at.round.aim ?? 0.3);
     pose.up.copy(up);
     focus = hero;
+  } else if (at.screen !== undefined) {
+    // Across the street from a video screen, looking up at it.
+    const p = world.signs.screens[at.screen];
+    const set = (q) => v().set(q.x, q.y, q.z);
+    const middle = set(p.position), up = middle.clone().normalize();
+    pose.position.copy(middle).addScaledVector(set(p.normal), at.dist ?? p.width * 1.7).addScaledVector(set(p.right), at.side ?? p.width * 0.7).addScaledVector(up, -(at.under ?? p.height * 0.7));
+    pose.target.copy(middle);
+    pose.up.copy(up);
+    focus = pose.position.clone();
   } else if (at.sunrise) {
     const { hourAt } = await import('/src/story/missions/kit.ts');
     const s = app.story.host.places.meadow([1, 0.1], 60);
