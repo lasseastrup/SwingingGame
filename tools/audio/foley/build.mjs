@@ -21,9 +21,9 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { ffmpeg } from '../../voice/lib/dsp.mjs';
 import { decode } from '../../voice/lib/measure.mjs';
-import { PACKS } from './packs.mjs';
+import { PACKS, PUSH } from './packs.mjs';
 import { picture } from './picture.mjs';
-import { RATE, chance, ends, filter, peak, punch, secondsOf, trimEnd } from './synth.mjs';
+import { RATE, chance, db, ends, filter, limit, peak, punch, secondsOf, trimEnd } from './synth.mjs';
 import { kit } from './takes.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -44,14 +44,24 @@ const seedOf = (id, v) => parseInt(sha(`${id}/${v}`, 8), 16);
 export async function render(id, v) {
   const [, recipe] = find(id);
   const made = await recipe.make(chance(seedOf(id, v)), v, kit);
-  let ch = Array.isArray(made) ? made : [made];
-  if (!recipe.loop) {
+  // An instrument that can be held says where it goes round.
+  const round = made.loop ?? null;
+  let ch = Array.isArray(made) ? made : (made.ch ?? [made]);
+  if (!recipe.loop && !round) {
     const n = Math.max(...ch.map((x) => trimEnd(x, recipe.floor ?? -54).length));
     ch = ch.map((x) => ends(x.slice(0, n), 0.0004, Math.min(0.03, n / RATE / 4)));
   }
-  const top = Math.max(...ch.map(peak));
-  return ch.map((x) => x.map((s) => (s * 0.891) / Math.max(1e-9, top)));
+  const scale = 0.891 / Math.max(1e-9, ...ch.map(peak));
+  const push = PUSH[id] ?? 0;
+  const heard = ch.map((x) => (push ? limit(x.map((s) => s * scale * db(push))) : x.map((s) => s * scale)));
+  const bright = heard.map(crisp);
+  const down = Math.min(1, 0.97 / Math.max(1e-9, ...bright.map(peak)));
+  const quieter = (x) => x.map((s) => s * down);
+  return Object.assign(bright.map(quieter), { round, loud: punch(heard.map(quieter)) });
 }
+
+/** Variations of a sound, or notes of an instrument. */
+const takesOf = (recipe) => recipe.roots?.length ?? recipe.n ?? 1;
 
 function find(id) {
   for (const [name, pack] of Object.entries(PACKS)) if (pack.sounds[id]) return [name, pack.sounds[id], pack];
@@ -62,7 +72,7 @@ if (!isMainThread) {
   parentPort.on('message', async ({ id, v }) => {
     try {
       const ch = await render(id, v);
-      parentPort.postMessage({ id, v, ch, loud: punch(ch) });
+      parentPort.postMessage({ id, v, ch: [...ch], round: ch.round, loud: ch.loud });
     } catch (e) {
       parentPort.postMessage({ id, v, error: String(e.stack ?? e) });
     }
@@ -81,7 +91,7 @@ async function main() {
   for (const name of only ? Object.keys(PACKS) : packs)
     for (const [id, recipe] of Object.entries(PACKS[name].sounds)) {
       if (only && !only.includes(id)) continue;
-      for (let v = 0; v < (recipe.n ?? 1); v++) jobs.push({ id, v });
+      for (let v = 0; v < takesOf(recipe); v++) jobs.push({ id, v });
     }
   const done = await renderAll(jobs, args.includes('--fresh'));
   if (only) {
@@ -112,7 +122,7 @@ async function main() {
 async function renderAll(jobs, fresh) {
   // A sound is stale when anything it could be made of has changed: the shared tools, or its own file.
   const text = (f) => readFileSync(join(HERE, f), 'utf8');
-  const shared = ['synth.mjs', 'parts.mjs', 'players.mjs', 'takes.mjs'].map(text).join('');
+  const shared = ['synth.mjs', 'parts.mjs', 'players.mjs', 'takes.mjs'].map(text).join('') + crisp;
   const own = new Map();
   const sourceOf = (name) => {
     if (!own.has(name)) own.set(name, sha(shared + PACKS[name].from.map((f) => text(`sounds/${f}.mjs`)).join('')));
@@ -121,13 +131,13 @@ async function renderAll(jobs, fresh) {
   const done = new Map();
   const todo = [];
   for (const j of jobs) {
-    j.key = join(CACHE, 'raw', `${j.id}.${j.v}.${sourceOf(find(j.id)[0])}`);
+    j.key = join(CACHE, 'raw', `${j.id}.${j.v}.${PUSH[j.id] ?? 0}.${sourceOf(find(j.id)[0])}`);
     if (!fresh && existsSync(j.key)) {
       const b = readFileSync(j.key);
       const head = JSON.parse(b.subarray(4, 4 + b.readUInt32LE(0)).toString());
       const data = new Float32Array(b.buffer.slice(b.byteOffset + 4 + b.readUInt32LE(0)));
       const n = data.length / head.channels;
-      done.set(`${j.id}/${j.v}`, { ch: Array.from({ length: head.channels }, (_, c) => data.slice(c * n, (c + 1) * n)), loud: head.loud });
+      done.set(`${j.id}/${j.v}`, { ch: Array.from({ length: head.channels }, (_, c) => data.slice(c * n, (c + 1) * n)), loud: head.loud, round: head.round });
     } else todo.push(j);
   }
   if (!todo.length) return done;
@@ -143,7 +153,7 @@ async function renderAll(jobs, fresh) {
         if (m.error) console.log(`${m.id}/${m.v}: ${m.error}`);
         else {
           done.set(`${m.id}/${m.v}`, m);
-          let head = Buffer.from(JSON.stringify({ channels: m.ch.length, loud: m.loud }));
+          let head = Buffer.from(JSON.stringify({ channels: m.ch.length, loud: m.loud, round: m.round }));
           head = Buffer.concat([head, Buffer.alloc((4 - (head.length % 4)) % 4, ' ')]);
           const size = Buffer.alloc(4);
           size.writeUInt32LE(head.length);
@@ -165,7 +175,7 @@ function pack(name, done, manifest) {
   const places = [];
   let at = FIRST;
   for (const [id, recipe] of Object.entries(sounds))
-    for (let v = 0; v < (recipe.n ?? 1); v++) {
+    for (let v = 0; v < takesOf(recipe); v++) {
       const s = done.get(`${id}/${v}`);
       if (!s) throw new Error(`${name}: ${id}/${v} is missing`);
       places.push({ id, v, at, s, recipe });
@@ -189,6 +199,7 @@ function pack(name, done, manifest) {
   const back = decode(mp3, PACK_RATE);
   const click = findClick(back);
   const base = click - Math.round((CLICK_AT + 24 / RATE) * PACK_RATE);
+  if (Math.abs(base) > 2400) throw new Error(`${name}: the click is not where it can be (${base})`);
   let worst = Infinity;
   let worstId = '';
   for (const p of places) {
@@ -196,7 +207,10 @@ function pack(name, done, manifest) {
     const n = Math.floor(secondsOf(p.s.ch[0]) * PACK_RATE);
     // For a loop the turn is in the middle of what was rendered; the surroundings only keep the codec honest.
     const loop = p.recipe.loop ? p.recipe.loop(p.v) : null;
-    const entry = (manifest.sounds[p.id] ??= [name, [], p.recipe.keep ? 1 : 0]);
+    const { roots, keep } = p.recipe;
+    const entry = (manifest.sounds[p.id] ??= roots ? [name, [], 1, roots] : [name, [], keep ? 1 : 0]);
+    // Where a held note goes round, in samples from its start.
+    if (p.s.round) (entry[4] ??= []).push(p.s.round.map((t) => Math.round(t * PACK_RATE)));
     entry[1].push([from + (loop ? Math.round(loop[0] * PACK_RATE) : 0), loop ? Math.round((loop[1] - loop[0]) * PACK_RATE) : n, Number(p.s.loud.toFixed(1))]);
     const snr = fidelity(p.s.ch, back, base + from, n);
     if (snr < worst) (worst = snr), (worstId = `${p.id}/${p.v}`);
@@ -206,11 +220,38 @@ function pack(name, done, manifest) {
   console.log(`${name}: ${places.length} takes, ${(total / RATE).toFixed(1)} s, ${(file.length / 1024).toFixed(0)} KB, starts ${base >= 0 ? '+' : ''}${base} samples; least faithful ${worstId} (${worst.toFixed(1)} dB)`);
 }
 
-/** The middle of the click: where it crosses zero between its two halves. */
+/**
+ * What the game will take away again: browsers read between the samples of a 32 kHz buffer in
+ * straight lines, which loses 1.8 dB at 8 kHz and 4.2 dB at 12 kHz. Given back here, up to 13 kHz.
+ */
+function crisp(x) {
+  const m = 24;
+  const n = 512;
+  const want = (f) => {
+    const u = (Math.PI * Math.min(f, 13000)) / PACK_RATE;
+    return (u / Math.sin(u)) ** 2;
+  };
+  // Straight from the wish by a sum of cosines, then a window.
+  const taps = Float64Array.from({ length: 2 * m + 1 }, (_, i) => {
+    const k = i - m;
+    let s = 0;
+    for (let j = 0; j < n; j++) s += want(((j + 0.5) / n) * (RATE / 2)) * Math.cos((Math.PI * k * (j + 0.5)) / n);
+    return (s / n) * (0.5 + 0.5 * Math.cos((Math.PI * k) / (m + 1)));
+  });
+  const y = new Float32Array(x.length);
+  for (let i = 0; i < x.length; i++) {
+    let s = 0;
+    for (let k = -m; k <= m; k++) s += (x[i + k] ?? 0) * taps[k + m];
+    y[i] = s;
+  }
+  return y;
+}
+
+/** The middle of the click: where it crosses zero between its two halves. Looked for only where nothing else can be. */
 export function findClick(x) {
   let top = 0;
   let k = 0;
-  for (let i = 0; i < Math.min(x.length, 9000); i++) if (x[i] > top) (top = x[i]), (k = i);
+  for (let i = 0; i < Math.min(x.length, 6000); i++) if (x[i] > top) (top = x[i]), (k = i);
   while (x[k] > 0) k++;
   return k;
 }

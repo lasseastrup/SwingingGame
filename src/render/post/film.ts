@@ -4,7 +4,7 @@
  * are a second build of the same shader, so they weigh nothing until somebody picks one.
  *
  * **The curve.** Straight through the middle, a soft toe, a long shoulder: colours keep their hue as they
- * brighten (two thirds of the way: a flame still goes yellow, a neon tube still has a white heart) instead of
+ * brighten (most of the way: a flame still goes yellow, a neon tube still has a white heart) instead of
  * each channel clipping by itself, which turns golden light to lemon and blue neon to cyan.
  */
 import * as THREE from 'three';
@@ -65,7 +65,7 @@ vec3 film(vec3 x) {
   float t = curve(vec3(b)).x;
   vec3 whole = x / max(b, 1e-5) * t;
   whole = mix(whole, vec3(t), smoothstep(1.4, 14.0, b) * 0.75);
-  return mix(each, whole, 0.68);
+  return mix(each, whole, 0.8);
 }
 
 vec3 picture(vec2 uv) {
@@ -147,7 +147,8 @@ float inkAt(vec2 uv, float wide) {
   float z = viewDepth(textureLod(uDepth, uv, 0.0).r);
   float a = viewDepth(textureLod(uDepth, uv + vec2(t.x, t.y), 0.0).r) + viewDepth(textureLod(uDepth, uv - vec2(t.x, t.y), 0.0).r) - 2.0 * z;
   float b = viewDepth(textureLod(uDepth, uv + vec2(t.x, -t.y), 0.0).r) + viewDepth(textureLod(uDepth, uv + vec2(-t.x, t.y), 0.0).r) - 2.0 * z;
-  return smoothstep(0.012, 0.04, (abs(a) + abs(b)) / z);
+  // Far things get a finer pen: their lines would run together.
+  return smoothstep(0.012, 0.04, (abs(a) + abs(b)) / z) * (1.0 - 0.85 * smoothstep(0.12, 0.8, z) * step(z, 1.6));
 }
 // A printer's screen: dots of a size for the ink, at an angle.
 float dots(vec2 px, float angle, float size, float ink) {
@@ -169,22 +170,24 @@ vec3 filtered(vec3 c, vec2 uv, vec2 px, float unit) {
   }
   if (uFilter == 2) {
     // The comic: flat inks, black lines, dots in the half-tones.
-    c = mix(vec3(l), c, 1.55);
-    vec3 d = pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2));
-    vec3 steps = floor(d * 4.0 + 0.5) / 4.0;
-    float tone = fract(g * 4.0 + 0.5);
-    float dot1 = dots(px, 0.6, 4.6 * unit, 0.75 - tone * 0.8);
-    vec3 ink = mix(steps, steps * vec3(0.72, 0.7, 0.8), dot1 * step(g, 0.86));
-    ink *= 1.0 - 0.94 * inkAt(uv, 1.3 * unit);
-    ink = mix(vec3(0.07, 0.06, 0.12), ink * vec3(1.04, 1.0, 0.93), smoothstep(0.03, 0.2, g));
+    c = max(mix(vec3(l), c, 1.6), 0.0);
+    float b = max(max(c.r, c.g), max(c.b, 1e-4));
+    vec3 hue = pow(c / b, vec3(1.0 / 2.2));
+    // Five strengths of every colour, and dots of the next one down where it is between two.
+    float v = pow(min(b, 1.0), 1.0 / 2.2) * 5.0 + 0.25;
+    float tone = (floor(v) + 1.0 - dots(px, 0.6, 5.0 * unit, 1.0 - smoothstep(0.1, 0.62, fract(v)))) / 5.0;
+    vec3 ink = mix(vec3(0.1, 0.08, 0.17), vec3(1.0, 0.985, 0.93) * hue, clamp(tone, 0.0, 1.0));
+    ink *= 1.0 - 0.94 * inkAt(uv, 1.2 * unit);
     return pow(ink, vec3(2.2));
   }
   if (uFilter == 3) {
     // Noir: it was a dark night, and the car had arms.
     float n = dot(c, vec3(0.5, 0.42, 0.08));
     n = pow(clamp(n, 0.0, 1.0), 1.0 / 2.2);
-    n = smoothstep(0.1, 0.86, n);
-    n *= n * (3.0 - 2.0 * n) * 0.4 + 0.62;
+    n = clamp((n - 0.07) * 1.08, 0.0, 1.0);
+    n = mix(n, n * n * (3.0 - 2.0 * n), 0.85);
+    // A pool of light in the middle, and the night all round.
+    n *= 1.0 - 0.5 * smoothstep(0.3, 0.85, length((uv - 0.5) * vec2(1.1, 1.0)));
     return pow(vec3(n) * vec3(1.0, 0.985, 0.955), vec3(2.2));
   }
   if (uFilter == 4) {
@@ -240,8 +243,8 @@ vec3 filtered(vec3 c, vec2 uv, vec2 px, float unit) {
   late /= 5.0;
   d = vec3(y) + (late - dot(late, vec3(0.299, 0.587, 0.114))) * 1.15;
   d = d * 0.93 + 0.045;
-  d += (noise(vec2(line, t) + floor(uv.x * 320.0) * 7.0) - 0.5) * 0.09;
-  d *= 0.93 + 0.07 * sin(uv.y * 480.0 * 3.14159);
+  d += (noise(vec2(line, t) + floor(uv.x * 320.0) * 7.0) - 0.5) * 0.05;
+  d *= 0.95 + 0.05 * sin(uv.y * 480.0 * 3.14159);
   float tear = step(0.965, noise(vec2(floor(uv.y * 60.0), t))) * step(uv.y, 0.12);
   d = mix(d, vec3(0.85), tear * noise(vec2(uv.x * 80.0, t + line)));
   d *= vec3(1.02, 1.0, 1.05);
@@ -265,8 +268,9 @@ void main() {
   if (uLens.z > 0.0) {
     // Colours come apart toward the edges.
     vec2 o = (uv - 0.5) * uLens.z * 0.022 * (0.35 + 1.3 * dot(uv - 0.5, uv - 0.5) * 2.0);
-    c.r = picture(uv + o).r;
-    c.b = picture(uv - o).b;
+    vec3 here = picture(uv);
+    c.r = max(c.r + picture(uv + o).r - here.r, 0.0);
+    c.b = max(c.b + picture(uv - o).b - here.b, 0.0);
   }
   if (uBloom > 0.0) c += textureLod(uGlow, uv, 0.0).rgb * uBloom;
   c = film(c);

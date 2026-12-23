@@ -72,7 +72,7 @@ const KEYS: readonly GradeKey[] = [
   },
   {
     s: 0.2,
-    exposure: 1.34,
+    exposure: 1.3,
     lift: [0.006, 0.003, 0.008],
     gamma: [1.02, 1, 0.99],
     gain: [1.05, 1, 0.95],
@@ -98,7 +98,7 @@ const KEYS: readonly GradeKey[] = [
   },
   {
     s: 0.8,
-    exposure: 0.78,
+    exposure: 0.76,
     lift: [0.001, 0.002, 0.005],
     gamma: [1, 1, 1],
     gain: [1.015, 1, 0.985],
@@ -110,6 +110,24 @@ const KEYS: readonly GradeKey[] = [
     bloom: 0.07,
   },
 ];
+
+/**
+ * Out where there is no air (the story's visit to the Moon): silver in the light, ink in the shade, the
+ * only colour home's. The exposure is the caller's: there is no sky to go by.
+ */
+const OUT: GradeKey = {
+  s: 1,
+  exposure: 1,
+  lift: [0.003, 0.004, 0.012],
+  gamma: [1, 1, 1.02],
+  gain: [1.01, 1, 1],
+  shadow: [0.3, 0.36, 0.68],
+  light: [1, 0.92, 0.78],
+  split: 0.22,
+  saturation: 1.14,
+  contrast: 1.08,
+  bloom: 0.13,
+};
 
 export type Grade = { -readonly [K in keyof GradeKey]: GradeKey[K] extends Rgb ? [number, number, number] : number };
 
@@ -137,6 +155,24 @@ export function gradeAt(s: number, out: Grade): Grade {
   out.saturation = a.saturation + (b.saturation - a.saturation) * t;
   out.contrast = a.contrast + (b.contrast - a.contrast) * t;
   out.bloom = a.bloom + (b.bloom - a.bloom) * t;
+  return out;
+}
+
+/** The grade out there, for a picture exposed by `exposure`; writes into `out`. */
+export function gradeOut(exposure: number, out: Grade): Grade {
+  out.s = OUT.s;
+  out.exposure = exposure;
+  for (let i = 0; i < 3; i++) {
+    out.lift[i] = OUT.lift[i];
+    out.gamma[i] = OUT.gamma[i];
+    out.gain[i] = OUT.gain[i];
+    out.shadow[i] = OUT.shadow[i];
+    out.light[i] = OUT.light[i];
+  }
+  out.split = OUT.split;
+  out.saturation = OUT.saturation;
+  out.contrast = OUT.contrast;
+  out.bloom = OUT.bloom;
   return out;
 }
 

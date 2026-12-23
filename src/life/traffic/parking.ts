@@ -8,6 +8,7 @@ import { chartToLocal, frameAt, newFrame } from '../../world/chart';
 import { ROAD_CLASSES, halfCarriageway } from '../../world/layout/params';
 import { lineAt, type Roads } from './roads';
 import { KIND, SPECS } from './specs';
+import type { Works } from '../town';
 
 export interface Slot {
   kind: number;
@@ -30,7 +31,7 @@ const CLEAR = 10.5;
 const KERB = 0.15;
 
 /** All of them, a stretch at a time. */
-export function* layParking(roads: Roads, seed: number, out: Slot[]): Generator<void> {
+export function* layParking(roads: Roads, seed: number, out: Slot[], works: readonly Works[] = []): Generator<void> {
   const kinds = SPECS.flatMap((s, i) => (s.parked > 0 ? [i] : []));
   const total = kinds.reduce((a, k) => a + SPECS[k].parked, 0);
   const f = newFrame();
@@ -63,6 +64,12 @@ export function* layParking(roads: Roads, seed: number, out: Slot[]): Generator<
         const long = kind === KIND.scooter ? 0.95 : SPECS[kind].length;
         const stretch = (many * long + 0.4) / 0.98;
         if (s + stretch > e.to - CLEAR) break;
+        // Not where the road is up.
+        const hole = works.find((w) => w.edge === e.id && w.side === side && s < w.to + 1.2 && s + stretch > w.from - 1.2);
+        if (hole) {
+          s = hole.to + 1.2;
+          continue;
+        }
         for (let i = 0; i < many; i++) {
           const at = s + (long * (i + 0.5)) / 0.98;
           lineAt(e, at - 0.6, c);

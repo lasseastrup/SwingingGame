@@ -5,7 +5,7 @@
  * Fans follow fame: the same trick in front of a famous car's crowd makes far more of them than an
  * unknown car's did, so a level takes about as long to earn at the top as at the bottom.
  */
-import type { CosmeticItem, CosmeticSlot } from '../contracts/cosmetics';
+import { DEFAULT_LOADOUT, type CosmeticItem, type CosmeticSlot } from '../contracts/cosmetics';
 import type { GameEvent, PlayerSnapshot, Progress } from '../contracts/game';
 import type { PropKind } from '../contracts/life';
 import { FAME_LEVELS, type FameView, type GarageView } from '../contracts/meta';
@@ -38,6 +38,14 @@ export function fameView(fans: number): FameView {
   };
 }
 
+/** Where and when the car is, for the stickers. */
+export interface Surroundings {
+  /** 0 by day … 1 at night, by the sun where the car is. */
+  night: number;
+  rain: number;
+}
+const CALM: Surroundings = { night: 0, rain: 0 };
+
 export class Career {
   /** New since the app last looked: it shows them and empties the list. */
   readonly raised: { fame: FameView; unlocked: CosmeticItem[] }[] = [];
@@ -45,6 +53,11 @@ export class Career {
   dirty = false;
   private readonly last = { x: 0, y: 0, z: 0, has: false };
   private swung = 0;
+  /** As of the last frame of play, for what an event alone does not say. */
+  private speed = 0;
+  private about: Surroundings = CALM;
+  private still = 0;
+  private dark = false;
 
   constructor(
     public progress: Progress,
@@ -99,11 +112,21 @@ export class Career {
   /** A mission is done: its fans and bolts, and what comes with it the first time. */
   mission(id: string, fans: number, bolts: number, first: boolean): CosmeticItem[] {
     this.count('missions');
+    if (!first) this.count('missionsAgain');
     const items = first ? this.give((s) => s.by === 'mission' && s.id === id) : [];
     // Again is nice, but the papers have moved on.
     this.fans(first ? fans : fans * 0.1);
     this.bolts(first ? bolts : Math.round(bolts * 0.25));
     return items;
+  }
+
+  /** Something between two missions went well (`story/moments.ts`): word gets round, the first time most. */
+  moment(id: string): void {
+    this.count('moments');
+    const first = this.count(`moment.${id}`) === 1;
+    if (first) this.count('momentKinds');
+    this.fans((first ? 90 : 35) * this.audience);
+    this.bolts(first ? 30 : 10);
   }
 
   /** A medal, or one more lost glove: what is waiting for that many. */
@@ -149,6 +172,12 @@ export class Career {
     return true;
   }
 
+  /** Put something new on, unless the player has chosen something else for that place. */
+  wearIfPlain(item: CosmeticItem): void {
+    const l = this.progress.loadout as unknown as Record<string, string>;
+    if (l[item.slot] === (DEFAULT_LOADOUT as unknown as Record<string, string>)[item.slot]) this.equip(item.slot, item.id);
+  }
+
   garage(missionTitle: (id: string) => string): GarageView {
     const { bolts, loadout } = this.progress;
     return {
@@ -192,6 +221,16 @@ export class Career {
           this.bolts(BOLTS.perfect);
         }
         if (e.who) this.count(`five.${e.who}`);
+        this.count(`fivesIn.${this.progress.loadout.gloves}`);
+        this.count(`fivesHat.${this.progress.loadout.hat}`);
+        if (this.speed >= 25) this.count('fastFives');
+        if (this.about.rain > 0.3) this.count('rainFives');
+        return;
+      case 'slap':
+        if (e.hit !== 'air') this.count('slaps');
+        return;
+      case 'landed':
+        if (e.surface === 'roof') this.count('roofs');
         return;
       case 'propHit': {
         this.count('props');
@@ -207,8 +246,14 @@ export class Career {
         return;
       case 'trickEnd':
         if (e.turns < 1) return;
-        this.count('tricks', e.turns);
         this.count(`trick.${e.trick}`, e.turns);
+        // Jazz hands turn nothing: their number is half-seconds held.
+        if (e.trick === 'jazz') {
+          this.count('tricks');
+          this.best('longestJazz', e.turns);
+          return;
+        }
+        this.count('tricks', e.turns);
         this.best('bestTrick', e.turns);
         return;
       case 'trickBail':
@@ -249,9 +294,19 @@ export class Career {
     }
   }
 
-  /** Every frame of play: how far, how high, how fast. */
-  update(s: PlayerSnapshot): void {
+  /** Every frame of play: how far, how high, how fast, how still, and what the sky was doing. */
+  update(s: PlayerSnapshot, dt = 0, about: Surroundings = CALM): void {
     const l = this.last;
+    this.speed = s.speed;
+    this.about = about;
+    this.still = s.speed < 0.3 && s.supported ? this.still + dt : 0;
+    if (this.still > 30 && this.still > this.stat('stillest') + 1) this.best('stillest', this.still);
+    // The sun comes up over somebody who was up before it, and high enough to see it do so.
+    if (about.night > 0.6) this.dark = true;
+    else if (about.night < 0.25 && this.dark) {
+      this.dark = false;
+      if (s.altitude > 100) this.count('sunrises');
+    }
     if (l.has) {
       const d = Math.hypot(s.position.x - l.x, s.position.y - l.y, s.position.z - l.z);
       // A jump of that size is a cut, not a drive.
@@ -259,6 +314,7 @@ export class Career {
         const st = this.progress.stats;
         st.metres = (st.metres ?? 0) + d;
         if (s.left.active || s.right.active) this.swung += d;
+        if (about.night > 0.7) st.nightMetres = (st.nightMetres ?? 0) + d;
         if (this.swung > 1) {
           st.swung = (st.swung ?? 0) + this.swung;
           this.swung = 0;
@@ -270,6 +326,7 @@ export class Career {
     l.z = s.position.z;
     l.has = true;
     if (s.altitude > this.stat('highest') + 1 && s.supported) this.best('highest', s.altitude);
+    if (s.altitude > this.stat('apex') + 2) this.best('apex', s.altitude);
     if (s.speed > this.stat('topSpeed') + 0.5) this.best('topSpeed', s.speed);
   }
 }

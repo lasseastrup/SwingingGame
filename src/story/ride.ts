@@ -19,6 +19,8 @@ export class Ride {
   private road: readonly Point2[] | null = null;
   private roadLength = 0;
   private lift = 0;
+  /** How far beside its road it still is (m), after pulling out of somewhere. */
+  private readonly aside = v3();
   private readonly p = v3();
   private readonly f = v3();
 
@@ -47,12 +49,35 @@ export class Ride {
 
   /** Drive down a road (chart metres) at `speed`, from `from` metres along it. */
   drive(road: readonly Point2[], speed: number, from = 0): void {
+    scale(this.aside, this.aside, 0);
     this.road = road;
     this.roadLength = chartLength(road);
     this.along = from;
     this.speed = this.want = speed;
     this.step();
     this.body.active = true;
+  }
+
+  /** Pull out on to a road from wherever it stands beside it, and be at `speed` in a while. */
+  join(road: readonly Point2[], speed: number): void {
+    const { body } = this;
+    const [x, z] = this.places.chart(body.position);
+    const total = chartLength(road);
+    let from = 0;
+    let best = Infinity;
+    for (let s = 0; s <= Math.min(total, 60); s += 0.5) {
+      const at = pointAlong(road, s);
+      const d = Math.hypot(at.x - x, at.z - z);
+      if (d >= best) continue;
+      best = d;
+      from = s;
+    }
+    const was = copy(v3(), body.position);
+    const now = this.speed;
+    this.drive(road, now, from);
+    this.want = speed;
+    sub(this.aside, was, body.position);
+    this.step();
   }
 
   get arrived(): boolean {
@@ -64,6 +89,8 @@ export class Ride {
     const most = this.pull * gdt;
     this.speed += Math.max(-most * 1.6, Math.min(most, this.want - this.speed));
     this.along = Math.min(this.roadLength, this.along + this.speed * gdt);
+    // Within a car's length or two it is where it should be.
+    scale(this.aside, this.aside, Math.exp((-this.speed * gdt) / 5));
     if (this.along >= this.roadLength) this.speed = this.want = 0;
     this.step();
     scale(this.body.velocity, this.body.forward, this.speed);
@@ -75,7 +102,7 @@ export class Ride {
     // Round corners it turns like a car, not like a compass needle.
     const turned = this.speed > 0 && this.body.active ? 0.14 : 1;
     lerpV(this.f, this.body.forward, s.ahead, turned);
-    this.pose(s.point, this.f, 0);
+    this.pose(addScaled(this.p, s.point, this.aside, 1), this.f, 0);
   }
 
   private pose(feet: Vec3, ahead: Vec3, lift: number): void {

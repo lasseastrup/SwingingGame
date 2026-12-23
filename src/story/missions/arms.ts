@@ -23,10 +23,12 @@ export const arms: Mission = {
   title: { lead: 'CAR WITH', word: 'ARMS?', line: 'title.arms', colour: 'coral', finePrint: 'Arms not included. Arms extremely included.' },
   giver: null,
   where: (p) => p.lane(highStreet(p), 30),
+  hour: 16.9,
   place: 'The high street',
   reward: { fans: 500, bolts: 100 },
   front: { headline: 'CAR HAS ARMS, SAY ALL', subhead: 'Cat “satisfied with the arrangement”' },
   scenes: ['arms', 'armsRadio', 'armsCall'],
+  furniture: ['deliveryBay'],
   *play(k) {
     const street = highStreet(k.places);
     k.traffic(0.35);
@@ -163,21 +165,8 @@ function* firstFive(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) 
 
 /** Far above, something four and a half billion years old feels a small, warm tap. */
 export function* theMoonNotices(k: Stage) {
-  k.camera.cut((t, out) => {
-    // Up past the roofs, to where the Moon hangs.
-    const up = k.hero.up;
-    const m = k.moonward();
-    out.position.x = k.hero.at.x + up.x * 7;
-    out.position.y = k.hero.at.y + up.y * 7;
-    out.position.z = k.hero.at.z + up.z * 7;
-    out.target.x = out.position.x + m.x * 100;
-    out.target.y = out.position.y + m.y * 100;
-    out.target.z = out.position.z + m.z * 100;
-    out.up.x = up.x;
-    out.up.y = up.y;
-    out.up.z = up.z;
-    out.fov = 22 - 2.5 * Math.min(1, t / 1.6);
-  });
+  // Up past the roofs, to where the Moon hangs.
+  k.camera.cut(k.moonView({ fov: 22, fovTo: 19.5, seconds: 1.6 }));
   yield* k.wait(0.45);
   k.cue('moonStir');
   const { moonEyes } = k.host.look;

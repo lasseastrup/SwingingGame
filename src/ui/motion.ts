@@ -84,7 +84,7 @@ const rest = (p: Pose): Pose => {
 
 export interface BakeOptions {
   /** Unit of x and y. */
-  unit?: 'em' | 'px' | '%';
+  unit?: 'em' | 'rem' | 'px' | '%';
   /** Samples a second. */
   fps?: number;
   /** Seconds before it begins. */
@@ -110,7 +110,7 @@ export function sample(choreo: Choreo, seconds: number, o: BakeOptions = {}): Ba
     poses.push(p);
   }
   // How far a straight line between two samples may miss the ones between them.
-  const tol = unit === 'em' ? 0.0025 : 0.25;
+  const tol = unit === 'em' || unit === 'rem' ? 0.0025 : 0.25;
   const off = (a: Pose, b: Pose, m: Pose, t: number) =>
     Math.abs(lerp(a.x, b.x, t) - m.x) > tol ||
     Math.abs(lerp(a.y, b.y, t) - m.y) > tol ||
@@ -143,9 +143,9 @@ export function sample(choreo: Choreo, seconds: number, o: BakeOptions = {}): Ba
   };
 }
 
-/** Play something sampled beforehand, and leave no trace of it: knocks, blinks, squeezes. */
-export function kick(el: Element, b: Baked, delay = 0): Animation | null {
-  return typeof el.animate === 'function' ? el.animate(b.frames, { duration: b.duration, delay: delay * 1000, easing: 'linear' }) : null;
+/** Play something sampled beforehand, and leave no trace of it: knocks, blinks, squeezes. With `hold`, it waits out the delay in the first pose. */
+export function kick(el: Element, b: Baked, delay = 0, hold = false): Animation | null {
+  return typeof el.animate === 'function' ? el.animate(b.frames, { duration: b.duration, delay: delay * 1000, easing: 'linear', fill: hold ? 'backwards' : 'none' }) : null;
 }
 
 /** Perform it: the element holds the first pose before the start and the last one after the end. */
@@ -157,10 +157,10 @@ export function bake(el: Element, choreo: Choreo, seconds: number, o: BakeOption
 
 /** Restart a one-off CSS-free animation on an element, dropping the one it was playing. */
 const playing = new WeakMap<Element, Animation>();
-export function play(el: Element, frames: Keyframe[], ms: number, easing = 'cubic-bezier(.2,.9,.3,1.2)', fill: FillMode = 'none'): Animation | null {
+export function play(el: Element, frames: Keyframe[], ms: number, easing = 'cubic-bezier(.2,.9,.3,1.2)', fill: FillMode = 'none', delay = 0): Animation | null {
   if (typeof el.animate !== 'function') return null;
   playing.get(el)?.cancel();
-  const a = el.animate(frames, { duration: ms, easing, fill });
+  const a = el.animate(frames, { duration: ms, easing, fill, delay });
   playing.set(el, a);
   return a;
 }

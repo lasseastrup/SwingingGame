@@ -27,6 +27,7 @@ export class Loader {
   private readonly pct = text('0%');
   private readonly tipEl = h('p', { class: 'ld__tip' });
   private readonly logoBox = h('div', { class: 'ld__logo' });
+  private readonly sweep = h('div', { class: 'ld__sweep' });
   private tipTimer: ReturnType<typeof setInterval> | null = null;
   private tipIndex = Math.floor(Math.random() * TIPS.length);
   private open = false;
@@ -38,7 +39,7 @@ export class Loader {
       h(
         'div',
         { class: 'ld', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-label': 'Loading' },
-        h('div', { class: 'ld__sweep' }),
+        this.sweep,
         this.logoBox,
         h('div', { class: 'ld__reach', 'aria-hidden': 'true' }, h('span', { class: 'ld__button' }), this.arm, this.hand),
         h('p', { class: 'ld__label' }, h('b', null, this.pct), ' ', h('span', null, this.label)),
@@ -59,6 +60,7 @@ export class Loader {
     this.open = true;
     this.el.classList.remove('is-done');
     this.el.classList.add('is-open');
+    this.takeOver();
     this.progress(0, label);
     this.setTip(tip ?? TIPS[this.tipIndex % TIPS.length]);
     if (this.tipTimer === null && tip === undefined) this.tipTimer = setInterval(() => this.nextTip(), TIP_MS);
@@ -85,6 +87,23 @@ export class Loader {
       clearInterval(this.tipTimer);
       this.tipTimer = null;
     }
+  }
+
+  /**
+   * The page's own first picture (index.html) is still up: a light going past a car in the dark. The
+   * same light goes on here from where it is, and only what was in front of it fades.
+   */
+  private takeOver(): void {
+    const boot = document.getElementById('boot');
+    this.el.classList.toggle('is-first', boot !== null);
+    if (!boot) return;
+    const light = boot.querySelector('i')?.getAnimations?.()[0];
+    const ours = this.sweep.getAnimations?.()[0];
+    if (light && ours) ours.currentTime = Number(light.currentTime ?? 0) - Number(light.effect?.getTiming().delay ?? 0);
+    boot.style.pointerEvents = 'none';
+    const leave = boot.animate?.([{ opacity: 1 }, { opacity: 0 }], { duration: 480, easing: 'ease-in-out', fill: 'forwards' });
+    if (leave) leave.onfinish = () => boot.remove();
+    else boot.remove();
   }
 
   private nextTip(): void {

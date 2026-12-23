@@ -168,6 +168,9 @@ export class Citizen {
   inView = false;
   hidden = false;
   blockedFor = 0;
+  /** Standing in front of a camera that is filming: for how many shots, and gone until they are out of the picture. */
+  held = 0;
+  offstage = false;
   seen = false;
   /** Seconds since they were last posed; −1 to start afresh. */
   stale = -1;

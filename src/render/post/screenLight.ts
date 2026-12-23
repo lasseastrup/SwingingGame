@@ -37,13 +37,19 @@ varying vec2 vUv;
 varying vec3 vRay;
 uniform sampler2D uDepth;
 uniform vec4 uTexel; // a texel of the depth, and of this target
-uniform vec4 uContact; // x: slices, y: steps a side, z: radius (metres), w: strength
+uniform vec4 uContact; // x: slices, y: steps a side, z: radius (metres), w: strength (1: as it is)
 uniform vec4 uShafts; // x: samples, y: how far along the ray (metres), z: on
-uniform float uFrame;
 uniform mat3 uToView;
 uniform float uFocal; // pixels of this target a unit across is, a unit away
+uniform vec4 uHero; // the hero from the eye (view space) and its size as a ball; no size: nobody there
 
+// A depth belongs to the ray through its own texel's middle: half a texel off, a wall seen along its
+// length would shade itself in stripes.
+vec2 texelAt(vec2 uv) {
+  return (floor(uv / uTexel.xy) + 0.5) * uTexel.xy;
+}
 vec3 viewAt(vec2 uv) {
+  uv = texelAt(uv);
   float z = viewDepth(textureLod(uDepth, uv, 0.0).r);
   return uToView * (rayAt(uv) * z);
 }
@@ -83,15 +89,28 @@ float contact(vec3 P, vec2 uv, float jitter, float spin) {
       h1 = max(h1, mix(-1.0, dot(a, V) / la, wa));
       h0 = max(h0, mix(-1.0, dot(b, V) / lb, wb));
     }
-    float a0 = n + max(-acos(h0) - n, -0.5 * PI), a1 = n + min(acos(h1) - n, 0.5 * PI);
+    // (Whatever stands less than three degrees over the surface is the surface: big round things are
+    // built from flat pieces, and their edges should not show.)
+    float a0 = n + max(-acos(h0) - n - 0.055, -0.5 * PI), a1 = n + min(acos(h1) - n + 0.055, 0.5 * PI);
     float cn = cos(n), sn = sin(n);
     seen += plen * 0.25 * ((cn + 2.0 * a0 * sn - cos(2.0 * a0 - n)) + (cn + 2.0 * a1 * sn - cos(2.0 * a1 - n)));
   }
-  return clamp(seen / float(slices), 0.0, 1.0);
+  seen = clamp(seen / float(slices), 0.0, 1.0);
+  if (uHero.w > 0.0) {
+    // The hero takes more of the sky away than the screen can tell (its far side, its underside): as
+    // much as a ball where it is would. It is what makes it stand on a roof instead of over it.
+    vec3 to = uHero.xyz - P;
+    float l = length(to);
+    seen *= 1.0 - clamp(dot(N, to) * uHero.w * uHero.w / (l * l * l), 0.0, 0.85);
+  }
+  return seen;
 }
 
 void main() {
-  float d = textureLod(uDepth, vUv, 0.0).r;
+  // One of the four texels of the depth under this pixel, and the ray through it.
+  vec2 uv = (floor(gl_FragCoord.xy) * 2.0 + 0.5) * uTexel.xy;
+  vec3 ray = rayAt(uv);
+  float d = textureLod(uDepth, uv, 0.0).r;
   bool sky = d >= 1.0;
   float z = viewDepth(d);
   // Noise in a 4×4 tile: the blur averages exactly one of them.
@@ -102,17 +121,18 @@ void main() {
   float seen = 1.0;
   float metres = z / uMetre;
   if (!sky && uContact.x > 0.5 && metres < 420.0) {
-    vec3 P = uToView * (vRay * z);
+    vec3 P = uToView * (ray * z);
     // Lift the point off its surface by what the depth buffer cannot tell apart.
-    seen = contact(P * 0.9992, vUv, jitter, spin);
-    seen = mix(1.0, seen, uContact.w * (1.0 - smoothstep(260.0, 420.0, metres)));
+    seen = contact(P * 0.9992, uv, jitter, spin);
+    // A little more than the truth: it is what gives a toy city its weight.
+    seen = mix(1.0, pow(seen, uContact.w), 1.0 - smoothstep(260.0, 420.0, metres));
   }
 
   float beam = 1.0;
   if (uShafts.z > 0.5) {
-    float len = length(vRay);
+    float len = length(ray);
     float far = min(z * len, uShafts.y * uMetre);
-    vec3 step = vRay / len * far;
+    vec3 step = ray / len * far;
     int count = int(uShafts.x);
     beam = 0.0;
     for (int i = 0; i < count; i++) {
@@ -152,7 +172,7 @@ export interface ContactUniforms {
   uTexel: THREE.IUniform<THREE.Vector4>;
   uContact: THREE.IUniform<THREE.Vector4>;
   uShafts: THREE.IUniform<THREE.Vector4>;
-  uFrame: THREE.IUniform<number>;
+  uHero: THREE.IUniform<THREE.Vector4>;
   uToView: THREE.IUniform<THREE.Matrix3>;
   uFocal: THREE.IUniform<number>;
 }
@@ -163,7 +183,7 @@ export function contactMaterial(light: LightUniforms, rays: RayUniforms, defines
     uTexel: { value: new THREE.Vector4() },
     uContact: { value: new THREE.Vector4(2, 3, 3.2, 1) },
     uShafts: { value: new THREE.Vector4(8, 220, 1, 0) },
-    uFrame: { value: 0 },
+    uHero: { value: new THREE.Vector4() },
     uToView: { value: new THREE.Matrix3() },
     uFocal: { value: 300 },
   };

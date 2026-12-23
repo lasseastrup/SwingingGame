@@ -7,13 +7,13 @@
  *
  * Hooks for the harness: `tod(name)`, `look(kind, yaw, distance, height?)` turns to one of them (yaw in
  * degrees: 0 in front, 90 its left, 180 behind), `row(kinds[], gap?)` lines some up side by side,
- * `lamps(level)`, `lids(level)`, `paint(hex)`, `arms(wave)`, `lod(n | null)`, `count()`. A kind with
- * versions is asked for as `pickup:2`.
+ * `lamps(level)`, `lids(level)`, `paint(hex)`, `arms(wave)`, `lod(n | null)`, `count()`, and
+ * `say(text, seconds in)` for the blimp. A kind with versions is asked for as `pickup:2`.
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
 import type { TimeOfDay } from '../../contracts/game';
-import type { VehicleKind } from '../../contracts/life';
+import type { PropKind, VehicleKind } from '../../contracts/life';
 import { CITY_LONGITUDE, GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../world/chart';
 import { PlanetWorld } from '../../world/planet/PlanetWorld';
 import { gameQuality, type QualityTier } from '../../render/quality';
@@ -22,6 +22,13 @@ import { pixelRatioFor } from '../../render/renderer';
 import { Atlas } from '../../life/kit/atlas';
 import { LOOK, ToyBatch } from '../../life/kit/toyBatch';
 import { toyShared } from '../../life/kit/toyMaterial';
+import { paintPropsAtlas } from '../../life/props/art';
+import { dress } from '../../life/props/dress';
+import { BITS, bitGeometry, propGeometry, versionsOf as propVersions, type BitKind } from '../../life/props/models';
+import { PROP, PROPS } from '../../life/props/specs';
+import { paintSkyAtlas } from '../../life/sky/art';
+import { BALLOON, BLIMP, balloonGeometry, birdGeometry, blimpGeometry, flameGeometry } from '../../life/sky/models';
+import { INK, Ticker } from '../../life/sky/ticker';
 import { WEAR, paintTrafficAtlas } from '../../life/traffic/art';
 import { armsGeometry, vehicleGeometry, versionsOf } from '../../life/traffic/models/index';
 import { SPECS } from '../../life/traffic/specs';
@@ -40,14 +47,30 @@ export default async function life(ctx: SandboxContext): Promise<void> {
   world.setTimeOfDay((params.get('tod') ?? 'golden') as TimeOfDay, CITY_LONGITUDE);
 
   world.gameGroup.add(stage());
-  const atlas = new Atlas(quality.tier === 'low' || quality.tier === 'medium' ? 1024 : 2048, 'traffic');
-  for (const _ of paintTrafficAtlas(atlas)) void _;
+  const show = params.get('show') ?? 'vehicles';
+  const atlas = new Atlas(quality.tier === 'low' || quality.tier === 'medium' ? 1024 : 2048, show);
+  for (const _ of show === 'props' ? paintPropsAtlas(atlas) : show === 'sky' ? paintSkyAtlas(atlas) : paintTrafficAtlas(atlas)) void _;
   atlas.done();
   const batch = new ToyBatch('life-stage', { instances: 128, vertices: 200000, indices: 800000, atlas: atlas.texture, ground: GROUND_RADIUS - 2 });
+  const ticker = show === 'sky' ? new Ticker() : null;
   const shapes = new Map<string, number>();
   const triangles: Record<string, number[]> = {};
   const t0 = performance.now();
-  for (const s of SPECS) {
+  const add = (name: string, make: (d: number) => THREE.BufferGeometry): void => {
+    const versions = [0, 1, 2].map(make);
+    triangles[name] = versions.map((g) => g.index!.count / 3);
+    shapes.set(name, batch.addShape(versions));
+  };
+  if (show === 'sky') {
+    add('blimp:0', blimpGeometry);
+    for (let k = 0; k < BALLOON.kinds; k++) add(`balloon:${k}`, (d) => balloonGeometry(d, k));
+    add('flame:0', flameGeometry);
+    for (const b of ['pigeon', 'pigeonFlying', 'gull', 'feather'] as const) add(`${b}:0`, (d) => birdGeometry(b, d));
+    world.gameGroup.add(ticker!.mesh);
+  } else if (show === 'props') {
+    for (const s of PROPS) for (let v = 0; v < propVersions(s.kind); v++) add(`${s.kind}:${v}`, (d) => propGeometry(s.kind, d, v));
+    for (const b of [...BITS, 'foam', 'jet'] as (BitKind | 'foam' | 'jet')[]) add(`${b}:9`, (d) => bitGeometry(b, d));
+  } else for (const s of SPECS) {
     for (let v = 0; v < versionsOf(s.kind); v++) {
       const versions = [0, 1, 2].map((d) => vehicleGeometry(s.kind, d, v));
       triangles[`${s.kind}:${v}`] = versions.map((g) => g.index!.count / 3);
@@ -86,8 +109,28 @@ export default async function life(ctx: SandboxContext): Promise<void> {
       batch.show(i, shapes.get(s.kind.includes(':') ? s.kind : `${s.kind}:0`)!);
       batch.place(i, at.x, at.y, at.z, lx, ly, lz, f.up.x, f.up.y, f.up.z, fx, fy, fz);
       const k = i * LOOK.size;
+      if (show === 'sky') {
+        if (s.kind.startsWith('blimp')) {
+          const u = 1 + SKY_STAGE / GROUND_RADIUS;
+          batch.place(i, at.x * u, at.y * u, at.z * u, lx, ly, lz, f.up.x, f.up.y, f.up.z, fx, fy, fz, BLIMP.scale);
+          ticker!.mesh.matrix.set(lx, f.up.x, fx, at.x * u, ly, f.up.y, fy, at.y * u, lz, f.up.z, fz, at.z * u, 0, 0, 0, 1);
+          ticker!.mesh.matrixWorldNeedsUpdate = true;
+        } else if (s.kind.startsWith('pigeonF') || s.kind.startsWith('gull')) batch.place(i, at.x * 1.001, at.y * 1.001, at.z * 1.001, lx, ly, lz, f.up.x, f.up.y, f.up.z, fx, fy, fz);
+        c.set(s.kind.startsWith('pigeon') ? DOVES[(i + skin) % DOVES.length] : s.kind.startsWith('blimp') ? 0x35577d : 0xffffff);
+        // Birds flap and turn their heads by the last few numbers; the blimp's carrot swings by them, which is less.
+        const flies = !s.kind.startsWith('blimp');
+        batch.look.set([c.r, c.g, c.b, -1, lamps, 0, 0, 0, i, 0, lids, -1, 0, 0, 0, lamps, flies ? i * 1.3 + skin : 0.05, flies ? wave : 0.03, skin * 0.4, 1], k);
+        return;
+      }
       c.set(paints[(i + paints.indexOf(paintHex)) % paints.length] ?? paintHex);
       if (shown.length === 1) c.set(paintHex);
+      if (show === 'props') {
+        const [kind, version] = s.kind.split(':');
+        if (version !== '9') dress(batch.look, k, PROP[kind as PropKind], Number(version ?? 0), i + skin);
+        else batch.look[k + LOOK.livery] = batch.look[k + LOOK.plate] = -1;
+        batch.look[k + LOOK.beacon] = lamps;
+        return;
+      }
       batch.look[k + LOOK.paint] = c.r;
       batch.look[k + LOOK.paint + 1] = c.g;
       batch.look[k + LOOK.paint + 2] = c.b;
@@ -120,7 +163,7 @@ export default async function life(ctx: SandboxContext): Promise<void> {
   const look = (kind: string, yaw = 35, distance = 7, height = 1.6, view = 35): void => {
     shown = [{ kind, x: 0, z: 0, yaw: 0 }];
     const a = (yaw * Math.PI) / 180;
-    const mid = SPECS.find((s) => s.kind === kindOf(kind))!.height * 0.45;
+    const mid = show === 'sky' ? (kind.startsWith('blimp') ? SKY_STAGE : kind.startsWith('balloon') ? 6.5 : 0.25) : show === 'props' ? 0.42 : SPECS.find((s) => s.kind === kindOf(kind))!.height * 0.45;
     fov = view;
     camera(Math.sin(a) * distance, height, Math.cos(a) * distance, 0, mid, 0);
     place();
@@ -131,7 +174,9 @@ export default async function life(ctx: SandboxContext): Promise<void> {
     camera(0, height, distance, 0, 0.7, 0);
     place();
   };
-  row(['hatchback', 'sedan', 'taxi', 'dnv', 'limo']);
+  if (show === 'sky') row(['pigeon', 'pigeonFlying', 'gull', 'feather'], 0.9, 3, 0.8, 0.6);
+  else if (show === 'props') row(['bin', 'hydrant', 'gnome', 'flamingo', 'duck'], 1, 5, 1.4, 0.5);
+  else row(['hatchback', 'sedan', 'taxi', 'dnv', 'limo']);
 
   world.setShadowFocus(chartToLocal(HOME.x, 1, HOME.z, new THREE.Vector3()));
   const v = new THREE.Vector3();
@@ -158,11 +203,19 @@ export default async function life(ctx: SandboxContext): Promise<void> {
   ctx.hook('skin', (n: number) => ((skin = n), place()));
   ctx.hook('arms', (x: number) => ((wave = x), place()));
   ctx.hook('paint', (hex: number) => ((paintHex = hex), place()));
+  ctx.hook('say', (text: string, seconds = 2, ink: number = INK.cream) => {
+    ticker?.show(text, ink);
+    for (let i = 0; i < seconds * 60; i++) ticker?.update(1 / 60, toyShared.night.value);
+    return ticker?.reading();
+  });
   ctx.hook('lod', (n: number | null) => void (lod = n));
   ctx.hook('count', () => ({ triangles, buildMs, unused: [vertices, batch.unusedIndexCount], drawn: { ...batch.drawn } }));
   ctx.ready({ buildMs });
 }
 
+/** How high the blimp hangs over the stage (m). */
+const SKY_STAGE = 22;
+const DOVES = [0x9aa6b4, 0x7f8ea0, 0xf1ede4, 0xa98b78, 0x5d6272];
 const paints = [0xb8324c, 0x2f9c95, 0x86b3d9, 0xefe4c6, 0x9db384, 0xe07f93, 0x6e4d80, 0x4d7f5e, 0x35577d, 0xf1ede2];
 
 /** A round of asphalt with a kerbed island, bent to the ground. */

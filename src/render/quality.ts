@@ -44,7 +44,7 @@ export interface GameQuality {
   contact: { slices: number; steps: number };
   /** Samples along the view for the sun's beams through the haze (0 = none). */
   beams: number;
-  /** The clouds' picture: its size as a fraction of the screen's, and steps through the layer. */
+  /** The clouds' picture: its size as a fraction of the screen's, and the most steps a ray takes through the layer. */
   clouds: { scale: number; steps: number };
   /** Steps of the reflections in wet streets (0: they mirror the sky alone). */
   wetSteps: number;
@@ -84,7 +84,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowTaps: 4,
         contact: { slices: 0, steps: 0 },
         beams: 0,
-        clouds: { scale: 0.25, steps: 9 },
+        clouds: { scale: 0.25, steps: 20 },
         wetSteps: 0,
         motionTaps: 0,
         bokehTaps: 16,
@@ -104,7 +104,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowTaps: 9,
         contact: { slices: 1, steps: 3 },
         beams: 5,
-        clouds: { scale: 0.3, steps: 12 },
+        clouds: { scale: 0.3, steps: 28 },
         wetSteps: 11,
         motionTaps: 0,
         bokehTaps: 26,
@@ -124,7 +124,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowTaps: 16,
         contact: { slices: 3, steps: 5 },
         beams: 16,
-        clouds: { scale: 0.5, steps: 26 },
+        clouds: { scale: 0.5, steps: 56 },
         wetSteps: 20,
         motionTaps: 12,
         bokehTaps: 64,
@@ -144,7 +144,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         shadowTaps: 16,
         contact: { slices: 2, steps: 3 },
         beams: 9,
-        clouds: { scale: 0.4, steps: 16 },
+        clouds: { scale: 0.4, steps: 38 },
         wetSteps: 15,
         motionTaps: 7,
         bokehTaps: 40,
@@ -175,6 +175,38 @@ export function resolveQuality(level: QualityLevel): { tier: QualityTier; adapti
 export function stepTier(tier: QualityTier, dir: -1 | 1): QualityTier | null {
   const order: QualityTier[] = ['low', 'medium', 'high', 'ultra'];
   return order[order.indexOf(tier) + dir] ?? null;
+}
+
+/** What a frame may cost the GPU on High (ms) for Ultra, about two and a half times that, to be in reach. */
+const EASY_MS = 5;
+/** Or, where nobody tells: frames this short (s), on a screen that shows a hundred and more a second. */
+const EASY_DT = 1 / 100;
+/** How long it must have been so (s): through a few streets, and not just under the menu's stars. */
+const EASY_FOR = 14;
+
+/**
+ * Whether there is time to spare, and has been for a while: Auto's way up to Ultra. A frame that takes a
+ * sixtieth of a second may have been done in a tenth of that, so it goes by the GPU's own clock
+ * (`gpuTimer.ts`), or by a fast screen being kept up with.
+ */
+export class Headroom {
+  private easy = 0;
+  private seen = 0;
+  private lately = true;
+
+  /** Feed a frame's duration (s); `sharp`: drawn at the highest pixel ratio. True once it is time to climb. */
+  update(dt: number, sharp: boolean, gpu: { ms: number; samples: number } | null): boolean {
+    if (dt <= 0 || dt > 0.25) return false;
+    if (gpu && gpu.samples > 0) {
+      // An answer now and then: what the last one said holds until the next.
+      if (gpu.samples !== this.seen) this.lately = gpu.ms < EASY_MS;
+      this.seen = gpu.samples;
+    } else this.lately = dt < EASY_DT;
+    // A slow frame sets it back a little; slow ones in a row, to the start.
+    if (sharp && this.lately && dt < 1 / 50) this.easy += dt;
+    else this.easy = Math.max(0, this.easy - 6 * dt);
+    return this.easy > EASY_FOR;
+  }
 }
 
 /**
@@ -210,7 +242,7 @@ export class DynamicResolution {
   /**
    * Feed one frame's duration (s). Returns 'resize' when the pixel ratio changed, 'tierDown' when
    * even the lowest pixel ratio is too slow, otherwise null. (Frame intervals cannot show headroom
-   * beyond the display's refresh rate, so there is no automatic step back up a tier.)
+   * beyond the display's refresh rate, so it never asks for a higher one: see `Headroom`.)
    */
   update(dt: number): 'resize' | 'tierDown' | null {
     if (dt <= 0 || dt > 0.25) return null; // hitches (tab switches, loading) say nothing

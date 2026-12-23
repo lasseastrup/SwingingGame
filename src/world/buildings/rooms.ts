@@ -9,7 +9,7 @@
  * rooms. A canvas premultiplies its alpha, so the two are drawn on canvases of their own and put together here.
  */
 import { Rng } from '../../core/rng';
-import { ROOM_ATLAS } from './facade';
+import { DISPLAYS, ROOM_ATLAS, type Display } from './facade';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -320,24 +320,24 @@ const stands = (p: Pen, draw: (x: number, y: number) => void, rows: readonly num
   }
 };
 
-const SHOPS: Tile[] = [
-  (p) => stands(p, (x, y) => {
+const SHOPS: Record<Display, Tile> = {
+  hats: (p) => stands(p, (x, y) => {
     const c = p.rng.pick(BRIGHT);
     p.r(x - 0.006, y, 0.012, 0.06, '#c9b27c').o(x, y + 0.07, 0.056, c, 0.014).r(x - 0.03, y + 0.07, 0.06, p.rng.range(0.04, 0.1), c).r(x - 0.03, y + 0.075, 0.06, 0.012, '#222');
   }),
-  (p) => stands(p, (x, y) => p.o(x, y + 0.035, 0.055, p.rng.pick(['#d89a4a', '#c07a34', '#e2b46a']), 0.034).l([[x - 0.02, y + 0.05], [x - 0.005, y + 0.03]], 0.008, '#8a5424').l([[x + 0.01, y + 0.055], [x + 0.025, y + 0.035]], 0.008, '#8a5424')),
-  (p) => stands(p, (x, y) => {
+  bread: (p) => stands(p, (x, y) => p.o(x, y + 0.035, 0.055, p.rng.pick(['#d89a4a', '#c07a34', '#e2b46a']), 0.034).l([[x - 0.02, y + 0.05], [x - 0.005, y + 0.03]], 0.008, '#8a5424').l([[x + 0.01, y + 0.055], [x + 0.025, y + 0.035]], 0.008, '#8a5424')),
+  fruit: (p) => stands(p, (x, y) => {
     const c = p.rng.pick(['#d8402f', '#e8b83a', '#6aa838', '#e07a2a', '#7a3a7a', '#f2d84a']);
     p.box(x - 0.06, y, 0.12, 0.05, '#a87a48');
     for (let i = 0; i < 5; i++) p.o(x - 0.044 + i * 0.022, y + 0.056 + (i % 2) * 0.014, 0.015, c);
   }),
-  (p) => { for (const y of [0.04, 0.2, 0.36, 0.52, 0.68]) p.shelf(0.03, y, 0.94, '#6b4a2e').row(0.04, y, 0.9, 0.026, [0.08, 0.125], [...BOOKS, ...BRIGHT], 0.06); },
-  (p) => stands(p, (x, y) => {
+  books: (p) => { for (const y of [0.04, 0.2, 0.36, 0.52, 0.68]) p.shelf(0.03, y, 0.94, '#6b4a2e').row(0.04, y, 0.9, 0.026, [0.08, 0.125], [...BOOKS, ...BRIGHT], 0.06); },
+  shoes: (p) => stands(p, (x, y) => {
     const c = p.rng.pick(BRIGHT);
     for (const d of [-0.028, 0.02]) p.p([[x + d - 0.02, y], [x + d + 0.028, y], [x + d + 0.028, y + 0.014], [x + d + 0.004, y + 0.03], [x + d - 0.004, y + 0.06], [x + d - 0.02, y + 0.06]], c);
   }, [0.08, 0.26, 0.44, 0.62]),
-  (p) => { for (const y of [0.1, 0.36, 0.62]) for (const x of [0.06, 0.37, 0.68]) p.screen(x, y, 0.26, 0.18, p.rng.pick(['#4aa3d8', '#ff8a5a', '#6ad08a', '#e8e0ff', '#ffd84a'])).o(x + 0.13, y + 0.09, 0.04, '#fff').r(x + 0.02, y + 0.02, 0.22, 0.03, 'rgba(0,0,0,0.35)'); },
-  (p) => {
+  screens: (p) => { for (const y of [0.1, 0.36, 0.62]) for (const x of [0.06, 0.37, 0.68]) p.screen(x, y, 0.26, 0.18, p.rng.pick(['#4aa3d8', '#ff8a5a', '#6ad08a', '#e8e0ff', '#ffd84a'])).o(x + 0.13, y + 0.09, 0.04, '#fff').r(x + 0.02, y + 0.02, 0.22, 0.03, 'rgba(0,0,0,0.35)'); },
+  flowers: (p) => {
     for (const [y, s] of [[0.0, 0.16], [0.28, 0.12], [0.52, 0.12]] as const) {
       if (y) p.shelf(0.04, y, 0.92, '#4f7565');
       for (let x = 0.1; x < 0.95; x += 0.14) {
@@ -346,7 +346,7 @@ const SHOPS: Tile[] = [
       }
     }
   },
-  (p) => {
+  fish: (p) => {
     // Fish, on ice, looking surprised.
     p.box(0.04, 0, 0.92, 0.3, '#d8e4e8').p([[0.04, 0.3], [0.96, 0.3], [0.92, 0.42], [0.08, 0.42]], '#f4fafc');
     for (let i = 0; i < 11; i++) {
@@ -355,37 +355,37 @@ const SHOPS: Tile[] = [
     }
     p.r(0.16, 0.56, 0.68, 0.18, '#2f5a7a').o(0.46, 0.65, 0.13, '#f3ead6', 0.05).p([[0.57, 0.65], [0.66, 0.7], [0.66, 0.6]], '#f3ead6');
   },
-  (p) => stands(p, (x, y) => {
+  cakes: (p) => stands(p, (x, y) => {
     const c = p.rng.pick(['#f4b1b6', '#fff6e4', '#8a5230', '#a8dcc4']);
     p.r(x - 0.05, y + 0.012, 0.1, 0.05, c).r(x - 0.036, y + 0.062, 0.072, 0.04, c).o(x, y + 0.112, 0.012, '#d8402f').r(x - 0.055, y, 0.11, 0.012, '#e8e8e8');
   }),
-  (p) => stands(p, (x, y) => {
+  toys: (p) => stands(p, (x, y) => {
     const c = p.rng.pick(BRIGHT);
     if (p.rng.chance(0.5)) p.o(x, y + 0.034, 0.034, c).o(x, y + 0.08, 0.024, c).o(x - 0.018, y + 0.1, 0.01, c).o(x + 0.018, y + 0.1, 0.01, c);
     else p.r(x - 0.045, y + 0.014, 0.09, 0.034, c).r(x - 0.02, y + 0.048, 0.044, 0.026, c).o(x - 0.026, y + 0.014, 0.014, '#222').o(x + 0.026, y + 0.014, 0.014, '#222');
   }),
-  (p) => {
+  guitars: (p) => {
     for (const x of [0.12, 0.3, 0.48, 0.66, 0.84]) {
       const c = p.rng.pick(['#c8703a', '#8a2f2a', '#e2b64a', '#22364f', '#2b8c8a']);
       p.r(x - 0.009, 0.44, 0.018, 0.34, '#5a3c26').o(x, 0.3, 0.056, c, 0.07).o(x, 0.41, 0.042, c, 0.05).o(x, 0.35, 0.018, '#1c1c1c').r(x - 0.02, 0.76, 0.04, 0.05, '#3a2a20');
     }
   },
-  (p) => {
+  barber: (p) => {
     // The barber's: three chairs, three mirrors, one opinion.
     for (const x of [0.08, 0.39, 0.7]) p.r(x, 0.36, 0.22, 0.34, '#8c6a3c').r(x + 0.015, 0.375, 0.19, 0.31, '#cfe4ea').box(x + 0.04, 0.12, 0.14, 0.08, '#c23b36').box(x + 0.04, 0.2, 0.14, 0.18, '#c23b36').r(x + 0.1, 0, 0.02, 0.12, '#b8bec2');
   },
-  (p) => {
+  laundry: (p) => {
     for (const y of [0.02, 0.36]) for (const x of [0.05, 0.28, 0.51, 0.74]) p.box(x, y, 0.21, 0.31, '#eef0ee').o(x + 0.105, y + 0.14, 0.075, '#8a9aa2').o(x + 0.105, y + 0.14, 0.058, p.rng.pick(['#2f5a7a', '#3a4a55', '#a85a6a'])).r(x + 0.02, y + 0.26, 0.17, 0.03, '#c2cacc');
   },
-  (p) => stands(p, (x, y) => p.box(x - 0.045, y, 0.09, 0.09, '#d8dcde').r(x - 0.045, y + 0.02, 0.09, 0.05, p.rng.pick(BRIGHT)), [0.05, 0.22, 0.39, 0.56, 0.73]),
-  (p) => {
+  tins: (p) => stands(p, (x, y) => p.box(x - 0.045, y, 0.09, 0.09, '#d8dcde').r(x - 0.045, y + 0.02, 0.09, 0.05, p.rng.pick(BRIGHT)), [0.05, 0.22, 0.39, 0.56, 0.73]),
+  lamps: (p) => {
     for (const x of [0.12, 0.28, 0.44, 0.6, 0.76, 0.9]) {
       const y = p.rng.range(0.5, 0.74), c = p.rng.pick(['#ffe6a8', '#ffd0a0', '#fff6dc']);
       p.l([[x, 1], [x, y]], 0.006, '#333').p([[x - 0.055, y - 0.05], [x + 0.055, y - 0.05], [x + 0.022, y + 0.03], [x - 0.022, y + 0.03]], p.rng.pick(BRIGHT)).o(x, y - 0.055, 0.026, c);
     }
     for (const x of [0.16, 0.42, 0.68]) p.box(x - 0.05, 0, 0.12, 0.2, '#7a5236').lampOn(x, 0.2, 0.08);
   },
-  (p) => {
+  cheese: (p) => {
     // Cheese.
     stands(p, (x, y) => {
       const c = p.rng.pick(['#f2c84a', '#e8b040', '#f6e2a0', '#d8583a']);
@@ -393,7 +393,7 @@ const SHOPS: Tile[] = [
       else p.p([[x - 0.055, y], [x + 0.055, y], [x + 0.055, y + 0.05], [x - 0.055, y + 0.075]], c).o(x, y + 0.03, 0.01, '#c89a2a').o(x + 0.03, y + 0.022, 0.007, '#c89a2a');
     });
   },
-];
+};
 
 const person = (p: Pen, coat: string, arms: 'down' | 'wave' | 'cup' | 'hips', skin = '#c98f6a', hair = '#33201a'): void => {
   p.r(0.43, 0, 0.06, 0.4, '#27303a').r(0.51, 0, 0.06, 0.4, '#27303a');
@@ -449,8 +449,24 @@ const THINGS: Tile[] = [
   },
 ];
 
-/** Draws every tile and puts picture and mask together: RGBA8 rows from the top, sRGB colour. */
-export function drawRooms(make: (w: number, h: number) => Ctx): { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number } {
+/** The atlas: RGBA8 rows from the top, sRGB colour. */
+export interface RoomsImage {
+  data: Uint8ClampedArray<ArrayBuffer>;
+  width: number;
+  height: number;
+}
+
+/** Draws every tile and puts picture and mask together, at once: a worker has the time. */
+export function drawRooms(make: (w: number, h: number) => Ctx): RoomsImage {
+  const work = paintRooms(make);
+  for (;;) {
+    const r = work.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** The same a tile at a time, for a thread that has frames to draw. */
+export function* paintRooms(make: (w: number, h: number) => Ctx): Generator<void, RoomsImage> {
   const { cols, rows, office, home, workshop, lobby, shop, things } = ROOM_ATLAS;
   const S = ROOM_TILE;
   const W = cols * S, H = rows * S;
@@ -486,18 +502,22 @@ export function drawRooms(make: (w: number, h: number) => Ctx): { data: Uint8Cla
     draw(new Pen(rgb, mask, S, rng));
     for (const c of [rgb, mask]) c.restore();
   };
-  const set = (at: readonly [number, number], tiles: readonly Tile[], room: boolean): void => {
-    for (let i = 0; i < at[1]; i++) put(at[0] + i, tiles[i % tiles.length], room);
-  };
-  set(office, OFFICES, true);
-  set(home, HOMES, true);
-  set(workshop, WORKSHOPS, true);
-  set(lobby, LOBBIES, true);
-  set(shop, SHOPS, true);
-  set(things, THINGS, false);
-  const a = rgb.getImageData(0, 0, W, H);
-  const b = mask.getImageData(0, 0, W, H).data;
-  const d = a.data as Uint8ClampedArray<ArrayBuffer>;
-  for (let i = 0; i < d.length; i += 4) d[i + 3] = b[i];
+  const sets: [readonly [number, number], readonly Tile[], boolean][] = [
+    [office, OFFICES, true], [home, HOMES, true], [workshop, WORKSHOPS, true], [lobby, LOBBIES, true],
+    [shop, DISPLAYS.map((d) => SHOPS[d]), true], [things, THINGS, false],
+  ];
+  for (const [at, tiles, room] of sets) {
+    for (let i = 0; i < at[1]; i++) {
+      put(at[0] + i, tiles[i % tiles.length], room);
+      yield;
+    }
+  }
+  const d = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y += S) {
+    const a = rgb.getImageData(0, y, W, S).data, b = mask.getImageData(0, y, W, S).data;
+    for (let i = 0; i < a.length; i += 4) a[i + 3] = b[i];
+    d.set(a, y * W * 4);
+    yield;
+  }
   return { data: d, width: W, height: H };
 }

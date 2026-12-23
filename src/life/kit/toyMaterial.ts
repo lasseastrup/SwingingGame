@@ -73,9 +73,15 @@ const VERTEX_MOVE = /* glsl */ `#include <batching_vertex>
         toyN.zx = toyTurn(toyN.zx, toyPose.y);
       }
     } else if (toyMove == 4) {
+      // About a hinge across the eye, which may look to the side (pivot.w: how far, over half a turn).
       float a = toyPose.z * 2.05;
+      float side = aPivot.w * 3.14159265;
+      toyP.zx = toyTurn(toyP.zx, -side);
+      toyN.zx = toyTurn(toyN.zx, -side);
       toyP.yz = toyTurn(toyP.yz, a);
       toyN.yz = toyTurn(toyN.yz, a);
+      toyP.zx = toyTurn(toyP.zx, side);
+      toyN.zx = toyTurn(toyN.zx, side);
     } else if (toyMove == 5) {
       // A foam arm: bends more towards its end, and its end comes late.
       float f = aPivot.w;
@@ -100,10 +106,16 @@ const VERTEX_MOVE = /* glsl */ `#include <batching_vertex>
       toyN.xy = toyTurn(toyN.xy, toyLean.x * 3.2);
       toyP.yz = toyTurn(toyP.yz, toyLean.y * 3.2);
       toyN.yz = toyTurn(toyN.yz, toyLean.y * 3.2);
+    } else if (toyMove == 10) {
+      // Something on a string.
+      toyP.xy = toyTurn(toyP.xy, toyLimb.x);
+      toyN.xy = toyTurn(toyN.xy, toyLimb.x);
+      toyP.yz = toyTurn(toyP.yz, toyLimb.y);
+      toyN.yz = toyTurn(toyN.yz, toyLimb.y);
     }
     toyP += toyPv;
   }
-  if (toyMove == 0 || toyMove > 3) {
+  if (toyMove == 0 || (toyMove > 3 && toyMove < 10)) {
     // The body on its springs: rolls and pitches about a point low in the middle.
     toyP.y -= 0.3;
     toyP.xy = toyTurn(toyP.xy, toyLean.x);
@@ -128,6 +140,7 @@ const VERTEX_MOVE = /* glsl */ `#include <batching_vertex>
   else if (toyGlow == 5) vToyGlow = vec3(1.0, 0.33, 0.02) * toyLean.w * 5.0 * toyNeed;
   else if (toyGlow == 6) vToyGlow = vec3(1.0, 0.6, 0.27) * toyLimb.w * uToyNight * 0.26;
   else if (toyGlow == 7) vToyGlow = -vec3(0.75) * uToyNight * max(toyLimb.w, 0.0);
+  else if (toyGlow == 8) vToyGlow = -vec3(1.0, 0.8, 0.56) * uToyNight * max(toyLean.w, 0.001) * mix(0.9, 0.22, aPivot.w);
   int toyArt = int(aPart.w + 0.5);
   vToyArt = vec4(aUv, 0.0, aPart.z / 255.0);
   if (toyArt == 1) vToyArt.z = 1.0;
@@ -166,7 +179,7 @@ const FRAGMENT_GLOSS = /* glsl */ `#include <aomap_fragment>
   float gloss = vToyArt.w;
   vec3 wN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
   vec3 wV = normalize((vec4(normalize(vViewPosition), 0.0) * viewMatrix).xyz);
-  vec3 up = normalize(vLitWorldPos - uPlanetCenter);
+  vec3 up = groundUp(vLitWorldPos);
   float sunDot = dot(up, uSunDir);
   float nv = clamp(dot(wN, wV), 0.0, 1.0);
   float nl = max(dot(wN, uKeyDir), 0.0);

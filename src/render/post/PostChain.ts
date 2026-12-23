@@ -45,13 +45,20 @@ export interface ChainFrame {
   altitude: number;
   /** 0 down in the air … 1 out in space. */
   space: number;
+  /** Whether there is anything near enough to touch anything: not so in orbit. */
+  close: boolean;
   metre: number;
   /** How far into the view the hero is (world units), or 0 when nobody is there: motion blur leaves it sharp. */
   subject: number;
+  /** Where the hero is (world units) and how large a ball it is to the light round it; size 0: nobody there. */
+  hero: THREE.Vector3;
+  heroSize: number;
   /** Real seconds since the last picture. */
   dt: number;
   /** Whether the street's beams are worth looking for: a key light that casts shadows. */
   beams: boolean;
+  /** No motion blur in this one: a photograph. */
+  still: boolean;
 }
 
 export class PostChain {
@@ -68,7 +75,7 @@ export class PostChain {
   readonly haze: THREE.Vector4;
 
   private readonly screen = new ScreenPass();
-  private readonly airOver: THREE.IUniform<number>;
+  private readonly airOver: THREE.IUniform<THREE.Vector2>;
   private readonly focus: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(0.02, 0.01, 0, 0) };
 
   private readonly clouds: { material: THREE.ShaderMaterial; uniforms: CloudUniforms };
@@ -86,9 +93,9 @@ export class PostChain {
   private readonly wetRT = renderTarget('wet');
   private readonly pictureRT = renderTarget('picture');
   private readonly softRT = renderTarget('bokeh');
+  private readonly tmp = new THREE.Vector3();
   private width = 1;
   private height = 1;
-  private frame = 0;
   private upscale = 1;
 
   constructor(
@@ -171,6 +178,12 @@ export class PostChain {
     const w = this.width, h = this.height, q = this.quality;
     const hw = Math.max(1, w >> 1), hh = Math.max(1, h >> 1);
     this.scene.setSize(w, h);
+    // Three.js tells the depth texture its new size only when the scene's target is next set up. The clouds
+    // are drawn before that and have this texture bound: it would be allocated for good at its old size, the
+    // scene's framebuffer would never be complete again, and the picture would stay black.
+    const depth = this.scene.depthTexture!.image as { width: number; height: number };
+    depth.width = w;
+    depth.height = h;
     this.pictureRT.setSize(w, h);
     // What a tier (or the weather, or the lens) does not use stays a single pixel until it does.
     const lit = q.contact.slices > 0 || q.beams > 0;
@@ -181,10 +194,10 @@ export class PostChain {
     this.dome.uniforms.uCloudTexel.value.set(1 / cw, 1 / ch);
     if (this.wetRT.width > 1) this.wetRT.setSize(hw, hh);
     if (this.softRT.width > 1) this.softRT.setSize(hw, hh);
-    if (q.bloom) this.bloom.setSize(w, h, 6);
+    this.bloom.setSize(w, h, q.bloom ? 6 : 0);
 
     this.contact.uniforms.uTexel.value.set(1 / w, 1 / h, 1 / hw, 1 / hh);
-    this.contact.uniforms.uContact.value.set(q.contact.slices, q.contact.steps, 3.4, 1);
+    this.contact.uniforms.uContact.value.set(q.contact.slices, q.contact.steps, 3.6, 1.7);
     this.blur.uniforms.uTexel.value.set(1 / hw, 1 / hh);
     this.composite.uniforms.uLitTexel.value.set(1 / hw, 1 / hh, hw, hh);
     this.composite.uniforms.uCloudsOver.value.set(0, 1 / cw, 1 / ch, 0);
@@ -198,7 +211,6 @@ export class PostChain {
     const q = this.quality;
     const look = f.look;
     const screen = this.screen;
-    this.frame = (this.frame + 1) & 1023;
     updateRays(this.rays, camera, look.cut);
     const w = this.width, h = this.height;
     for (const k in this.passes) this.passes[k] = 0;
@@ -210,8 +222,7 @@ export class PostChain {
     const base = CLOUD_BASE + (CLOUD_BASE_FAR - CLOUD_BASE) * f.space;
     cu.uShell.value.x = ground + base * f.metre;
     cu.uShell.value.y = ground + (base + CLOUD_DEPTH + (CLOUD_DEPTH_FAR - CLOUD_DEPTH) * f.space) * f.metre;
-    // From space the rays run a long way along the layer, and there is little else to draw.
-    cu.uShell.value.w = q.clouds.steps * (f.altitude > 900 ? 2 : 1);
+    cu.uShell.value.w = q.clouds.steps;
     this.dome.uniforms.uCloudsOn.value = over ? 0 : 1;
     if (!over) {
       cu.uUseDepth.value = 0;
@@ -235,23 +246,24 @@ export class PostChain {
 
     // --- Contact shadows and beams ---------------------------------------------------------------
     const cm = this.composite.uniforms;
-    // From space nothing is near enough to anything.
-    const close = f.altitude < 900;
-    const contact = q.contact.slices > 0 && close;
-    const beams = q.beams > 0 && close && f.beams;
+    const contact = q.contact.slices > 0 && f.close;
+    const beams = q.beams > 0 && f.close && f.beams;
     if (contact || beams) {
       const u = this.contact.uniforms;
       u.uContact.value.x = contact ? q.contact.slices : 0;
       u.uShafts.value.set(q.beams, 230, beams ? 1 : 0, 0);
       u.uToView.value.setFromMatrix4(camera.matrixWorldInverse);
       u.uFocal.value = (p[5] * (h >> 1)) / 2;
+      const hero = u.uHero.value;
+      this.tmp.copy(f.hero).applyMatrix4(camera.matrixWorldInverse);
+      hero.set(this.tmp.x, this.tmp.y, this.tmp.z, f.heroSize);
       this.pass(renderer, 'screen light', this.contact.material, this.litRT);
       this.pass(renderer, 'even', this.blur.material, this.litBlurRT);
     }
     cm.uLitOn.value.set(contact ? 1 : 0, beams ? 1 : 0);
 
     // --- Wet ------------------------------------------------------------------------------------
-    const wet = look.wet > 0.02 && close;
+    const wet = look.wet > 0.02 && f.close && f.space < 1;
     if (wet) {
       if (this.wetRT.width === 1) this.wetRT.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
       this.pass(renderer, 'wet', this.wet.material, this.wetRT);
@@ -260,6 +272,7 @@ export class PostChain {
 
     // --- The air, and the exposure ----------------------------------------------------------------
     cm.uCloudsOver.value.x = over ? 1 : 0;
+    cm.uCloudsOver.value.w = cu.uShell.value.x;
     cm.uExposure.value = f.grade.exposure * look.exposure;
     this.pass(renderer, 'composite', this.composite.material, this.pictureRT);
 
@@ -287,7 +300,7 @@ export class PostChain {
     // --- Film -------------------------------------------------------------------------------------
     fu.uTime.value = f.time % 100;
     // The shutter is open for a fixed time, whatever the frame rate: about a 60th of a second at 1.
-    const shutter = look.cut || q.motionTaps === 0 ? 0 : look.motionBlur * Math.min(1.4, 0.0145 / Math.max(f.dt, 0.004));
+    const shutter = look.cut || f.still || q.motionTaps === 0 ? 0 : look.motionBlur * Math.min(1.4, 0.0145 / Math.max(f.dt, 0.004));
     fu.uMotion.value.set(shutter, f.subject > 0 ? f.subject : 0, 2.5 * f.metre, q.motionTaps);
     const g = f.grade;
     fu.uLift.value.set(g.lift[0], g.lift[1], g.lift[2]);

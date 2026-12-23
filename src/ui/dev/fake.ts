@@ -6,7 +6,10 @@
  * Development only: the app never imports this.
  */
 import type { FlowLevel, GameEvent, Hand, InputFrame, PlayerSnapshot, Progress } from '../../contracts/game';
+import { DEFAULT_LOADOUT } from '../../contracts/cosmetics';
 import { newPlayerSnapshot } from '../../contracts/game';
+import { FAME_LEVELS, type GarageView } from '../../contracts/meta';
+import { CATALOGUE } from '../../meta/catalogue';
 import { newProgress } from '../storage';
 import { newHudInfo, type ChallengeDescriptor, type HudInfo } from '../types';
 
@@ -34,6 +37,29 @@ export function fakeProgress(): Progress {
   p.bestTimes['ring-harbour'] = 104.5;
   p.sparks['1'] = Array.from({ length: 23 }, (_, i) => i * 3);
   return p;
+}
+
+const FAKE_MISSIONS: Record<string, string> = { arms: 'CAR WITH ARMS?', pizza: 'CAR WITH PIZZA?', hat: 'CAR WITH HAT?', legs: 'CAR WITH LEGS', ticket: 'CAR WITH TICKET?', cow: 'CAR WITH COW?', disguise: 'CAR WITH DISGUISE?', friends: 'CAR WITH FRIENDS?', moon: 'CAR WITH MOON?', nana: 'CAR WITH NANA?' };
+
+/** A garage a few missions in: some things owned, some within reach, some to be earned. */
+export function fakeGarage(bolts = 1240): GarageView {
+  const owned = new Set(['hat:cat', 'hat:pizza', 'hat:cone', 'gloves:mittens', 'paint:mint', 'wheels:donut', 'eyes:sleepy', 'horn:duck', 'trail:question']);
+  const loadout = { ...DEFAULT_LOADOUT, hat: 'cone' as const, wheels: 'donut' as const };
+  return {
+    bolts,
+    loadout,
+    entries: CATALOGUE.map((item) => {
+      const s = item.source;
+      const own = s.by === 'start' || owned.has(`${item.slot}:${item.id}`);
+      return {
+        item,
+        owned: own,
+        equipped: loadout[item.slot] === item.id,
+        affordable: s.by === 'bolts' && bolts >= s.price,
+        hint: own ? null : s.by === 'mission' ? `Finish ${FAKE_MISSIONS[s.id]}` : s.by === 'fame' ? `Become ${FAME_LEVELS[s.level].name}` : s.by === 'gloves' ? `Find ${s.count} lost gloves` : s.by === 'medals' ? `Win ${s.count} medals` : null,
+      };
+    }),
+  };
 }
 
 const PHASE_LEN = 8;

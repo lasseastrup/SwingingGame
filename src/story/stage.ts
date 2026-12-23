@@ -12,14 +12,16 @@ import { newInputFrame } from '../contracts/game';
 import type { CrowdGroup, CrowdMood, DynamicBody, VehicleKind } from '../contracts/life';
 import type { LookState } from '../contracts/look';
 import type { Actor, ActorGesture, ActorOptions, CarryId, CastId, ObjectiveView, PromptView, SpeakerId, TitleCard, WaypointView } from '../contracts/story';
+import { TITLE_WORD_AT } from '../contracts/story';
 import type { AudioScene, BurstKind } from '../contracts/systems';
 import type { Point2 } from '../contracts/city';
 import type { Vec3 } from '../contracts/world';
 import type { Catcher, FiveOffer, Slappable } from '../play/index';
-import { addScaled, copy, cross, dist, len, normalize, projectOnPlane, scale, sub, v3 } from '../sim/vec';
+import { addScaled, copy, cross, dist, len, normalize, projectOnPlane, rotateAround, scale, sub, v3 } from '../sim/vec';
 import { around, over, smooth, StageCamera, type AroundOptions, type At, type OverOptions, type Shot } from './camera';
 import { Flows, type Flow, type Task } from './flow';
 import { Hero } from './hero';
+import { Lens } from './lens';
 import type { Elsewhere, StoryHost } from './host';
 import type { Piece, PieceKind } from './pieces';
 import type { Spot } from './places';
@@ -82,7 +84,9 @@ export class Production {
   private markerIds = 0;
 
   constructor(readonly host: StoryHost) {
-    this.camera = new StageCamera(host.query);
+    this.camera = new StageCamera(host.query, host.places.poles);
+    const lens = new Lens(host);
+    this.camera.onCut = (shot) => lens.clear(shot);
     this.speech = new Speech(host.voice, host.ui);
     this.hero = new Hero(host, () => this.fast);
   }
@@ -445,19 +449,34 @@ export class Stage {
     m.remove();
   }
 
-  /** The words slam in, the Announcer reads them out (`after` seconds later). */
-  *title(card: Omit<TitleCard, 'seconds'> & { seconds?: number }, line?: string, after = 0.35): Flow {
+  /**
+   * The words slam in and the Announcer reads them out: cut so that he and the card arrive at the last
+   * word together, which has him start over the end of the shot before when he takes his time. `after`
+   * has him speak that long after the card instead.
+   */
+  *title(card: Omit<TitleCard, 'seconds'> & { seconds?: number }, line?: string, after?: number): Flow {
     if (this.s.fast) return;
+    // What was said before it is said.
+    while (this.speech.busy) yield;
+    this.ui.subtitle(null);
     const seconds = card.seconds ?? 3.4;
+    let wait = after ?? 0.35;
+    if (line && after === undefined) {
+      const words = this.host.voice.words?.(line) ?? [];
+      if (words.length > 1) wait = TITLE_WORD_AT - words[words.length - 1];
+    }
+    const spoken = line ? this.fork(this.when(Math.max(0, wait), line)) : null;
+    if (wait < 0) yield* this.wait(-wait);
     this.music('title');
     this.ui.titleCard({ ...card, seconds });
-    this.cue('titleSlam');
-    const from = this.s.time;
+    yield* this.wait(seconds);
+    // A long line is heard out.
+    if (spoken) yield* this.until(() => spoken.done, 2);
+  }
+
+  private *when(after: number, line: string): Flow {
     yield* this.wait(after);
-    if (line) yield* this.say(line, { unwritten: true });
-    yield* this.wait(seconds - 0.4 - (this.s.time - from));
-    this.cue('titleOut');
-    yield* this.wait(0.4);
+    yield* this.say(line, { unwritten: true });
   }
 
   shout(text: string, tone?: 'good' | 'great' | 'bad' | 'count'): void {
@@ -540,6 +559,8 @@ export class Stage {
     const a = this.host.cast.create(who, o);
     a.visible = true;
     a.place(at.point, at.ahead);
+    // Nobody with something to say stands behind a parked car.
+    if (who !== 'cow') this.sweep(at.point);
     return this.adopt(a);
   }
 
@@ -636,6 +657,17 @@ export class Stage {
     this.own(() => this.host.traffic.setDensity(1));
   }
 
+  /** The stage is swept: nothing parked, standing or lying about within `radius`, for as long as this stage lasts. */
+  sweep(at: Vec3, radius = 9): void {
+    const { traffic, props } = this.host;
+    const cars = traffic.vacate?.(at, at, radius);
+    const things = props.vacate?.(at, at, radius);
+    this.own(() => {
+      cars?.();
+      things?.();
+    });
+  }
+
   /** No cars round here for a while. */
   clearRoad(at: Vec3, radius: number, seconds: number): void {
     this.host.traffic.clear(at, radius, seconds);
@@ -705,6 +737,8 @@ export class Stage {
     s.skip = o.bars === false || o.skip === false ? null : () => void (skip = true);
     if (o.bars !== false) this.ui.cinema(true, s.skip ?? undefined);
     const k = new Stage(s);
+    k.sweep(this.hero.at, 12);
+    this.clearRoad(this.hero.at, 30, 10);
     const flow = k.run(script(k));
     try {
       let done = flow.next().done;
@@ -771,17 +805,18 @@ export class Stage {
     return dist(a.head(v3()), a.position(v3()));
   }
 
-  /** Close on somebody's face, turned a little to `side` (−1 left, 1 right). */
-  closeUp(a: Actor, side = 1, o: Partial<AroundOptions> = {}): Shot {
+  /** Close on somebody's face, turned a little to `side` (−1 left, 1 right): from where the car is, or from the way they are `facing`. */
+  closeUp(a: Actor, side = 1, o: Partial<AroundOptions> = {}, facing?: Vec3): Shot {
     const p = v3();
     const h = this.tall(a);
     return around(
       () => {
         a.head(p);
         const r = len(p);
-        return scale(p, p, (r - 0.12 * h) / r);
+        // What they say is written under them: the face goes above the middle.
+        return scale(p, p, (r - 0.2 * h) / r);
       },
-      () => sub(v3(), this.hero.at, a.position(v3())),
+      facing ?? (() => sub(v3(), this.hero.at, a.position(v3()))),
       { distance: 1.7 * h + 0.5, distanceTo: 1.45 * h + 0.45, yaw: 24 * side, yawTo: 18 * side, pitch: 3, fov: 34, seconds: 5, ...o },
     );
   }
@@ -807,6 +842,24 @@ export class Stage {
   /** The car's face. */
   portrait(o: Partial<AroundOptions> = {}): Shot {
     return around(this.hero.at, this.hero.ahead, { distance: 5.4, distanceTo: 4.9, yaw: 26, yawTo: 18, pitch: 7, fov: 36, seconds: 5, ...o });
+  }
+
+  /**
+   * The Moon over the roofs, from the nearest place that has it in view. `low` degrees of the picture are
+   * left to what it hangs above.
+   */
+  moonView(o: { height?: number; low?: number; fov?: number; fovTo?: number; seconds?: number } = {}): Shot {
+    const m = this.moonward();
+    const eye = this.places.clearView(this.hero.at, m, o.height ?? 7);
+    const up = normalizeTo(eye);
+    const aim = rotateAround(v3(), m, normalizeTo(cross(v3(), m, up)), (-(o.low ?? 0) * Math.PI) / 180);
+    const { fov = 22, fovTo = fov, seconds = 2 } = o;
+    return (t, out) => {
+      copy(out.position, eye);
+      copy(out.up, up);
+      addScaled(out.target, eye, aim, 100);
+      out.fov = fov + (fovTo - fov) * smooth(t / seconds);
+    };
   }
 
   /** A talk: the camera finds its own way between the two of them, line by line. */

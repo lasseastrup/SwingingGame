@@ -12,9 +12,11 @@
  * covers), tones that repeat faster than the pixels fade to their mean, and everything irregular comes
  * out of one small tiling texture (`groundNoise`), which the hardware filters.
  *
- * **Lamplight is baked.** A street lamp's pool of light is a few metres across, so the paving's own
- * vertices can hold it (`light.ts`): lamps cost no draw and no light. The shader brings it up as the sun
- * goes down where the fragment is, as the lamps' heads do (`furniture.ts`).
+ * **Lamplight.** Everything near a lamp, a shop or a neon sign is lit by the city's light map
+ * (render/cityGlow.ts), the ground too. On top of it the paving's own vertices hold a little more (`light.ts`):
+ * a brighter middle under each lamp, and light spilt at the foot of shop windows, finer than the map draws
+ * them. The shader brings both up as the sun goes down where the fragment is, as the lamps' heads do
+ * (`furniture.ts`).
  */
 import type { DistrictId } from '../../contracts/city';
 import type { RoadClassId } from '../layout/params';
@@ -113,6 +115,8 @@ vec3 groundShade(vec3 base, out vec2 tilt) {
   vec2 w = max(vec2(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y))), vec2(1e-4));
   float px = max(w.x, w.y);
   int kind = int(vKind.x + 0.5);
+  // The statue's square: cobbles beyond the compass's last hoop (yards.ts paveSquare).
+  if (kind == 15 && vKind.y > 0.5 && dot(vAt, vAt) > 408.0) kind = 12;
   float seed = vKind.y;
   tilt = vec2(0.0);
   vec4 fine = texture2D(uGround, p / 2.3);
@@ -197,9 +201,10 @@ vec3 groundShade(vec3 base, out vec2 tilt) {
     else if (kind == 8) { size = vec2(4.0, 4.0); bond = 0.0; joint = 0.045; uneven = 0.14; relief = 0.16; }
     else if (kind == 9) { size = vec2(1.0, 40.0); bond = 0.0; joint = 0.020; uneven = 0.14; relief = 0.2; }
     else if (kind == 12) {
-      // Laid in arcs, a fan as wide as the paver can reach.
-      float fanX = p.x - (floor(p.x / 3.2) + 0.5) * 3.2;
-      p.y += sqrt(max(0.0, 3.4 - fanX * fanX));
+      // Laid in arcs, a fan as wide as the paver can reach. Where a course climbs, a pixel sees more of them.
+      float fanX = p.x - (floor(p.x / 3.2) + 0.5) * 3.2, rise = sqrt(7.0 - fanX * fanX);
+      p.y += rise;
+      w.y += abs(fanX) / rise * w.x;
       size = vec2(0.29, 0.24); joint = 0.045; uneven = 0.46; relief = 1.1;
     }
     float gap;
@@ -325,7 +330,13 @@ export const GROUND_FRAGMENT = {
   }
   #ifdef GROUND_NIGHT
     float gNight = smoothstep(0.05, -0.15, dot(normalize(vLitWorldPos - uPlanetCenter), uSunDir));
-    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.60, 0.29) * (vShade.x * vShade.x * 1.5 * gNight);
+    vec3 gLamp = vec3(1.0, 0.60, 0.29);
+    if (vKind.x > 12.5 && vKind.x < 13.5) {
+      // Lit like the paving, a lawn would glow lime under a warm lamp: by night grass gives back little of its red.
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.40, 0.66, 0.76), gNight);
+      gLamp = vec3(0.16, 0.24, 0.16);
+    }
+    totalEmissiveRadiance += diffuseColor.rgb * gLamp * (vShade.x * vShade.x * 0.45 * gNight);
   #endif
 }`,
 };

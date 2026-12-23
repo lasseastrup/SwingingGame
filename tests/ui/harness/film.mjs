@@ -8,7 +8,8 @@
  *
  * SHOW is what to pass the workbench's `show` hook (a name and its options); COLS the tiles in a row;
  * NAME the picture's name; CLIP `x,y,w,h` a part of the screen. FILMS is a list of such films in one
- * run: `{name, show, at, cols, clip, before}`, `before` being states to be in first: `[name, options, ms]`.
+ * run: `{name, show, at, cols, clip, before, live}`, `before` being states to be in first: `[name, options,
+ * ms]`; with `live`, what was already moving goes on from where it was instead of from its beginning.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -19,7 +20,7 @@ export async function run(h) {
   for (const f of list) await film(h, f);
 }
 
-export async function film(h, { name, show, at, cols, clip, before = [] }) {
+export async function film(h, { name, show, at, cols, clip, live = false, before = [] }) {
   const times = String(at ?? '0.1,0.2,0.3,0.5,0.8,1.1,1.15,1.2,1.25,1.3,1.4,1.6').split(',').map(Number);
   const out = process.env.OUT ?? 'shots/film';
   const dir = join(out, `.${name}`);
@@ -35,22 +36,27 @@ export async function film(h, { name, show, at, cols, clip, before = [] }) {
     window.setTimeout = () => 0;
   });
   await h.page.evaluate(([s, o]) => window.__sandbox.show(s, o ?? {}), show);
+  await h.page.evaluate(() => window.__sandbox.show('still', { on: 1 }));
   const files = [];
   const c = clip ?? process.env.CLIP;
   const box = c ? (([x, y, width, height]) => ({ x, y, width, height }))(String(c).split(',').map(Number)) : undefined;
   for (const [i, t] of times.entries()) {
-    await h.page.evaluate((s) => {
+    await h.page.evaluate(([s, on]) => {
+      const lead = (window.__lead ??= new WeakMap());
       for (const a of document.getAnimations()) {
         a.pause();
-        a.currentTime = s * 1000;
+        if (!lead.has(a)) lead.set(a, on ? Number(a.currentTime ?? 0) : 0);
+        a.currentTime = lead.get(a) + s * 1000;
       }
-    }, t);
+    }, [t, live]);
     const file = join(dir, `${String(i).padStart(2, '0')}.png`);
     await h.page.screenshot({ path: file, clip: box });
     files.push(file);
   }
   await h.page.evaluate(() => {
     window.setTimeout = window.__timeout;
+    window.__lead = undefined;
+    window.__sandbox.show('still', { on: 0 });
     // What was stopped runs out now, so it is not in the next film.
     for (const a of document.getAnimations()) {
       if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish();

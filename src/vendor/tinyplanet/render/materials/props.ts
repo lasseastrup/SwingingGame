@@ -91,7 +91,7 @@ void main() {
   // Foliage scatters light around the crown: softer wrap and light shining through the leaves.
   if (vFoliage > 0.5) diff = diff * 0.8 + 0.2 * smoothstep(-0.5, 0.5, NdotL);
   vec3 fill = base * light.fill * ao; // SWING
-  vec3 col = base * (sunLight * diff + light.sun * max(dot(N, uSunDir), 0.0)) * mix(0.7, 1.0, ao) + fill;
+  vec3 col = base * (sunLight * diff + light.other * max(dot(N, light.toOther), 0.0)) * mix(0.7, 1.0, ao) + fill;
   vec3 H = normalize(L + V);
   if (vFoliage > 0.5) {
     float through = pow(max(dot(-V, L), 0.0), 3.0) * 0.5 + 0.1 * smoothstep(-0.2, 0.5, -NdotL);

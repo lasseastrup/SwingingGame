@@ -2,8 +2,8 @@
  * After a course: the medal, the time, and where on the road between the medals that time stopped.
  */
 import type { Medal } from '../../contracts/game';
-import { art, trophy } from '../art/menuArt';
-import { draw, svg as drawing } from '../art/ink';
+import { glove } from '../art/glove';
+import { draw, placed, svg as drawing } from '../art/ink';
 import { carSide } from '../art/props';
 import { FINE } from '../copy/fine';
 import { blocking, button, h, svg, text } from '../dom';
@@ -76,7 +76,7 @@ export class ResultsScreen {
     this.data = d;
     const kind = d.medal ?? 'none';
     this.medalBox.dataset.medal = kind;
-    this.medalBox.innerHTML = d.medal ? bigMedal(d.medal) : art(trophy().slice(0, 1), { rim: 3 }).replace(/#ffcf3f/g, '#5b6796');
+    this.medalBox.innerHTML = d.medal ? bigMedal(d.medal) : noMedal();
     this.kicker.data = `${kindLabel(d.challenge.kind)} · ${d.medal ? MEDAL_WORD[d.medal] : 'Finished'}`;
     this.name.data = d.challenge.name;
     this.time.data = formatTime(d.time);
@@ -111,6 +111,16 @@ const METAL: Record<Medal, [face: string, edge: string, light: string]> = {
   bronze: ['#f0a263', '#b9692f', '#ffd9b5'],
 };
 
+const LEFT_RIBBON = 'M18 -8H44L62 40L40 50Z';
+const RIGHT_RIBBON = 'M82 -8H56L38 40L60 50Z';
+const IN_VIEW = 'viewBox="-4 -14 108 132" aria-hidden="true"';
+
+/** Where the medal would have been; and somebody who saw all of it, and liked it. */
+function noMedal(): string {
+  const place = `<g fill="#19234f" stroke="#8493cf" stroke-width="2.6" stroke-dasharray="6.5 6" stroke-linecap="round" stroke-linejoin="round"><path d="${RIGHT_RIBBON}"/><path d="${LEFT_RIBBON}"/><circle cx="50" cy="70" r="43"/></g>`;
+  return `<svg ${IN_VIEW}>${place}${placed(glove('thumb', { ink: 4.4, rim: 4 }), { x: 0, y: 18, scale: 0.74, turn: 9 }, 50, 50)}</svg>`;
+}
+
 /** The medal as a sticker the size of a plate, with a hand for a coat of arms. */
 function bigMedal(m: Medal): string {
   const [face, edge, light] = METAL[m];
@@ -121,8 +131,8 @@ function bigMedal(m: Medal): string {
     return `${i ? 'Q' : 'M'}${i ? `${(50 + 45 * Math.cos(a - Math.PI / 24)).toFixed(1)} ${(70 + 45 * Math.sin(a - Math.PI / 24)).toFixed(1)} ` : ''}${(50 + 40 * Math.cos(a)).toFixed(1)} ${(70 + 40 * Math.sin(a)).toFixed(1)}`;
   }).join('');
   return (
-    `<svg viewBox="-4 -14 108 132" aria-hidden="true"><g stroke="#fff" stroke-width="13" stroke-linejoin="round" fill="#fff"><path d="M18 -8H44L62 40L40 50Z"/><path d="M82 -8H56L38 40L60 50Z"/><circle cx="50" cy="70" r="43"/></g>` +
-    `${ribbon('M18 -8H44L62 40L40 50Z', '#ff6b57')}${ribbon('M82 -8H56L38 40L60 50Z', '#19c6b5')}` +
+    `<svg ${IN_VIEW}><g stroke="#fff" stroke-width="13" stroke-linejoin="round" fill="#fff"><path d="${LEFT_RIBBON}"/><path d="${RIGHT_RIBBON}"/><circle cx="50" cy="70" r="43"/></g>` +
+    `${ribbon(LEFT_RIBBON, '#ff6b57')}${ribbon(RIGHT_RIBBON, '#19c6b5')}` +
     `<path d="${teeth}Z" fill="${edge}" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/><circle cx="50" cy="70" r="32" fill="${face}"/><circle cx="50" cy="70" r="27" fill="none" stroke="${edge}" stroke-width="2.4"/>` +
     `<path d="M26 62A26 26 0 0 1 42 46" fill="none" stroke="${light}" stroke-width="5" stroke-linecap="round"/>` +
     // The hand, struck into the metal.

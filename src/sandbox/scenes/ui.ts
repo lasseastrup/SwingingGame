@@ -28,7 +28,10 @@ import { buildPlaceholderWorld, groundPoint } from '../../world/placeholder';
 import { InputController } from '../../input';
 import { createUI, standardTutorial, type ScreenName, type UI } from '../../ui';
 import { browserStore, STORAGE_KEYS, saveProgress } from '../../ui/storage';
-import { FAKE_CHALLENGES, FakeGame, fakeProgress } from '../../ui/dev/fake';
+import { fakeMap } from '../../ui/dev/fakeMap';
+import { FakeCamera } from '../../ui/dev/fakePhoto';
+import { fakeAlbum } from '../../ui/dev/fakeStickers';
+import { FAKE_CHALLENGES, FakeGame, fakeGarage, fakeProgress } from '../../ui/dev/fake';
 import { Workbench, backdropFor } from '../../ui/dev/workbench';
 import { parseInsets } from '../../ui/safeArea';
 import type { GameEvent, Medal, Settings } from '../../contracts/game';
@@ -133,10 +136,34 @@ export default function uiScene(ctx: SandboxContext): void {
   const game = new FakeGame(screen === 'tutorial' ? 'input' : 'auto', kind);
   let paused = false;
 
+  const camera = new FakeCamera(() => ui, ctx.container, photo);
   const ui: UI = createUI(
     uiRoot,
     {
       onFirstGesture: () => log.gestures++,
+      // The app's side of what outlasts a run, with nothing behind it.
+      onGarageOpen: () => ui.meta.garage(fakeGarage()),
+      onGarageClose: () => call('garageClose'),
+      onAlbumOpen: () => ui.meta.album(fakeAlbum()),
+      onAlbumClose: () => call('albumClose'),
+      onPhotoOpen: () => camera.open(),
+      onPhotoClose: () => call('photoClose'),
+      onPhotoChange: (patch) => camera.change(patch),
+      onPhotoMove: (dx, dy, pan, zoom) => camera.move(dx, dy, pan, zoom),
+      onPhotoTake: () => camera.take(),
+      onMapOpen: () => ui.meta.map(fakeMap()),
+      onMapClose: () => call('mapClose'),
+      onMapGo: (pin) => {
+        call(`go:${pin.id}`);
+        ui.meta.map(null);
+        ui.show('play');
+      },
+      onPreview: (slot, id) => call(`preview:${slot}:${id}`),
+      onEquip: (slot, id) => call(`equip:${slot}:${id}`),
+      onBuy: (slot, id) => {
+        call(`buy:${slot}:${id}`);
+        return true;
+      },
       onPlay: () => {
         call('play');
         paused = false;
@@ -178,7 +205,7 @@ export default function uiScene(ctx: SandboxContext): void {
     { challenges: FAKE_CHALLENGES, seed: 1, version: '0.1.0' },
   );
   const input = new InputController(ctx.container, { ignore: (t) => ui.isUiTarget(t) });
-  const bench = new Workbench(ui, params);
+  const bench = new Workbench(ui, params, camera);
   const scheme = params.get('controls') === 'hands' ? 'hands' : 'stick';
   input.setScheme(scheme);
   ui.hud.setControls(scheme);
@@ -212,12 +239,13 @@ export default function uiScene(ctx: SandboxContext): void {
         break;
       case 'pause':
         ui.show('play');
-        ui.pause.open({ restart: kind === 'challenge', subtitle: kind === 'challenge' ? 'Midtown Weave' : 'Free Swing · 23 of 150 sparks' });
+        if (kind === 'challenge' || o.restart) ui.pause.open({ restart: true, subtitle: 'Midtown Weave' });
+        else ui.pause.open({ restart: false, subtitle: 'Free Swing · 23 of 150 sparks' });
         paused = true;
         break;
       case 'results':
         ui.show('play');
-        ui.results.open(resultsFor((params.get('medal') as Medal | 'none' | null) ?? 'gold'));
+        ui.results.open(resultsFor(((o.medal ?? params.get('medal')) as Medal | 'none' | null) ?? 'gold'));
         paused = true;
         break;
       default:
@@ -244,6 +272,7 @@ export default function uiScene(ctx: SandboxContext): void {
       log.gameEvents.push('hand' in e ? `${e.type}:${e.hand}` : e.type);
       if (log.gameEvents.length > 16) log.gameEvents.shift();
     }
+    if (bench.still) return;
     ui.update(running ? dt : 0, game.snapshot, game.info);
     bench.tick();
     if (ui.hud.visible) {

@@ -36,10 +36,11 @@ import { CITY_LONGITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
 import { beyondOutlineAt, type CityOutline } from '../world/site';
 import { generateCityBuildings, type CityBuildings } from '../world/buildings/index';
 import type { BuildingRecord } from '../world/buildings/massing';
+import type { CitySigns } from '../world/signs/index';
 import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
 import { cityOutlineFor } from '../world/planet/config';
 import { behindHorizon } from '../world/planet/patches';
-import { FurnitureView, RoadsView, chunkGeometry, treeAnchors, treeColliders, type RoadChunkData } from '../world/roads/index';
+import { FurnitureView, RoadsView, chunkGeometry, furnitureColliders, treeAnchors, type RoadChunkData } from '../world/roads/index';
 import { LAMP_HEIGHT, LAMP_REACH } from '../world/roads/furniture';
 import { generateContent } from '../world/content/index';
 import { generateCity, type CityGeneration } from './city';
@@ -237,6 +238,10 @@ export class GameWorld implements WorldRuntime {
   private readonly ground = newGroundSample();
   private readonly chart = { x: 0, y: 0, z: 0 };
   private readonly focus = new THREE.Vector3();
+  /** The middle of the world the story is visiting (planet-local metres): (0, 0, 0), and false, at home. */
+  private readonly away = new THREE.Vector3();
+  private isAway = false;
+  private readonly eye = new THREE.Vector3();
   private readonly frameStats = { culledChunks: 0, cascadeCells: 0, farSectors: 0 };
   /** The buildings' massings merged by sector (made once the city is playable). */
   private farCells: { mesh: THREE.Mesh; x: number; y: number; z: number; r: number; hidden: boolean }[] | null = null;
@@ -321,6 +326,11 @@ export class GameWorld implements WorldRuntime {
     const buildings = generateCityBuildings(layout, {
       worker: workers ?? typeof Worker !== 'undefined',
       tier: this.quality.tier,
+      place: (dressing, lights) => {
+        this.reveal(dressing);
+        this.planet.cityGlow.addLights(lights);
+      },
+      squares: this.city.roads.then((r) => r.roads.furniture.squares),
     });
     // Whichever finishes first is put in place first.
     const roadsDone = this.city.roads.then((r) => this.placeRoads(r.roads, r.ms));
@@ -345,7 +355,7 @@ export class GameWorld implements WorldRuntime {
     // The BVH in a worker: on the main thread it was a few hundred milliseconds under the menu.
     const query = await buildWorldQueryOffThread({
       buildings: { colliders: city.colliders, anchors: city.anchors },
-      cityTrees: { colliders: treeColliders(trees), anchors: treeAnchors(trees) },
+      cityTrees: { colliders: furnitureColliders(roads.furniture), anchors: treeAnchors(trees) },
       planet: {
         ground: this.planet.ground,
         colliders: this.planet.colliders,
@@ -379,6 +389,7 @@ export class GameWorld implements WorldRuntime {
       layout,
       spawn: { position: spawn.position, heading: spawn.heading },
       content,
+      poles: roads.furniture.lamps,
       spawnNear: (x, z) => findSpawn(query, layout, [x, z], true),
     };
   }
@@ -404,7 +415,7 @@ export class GameWorld implements WorldRuntime {
     this.roads = roads;
     this.furniture = furniture;
     this.lampSun.set(0, 0, 0);
-    this.planet.cityGlow.addLights(data.furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH, height: LAMP_HEIGHT, color: LAMP_GLOW })));
+    this.planet.cityGlow.addLights(data.furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH, height: LAMP_HEIGHT, color: l.glow === undefined ? LAMP_GLOW : ([LAMP_GLOW[0] * l.glow, LAMP_GLOW[1] * l.glow, LAMP_GLOW[2] * l.glow] as const) })));
     for (const group of [roads.group, furniture.group]) {
       for (const child of group.children) {
         const mesh = child as THREE.Mesh;
@@ -498,7 +509,7 @@ export class GameWorld implements WorldRuntime {
   update(dt: number, camera: THREE.PerspectiveCamera, pose: CameraPose, focus: Vec3 | null): void {
     this.camera = camera;
     const p = this.planet;
-    if (focus) this.focus.set(focus.x, focus.y, focus.z);
+    if (focus) this.focus.set(focus.x, focus.y, focus.z).add(this.away);
     p.setShadowFocus(focus);
     p.update(dt);
     // The lamps come on chunk by chunk as the sun goes down: a look at them every quarter of a degree.
@@ -506,7 +517,7 @@ export class GameWorld implements WorldRuntime {
       this.lampSun.copy(p.sunDirection);
       this.furniture.updateLighting(p.sunDirection, undefined, LAMP_HEAD);
     }
-    const eye = pose.position;
+    const eye = this.eye.set(pose.position.x, pose.position.y, pose.position.z).add(this.away);
     const city = this.buildings;
     const R = GROUND_RADIUS - 2;
     if (city) {
@@ -613,9 +624,15 @@ export class GameWorld implements WorldRuntime {
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
+    // Whoever takes a photograph holds still for it.
+    this.planet.still = this.photos.length > 0;
     this.planet.render(renderer, camera, dt);
     // The drawing buffer is only there until the browser shows it: photographs are taken now.
     for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
+  }
+
+  get signs(): CitySigns | null {
+    return this.buildings?.signs ?? null;
   }
 
   photograph(width: number, height: number): Promise<HTMLCanvasElement> {
@@ -633,7 +650,32 @@ export class GameWorld implements WorldRuntime {
     return this.planet.daylightAt(p);
   }
 
+  sunward(out: Vec3): Vec3 {
+    const s = this.planet.sunDirection;
+    out.x = s.x;
+    out.y = s.y;
+    out.z = s.z;
+    return out;
+  }
+
+  /**
+   * The story takes the car to another small world round `centre`, or brings it home (null). What moves
+   * is drawn round that centre from now on, and poses and positions given to this interface are
+   * reckoned from it; the planet and its city stay where they are and hang in the sky there.
+   */
+  visit(centre: Vec3 | null): void {
+    this.isAway = centre !== null;
+    if (centre) this.away.set(centre.x, centre.y, centre.z);
+    else this.away.set(0, 0, 0);
+    this.planet.visit(centre);
+    const g = this.dynamicGroup;
+    g.position.copy(this.away).divideScalar(this.planet.metresPerUnit);
+    g.updateMatrix();
+    g.updateMatrixWorld(true);
+  }
+
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'] {
+    if (this.isAway) return 'countryside';
     if (this.planet.ground(p, this.ground).water) return 'water';
     const r = Math.hypot(p.x, p.y, p.z) || 1;
     if (!this.inCity(p.x / r, p.y / r, p.z / r)) return 'countryside';
@@ -782,6 +824,10 @@ function crop(from: HTMLCanvasElement, width: number, height: number): HTMLCanva
   const scale = Math.max(width / from.width, height / from.height);
   const w = width / scale;
   const h = height / scale;
-  out.getContext('2d')?.drawImage(from, (from.width - w) / 2, (from.height - h) / 2, w, h, 0, 0, width, height);
+  const c = out.getContext('2d');
+  if (c) {
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(from, (from.width - w) / 2, (from.height - h) / 2, w, h, 0, 0, width, height);
+  }
   return out;
 }

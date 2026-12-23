@@ -40,6 +40,9 @@
  * - `invalidateShadows()` — static geometry changed: the planet-wide shadow map follows over the next frames.
  * - `cityGlow` — lights over the streets and the roofs' heights (`render/cityGlow.ts`).
  * - `setWake(position, velocity)` — someone skims the water: a wake follows them.
+ * - `visit(centre | null)` — the story goes to another small world (the Moon) or comes home: camera
+ *   poses, the shadow focus and `daylightAt` are reckoned from its middle until then. Out there it is
+ *   airless, the sun casts the shadows whatever the hour at home, and the planet hangs in the sky.
  * - `aurora` (0…1) — curtains of light by night; nothing in the look asks for them yet.
  * - `update(dt)`, `render(renderer, camera, dt)`, `resize(cssW, cssH, pixelRatio)`,
  *   `setQuality(q)`, `onContextRestored()`, `dispose()`; `stats` and `gpuMemory()` for
@@ -60,9 +63,9 @@ import { newLook, type LookState } from '../../contracts/look';
 import type { AnchorFeature, Vec3 } from '../../contracts/world';
 import { CITY_CENTRE, CITY_EAST, CITY_LONGITUDE, CITY_SOUTH, GROUND_RADIUS, localToChart } from '../chart';
 import { sphereGround, type GroundFunction } from '../physics/staticWorld';
-import { airHorizon, airSunSine } from '../../render/air';
+import { AIR_TOP, airHorizon, airSunSine } from '../../render/air';
 import { CityGlow, GLOW_MOST } from '../../render/cityGlow';
-import { gradeAt, newGrade } from '../../render/grade';
+import { gradeAt, gradeOut, newGrade } from '../../render/grade';
 import { setPlanetLighting } from '../../render/litMaterial';
 import { LookGlide } from '../../render/look';
 import { PostChain, type ChainFrame } from '../../render/post/PostChain';
@@ -111,7 +114,14 @@ const TERRAIN_SHARE = 75_000;
 const NIGHTFALL = -0.13;
 const DAYBREAK = -0.1;
 /** Moonlight on a white wall (linear): enough to swing by. */
-const MOONLIGHT = [0.16, 0.225, 0.39] as const;
+const MOONLIGHT = [0.185, 0.24, 0.37] as const;
+/** The exposure for dust the sun stands over at this height (a sine): stops, not steps. */
+function sunlit(height: number): number {
+  return 2.3 * Math.pow(0.74 / 2.3, smooth(-0.12, 0.5, height));
+}
+/** The other world the story visits: its ground, more or less, and how far from its middle things are still on it (m). */
+const AWAY_GROUND = 60;
+const AWAY_REACH = 900;
 /** The wind's way over the city: from the south-west, along the avenues' slant. */
 const WIND_EAST = 0.86;
 const WIND_SOUTH = -0.51;
@@ -184,6 +194,13 @@ export class PlanetWorld {
   readonly cityGlow = new CityGlow();
   /** 0…1: curtains of light in the night sky (a hook: no `LookState` field drives it yet). */
   aurora = 0;
+  /**
+   * How large a ball the hero is to the light round it (metres): it stands in a soft shadow of its own,
+   * wherever the camera looks from. 0 when what `update` is told to focus on is not the hero.
+   */
+  heroSize = 0.95;
+  /** The next picture is a photograph: sharp, whatever moves. */
+  still = false;
   /** The sky dome and the passes after the scene (made with the first renderer it draws with). */
   chain: PostChain | null = null;
 
@@ -219,7 +236,12 @@ export class PlanetWorld {
   private readonly eye = new THREE.Vector3();
   private readonly focus = new THREE.Vector3();
   private hasFocus = false;
+  /** The middle of the world the story is visiting (planet-local metres), and whether it is. */
+  private readonly away = new THREE.Vector3();
+  private isAway = false;
   private readonly cityUp = new THREE.Vector3(CITY_CENTRE.x, CITY_CENTRE.y, CITY_CENTRE.z);
+  /** Over where the clouds part for the sun and the Moon: the city, or a place far from it that the story shows. */
+  private readonly clearing = new THREE.Vector3(CITY_CENTRE.x, CITY_CENTRE.y, CITY_CENTRE.z);
   private readonly wind = new THREE.Vector3();
   private propsInCascade = false;
   private terrainInCascade = true;
@@ -230,7 +252,7 @@ export class PlanetWorld {
   private wakeStrength = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly shadowFrame: ShadowFrame;
-  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, space: 0, metre: 1 / 689, subject: 0, dt: 1 / 60, beams: true };
+  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, space: 0, close: true, metre: 1 / 689, subject: 0, hero: this.focus, heroSize: 0, dt: 1 / 60, beams: true, still: false };
   /** The uniforms lit materials take (one object for the planet's life: their programs are cached by it). */
   private readonly lightingUniforms: Record<string, THREE.IUniform>;
 
@@ -410,7 +432,18 @@ export class PlanetWorld {
     moonDirection(this.clock.hour, this.longitude, this.moon);
   }
 
-  /** −1 (deep night) … 0 (sunrise, sunset) … 1 (the sun 30° or more up), at a point. */
+  /** To another small world round `centre` (planet-local metres), or home again (null): a cut either way. */
+  visit(centre: Vec3 | null): void {
+    this.isAway = centre !== null;
+    if (centre) this.away.set(centre.x, centre.y, centre.z);
+    else this.away.set(0, 0, 0);
+    const k = 1 / this.metresPerUnit;
+    this.view.uniforms.uAway.value.set(this.away.x * k, this.away.y * k, this.away.z * k, centre ? (AWAY_REACH * k) ** 2 : 0);
+    // Another sky and other shadows, and the eye used to them.
+    this.look.snap = true;
+  }
+
+  /** −1 (deep night) … 0 (sunrise, sunset) … 1 (the sun 30° or more up), at a point (away from home: of the world there). */
   daylightAt(p: Vec3): number {
     const r = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1;
     const s = (p.x * this.sun.x + p.y * this.sun.y + p.z * this.sun.z) / r;
@@ -423,14 +456,20 @@ export class PlanetWorld {
   /** Put a camera (world units) at a pose given in planet-local metres, with near/far for the mode. */
   placeCamera(camera: THREE.PerspectiveCamera, pose: CameraPose, mode: CameraMode = 'street'): void {
     const k = 1 / this.metresPerUnit;
-    camera.position.set(pose.position.x * k, pose.position.y * k, pose.position.z * k);
+    const o = this.away;
+    camera.position.set((o.x + pose.position.x) * k, (o.y + pose.position.y) * k, (o.z + pose.position.z) * k);
     camera.up.set(pose.up.x, pose.up.y, pose.up.z).normalize();
-    camera.lookAt(pose.target.x * k, pose.target.y * k, pose.target.z * k);
+    camera.lookAt((o.x + pose.target.x) * k, (o.y + pose.target.y) * k, (o.z + pose.target.z) * k);
     camera.fov = pose.fov;
     const q = pose.position;
     const dist = Math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z);
     const altitude = Math.max(0, dist - GROUND_RADIUS);
-    if (mode === 'street') {
+    if (this.isAway) {
+      // Nothing out there comes as near as a wall does in the streets, and home is far: the depth
+      // buffer needs all the near plane it can get.
+      camera.near = Math.min(4, Math.max(0.3, (dist - AWAY_GROUND) * 0.04)) * k;
+      camera.far = (o.length() + GROUND_RADIUS + 1500) * k;
+    } else if (mode === 'street') {
       // 10 cm at the ground (the chase camera can pass close to walls); a little more higher up,
       // where nothing is near and distant ground needs the depth precision.
       camera.near = Math.min(2, Math.max(0.1, altitude * 0.002)) * k;
@@ -452,11 +491,11 @@ export class PlanetWorld {
     this.hasFocus = !!p;
     if (!p) return;
     const k = 1 / this.metresPerUnit;
-    this.focus.set(p.x * k, p.y * k, p.z * k);
+    this.focus.set(p.x, p.y, p.z).add(this.away).multiplyScalar(k);
     // The countryside casts into the squares only when they can reach it: hills from
     // within about 130 m of the city's edge, props (beyond the edge) from within about 75 m.
     const r = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1;
-    const beyond = beyondOutlineAt(gameCityOutlineOf(this.params), p.x / r, p.y / r, p.z / r);
+    const beyond = this.isAway ? -Infinity : beyondOutlineAt(gameCityOutlineOf(this.params), p.x / r, p.y / r, p.z / r);
     const props = beyond > -75;
     const terrain = beyond > -130;
     if (props !== this.propsInCascade) {
@@ -563,15 +602,32 @@ export class PlanetWorld {
     const cover = u.uCloudShade.value;
     // The clouds part where the light comes to the city from: the sun (or the Moon) stands in clear sky
     // over the streets, whatever drifts by. Overcast, they do not.
-    const key = u.uKeyDir.value;
-    const c = this.cityUp;
-    const b = c.dot(key) * u.uAirGround.value;
-    const shell = cover.x;
-    const t = -b + Math.sqrt(Math.max(0, b * b - u.uAirGround.value ** 2 + shell * shell));
-    this.tmp.copy(c).multiplyScalar(u.uAirGround.value).addScaledVector(key, t).normalize();
-    u.uCloudGap.value.set(this.tmp.x, this.tmp.y, this.tmp.z, (0.2 + (this.night ? 0.6 * this.moonRig.radius : 0)) * (1 - over));
+    // By day they leave the Moon a window too: it is worth seeing, and the bigger the more so.
+    const moonGap = Math.min(0.6, 0.1 + 0.75 * this.moonRig.radius) * (1 - over);
+    this.gapToward(u.uKeyDir.value, this.night ? 0.1 + moonGap : 0.2 * (1 - over), u.uCloudGap.value);
+    // And whoever looks home from the Moon finds the city's lights in a window of the clouds.
+    this.gapToward(this.moon, this.isAway ? 0.42 * (1 - over) : moonGap, u.uMoonGap.value);
     cover.z = THREE.MathUtils.lerp(0.44, 1.2, Math.max(over, smooth(0, 0.2, g.rain) * 0.45));
     cover.y = 0.6 * (1 - over);
+  }
+
+  /** Where the way from the city toward `dir` goes through the clouds, and how wide a hole to leave there. */
+  private gapToward(dir: THREE.Vector3, radius: number, out: THREE.Vector4): void {
+    const u = this.view.uniforms;
+    const ground = u.uAirGround.value, shell = u.uCloudShade.value.x;
+    const b = this.clearing.dot(dir) * ground;
+    const t = -b + Math.sqrt(Math.max(0, b * b - ground * ground + shell * shell));
+    const at = this.tmp.copy(this.clearing).multiplyScalar(ground).addScaledVector(dir, t).normalize();
+    out.set(at.x, at.y, at.z, radius);
+  }
+
+  /** The clearing stays over the city, wherever in it one is; far from there it follows, slowly, unless the picture cuts. */
+  private updateClearing(camera: THREE.PerspectiveCamera, altitude: number): void {
+    const here = this.tmp.copy(camera.position).normalize();
+    const far = altitude < 700 && here.dot(this.cityUp) < 0.78;
+    if (!far) here.copy(this.cityUp);
+    if (this.clearing.distanceToSquared(here) < 1e-6) return;
+    this.clearing.lerp(here, this.glide.cut ? 1 : 1 - Math.exp(-this.real / 6)).normalize();
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
@@ -592,18 +648,23 @@ export class PlanetWorld {
     const altitude = r * M - GROUND_RADIUS;
     // Down in the air the sky is a dome; out of it the planet wears its air as a rim.
     const space = smooth(420, 1500, altitude);
-    const air = 1 - smooth(170, 700, altitude);
+    const air = 1 - smooth(AIR_TOP[0], AIR_TOP[1], altitude);
     const horizon = airHorizon(r, u.uAirGround.value);
     const sunHere = airSunSine(r > 0 ? eye.dot(this.sun) / r : 1, horizon);
+    const isAway = this.isAway;
 
+    this.updateClearing(camera, altitude);
     // The clouds' shadows start in the middle of them.
     u.uCloudShade.value.x = u.uAirGround.value + THREE.MathUtils.lerp(CLOUD_BASE + 0.35 * CLOUD_DEPTH, CLOUD_BASE_FAR + 0.35 * CLOUD_DEPTH_FAR, space) * u.uMetre.value;
     this.updateDome(chain, camera, space, air, sunHere);
     this.updateNight(camera);
     // From space the picture is the planet in the sun, whatever the time below; a night city still
     // wants the eye a little wider.
-    gradeAt(THREE.MathUtils.lerp(sunHere, Math.min(0.62, Math.max(0.16, sunHere)), space), this.grade);
-    this.adaptEye(camera, altitude, sunHere);
+    if (isAway) gradeOut(this.adaptOut(camera), this.grade);
+    else {
+      gradeAt(THREE.MathUtils.lerp(sunHere, Math.min(0.62, Math.max(0.16, sunHere)), space), this.grade);
+      this.adaptEye(camera, altitude, sunHere);
+    }
     u.uDetailBoost.value = this.quality.tier === 'low' ? 0 : THREE.MathUtils.clamp((3.9 - r) / 0.9, 0, 2);
     // Metre-scale ground detail below a few hundred metres (the shader fades it by pixel size too).
     this.view.fineDetail = this.quality.tier === 'low' ? 0 : 1 - smooth(150, 400, altitude);
@@ -629,10 +690,13 @@ export class PlanetWorld {
     c.time = this.time;
     c.altitude = altitude;
     c.space = space;
+    c.close = altitude < 900 || isAway;
     c.dt = passed;
+    c.still = this.still;
     // How far into the view the hero is: what motion blur keeps still.
+    c.heroSize = this.hasFocus && (air > 0 || isAway) ? this.heroSize * u.uMetre.value : 0;
     c.subject = this.hasFocus ? Math.max(0, this.tmp.copy(this.focus).sub(eye).dot(f.ahead)) : 0;
-    c.beams = u.uOvercast.value < 0.9 && (this.night ? this.moonFade > 0.05 : sunHere > -0.02);
+    c.beams = !isAway && u.uOvercast.value < 0.9 && (this.night ? this.moonFade > 0.05 : sunHere > -0.02);
     const haze = chain.haze;
     haze.set(0.00115 + 0.0014 * Math.max(g.rain, g.snow) + 0.0005 * smooth(0.3, 0.05, Math.abs(sunHere - 0.12)), 78, fogDensity(g.fog), 34 + 95 * g.fog * g.fog);
     // The main pass: the scene's onBeforeRender culls the terrain, the sea and the props for it.
@@ -649,14 +713,52 @@ export class PlanetWorld {
       localToChart(p.x, p.y, p.z, this.chart);
       const over = Math.max(0, this.cityGlow.heightAt(this.chart.x, this.chart.z) - altitude) * 0.042;
       // Less at midday, when the sun gets down there too.
-      const most = 0.55 - 0.35 * smooth(0.25, 0.7, sunHere);
+      const most = 0.55 - 0.43 * smooth(0.25, 0.7, sunHere);
       const day = smooth(-0.08, 0.06, sunHere);
       want = 1 + most * (1 - 1 / Math.sqrt(1 + over * over)) * day;
       // And under a closed sky, though a rainy day should still look like one.
       want *= 1 + 0.3 * this.view.uniforms.uOvercast.value * day;
     }
+    // Through a long lens, straight at the sun, it closes: the sunrise is red and gold, and not white.
+    const m = camera.matrixWorld.elements;
+    const at = -(m[8] * this.sun.x + m[9] * this.sun.y + m[10] * this.sun.z);
+    want *= 1 - 0.56 * smooth(44, 24, camera.fov) * smooth(0.95, 0.99, at) * smooth(-0.2, 0, sunHere) * (1 - this.view.uniforms.uOvercast.value);
     this.eyeOpen += (want - this.eyeOpen) * (this.glide.cut ? 1 : 1 - Math.exp(-this.real / 0.9));
     this.grade.exposure *= this.eyeOpen;
+  }
+
+  /**
+   * Out where there is no air: how far the eye opens for what is in the middle of the picture. Sunlit dust
+   * is as bright as a street at noon, its dark side as dark as one at night, and home, at night in the
+   * middle of the stars, is worth waiting for.
+   */
+  private adaptOut(camera: THREE.PerspectiveCamera): number {
+    const k = this.view.uniforms.uMetre.value;
+    const m = camera.matrixWorld.elements;
+    const at = this.tmp.copy(this.away).multiplyScalar(-k).add(camera.position);
+    const ground = AWAY_GROUND * k;
+    // Where the middle of the picture meets the ground, if it does.
+    const b = -(at.x * m[8] + at.y * m[9] + at.z * m[10]);
+    const c = at.lengthSq() - ground * ground;
+    const d = b * b - c;
+    let want = 1.75;
+    if (d > 0 && b < 0) {
+      const far = -b - Math.sqrt(d);
+      at.x -= m[8] * far;
+      at.y -= m[9] * far;
+      at.z -= m[10] * far;
+      want = sunlit(at.dot(this.sun) / ground);
+    }
+    if (this.hasFocus) {
+      // With the hero near by and in the picture, it is the hero one looks at: standing in the sun, or not.
+      const to = at.copy(this.focus).sub(camera.position);
+      const far = to.length();
+      const share = (1 - smooth(14 * k, 40 * k, far)) * smooth(0.55, 0.85, -(to.x * m[8] + to.y * m[9] + to.z * m[10]) / Math.max(far, 1e-9));
+      at.copy(this.away).multiplyScalar(-k).add(this.focus);
+      want = THREE.MathUtils.lerp(want, sunlit(at.dot(this.sun) / Math.max(at.length(), 1e-9)), 0.92 * share);
+    }
+    this.eyeOpen += (want - this.eyeOpen) * (this.glide.cut ? 1 : 1 - Math.exp(-this.real / 0.8));
+    return this.eyeOpen;
   }
 
   /** The sky's own uniforms: stars, Moon, cirrus, rainbow. */
@@ -664,16 +766,19 @@ export class PlanetWorld {
     const d = chain.dome.uniforms;
     const g = this.glide;
     const u = this.view.uniforms;
-    d.uAirOver.value = air;
+    // The band along the horizon narrows to the planet's blue rim (post/composite.ts) on the way out.
+    const altitude = camera.position.length() * this.metresPerUnit - GROUND_RADIUS;
+    d.uAirOver.value.set(air, 1 - smooth(650, 1500, altitude));
     const over = u.uOvercast.value;
     // Out of the air the stars are always there, a little shy of a sunlit planet.
-    d.uStars.value = THREE.MathUtils.lerp(0.55, 1 - smooth(-0.13, -0.015, sunHere), air);
-    d.uCirrus.value = 0.8 * (1 - over);
+    d.uStars.value.set(this.isAway ? 1.15 : 1 - 0.45 * smooth(-0.13, 0.1, sunHere), 1 - smooth(-0.13, -0.015, sunHere));
+    // (One climbs through the cirrus at 470 metres: it is gone by then.)
+    d.uCirrus.value = 0.8 * (1 - over) * (1 - smooth(280, 440, altitude));
     d.uRainbow.value = smooth(0.03, 0.16, g.rain) * (1 - smooth(0.4, 0.75, g.rain)) * smooth(0.02, 0.08, sunHere) * (1 - smooth(0.42, 0.62, sunHere)) * air;
     d.uAurora.value = this.aurora;
     // The planet's angular radius from here, for the Moon to stand beside.
     const wide = Math.asin(Math.min(1, u.uAirGround.value / Math.max(camera.position.length(), u.uAirGround.value)));
-    this.moonRig.update(this.moon, this.look.moonToward, g.moonLed, g.moonSize, camera, space, wide, this.cityUp);
+    this.moonRig.update(this.moon, this.look.moonToward, g.moonLed, g.moonSize, camera, this.look.moonStays ? 0 : space, wide);
     d.uMoonDir.value.copy(this.moonRig.dir);
     d.uMoonRight.value.copy(this.moonRig.right);
     d.uMoonUp.value.copy(this.moonRig.up);
@@ -687,20 +792,24 @@ export class PlanetWorld {
     const at = this.hasFocus ? this.tmp.copy(this.focus).normalize() : camera.position.length() < 1.6 ? this.tmp.copy(camera.position).normalize() : this.cityUp;
     const s = airSunSine(at.dot(this.sun), 0);
     const cut = this.glide.cut;
-    const want = s < (this.night ? DAYBREAK : NIGHTFALL);
+    // Out there the sun casts the shadows; the night at home has the Moon all the same (the one we stand on).
+    const isAway = this.isAway;
+    const want = !isAway && s < (this.night ? DAYBREAK : NIGHTFALL);
     if (want) this.night = true;
-    else if (this.moonFade <= 0 || cut) this.night = false;
-    const lit = want && (this.shadows.byMoon || cut) ? 1 : 0;
+    else if (this.moonFade <= 0 || cut || isAway) this.night = false;
+    const lit = isAway || (want && (this.shadows.byMoon || cut)) ? 1 : 0;
     this.moonFade = cut ? lit : THREE.MathUtils.clamp(this.moonFade + (lit > this.moonFade ? this.real : -this.real) / 1.4, 0, 1);
     // The light comes from where the Moon is seen to be, and grows a little with it.
     this.moon.copy(this.moonRig.dir);
-    if (camera.position.length() > 1.6) moonDirection(this.clock.hour, this.longitude, this.moon);
-    const size = 1 + 0.045 * (this.glide.moonSize - 1);
+    if (isAway) this.moon.copy(this.away).normalize();
+    else if (camera.position.length() > 1.6) moonDirection(this.clock.hour, this.longitude, this.moon);
+    const size = isAway ? 0.62 : 1 + 0.045 * (this.glide.moonSize - 1);
     const k = this.moonFade * size;
     u.uMoonlight.value.setRGB(MOONLIGHT[0] * k, MOONLIGHT[1] * k, MOONLIGHT[2] * k);
     // The lamps' map, faded in when it is ready.
     if (this.cityGlow.ready && this.cityMapOn < 1) this.cityMapOn = Math.min(1, this.cityMapOn + (cut ? 1 : this.real / 1.2));
-    u.uCityOn.value.set(this.cityMapOn * GLOW_MOST, this.cityMapOn);
+    // From far off a street of lamps has to stand for everything that is lit in it.
+    u.uCityOn.value.set(this.cityMapOn * GLOW_MOST * (1 + 1.4 * smooth(1.6, 2.6, camera.position.length())), this.cityMapOn);
   }
 
   /** Create the GPU-side pieces on first use, and follow the canvas's size. */
