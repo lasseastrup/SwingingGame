@@ -50,6 +50,8 @@ export class HeroUniforms {
   readonly uKnit = { value: new THREE.Vector2(0, 0) };
   /** The hero's own clock (s), white walls on the tyres, rain on the paint, night (0 … 1). */
   readonly uMisc = { value: new THREE.Vector4(0, 1, 0, 0) };
+  /** How far the wheels turn while a picture is taken (rad): what is drawn on them runs together. */
+  readonly uRoll = { value: 0 };
   /** Where the gloves are (car frame), for keeping distant ones big enough to see. */
   readonly uHandAt = { value: [new THREE.Vector3(), new THREE.Vector3()] };
   /** The angle of one pixel (rad); set by the view before drawing. */
@@ -62,7 +64,8 @@ export class HeroUniforms {
  * facing the same way would show) turns into paint. Shared by the planet's lighting and the stand-in.
  */
 const WORLD = /* glsl */ `
-struct World { vec3 up; vec3 toSun; vec3 sun; vec3 sky; float s; float night; vec3 at; vec3 ex; vec3 ez; } W;
+// (part: how much of the sun there really is the hero goes by.)
+struct World { vec3 up; vec3 toSun; vec3 sun; float part; vec3 sky; float s; float night; vec3 at; vec3 ex; vec3 ez; } W;
 
 // What a pixel covers of the world it mirrors (rad): window lights finer than that only sparkle.
 float gSpread = 0.0;
@@ -71,6 +74,8 @@ vec3 heroEnv(vec3 d, float rough) {
   float e = dot(d, W.up);
   float day = max(W.s, 0.0);
   float low = 1.0 - smoothstep(0.08, 0.5, W.s);
+  // (A ring of chrome has the whole horizon in two pixels: it is as wide as they are, or a row of dashes.)
+  float haze_ = 0.22 * rough + min(0.6 * gSpread, 0.6);
   float toSun = max(dot(d, W.toSun), 0.0);
   // Sky: deep overhead, bright and hazy at the horizon, glowing round the sun.
   float h = clamp(e, 0.0, 1.0);
@@ -89,8 +94,9 @@ vec3 heroEnv(vec3 d, float rough) {
   float ha = hash1(vec2(mod(id, 28.0), 3.0));
   float hb = hash1(vec2(mod(id + 1.0, 28.0), 3.0));
   float tone = mix(ha, hb, smoothstep(0.55 - 0.4 * rough, 1.0, u));
-  // (Low and soft: a clean dark line between sky and street says paint; a sharp skyline says stains.)
-  float roofline = 0.09 + 0.13 * tone * tone;
+  // (Low, soft and all but level: a clean dark line between sky and street says paint; a skyline with
+  // steps in it runs down a pale roof like tears.)
+  float roofline = 0.1 + 0.055 * tone * tone;
   vec2 sunH = vec2(dot(W.toSun, W.ex), dot(W.toSun, W.ez));
   float lit = max(-dot(dirH, sunH), 0.0);
   vec3 wall = mix(vec3(0.42, 0.33, 0.27), vec3(0.5, 0.48, 0.46), fract(tone * 7.3)) * (W.sun * lit * 0.75 + W.sky * 0.75);
@@ -99,30 +105,36 @@ vec3 heroEnv(vec3 d, float rough) {
   float panes = smoothstep(0.4, 0.12, abs(fract(storey) - 0.5)) * smoothstep(0.35, 0.8, hash1(vec2(floor(storey), mod(id, 28.0) + 5.0))) * smoothstep(0.0, 0.18, u) * smoothstep(1.0, 0.82, u);
   panes = mix(panes, 0.2, max(smoothstep(0.012, 0.05, gSpread), smoothstep(0.05, 0.3, rough)));
   wall += W.night * vec3(1.0, 0.6, 0.24) * (0.07 + 0.62 * panes);
-  c = mix(wall, c, smoothstep(roofline - 0.05 - 0.2 * rough, roofline + 0.05 + 0.2 * rough, e));
+  c = mix(wall, c, smoothstep(roofline - 0.06 - haze_, roofline + 0.06 + haze_, e));
   // The ground, dark where the car's own shadow lies.
   vec3 road = vec3(0.17, 0.165, 0.165) * (W.sun * day + W.sky) + W.night * vec3(0.03, 0.026, 0.03);
   road *= 0.3 + 0.7 * smoothstep(-0.98, -0.3, e);
-  c = mix(road, c, smoothstep(-0.05 - 0.25 * rough, 0.04 + 0.25 * rough, e));
+  c = mix(road, c, smoothstep(-0.05 - haze_, 0.04 + haze_, e));
   return c;
 }
 
 // The sun's mark on a surface this rough (a normalised lobe, so a sharp one is bright and small), and no
-// sharper than the pixel can tell: a gutter two pixels wide would wear it as a row of dots. So would one
-// thinner than a pixel, on whose edge a quarter of a pixel is white already if the mark is that bright.
+// sharper than the pixel can tell: a gutter two pixels wide would wear it as a row of dots. And the more
+// of the world a pixel mirrors the less of it the sun can fill, or the edge of a ring of chrome is a row of
+// white dots as well: a quarter of a pixel is white already if the mark is that bright.
 vec3 heroSun(vec3 r, float rough) {
-  float p = max(min(mix(1500.0, 7.0, sqrt(rough)), 3.0 / (gSpread * gSpread + 1e-6)), 4.0);
-  return W.sun * min(pow(max(dot(r, W.toSun), 0.0), p) * (p + 2.0) * 0.5, mix(60.0, 2.2, smoothstep(0.03, 0.3, gSpread)));
+  float tight = 1.0 / (gSpread * gSpread + 1e-6);
+  float p = max(min(mix(1500.0, 7.0, sqrt(rough)), 3.0 * tight), 4.0);
+  return W.sun * min(pow(max(dot(r, W.toSun), 0.0), p) * (p + 2.0) * 0.5, min(60.0, 0.08 * tight));
 }
 
 // n: the surface's normal in view space; sunE, skyE: the light a white card there would show.
 vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   vec3 N = normalize((vec4(n, 0.0) * viewMatrix).xyz);
   vec3 V = normalize((vec4(normalize(vViewPosition), 0.0) * viewMatrix).xyz);
-  float nov = clamp(dot(N, V), 0.0, 1.0);
+  float facing = dot(N, V);
+  float nov = clamp(facing, 0.0, 1.0);
   vec3 R = reflect(-V, N);
   gSpread = max(max(length(dFdx(R)), length(dFdy(R))), gBend);
-  float graze = pow(1.0 - nov, 5.0);
+  // Everything mirrors like glass where it turns away from us. On something thin that is the last sliver
+  // of the last pixel, and what it covers shows it alone: a string of white dots round every brow. So a
+  // pixel shines as all it spans does, not as its very edge.
+  float graze = pow(1.0 - max(nov, min(0.8 * fwidth(facing), 0.7)), 5.0);
   float ndl = max(dot(N, W.toSun), 0.0);
   const vec3 third = vec3(0.3333);
   // Blue skylight turns warm paint to mud. A painter keeps the hue in the shade, and so does this:
@@ -131,19 +143,29 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   float vivid = (most - min(S.color.r, min(S.color.g, S.color.b))) / max(most, 1e-3);
   float warm = clamp((S.color.r - S.color.b) / max(most, 1e-3), 0.0, 1.0);
   skyE = mix(skyE, dot(skyE, third) * mix(vec3(1.0), vec3(1.16, 0.98, 0.84), warm), 0.75 * vivid);
-  float shown = ndl > 0.02 ? clamp(dot(sunE, third) / max(dot(W.sun, third) * ndl, 1e-4), 0.0, 1.0) : 0.0;
+  // How much of the sun gets here. Where a thing has all but turned from it the world lets go of its shadow
+  // maps, and a car in the shade had a thin line of sunlight over its every curve: that is taken out again.
+  float use = smoothstep(0.0, 0.12, ndl);
+  float got = clamp(W.part * dot(sunE, third) / max(dot(W.sun, third) * ndl, 1e-4), 0.0, 1.0);
+  float shown = clamp((got - 1.0 + use) / max(use, 0.02), 0.0, 1.0);
+  sunE = max(sunE - W.sun * (ndl * (got - shown) / W.part), 0.0);
+  // (On the last pixel of a rim the normal has turned past the edge already: what shines there is not seen.)
+  shown *= smoothstep(-0.4, 0.0, facing - min(fwidth(facing), 0.7));
   float ao = S.ao;
   // A crevice mirrors other bodywork, not sky.
   float open = clamp(ao * 1.25 - 0.12, 0.0, 1.0);
-  vec3 light = sunE + skyE * ao;
+  // In a crease of white cloth the light goes on from fold to fold, and in one of orange paint it comes out
+  // deeper orange: the paler a thing is, the less its corners darken.
+  vec3 nook = ao / (vec3(1.0) - S.color * ((1.0 - S.metal) * 0.85 * (1.0 - ao)));
+  vec3 light = sunE + skyE * nook;
   // (And dim orange is brown: by night what is colourful gets a little more light than it should.)
   light *= 1.0 + 0.7 * W.night * vivid;
 
   // Cloth and rubber: light wraps round the edge and glows through a little.
   float wrap = smoothstep(-0.55, 0.75, dot(N, W.toSun));
-  light += S.soft * (W.sun * 0.1 * wrap * wrap + skyE * 0.22) * ao;
+  light += S.soft * (W.sun * 0.1 * wrap * wrap + skyE * 0.22) * nook;
   vec3 c = S.color * (1.0 - S.metal) * light;
-  c += S.soft * S.color * pow(1.0 - nov, 2.5) * (skyE * 0.7 + W.sun * 0.12 * wrap) * ao;
+  c += S.soft * S.color * pow(1.0 - nov, 2.5) * (skyE * 0.7 + W.sun * 0.12 * wrap) * nook;
 
   // Base layer.
   float rough = 1.0 - S.gloss;
@@ -159,7 +181,8 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
 
   // Flakes in the paint: tiny mirrors, each its own way, too small to see from afar.
   if (S.flake > 0.0) {
-    float seen = smoothstep(0.0032, 0.0008, gFoot);
+    // (One to a pixel is grain, not glitter.)
+    float seen = smoothstep(0.0019, 0.0007, gFoot);
     vec3 cell = vRest * 520.0;
     vec3 fl = hash3(floor(cell)) - 0.5;
     // (Round ones, each somewhere in its cell: a grid of them shows.)
@@ -189,13 +212,14 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   if (dot(gBead, gBead) > 1e-5) {
     N = normalize((vec4(gCoat, 0.0) * viewMatrix).xyz);
     R = reflect(-V, N);
-    fc = mix(0.09, 0.8, pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0)) * S.coat;
+    fc = mix(0.07, 0.42, pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0)) * S.coat;
     drop = 0.05;
   }
   vec3 shine = heroEnv(R, 0.02 + drop);
   // (A blue sky over orange paint makes pink. Painters of cars leave it white, and so does this.)
   shine = mix(shine, vec3(dot(shine, third)) * vec3(1.05, 1.0, 0.94), 0.75 * vivid * warm);
   c = c * (1.0 - fc) + (shine * open + heroSun(R, 0.03 + drop) * shown) * fc;
+  c += gGlint * (W.sky + W.sun * 0.14 + W.night * vec3(0.2, 0.16, 0.12));
   return c + S.glow;
 }
 `;
@@ -206,7 +230,8 @@ const PLANET_WORLD = /* glsl */ `
   // Whatever casts the shadows makes the highlights: the sun, or the Moon once it is dark.
   W.toSun = uKeyDir;
   W.s = dot(W.up, uSunDir);
-  W.sun = (uKeyMoon > 0.5 ? uMoonlight : uSunColor * sunTransmittance(vLitWorldPos)) * (0.86 * (1.0 - 0.94 * uOvercast));
+  W.part = 0.86;
+  W.sun = (uKeyMoon > 0.5 ? uMoonlight : uSunColor * sunTransmittance(vLitWorldPos)) * (W.part * (1.0 - 0.94 * uOvercast));
   W.sky = skyLight(W.up, W.up, W.s);
   W.night = 1.0 - smoothstep(-0.2, 0.08, W.s);
   W.at = (vLitWorldPos - uPlanetCenter) / max(length(modelScale), 1e-9);
@@ -215,6 +240,7 @@ const STANDIN_WORLD = /* glsl */ `
   W.up = vec3(0.0, 1.0, 0.0);
   W.toSun = vec3(0.0, 1.0, 0.0);
   W.sun = vec3(0.0);
+  W.part = 1.0;
   #if NUM_DIR_LIGHTS > 0
     W.toSun = normalize((vec4(directionalLights[0].direction, 0.0) * viewMatrix).xyz);
     W.sun = directionalLights[0].color * RECIPROCAL_PI;
