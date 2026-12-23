@@ -59,7 +59,7 @@ export default async function life(ctx: SandboxContext): Promise<void> {
       shapes.set(name, batch.addShape(versions));
     };
     for (const s of PROPS) for (let v = 0; v < propVersions(s.kind); v++) add(`${s.kind}:${v}`, (d) => propGeometry(s.kind, d, v));
-    for (const b of [...BITS, 'foam'] as (BitKind | 'foam')[]) add(`${b}:9`, (d) => bitGeometry(b, d));
+    for (const b of [...BITS, 'foam', 'jet'] as (BitKind | 'foam' | 'jet')[]) add(`${b}:9`, (d) => bitGeometry(b, d));
   } else for (const s of SPECS) {
     for (let v = 0; v < versionsOf(s.kind); v++) {
       const versions = [0, 1, 2].map((d) => vehicleGeometry(s.kind, d, v));
