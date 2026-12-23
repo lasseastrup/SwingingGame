@@ -56,7 +56,7 @@ await line.done;
 | `applySettings(s)` | `musicVolume`, `sfxVolume`, `voiceVolume` (0–1, curve 40·log10 v dB: half is −12 dB). |
 | `setScene(scene)` | See [Scenes](#scenes). |
 | `onEvent(e)` | Plays the event's sound(s); see the tables below. Allocates only the nodes of what it plays. |
-| `update(dt, s, ears?)` | The car, wind, ambience, music layers, ducking, note scheduling. Allocates nothing of its own. Without `ears` everything is in the middle. |
+| `update(dt, s, ears?)` | The car, wind, ambience, music layers, ducking, note scheduling. Allocates nothing of its own. Without `ears` everything is in the middle; `null` says that there is no city to be in just now (the menu, a set), and then nobody of the city is heard. |
 | `horn()` | The hero's horn, whichever they have. |
 | `suspend()` / `resume()` | App hidden / shown. `resume()` re-arms gesture unlocking in case iOS refuses outside a gesture. |
 | `ready` | Every sound synthesised (sounds already rendered play before that). |
@@ -129,7 +129,9 @@ their ids (`thwip`, `stepGround`, …; `tools/audio/check.mjs` balances by them)
 | `respawned`, `ringMissed` | nothing (see `SILENT_EVENTS`) |
 
 The game's newer events (what they weigh in the mix is in `foley.ts`, which take is played and when in
-`eventmap.ts`). Whatever has a `position` is heard from there, when `update` is told where the ears are.
+`eventmap.ts`). Whatever has a `position` is heard from there, when `update` is told where the ears are:
+from its side, as loud as ever within 13 m, 8 dB down at 30, 17 at 80. What the story needs heard is never
+more than 10 dB down, and what happens to the player rather than in a place not at all.
 
 | Event | Sound |
 | --- | --- |
@@ -140,7 +142,7 @@ The game's newer events (what they weigh in the mix is in `foley.ts`, which take
 | `trickStart` `trickTurn` `trickEnd` `trickBail` | a whirr that winds up with every turn; a thump and a coin; or a boing and a hubcap |
 | `pickup` `throw` `caught` | as good as they sound; ice cream and pizza land differently |
 | `chain` `chainBanked` `chainLost` | links up the scale; the till; the air going out |
-| `fame` `sticker` `unlock` `missionStart` `missionEnd` `objective` | fanfares in three sizes, peel and stamp, clapperboard, won, lost, noted |
+| `fame` `sticker` `unlock` `missionStart` `missionEnd` `objective` | fanfares in three sizes, peel and stamp, clapperboard, won, lost, noted. A count that goes up more often than every four seconds goes without its bell |
 | `cue` | a moment of the story: one sound each (`MOMENT`), or a sound and a word to the soundtrack: see below |
 
 | Cue | What else happens |
@@ -150,6 +152,7 @@ The game's newer events (what they weigh in the mix is in `foley.ts`, which take
 | `titleSlam` (strength), `questionFall`, `questionBounce`, `titleOut` | the title's sting lands with the card's words; the answer comes when the question mark hits the ground |
 | `giantFive` | strength ≥ .95 or none is the Moon's: the biggest sound in the game, 1.15 s of nothing at all, then what it did to the air. Less is a very big hand. In the finale the band stops until the crowd cheers |
 | `moonWake` `setCrash` `success` `fail` | the music makes room |
+| `crowdCheer` `crowdGasp` `crowdLaugh` `crowdAww` `crowdClap` | the whole street, unless `strength` is given and under .6, or a hand has been slapped that moment: then it is the two or three people standing there |
 
 With no arms the car makes no sound of hands: the story does not say `slap` then, and neither does this.
 
@@ -219,7 +222,8 @@ the story's clock, `pause(on)` holds them.
   click at the head, by which their takes are found to the sample whatever the decoder did; they are kept
   as 16 bits and turned into buffers when first played.
 - **`crisp.ts`**: browsers play a 32 kHz recording by drawing straight lines from sample to sample, which
-  dulls it (2 dB at 8 kHz, 6 at 14). Three taps, put on once, make up for that.
+  dulls it (2 dB at 8 kHz, 6 at 14). Three taps, put on once, make up for that in the voices and the bank;
+  the packs come with it already in them (`build.mjs`).
 - **Mix** (`graph.ts`, levels in `mix.ts` and `foley.ts`): music, world, ambience, voice and UI buses; a
   hall for the music, a street canyon for the effects; pause muffling, the fall low-pass, the hush after
   a giant five, ducking under speech and stings; a glue compressor and a limiter. Every level was set by
@@ -327,5 +331,7 @@ the music's pitch in the key, samples the heap while `update()` runs, and writes
   schedules automation only when a value moved enough to hear.
 - **Memory**, with every cache full: the bank 21 MB, the workshop's packs 18 (as 16 bits) and 3 of
   buffers made from them, the band 11, speech 5, reverbs 2: about 60 MB. `info().held` says what it is.
+- **What it costs** the audio thread, live: about what the prototype's sound did, a third of it the reverbs.
+  A render ahead of time costs more, because every note of it is there from the beginning.
 - **The service worker** precaches the game and the packs, not the cast: each line goes into a cache of
   its own when it is first heard (`scripts/sw-template.js`).
