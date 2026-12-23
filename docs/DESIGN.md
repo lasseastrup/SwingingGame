@@ -1064,7 +1064,8 @@ moods there are is in `contracts/story.ts`; `?scene=cast` shows everybody.
 
 Small scenes for whoever comes by (`moments.ts`): written like missions, one at a time, about 110 m ahead of the car,
 half a minute long. Nobody is sent to them. The first comes 16 s after roaming begins, the next 34 s after one that was
-seen or 12 s after one that was missed; the one seen least is next, and none of the last five.
+seen or 12 s after one that was missed; the one seen least is next, and none of the last five. Whoever shoots past at
+swinging speed has not missed it: the scene waits, and its marker comes back.
 
 | Moment | From | What it wants |
 | --- | --- | --- |

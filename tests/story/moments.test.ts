@@ -38,7 +38,8 @@ describe('What goes on in the streets', () => {
       const t = theatre({ script: NOTHING, done: ALL });
       t.story.arrange(m.id);
       t.story.begin();
-      t.until(() => t.story.s.markers.size > 0, 20);
+      // (Not every street has room for every scene: the cleaner wants a low roof, and downtown has none.)
+      t.until(() => t.story.s.markers.size > 0, 40);
       expect(t.story.s.markers.size).toBeGreaterThan(0);
       // Off to the other side of town, with nobody's hands on the buttons.
       const [x, z] = t.places.chart(t.sim.current.position);
@@ -50,6 +51,26 @@ describe('What goes on in the streets', () => {
       clean(t);
     }, 60_000);
   }
+
+  it('marks somebody who waits for the car to stop again, when it shoots past', () => {
+    const t = theatre({ script: NOTHING, done: ALL });
+    t.story.arrange('mayor');
+    t.story.begin();
+    t.until(() => t.story.s.markers.size > 0, 20);
+    const [m] = t.story.s.markers;
+    const at = typeof m.at === 'function' ? m.at() : m.at;
+    // Right up to him, and he has his say …
+    const { hero } = t.story.s;
+    hero.place({ point: at, ahead: hero.ahead } as never);
+    t.untilBy(() => m.hidden!(), 3, () => undefined, false);
+    expect(m.hidden!()).toBe(true);
+    // … to a car that is a street further on by then.
+    const [x, z] = t.places.chart(at);
+    hero.place(t.places.lane(t.places.stretch([x + 90, z], 40), 10));
+    t.untilBy(() => !m.hidden!(), 6, () => undefined, false);
+    expect(m.hidden!()).toBe(false);
+    expect(t.notes.shouts).not.toContain('A STANDING OVATION');
+  }, 60_000);
 
   it('makes way for a mission', () => {
     const t = theatre({ script: only(MISSIONS[1]), done: ['arms'] });

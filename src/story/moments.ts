@@ -29,7 +29,8 @@ export interface Moment {
   readonly headline?: string;
   /** The place for it nearest to chart `near`; the same one every time for the same `n`. Null when there is none. */
   where(p: Places, near: Point2, n: number): Spot | null;
-  play(k: Stage, at: Spot): Flow<boolean>;
+  /** `lost`: the car was here, and has shot past; until it is back the place is marked again. */
+  play(k: Stage, at: Spot, lost: () => void): Flow<boolean>;
 }
 
 /** Near enough to be spoken to, over the noise of the traffic (m). */
@@ -62,9 +63,13 @@ function* passes(k: Stage, at: Vec3 | (() => Vec3), within = HAIL): Flow {
   yield* k.until(() => k.hero.to(typeof at === 'function' ? at() : at) < within);
 }
 
-/** The car has come over, and means it. */
-function* stops(k: Stage, at: Vec3, within = 9, speed = 8): Flow {
-  yield* k.until(() => k.hero.to(at) < within && k.hero.speed < speed && k.hero.grounded);
+/** The car has come over, and means it. It may take a second go: nothing with this much way on stops at once. */
+function* stops(k: Stage, at: Vec3, lost: () => void, within = 9, speed = 8): Flow {
+  yield* k.until(() => {
+    const d = k.hero.to(at);
+    if (d > 2 * within + 6) lost();
+    return d < within && k.hero.speed < speed && k.hero.grounded;
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -209,7 +214,7 @@ const photo: Moment = {
   near: 9,
   headline: 'Local car takes picture',
   where: pavement(24),
-  *play(k, at) {
+  *play(k, at, lost) {
     const side = along(at);
     const beside1 = (d: number): Spot => ({ ...at, point: k.places.floor(addScaled(v3(), at.point, side, d), at.ahead).point });
     const a = person(k, 'crowd1', beside1(-0.55));
@@ -217,7 +222,7 @@ const photo: Moment = {
     a.play('wave');
     yield* passes(k, at.point, 24);
     k.fork(k.say('moment.photo1'));
-    yield* stops(k, at.point);
+    yield* stops(k, at.point, lost);
     yield* k.scene(
       function* (k) {
         a.play('cheer');
@@ -285,12 +290,12 @@ const dance: Moment = {
     const s = p.stretch(near, 30, { minWidth: 7, maxWidth: 14 });
     return p.on(s, s.length / 2);
   },
-  *play(k, at) {
+  *play(k, at, lost) {
     k.clearRoad(at.point, 24, 120);
     const ring = k.crowd({ center: at.point, count: 10, radius: 5, inner: 4.1, focus: above(at.point, 1), mood: 'dance' });
     yield* passes(k, at.point, 34);
     k.fork(k.say('moment.dance1', { at: above(at.point, 1.4) }));
-    yield* k.until(() => k.hero.to(at.point) < 5 && k.hero.speed < 12 && k.hero.grounded);
+    yield* stops(k, at.point, lost, 5, 12);
     let good = 0;
     yield* k.scene(
       function* (k) {
@@ -394,14 +399,14 @@ const mayor: Moment = {
   won: 'A STANDING OVATION',
   near: 10,
   where: pavement(24, { minWidth: 6 }),
-  *play(k, at) {
+  *play(k, at, lost) {
     const biggs = k.actor('mayor', at);
     biggs.play('point');
     k.host.props.spawn('crate', beside(at.point, at.ahead, 0.2, 0.3, 1.3, v3()), v3());
     yield* passes(k, at.point, 26);
     yield* k.say('moment.mayor1');
     biggs.play('shrug');
-    yield* stops(k, at.point, 10, 9);
+    yield* stops(k, at.point, lost, 10, 9);
     k.hero.look(biggs.head(v3()));
     k.hero.gesture('clap', 2.4);
     k.cue('crowdClap', k.hero.at, 0.4);
@@ -498,12 +503,12 @@ const perigee: Moment = {
   won: 'IT WAVED BACK*',
   near: 11,
   where: pavement(24, { minWidth: 6 }),
-  *play(k, at) {
+  *play(k, at, lost) {
     const her = k.actor('perigee', at);
     her.play('lookUp');
     yield* passes(k, at.point, 26);
     k.fork(k.say('moment.perigee1'));
-    yield* stops(k, at.point, 11, 9);
+    yield* stops(k, at.point, lost, 11, 9);
     const moon = addScaled(v3(), k.hero.at, k.moonward(), 400);
     k.hero.look(moon);
     yield* k.wait(0.5);
@@ -677,7 +682,7 @@ export function* streets(k: Stage, host: MomentHost, taken: Point2 | null, momen
       k.marker(above(at.point, 2.7), { kind: 'person', hidden: () => came && (near || k.hero.held) });
       const scene = k.fork(
         (function* () {
-          good = yield* k.part((k) => m.play(k, at));
+          good = yield* k.part((k) => m.play(k, at, () => (near = false)));
         })(),
       );
       let waited = 0;
