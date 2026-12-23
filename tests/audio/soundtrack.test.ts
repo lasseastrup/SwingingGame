@@ -233,6 +233,52 @@ describe('the soundtrack', () => {
     expect(Math.abs(secondsAt(p, step) - (d.now - t))).toBeLessThan(secondsAt(p, 16) + 0.5);
   });
 
+  it('plays on when the story asks for something else and thinks better of it', async () => {
+    // One scene of the story ends, which gives the street its music back, and the next begins with people talking.
+    const talking = async (between: SceneName | null): Promise<{ d: Desk; mark: number }> => {
+      const d = await desk();
+      if (between) await d.audio.soundtrack!.expect(between);
+      await d.scene('dialogue');
+      d.run(6);
+      const mark = d.mark;
+      if (between) d.audio.setScene(between);
+      d.run(0.05);
+      d.audio.setScene('dialogue');
+      d.run(5);
+      return { d, mark };
+    };
+    const quiet = await talking(null);
+    const tune = quiet.d.band(quiet.mark);
+    expect(tune.length).toBeGreaterThan(5);
+    for (const between of ['play', 'errand', 'moon'] as const) {
+      const { d, mark } = await talking(between);
+      expect(d.playing).toBe('dialogue');
+      expect(d.audio.soundtrack!.playing(d.now), between).toEqual(quiet.d.audio.soundtrack!.playing(quiet.d.now));
+      // Every note is where it would have been,
+      const heard = d.band(mark);
+      for (const n of tune) expect(heard.some((h) => h.what === n.what && near(h.at, n.at)), `${between}: ${n.what} at ${n.at}`).toBe(true);
+      // and whoever was to come in has gone home without having been heard.
+      const { live, funkFaders } = d.audio.soundtrack as unknown as { live: { endsAt: number }[]; funkFaders: AudioParam[] };
+      expect(live.map((p) => p.endsAt)).toEqual([Infinity]);
+      for (const f of funkFaders) expect(param(f).last).toBe(0);
+    }
+  });
+
+  it('cuts to black for a title even if somebody was on the way out already', async () => {
+    for (const [on, next] of [['dialogue', 'play'], ['play', 'errand'], ['errand', 'float']] as const) {
+      const d = await desk();
+      await d.audio.soundtrack!.expect(next);
+      await d.scene(on);
+      d.run(5);
+      d.audio.setScene(next);
+      d.run(0.05);
+      const mark = d.mark;
+      d.audio.setScene('title');
+      d.run(2.5);
+      expect([...d.band(mark), ...d.funk(mark)], `${on}, ${next}`).toEqual([]);
+    }
+  });
+
   it('does not lose patience while the game stands still, when nothing could have been unpacked', async () => {
     const d = await desk({ stocked: false });
     d.run(1);

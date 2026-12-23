@@ -54,6 +54,8 @@ interface Voice {
 
 /** Leaving faster than this (s) is a cut on the beat. */
 const CUT = 0.15;
+/** Closer to its end than this (s) nobody can be called back: the fader is about to close. */
+const TOO_LATE = 0.05;
 
 /**
  * Close a fader within `seconds` of `at`. A cut is over just before `at`: whatever was going to sound
@@ -236,6 +238,16 @@ export class Performance {
     close(this.bus.gain, at, seconds);
     close(this.hall.gain, at, seconds);
     this.goneAt = Math.min(this.goneAt, at + seconds * 2 + 0.3);
+  }
+
+  /** Called back before it has left: it goes on as if nothing had been said. False if it is too late for that. */
+  stay(now: number): boolean {
+    if (now > this.endsAt - TOO_LATE) return false;
+    this.endsAt = Infinity;
+    this.goneAt = Infinity;
+    this.bus.gain.cancelScheduledValues(now);
+    this.hall.gain.cancelScheduledValues(now);
+    return true;
   }
 
   /** Something has happened that is not in the score: whoever is holding a note lets it sink. */
