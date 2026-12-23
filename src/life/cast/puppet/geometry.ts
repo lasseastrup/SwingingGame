@@ -258,7 +258,6 @@ export class PuppetGeometryBuilder {
    * right hand on +x (the puppet's left when the palm faces forward), of the left hand on −x.
    */
   hand(right: boolean, segments: number, detail: number, ink: number = INK.skin, palmInk: number = INK.palm, gloss = 0.25): this {
-    const side = right ? 1 : -1;
     const node = right ? NODE.handR : NODE.handL;
     const palm = new Shape(detail);
     palm.on(node).ink(ink, gloss).blob({ at: [0, 0.062, 0], r: [0.071, 0.07, 0.036], rings: 7, e: 2.5, ev: 2.3 });
@@ -273,16 +272,18 @@ export class PuppetGeometryBuilder {
       const thumb = f === 3;
       const len = thumb ? 0.05 : f === 1 ? 0.072 : 0.063;
       const r = (thumb ? 0.026 : 0.0255) * (near ? 1 : 1.12);
-      const g = new Shape(1).on(0).ink(ink, gloss).tube(near ? [[0, 0, 0], [0, len * 0.55, 0], [0, len, 0]] : [[0, 0, 0], [0, len, 0]], near ? [r * 0.94, r * 1.06, r] : r, { cap: near ? 2 : 1 }).bake(fingers);
-      const base = this.vertices;
-      for (let i = 0; i < g.rings; i++) {
-        for (let k = 0; k < g.segments; k++) {
-          const o = (i * g.segments + k) * 3;
-          this.vertex(g.pos, o, g.nrm, o, [KIND.finger, right ? 1 : 0, f, side], [ink, MODE.plain, gloss, 1]);
-        }
-      }
-      this.indexBaked(g, base);
+      const g = new Shape(1).on(0).tube(near ? [[0, 0, 0], [0, len * 0.55, 0], [0, len, 0]] : [[0, 0, 0], [0, len, 0]], near ? [r * 0.94, r * 1.06, r] : r, { cap: near ? 2 : 1 });
+      this.finger(right, f, g, fingers, ink, gloss);
     }
+    return this;
+  }
+
+  /** One finger (0 index … 2 last, 3 thumb), made along +y from its knuckle: the shader puts it on its hand, spreads and curls it. */
+  finger(right: boolean, f: number, shape: Shape, segments: number, ink: number, gloss: number): this {
+    const g = shape.bake(segments);
+    const base = this.vertices;
+    for (let o = 0; o < g.rings * g.segments * 3; o += 3) this.vertex(g.pos, o, g.nrm, o, [KIND.finger, right ? 1 : 0, f, right ? 1 : -1], [ink, MODE.plain, gloss, 1]);
+    this.indexBaked(g, base);
     return this;
   }
 
