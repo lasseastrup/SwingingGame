@@ -30,7 +30,7 @@ import { Career, fameView } from '../meta/career';
 import { Play } from '../play';
 import { STORY, Story } from '../story';
 import type { Elsewhere, StoryHost, StudioSet } from '../story/host';
-import { NO_PIECES } from '../story/pieces';
+import { SetPieces } from '../story/sets';
 import { Places } from '../story/places';
 import { Robot } from '../story/robot';
 import { SilentVoice } from '../story/speech';
@@ -113,6 +113,8 @@ export class GameApp {
   private playable: PlayableWorld | null = null;
   /** Traffic, people, loose things, the sky and the cast (VISION §6). */
   life: CityLife | null = null;
+  /** The story's stage furniture. */
+  sets: SetPieces | null = null;
   private readonly lifeFocus = newLifeFocus();
   /** The hands, the chain, what the car carries (VISION §5), and the story it is all in (§4). */
   playing: Play | null = null;
@@ -323,6 +325,8 @@ export class GameApp {
       emit: this.emit,
     });
     for (const r of this.life.roots) world.dynamicGroup.add(r);
+    this.sets ??= new SetPieces({ atlas: this.quality.quality.tier === 'low' || this.quality.quality.tier === 'medium' ? 1024 : 2048 });
+    world.dynamicGroup.add(this.sets.group);
     this.openCity(world, playable, bodies);
     const { character, effects } = this.views;
     if (character) world.dynamicGroup.add(character.root);
@@ -367,6 +371,7 @@ export class GameApp {
     this.hooks.playable = false;
     this.views.character?.root.removeFromParent();
     this.views.effects?.root.removeFromParent();
+    this.sets?.group.removeFromParent();
     this.story?.abort();
     this.story = null;
     this.playing = null;
@@ -406,7 +411,7 @@ export class GameApp {
       props: life.props,
       sky: life.sky,
       cast: life.cast,
-      pieces: NO_PIECES,
+      pieces: this.sets!,
       look: world.look,
       ui: this.seam.story,
       voice: audio?.voice ?? new SilentVoice(),
@@ -813,6 +818,7 @@ export class GameApp {
       world.applyCamera(this.camera, this.pose, 'street');
       this.poseEffects(sim, vdt, sim.alpha);
       this.story?.present();
+      this.sets?.update(dt);
       t2 = performance.now();
       world.update(dt, this.camera, this.pose, sim.current.position);
     } else {
