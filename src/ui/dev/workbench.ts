@@ -161,6 +161,7 @@ export class Workbench {
       slap: { button: 'slap', action: 'tap', text: 'SLAP it back' },
       stick: { button: 'stick', text: 'Drive' },
       both: { button: 'both', action: 'hold', text: 'Hold both to hug' },
+      either: { button: 'both', action: 'tap', text: 'Say something. Anything.' },
       release: { button: 'hand', action: 'release', text: 'Let go at the bottom' },
       give: { button: 'hand', action: 'tap', text: 'Give a hand' },
       text: { text: 'Look up' },
@@ -292,7 +293,8 @@ export class Workbench {
         return true;
       case 'sticker': {
         // One, or as many as `n`, at once instead of in a quiet moment.
-        const all = fakeAlbum(2).stickers;
+        // Without the photographs: painting those would be all there is to measure.
+        const all = fakeAlbum(2, 0, 0).stickers;
         const i = Math.max(0, all.findIndex((s) => s.id === str(o.id, 'backflip')));
         for (let k = 0; k < num(o.n, 1); k++) this.ui.meta.sticker(all[(i + k * 7) % all.length]);
         this.ui.show('play');

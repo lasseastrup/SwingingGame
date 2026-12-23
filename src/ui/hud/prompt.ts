@@ -96,8 +96,10 @@ export class PromptBubble {
     );
     // A hint that does not name its control still has to say which one, away from the glass.
     if (names && p.button && !/\b(HAND|SLAP|STICK)\b/.test(p.text)) {
-      const list = p.button === 'both' ? [names.hand, names.slap] : [names[p.button]];
-      this.words.prepend(...list.map((n) => h('span', { class: 'key key--in' }, n)));
+      const key = (name: string) => h('span', { class: 'key key--in' }, name);
+      // To tap, either will do; to hold, it takes the two of them.
+      if (p.button === 'both') this.words.prepend(key(names.hand), p.action === 'hold' ? '+' : 'or', key(names.slap));
+      else this.words.prepend(key(names[p.button]));
     }
     // Room on both sides of a key, but none before the first word (which `:first-child` knows nothing about: words are text).
     const first = this.words.firstChild;
