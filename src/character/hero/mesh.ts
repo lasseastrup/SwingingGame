@@ -161,11 +161,42 @@ export class HeroMesh {
         this.sw.push(255 - t, t, 0, 0);
       }
     }
+    const own = new Map<string, number>();
     for (let t = 0; t < index.length; t += 3) {
-      if (flip) this.idx.push(base + index[t], base + index[t + 2], base + index[t + 1]);
-      else this.idx.push(base + index[t], base + index[t + 1], base + index[t + 2]);
+      const a = base + index[t];
+      const b = base + index[t + (flip ? 2 : 1)];
+      const c = base + index[t + (flip ? 1 : 2)];
+      const as = this.madeOf(b) === this.madeOf(c) ? b : a;
+      this.idx.push(this.like(a, as, own), this.like(b, as, own), this.like(c, as, own));
     }
     return this;
+  }
+
+  /** A vertex's kind and the number for the kind's own use, as one number. */
+  private madeOf(i: number): number {
+    return this.mat[i * 4] * 256 + this.mat[i * 4 + 3];
+  }
+
+  /**
+   * The vertex itself, or its twin made of what `as` is made of. A triangle is made of one thing: half way
+   * between two kinds the shader would find a third one, and a cow whose nose is `soft` and whose hide is
+   * `cloth` has a ring of lamps and lettering round her nose.
+   */
+  private like(i: number, as: number, own: Map<string, number>): number {
+    if (this.madeOf(i) === this.madeOf(as)) return i;
+    const key = `${i} ${this.madeOf(as)}`;
+    let twin = own.get(key);
+    if (twin === undefined) {
+      twin = this.vertices;
+      own.set(key, twin);
+      this.pos.push(...this.pos.slice(i * 3, i * 3 + 3));
+      this.nrm.push(...this.nrm.slice(i * 3, i * 3 + 3));
+      this.tint.push(...this.tint.slice(i * 4, i * 4 + 4));
+      this.mat.push(this.mat[as * 4], this.mat[i * 4 + 1], this.mat[i * 4 + 2], this.mat[as * 4 + 3]);
+      this.si.push(...this.si.slice(i * 4, i * 4 + 4));
+      this.sw.push(...this.sw.slice(i * 4, i * 4 + 4));
+    }
+    return twin;
   }
 
   /** A clay shape (or its mesh, made already). */
