@@ -5,6 +5,7 @@
  */
 import type { SimAdapter } from '../../src/app/sim';
 import type { Point2 } from '../../src/contracts/city';
+import type { DynamicBody } from '../../src/contracts/life';
 import type { ActorOptions, CastId, GloveShape } from '../../src/contracts/story';
 import type { Vec3 } from '../../src/contracts/world';
 import { goalFor, PlannerBot } from '../../src/modes/bot';
@@ -36,6 +37,9 @@ export const bars = (n: number): Flow => frames(n * BAR);
 
 /** The sun as it stands over `at` at an hour, at once; with everything else about the picture put back. */
 export function light(k: Stage, at: Pick<Spot, 'x'>, hour: number, o: Parameters<Stage['look']>[0] = {}): void {
+  // Players are shown what they could hold on to. An audience is not.
+  k.host.staging(true);
+  k.own(() => k.host.staging(false));
   k.look({ hour: hourAt(at, hour), rain: 0, wet: 0, fog: 0, wind: 0.35, snow: 0, moonSize: 1, moonFace: 0, moonEyes: 0, moonArms: false, moonToward: null, ...o, snap: true });
 }
 
@@ -97,6 +101,30 @@ export function fly(k: Stage, f: Flight): { along: (metres: number, right?: numb
       return beside(q.point, q.ahead, 0, h, right, v3());
     },
   };
+}
+
+/** On the end of a line to something that moves, `length` metres under `point` on it: until `own` says otherwise. */
+export function hang(k: Stage, side: 'left' | 'right', body: DynamicBody, point: Vec3, length: number): void {
+  const real = (k.host.sim as unknown as SimAdapter).sim;
+  const rope = real.player.rope(side);
+  const up = upAt(point);
+  k.host.sim.teleport(addScaled(v3(), point, up, -length), body.forward);
+  k.host.sim.push(body.velocity);
+  const d = sub(v3(), point, body.position);
+  rope.reset();
+  rope.local.x = dot(d, body.right);
+  rope.local.y = dot(d, body.up);
+  rope.local.z = dot(d, body.forward);
+  copy(rope.anchor, point);
+  copy(rope.tip, point);
+  scale(rope.normal, up, -1);
+  rope.bodyId = rope.objectId = body.id;
+  rope.kind = 'body';
+  rope.surface = 'prop';
+  rope.phase = 'attached';
+  rope.length = rope.targetLength = rope.maxLength = length;
+  rope.active = true;
+  k.own(() => rope.reset());
 }
 
 // ---------------------------------------------------------------------------------------------
