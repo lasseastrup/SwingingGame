@@ -525,7 +525,7 @@ export class GameWorld implements WorldRuntime {
       if (this.look.snap || --this.sunLook <= 0) this.lookForSun();
     }
     p.setShadowFocus(focus);
-    p.update(dt);
+    p.update(dt, camera);
     // The lamps come on chunk by chunk as the sun goes down: a look at them every quarter of a degree.
     if (this.furniture && this.lampSun.distanceToSquared(p.sunDirection) > 2e-5) {
       this.lampSun.copy(p.sunDirection);
