@@ -5,10 +5,11 @@
  */
 import type { SimAdapter } from '../../src/app/sim';
 import type { Point2 } from '../../src/contracts/city';
-import type { ActorOptions, CastId } from '../../src/contracts/story';
+import type { DynamicBody } from '../../src/contracts/life';
+import type { ActorOptions, CastId, GloveShape } from '../../src/contracts/story';
 import type { Vec3 } from '../../src/contracts/world';
 import { goalFor, PlannerBot } from '../../src/modes/bot';
-import { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, scale, sub, v3 } from '../../src/sim/vec';
+import { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, rotateAround, scale, sub, v3 } from '../../src/sim/vec';
 import { beside, smooth, type Shot } from '../../src/story/camera';
 import type { Flow } from '../../src/story/flow';
 import { above, hourAt, upAt } from '../../src/story/missions/kit';
@@ -36,6 +37,9 @@ export const bars = (n: number): Flow => frames(n * BAR);
 
 /** The sun as it stands over `at` at an hour, at once; with everything else about the picture put back. */
 export function light(k: Stage, at: Pick<Spot, 'x'>, hour: number, o: Parameters<Stage['look']>[0] = {}): void {
+  // Players are shown what they could hold on to. An audience is not.
+  k.host.staging(true);
+  k.own(() => k.host.staging(false));
   k.look({ hour: hourAt(at, hour), rain: 0, wet: 0, fog: 0, wind: 0.35, snow: 0, moonSize: 1, moonFace: 0, moonEyes: 0, moonArms: false, moonToward: null, ...o, snap: true });
 }
 
@@ -97,6 +101,30 @@ export function fly(k: Stage, f: Flight): { along: (metres: number, right?: numb
       return beside(q.point, q.ahead, 0, h, right, v3());
     },
   };
+}
+
+/** On the end of a line to something that moves, `length` metres under `point` on it: until `own` says otherwise. */
+export function hang(k: Stage, side: 'left' | 'right', body: DynamicBody, point: Vec3, length: number): void {
+  const real = (k.host.sim as unknown as SimAdapter).sim;
+  const rope = real.player.rope(side);
+  const up = upAt(point);
+  k.host.sim.teleport(addScaled(v3(), point, up, -length), body.forward);
+  k.host.sim.push(body.velocity);
+  const d = sub(v3(), point, body.position);
+  rope.reset();
+  rope.local.x = dot(d, body.right);
+  rope.local.y = dot(d, body.up);
+  rope.local.z = dot(d, body.forward);
+  copy(rope.anchor, point);
+  copy(rope.tip, point);
+  scale(rope.normal, up, -1);
+  rope.bodyId = rope.objectId = body.id;
+  rope.kind = 'body';
+  rope.surface = 'prop';
+  rope.phase = 'attached';
+  rope.length = rope.targetLength = rope.maxLength = length;
+  rope.active = true;
+  k.own(() => rope.reset());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -171,6 +199,14 @@ export function along(k: Stage, o: { ahead: number; up: number; right: number; t
 // ---------------------------------------------------------------------------------------------
 // People
 
+/** Closed for filming: nobody passes, parks or stands about within `radius`. */
+export function empty(k: Stage, at: Vec3, radius = 12): void {
+  k.sweep(at, radius);
+  k.clearRoad(at, radius + 8, 60);
+  const people = k.host.crowd.vacate?.(at, at, radius);
+  if (people) k.own(people);
+}
+
 /** Somebody, standing where the shot wants them. */
 export function put(k: Stage, who: CastId, at: Spot, o?: ActorOptions) {
   const a = k.actor(who, at, o);
@@ -186,4 +222,22 @@ export function towards(from: Vec3, to: Vec3): Vec3 {
   return d;
 }
 
-export { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, scale, sub, v3 };
+export { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, rotateAround, scale, sub, v3 };
+
+// ---------------------------------------------------------------------------------------------
+// Hands
+
+/**
+ * One of the car's hands goes where the shot wants it: `path(t)` in seconds since the shot began writes
+ * where the palm is and which way it looks, and says how far open the story has it (0: let go).
+ */
+export function hand(k: Stage, side: 'left' | 'right', path: (t: number, target: Vec3, palm: Vec3) => number, shape: GloveShape = 'open'): void {
+  const acting = k.play.acts.out[side];
+  let t = 0;
+  k.own(() => void (acting.weight = 0));
+  k.each((_gdt, dt) => {
+    acting.shape = shape;
+    acting.weight = path(t, acting.target, acting.palm);
+    t += dt;
+  });
+}

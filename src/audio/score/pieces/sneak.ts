@@ -12,7 +12,7 @@ const CREEP = 'D3:3 .:1 C#3:3 .:1 C3:3 .:1 B2:3 .:1';
 
 export const sneak: Piece = {
   bpm: 110,
-  gain: 8.5,
+  gain: 9,
   players: {
     pizz: { i: 'pizz', lufs: -25, pan: -0.35, hall: 0.22, loose: 6 },
     high: { i: 'pizz', lufs: -30, pan: 0.4, hall: 0.26, loose: 6, strum: 5 },
@@ -60,7 +60,7 @@ export const sneak: Piece = {
 /** The clarinet's nerves. Then nobody moves for a bar and a half. */
 export const fumble: Piece = {
   bpm: 110,
-  gain: 8.5,
+  gain: 9,
   askew: true,
   players: {
     squeak: { i: 'squeak', lufs: -20, pan: 0.2, hall: 0.35 },

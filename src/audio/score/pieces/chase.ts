@@ -14,7 +14,7 @@ const run = (...n: string[]): string => `${n.map((x) => `${x}?:1`).join(' ')} ${
 
 export const chase: Piece = {
   bpm: 126,
-  gain: 3,
+  gain: 3.5,
   players: {
     bass: { i: 'slap', lufs: -22.5, loose: 2 },
     brass: { i: 'brass', lufs: -25, pan: 0.2, hall: 0.22, loose: 4 },

@@ -17,8 +17,9 @@ import { Bob } from './puppet/dangle';
 import { LIMB, NODE, REST } from './puppet/layout';
 import { writeLook, type Look } from './puppet/look';
 import { P, POSE_SIZE, bodyPoint, jointNode, nodePoint, pivotNode, setNode, writeFace, writeHose, writeMisc, writeNode, writeStance, type Point } from './puppet/rig';
+import { hypot } from './puppet/hypot';
 
-const { sin, cos, max, min, abs, hypot, PI, floor } = Math;
+const { sin, cos, max, min, abs, PI, floor } = Math;
 
 /** What it is built on, in its own metres. */
 export interface Skeleton {

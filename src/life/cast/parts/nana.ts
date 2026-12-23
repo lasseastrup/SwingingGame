@@ -17,8 +17,9 @@ import { P, nodePoint, nodes, setNode, toBody, writeHose, writeNode, type Point 
 import { Shape, curve, type V3 } from '../puppet/shape';
 import { cap, front } from '../puppet/wardrobe';
 import { body, facing, inHand, onHead, outOf } from './kit';
+import { hypot } from '../puppet/hypot';
 
-const { sin, cos, max, abs, PI, hypot } = Math;
+const { sin, cos, max, abs, PI } = Math;
 const HY = REST.headUp;
 
 function hair(s: Shape, near: boolean): void {

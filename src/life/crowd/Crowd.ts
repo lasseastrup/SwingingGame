@@ -32,8 +32,9 @@ import { PATH, inPolygon, networkSteps, pathPoint, type PathPoint, type WalkNetw
 import { makePerson } from './people';
 import { CrowdRenderer } from './render';
 import { signAtlas } from './signs';
+import { hypot } from '../cast/puppet/hypot';
 
-const { min, max, abs, hypot, sin, cos, exp, floor, PI } = Math;
+const { min, max, abs, sin, cos, exp, floor, PI } = Math;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 interface Tier {

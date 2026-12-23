@@ -11,13 +11,16 @@ import { baseLook, type Look } from '../../puppet/look';
 import { nodes } from '../../puppet/rig';
 import { Shape, type V3 } from '../../puppet/shape';
 import type { ModelSource } from '../../troupe';
+import { hypot } from '../../puppet/hypot';
 
-const { hypot, max } = Math;
+const { max } = Math;
 
 /** Radii of the Moon to a unit of the hand (which is a fifth of one from wrist to fingertip). */
 export const GLOVE = 2.5;
 /** The hose, in radii of the Moon. */
-export const HOSE = 0.058;
+export const HOSE = 0.078;
+/** How far from the Moon's middle its hoses begin. */
+export const ROOT = 0.9;
 /** The middle of the palm, in the hand's own space. */
 export const PALM: V3 = [0, 0.068, 0.0425];
 
@@ -60,10 +63,10 @@ export const MOON_ARMS: ModelSource = {
   build(near, instances) {
     const b = new PuppetGeometryBuilder();
     for (const right of [false, true]) {
-      const n = near ? 40 : 16;
-      // Where it goes in, a collar, like the one at the car's shoulder.
-      const rings: [number, number][] = [[0, 0], [0, 1.95], [0.012, 2.05], [0.03, 1.95], [0.05, 1.45], [0.07, 1.06]];
-      for (let i = 1; i <= n; i++) rings.push([0.07 + (0.93 * i) / n, 1]);
+      const n = near ? 46 : 18;
+      // It sets out from under the ground (`ROOT`) and is stouter where it comes up.
+      const rings: [number, number][] = [];
+      for (let i = 0; i <= n; i++) rings.push([i / n, 1 + 0.42 * Math.max(0, 1 - (i / n) / 0.24) ** 2]);
       b.free(right ? LIMB.armR : LIMB.armL, near ? 20 : 9, rings, INK.top, MODE.plain, 0.7);
       glove(b, right, near);
     }
@@ -79,9 +82,9 @@ export const MOON_ZS: ModelSource = {
     for (const node of [NODE.a, NODE.b, NODE.c]) {
       const z = new Shape(1).on(node).ink(INK.sole, 0.5);
       const cap = near ? 3 : 2;
-      z.capsule([-0.34, 0.4, 0], [0.34, 0.4, 0], 0.115, 0.115, { cap });
-      z.capsule([0.33, 0.38, 0], [-0.33, -0.38, 0], 0.1, 0.1, { cap });
-      z.capsule([-0.34, -0.4, 0], [0.36, -0.4, 0], 0.115, 0.115, { cap });
+      z.capsule([-0.33, 0.4, 0], [0.33, 0.4, 0], 0.155, 0.15, { cap });
+      z.capsule([0.31, 0.36, 0], [-0.31, -0.36, 0], 0.13, 0.13, { cap });
+      z.capsule([-0.33, -0.4, 0], [0.35, -0.4, 0], 0.15, 0.155, { cap });
       b.shape(z, near ? 12 : 7);
     }
     return b.build(instances);
@@ -93,8 +96,9 @@ export function moonLook(): Look {
   l.ink = {
     // (The car's own rubber is all but black, and so is the sky up there.)
     top: 0x3b3a49,
-    skin: 0xfdfaf2,
-    palm: 0xfdfaf2,
+    // White, but the sun up there is what the Moon is lit for, and it is half as light as this.
+    skin: 0xe6e2da,
+    palm: 0xe6e2da,
     line: 0x34333c,
     hat: 0x22d3ee,
     hat2: 0xff3fa4,

@@ -8,6 +8,7 @@
  */
 
 import type { EngineId } from '../contracts/cosmetics';
+import type { MusicStyle } from './composer';
 
 /** Every one-shot effect the bank renders (DESIGN §13.1). */
 export const SFX_IDS = [
@@ -163,7 +164,7 @@ export const SFX_MIX: Readonly<Record<SfxId | MusicCueId, SoundMix>> = {
 };
 
 /** The soundtrack's layers (DESIGN §13.2). */
-export const STEMS = ['pads', 'keys', 'bass', 'drumsCore', 'drumsFull', 'arp', 'lead'] as const;
+export const STEMS = ['pads', 'keys', 'bass', 'drumsCore', 'drumsFull', 'arp', 'lead', 'guitars', 'horns', 'crowd'] as const;
 export type Stem = (typeof STEMS)[number];
 
 export interface StemMix {
@@ -183,7 +184,19 @@ export const STEM_MIX: Readonly<Record<Stem, StemMix>> = {
   drumsFull: { gainDb: -4.5, verb: 0.1 },
   arp: { gainDb: -11, verb: 0.3 },
   lead: { gainDb: -9, verb: 0.28 },
+  // The band's own (`guests.ts`, where each has a level): clavinet and wah; whoever has the tune when
+  // the synthesiser has not, and the brass; hands and voices.
+  guitars: { gainDb: 0, verb: 0.07 },
+  horns: { gainDb: 0, verb: 0.24 },
+  crowd: { gainDb: 0, verb: 0.24 },
 };
+
+/**
+ * The whole of the adaptive music in each of its styles (dB). Measured in the game (`tools/audio/levels.mjs
+ * scenes`): −20 LUFS in the menu and −18.5 on the results, where nothing else is going on; −16.5 when
+ * swinging at flow 2, and a little louder in a challenge.
+ */
+export const STYLE_DB: Readonly<Record<MusicStyle, number>> = { menu: 2, play: -1, challenge: -1.5, results: 3 };
 
 /**
  * The car's continuous layers (`car.ts`), at their loudest (dB): the engine at full load, the

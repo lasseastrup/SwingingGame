@@ -12,3 +12,4 @@ coverage
 
 # What the film camera makes (tools/film.mjs)
 film/
+/tools/.t*/

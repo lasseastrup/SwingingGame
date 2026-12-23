@@ -243,10 +243,12 @@
 .hq[data-at='stick'] .hq__bubble { transform-origin: 6rem 120%; }
 .hq[data-at='stick'] .hq__bubble { min-width: 11rem; justify-content: center; }
 .hq[data-at='stick'] .hq__beak { left: 5.2rem; }
-.hq[data-at='middle'] { left: 50%; bottom: calc(var(--sa-b) + 8.4rem); transform: translateX(-50%); }
+/* Under the car, never on it; over the subtitles and the small print when there are any. */
+.hq[data-at='middle'] { left: 50%; bottom: calc(var(--sa-b) + 3rem); transform: translateX(-50%); }
 .hq[data-at='middle'] .hq__beak { display: none; }
-.is-talk .hq[data-at='middle'] { translate: 0 -2.4rem; }
-.is-fine .is-talk .hq[data-at='middle'] { translate: 0 -5rem; }
+.is-fine .hq[data-at='middle'] { translate: 0 -3.4rem; }
+.is-talk .hq[data-at='middle'] { translate: 0 -7.8rem; }
+.is-fine .is-talk .hq[data-at='middle'] { translate: 0 -10.4rem; }
 .hq__word { padding: .02em .42em .1em; margin: 0 .06em; border-radius: .45em; color: var(--ink); background: var(--teal); }
 .hq__word--slap { background: var(--coral-hi); }
 .hq__word--stick { background: var(--gold); }
