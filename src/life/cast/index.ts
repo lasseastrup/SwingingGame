@@ -12,9 +12,12 @@ import { Floor } from './floor';
 import { Human, type Style } from './human';
 import { Badge, MARKS } from './marks';
 import { PERSON, anybody } from './parts/anybody';
+import { BO, bo } from './parts/bo';
 import { MAYOR, MAYOR_BARE, mayor } from './parts/mayor';
 import { NANA, NANA_KNITTING, nana } from './parts/nana';
 import { NORM, NORM_OPEN, norm } from './parts/norm';
+import { OLIVE, olive } from './parts/olive';
+import { PERIGEE, perigee } from './parts/perigee';
 import { PIP, pip } from './parts/pip';
 import { Player, type Part } from './player';
 import { Troupe, type ModelSource } from './troupe';
@@ -26,10 +29,13 @@ const PEOPLE: Partial<Record<CastId, (o: ActorOptions) => Style>> = {
   nana,
   mayor,
   norm,
+  perigee,
+  olive,
+  bo,
 };
 
 /** What to sew while nobody is waiting, the ones that are needed first first. */
-const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, MAYOR, PERSON, NANA, NORM_OPEN, MAYOR_BARE, NANA_KNITTING];
+const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, MAYOR, OLIVE, PERIGEE, BO, PERSON, NANA, NORM_OPEN, MAYOR_BARE, NANA_KNITTING];
 
 /** Metres from the camera: full detail; a shadow; at all. */
 const NEAR = 34;
