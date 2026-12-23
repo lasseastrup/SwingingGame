@@ -7,6 +7,8 @@ import { parseHits, parseNotes, type Note } from './notation';
 export type BandSound =
   | 'upright' | 'rhodes' | 'vibes' | 'nylon' | 'brushTap' | 'brushSwirl' | 'ride' | 'softKick' | 'stick' | 'shaker' | 'snap' | 'claps'
   | 'strings' | 'flautando' | 'harp' | 'rise'
+  /** A cymbal backwards: 0.74 s, and it stops dead. */
+  | 'suck'
   | 'pizz' | 'clarinet' | 'bassoon' | 'whistle' | 'block' | 'triangle' | 'squeak'
   | 'toyPiano' | 'celesta' | 'glass' | 'glock'
   | 'brass' | 'lowBrass' | 'timpani' | 'typeKey' | 'typeBell' | 'stamp'
@@ -38,6 +40,8 @@ export interface Player {
   tone?: number;
   /** Heard out of a small loudspeaker. */
   radio?: boolean;
+  /** Out of tune by this much, all the way through (cents). */
+  cents?: number;
   /** Seconds a note takes to go once let go (default by instrument). */
   release?: number;
 }
@@ -63,8 +67,13 @@ export interface Piece {
   sections: readonly Section[];
   /** Which section follows the last. −1: none. */
   loop: number;
-  /** What happens to it when an arm pops. */
-  pop?: 'collapse' | 'fumble';
+  /**
+   * What happens to it when an arm pops: everything sags, `spill` is what falling over sounds like, and
+   * `after` seconds later the show goes on with `then`.
+   */
+  pop?: Readonly<{ spill: string; then: string; after: number }>;
+  /** Some of the notes are meant to be wrong. */
+  askew?: boolean;
 }
 
 export interface Track {

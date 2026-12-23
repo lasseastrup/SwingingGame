@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import {
-  RATE, band as pass, clicks, cut, drive, ends, eq, fall, formants, gain, glide, harmonics, high, hz, level, line, low, make, mix, modes, noise, pitchOf, secondsOf,
+  RATE, band as pass, clicks, cut, drive, ends, eq, fall, formants, gain, glide, harmonics, high, hz, level, line, low, make, mix, modes, noise, pitchOf, reverse, secondsOf,
   semis, sing, space, speed, squash, string, tone,
 } from '../synth.mjs';
 import { smack } from '../parts.mjs';
@@ -109,6 +109,12 @@ export const section = {
   flautando: held([57, 66, 74, 81], (r, f, sec) => low(strings(r, f, sec, { n: 6, attack: 0.5, release: 0.001, bright: 0.2, vibrato: 0.6 }), 2600, 0.6), { from: 1.1, to: 2.4, fade: 0.55 }),
   harp: struck([50, 60, 70, 81], (r, f) => gain(harp(r, f, { t60: 2.1, sec: 1.45 }), line([0, 1], [1.1, 1], [1.45, 0])), -40),
   rise: hit(1, (r) => cymbal(r, 2.6, { swell: 2.35, t60: 0.5, bright: 0.9 })),
+  // Backwards, and then not at all: what comes next lands in the hole.
+  suck: hit(1, (r) => {
+    const back = reverse(cut(cymbal(r, 1.2, { t60: 1.1, bright: 1 }), 0, 0.74));
+    const air = gain(pass(noise(0.74, r), glide([0, 300], [0.74, 2600]), 0.8), (t) => (t / 0.74) ** 3);
+    return ends(gain(mix([level(back), 0, 0.7], [air, 0, 0.9]), (t) => (t / 0.74) ** 1.2), 0.01, 0.006);
+  }),
 };
 
 // ------------------------------------------------------------------------ small, wooden, nervous

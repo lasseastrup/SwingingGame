@@ -88,7 +88,7 @@ describe('the pieces', () => {
       });
 
       it('has nobody holding a semitone against anybody else', () => {
-        expect(clashes(c).filter((k) => k.long > 5)).toEqual([]);
+        if (!piece.askew) expect(clashes(c).filter((k) => k.long > 5)).toEqual([]);
       });
 
       it('goes round where it says, and never backwards', () => {

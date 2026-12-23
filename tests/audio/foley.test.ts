@@ -71,7 +71,7 @@ describe('the mix of the workshop', () => {
     for (const id of FOLEY_IDS)
       for (let t = 0; t < takes(id); t++) {
         const g = foleyGainDb(id, SPRITES.sounds[id][1][t][2]);
-        expect(g, id).toBeLessThan(6);
+        expect(g, id).toBeLessThan(5);
         expect(g, id).toBeGreaterThan(-32);
       }
   });
