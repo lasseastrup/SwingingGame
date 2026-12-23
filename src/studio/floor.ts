@@ -12,6 +12,8 @@
 import * as THREE from 'three';
 import { LAMPS, LIGHT_GLSL, LIGHT_UNIFORMS, type StudioLight } from './light';
 
+/** Things that may stand on it, for the dark they stand in. */
+export const STANDS = 16;
 /** Half the platform (m) of the commercial's set: across, and from front to back. */
 export const STAGE = { x: 9.6, z: 8.2 } as const;
 /** The vinyl on it: half its size, and where its middle is. */
@@ -43,6 +45,7 @@ uniform vec2 uMirrorTexel;
 uniform float uMirrorOn;
 uniform float uReveal;
 uniform int uFloorKind;
+uniform vec4 uStands[${STANDS}];
 ${LIGHT_UNIFORMS}
 ${LIGHT_GLSL}
 float h2(vec2 p) {
@@ -126,7 +129,7 @@ void main() {
       color = mix(color, vec3(0.86, 0.16, 0.32), ck);
       polish *= 1.0 - 0.9 * ck;
       // Footprints in the polish.
-      rough += 0.12 * smoothstep(0.6, 0.8, f2(p * 3.0 + 5.0)) * (1.0 - off);
+      rough += 0.05 * smoothstep(0.6, 0.8, f2(p * 3.0 + 5.0)) * (1.0 - off);
     }
   } else {
     // The garage: concrete, poured in bays, polished by tyres where they turn, dark where something dripped.
@@ -159,11 +162,16 @@ void main() {
   float ao = mix(1.0, smoothstep(-0.55, 0.62, under), near_ * uCarShade);
   vec2 w = vec2(abs(c.x) - 0.63, abs(c.z) - 0.82);
   ao *= 1.0 - 0.9 * near_ * uCarShade * smoothstep(0.16, -0.05, box2(w, vec2(0.1, 0.1), 0.06));
+  // What else stands here keeps the light off its own spot.
+  if (uReveal > 0.5 || uFloorKind == 1) for (int i = 0; i < ${STANDS}; i++) {
+    vec4 s = uStands[i];
+    if (s.w > 0.0) ao *= 1.0 - s.w * smoothstep(1.0, 0.1, length(p - s.xy) / s.z);
+  }
   light *= ao;
   for (int i = 0; i < ${LAMPS}; i++) {
     if (uLampLight[i].w * (uLampLight[i].r + uLampLight[i].g + uLampLight[i].b) < 1e-4) continue;
     vec3 e = lampOn(i, vAt, N, 0.0, dir);
-    light += e * carShadow(vAt, dir, 0.5) * mix(ao, 1.0, 0.4);
+    light += e * carShadow(vAt, dir, 0.5) * mix(ao, 1.0, 0.3);
   }
   float beam = beamAt(vAt);
   if (beam > 0.0) light += uBeamLight * beam * max(-dot(N, uBeamDir), 0.0) * carShadow(vAt, -uBeamDir, 0.03);
@@ -227,6 +235,8 @@ export class Floor {
   /** 0: the void. 1: what the void really was. */
   readonly uReveal = { value: 0 };
   readonly uFloorKind = { value: 0 };
+  /** What stands on it: where (x, z), how far its dark reaches (m), how dark (0: nothing there). */
+  readonly uStands = { value: Array.from({ length: STANDS }, () => new THREE.Vector4()) };
 
   constructor(light: StudioLight) {
     this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 0, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
@@ -235,7 +245,7 @@ export class Floor {
       name: 'studio-floor',
       vertexShader: VERT,
       fragmentShader: FRAG,
-      uniforms: { ...(light as unknown as Record<string, THREE.IUniform>), uMirror: { value: this.target.texture }, uMirrorView: this.uMirrorView, uMirrorTexel: this.uMirrorTexel, uMirrorOn: this.uMirrorOn, uReveal: this.uReveal, uFloorKind: this.uFloorKind },
+      uniforms: { ...(light as unknown as Record<string, THREE.IUniform>), uMirror: { value: this.target.texture }, uMirrorView: this.uMirrorView, uMirrorTexel: this.uMirrorTexel, uMirrorOn: this.uMirrorOn, uReveal: this.uReveal, uFloorKind: this.uFloorKind, uStands: this.uStands },
       toneMapped: false,
     });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(90, 90).rotateX(-Math.PI / 2), this.material);

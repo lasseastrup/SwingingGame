@@ -134,6 +134,10 @@ export class CameraRig {
   /** Sideways and up, of half the picture: leaves room for a panel. */
   readonly shift = new THREE.Vector2();
   steer = 0;
+  /** Knocks the camera about: a thud adds to it, and it dies down by itself. */
+  shake = 0;
+  /** What it looks at has moved by this much (m, world): it turns after it, and goes along a little. */
+  readonly chase = new THREE.Vector3();
   private readonly now = framing();
   private readonly from = framing();
   private readonly to = framing();
@@ -214,6 +218,16 @@ export class CameraRig {
       look.y += now.hand * far * 0.006 * (Math.sin(t * 2.3 + 2) + 0.5 * Math.sin(t * 4.9));
       eye.y += now.hand * 0.012 * Math.sin(t * 1.4 + 1);
     }
+    look.addScaledVector(this.chase, 0.92);
+    focus.add(this.chase);
+    eye.addScaledVector(this.chase, 0.55);
+    if (this.shake > 1e-3) {
+      const t = this.time * 31;
+      const s = this.shake * eye.distanceTo(look) * 0.012;
+      look.y += s * Math.sin(t);
+      look.x += s * 0.6 * Math.sin(t * 0.77 + 1);
+      this.shake *= Math.exp(-dt * 6.5);
+    } else this.shake = 0;
     camera.position.copy(eye);
     camera.up.set(0, 1, 0);
     camera.lookAt(look);

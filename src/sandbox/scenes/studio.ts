@@ -155,8 +155,10 @@ export default function studio(ctx: SandboxContext): void {
       }
     }
     run(spec.steps ?? []);
+    renderer.info.autoReset = false;
     renderer.info.reset();
     show.render(renderer);
+    renderer.info.autoReset = true;
     renderer.getContext().finish();
     return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, programs: renderer.info.programs?.length };
   });

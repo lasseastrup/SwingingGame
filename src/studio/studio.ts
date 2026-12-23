@@ -60,6 +60,8 @@ export class Studio implements Backlot {
   readonly material: THREE.Material;
   readonly acting: HeroActing = newHeroActing();
   time = 0;
+  /** Called when something on a set makes a noise: `thud`, `lights`, `ropes`, `chain`; how hard, 0 … 1. */
+  onNoise: ((what: string, hard: number) => void) | null = null;
   private readonly heroMaterial: THREE.Material;
   private readonly heroOnSet = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly dials = new Map<string, Dial>();
@@ -243,6 +245,14 @@ export class Studio implements Backlot {
       this.dials.set(name, d);
     }
     return d;
+  }
+
+  get directed(): Readonly<HeroActing> | null {
+    return this.stage?.directs ? this.acting : this.hero.acting;
+  }
+
+  noise(what: string, hard: number): void {
+    this.onNoise?.(what, hard);
   }
 
   act(gesture: HeroGesture | null, seconds: number, mood?: FaceMood, moodSeconds = seconds): void {
