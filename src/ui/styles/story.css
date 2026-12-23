@@ -71,7 +71,7 @@
 .dl.is-long .dl__text { font-size: 1.46rem; }
 .dl__line { display: block; white-space: nowrap; }
 .dl__w { display: inline-block; }
-.dl.is-quiet .dl__text { opacity: .45; }
+.dl.is-quiet .dl__text { opacity: .66; }
 .dl__name { position: absolute; left: 6.2rem; top: -1.15rem; transform: rotate(-2.5deg); transform-origin: 0 100%; }
 .dl__name span { display: block; padding: .28rem .8rem .36rem; border-radius: .6rem; background: var(--tag); color: var(--ink); font: 900 1.18rem/1 var(--font); white-space: nowrap; box-shadow: 0 0 0 .24rem var(--ink); }
 .dl :is(.dl__side, .dl__scale, .dl__aerial, .dl__static) { display: none; }
@@ -94,7 +94,8 @@
 
 /* The car's radio, for calls. */
 .dl[data-channel='radio'] { --radio: #2a3570; }
-.dl[data-channel='radio'] .dl__box { min-width: min(37rem, 100%); padding: .75rem 6rem 1.6rem 7.6rem; }
+/* A radio is as wide as a radio, however little is said on it. */
+.dl[data-channel='radio'] .dl__box { min-width: min(37rem, var(--room, 37rem)); padding: .75rem 6rem 1.6rem 7.6rem; }
 .dl[data-channel='radio'] .dl__plate { border-radius: 1.7rem; background: linear-gradient(#3b498f, var(--radio) 34%, #1d2553); box-shadow: inset 0 .22rem 0 rgba(255, 255, 255, .28), 0 0 0 .32rem var(--ink), 0 .45rem 0 .32rem var(--ink), 0 0 0 .66rem #fff, 0 .45rem 0 .66rem #fff; }
 .dl[data-channel='radio'] .dl__face { left: 1rem; width: 5.8rem; height: 5.8rem; margin-top: -3rem; }
 .dl[data-channel='radio'] .dl__screen { flex: 1; min-height: 4.2rem; display: flex; align-items: center; padding: .85rem 1.2rem .5rem 1.3rem; border-radius: .9rem; background: var(--paper); color: var(--ink); box-shadow: inset 0 .3rem 0 rgba(150, 100, 30, .28), 0 0 0 .26rem var(--ink); overflow: hidden; }

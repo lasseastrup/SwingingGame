@@ -98,6 +98,7 @@ export class Workbench {
   /** Every frame of the sandbox. */
   tick(): void {
     if (this.live) this.ui.meta.hud(this.meta);
+    if (this.points.length > 0) this.ui.story.waypoints(this.points, this.points.length);
     if (this.voice === null) return;
     const t = performance.now() / 1000;
     this.ui.story.voiceLevel(this.voice >= 0 ? this.voice : Math.max(0, Math.sin(t * 13) * 0.5 + Math.sin(t * 31) * 0.4 + 0.2));
@@ -175,10 +176,12 @@ export class Workbench {
     const hgt = window.innerHeight;
     const at = (id: string, kind: WaypointView['kind'], x: number, y: number, distance: number, label?: string): WaypointView => ({ id, kind, x: x * w, y: y * hgt, offScreen: false, angle: 0, distance, label });
     const off = (id: string, kind: WaypointView['kind'], angle: number, distance: number): WaypointView => ({ id, kind, x: 0, y: 0, offScreen: true, angle, distance });
-    this.points =
-      which === 'off'
-        ? [off('a', 'mission', Math.PI, 420), off('b', 'objective', -0.35, 85), off('c', 'course', 2.2, 1240), off('d', 'person', -2.2, 40), off('e', 'glove', 0.12, 215)]
-        : [at('a', 'mission', 0.62, 0.42, 42, 'Chef Olive'), at('b', 'objective', 0.36, 0.5, 118), at('c', 'course', 0.27, 0.36, 260, 'Midtown Weave'), at('d', 'person', 0.45, 0.6, 12), at('e', 'glove', 0.7, 0.62, 65)];
+    if (which === 'off') this.points = [off('a', 'mission', Math.PI, 420), off('b', 'objective', -0.35, 85), off('c', 'course', 2.2, 1240), off('d', 'person', -2.2, 40), off('e', 'glove', 0.12, 215)];
+    // Friends at large: two of them the same way off, twice, and two in the same place in the street.
+    else if (which === 'crowd')
+      this.points = [off('a', 'person', Math.PI, 40), off('b', 'person', 3.05, 95), off('c', 'person', 2.2, 120), off('d', 'mission', 2.12, 640), at('e', 'person', 0.55, 0.44, 30, 'Norm'), at('f', 'person', 0.585, 0.43, 62, 'Nana')];
+    else
+      this.points = [at('a', 'mission', 0.62, 0.42, 42, 'Chef Olive'), at('b', 'objective', 0.36, 0.5, 118), at('c', 'course', 0.27, 0.36, 260, 'Midtown Weave'), at('d', 'person', 0.45, 0.6, 12), at('e', 'glove', 0.7, 0.62, 65)];
     this.ui.story.waypoints(this.points, this.points.length);
   }
 

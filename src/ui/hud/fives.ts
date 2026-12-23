@@ -26,6 +26,11 @@ export class Fives {
     this.reduced = on;
   }
 
+  /** The hand is up. */
+  get counting(): boolean {
+    return this.shown > 0;
+  }
+
   update(n: number): void {
     const v = n >= 3 ? n : 0;
     if (v === this.shown) return;

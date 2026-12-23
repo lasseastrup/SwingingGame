@@ -4,22 +4,16 @@
  * at by a white glove on a long arm, which comes in from the nearest edge of the screen.
  */
 import { gloveSvg } from './art/glove';
-import { h } from './dom';
+import { edgesOf, h, type Edges } from './dom';
+import { lerp } from './motion';
 
 export type Way = 'left' | 'right' | 'up' | 'down';
-
-export interface Box {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
 
 /**
  * The nearest box that way, or −1. Straight ahead counts for more than near: two boxes that overlap
  * across the way are in the same row, whatever lies diagonally between them.
  */
-export function nearest(from: Box, list: readonly Box[], way: Way): number {
+export function nearest(from: Edges, list: readonly Edges[], way: Way): number {
   const across = way === 'left' || way === 'right';
   const sign = way === 'left' || way === 'up' ? -1 : 1;
   let best = -1;
@@ -136,24 +130,25 @@ export class Nav {
     this.el.classList.toggle('is-on', show);
     if (!show || !el) return;
     this.memory.set(layer, el);
-    const b = el.getBoundingClientRect();
+    const b = edgesOf(el);
     const v = this.root.getBoundingClientRect();
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 10;
     // In from the nearest edge; from below when both sides are a long way off.
-    const left = b.left - v.left;
-    const right = v.right - b.right;
-    const below = (v.bottom - b.bottom) * 1.4 + 3 * rem;
+    const left = b.x0 - v.left;
+    const right = v.right - b.x1;
+    const below = (v.bottom - b.y1) * 1.4 + 3 * rem;
+    const middle = lerp(b.y0, b.y1, 0.56);
     const least = Math.min(left, right, below);
     let x: number;
     let y: number;
     let turn: number;
     let side: string;
     if (least === below) {
-      [x, y, turn, side] = [b.left + Math.min(b.width * 0.5, 6 * rem), b.bottom - 0.5 * rem, -8, 'below'];
+      [x, y, turn, side] = [b.x0 + Math.min((b.x1 - b.x0) * 0.5, 6 * rem), b.y1 - 0.5 * rem, -8, 'below'];
     } else if (left <= right) {
-      [x, y, turn, side] = [b.left + 0.4 * rem, b.top + b.height * 0.56, 80, 'left'];
+      [x, y, turn, side] = [b.x0 + 0.4 * rem, middle, 80, 'left'];
     } else {
-      [x, y, turn, side] = [b.right - 0.4 * rem, b.top + b.height * 0.56, -80, 'right'];
+      [x, y, turn, side] = [b.x1 - 0.4 * rem, middle, -80, 'right'];
     }
     // From another edge it does not swing across the screen: that hand leaves and this one arrives.
     const jump = side !== this.side;
@@ -184,7 +179,7 @@ export class Nav {
       return;
     }
     const all = targets(layer).filter((e) => e !== at);
-    const i = nearest(rect(at), all.map(rect), way);
+    const i = nearest(edgesOf(at), all.map(edgesOf), way);
     if (i >= 0) this.focus(all[i]);
     else this.nudge(way);
   }
@@ -295,9 +290,4 @@ function anyPad(): boolean {
 
 function targets(layer: HTMLElement): HTMLElement[] {
   return [...layer.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((e) => e.tabIndex >= 0 && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
-}
-
-function rect(e: HTMLElement): Box {
-  const r = e.getBoundingClientRect();
-  return { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom };
 }
