@@ -103,7 +103,7 @@ export class StaticWorldQuery implements WorldQuery {
   private doubtful = 0;
 
   /**
-   * The BVH's packed node buffers, one per root, walked directly by `rayNode` and `sphereNode`
+   * The BVH's packed node buffers, one per root, walked directly by `rayWalk` and `sphereWalk`
    * (null: walk with the BVH's own `shapecast` instead). `shapecast` costs about 1 KB of garbage a
    * call (its callbacks' closures, the object it spreads them into, typed-array views of the node
    * buffer), and the aim assist casts a fan of rays every frame; these walks allocate nothing and
@@ -120,7 +120,6 @@ export class StaticWorldQuery implements WorldQuery {
   private best = 0;
   private bestTri = -1;
   private radius = 0;
-  private readonly box = new THREE.Box3();
   private readonly tri = new THREE.Triangle();
 
   constructor(o: StaticWorldOptions) {
@@ -148,16 +147,18 @@ export class StaticWorldQuery implements WorldQuery {
     this.best = maxDistance;
     this.bestTri = -1;
     if (bvh) {
-      const ray = this.ray;
-      ray.origin.set(origin.x, origin.y, origin.z);
-      ray.direction.set(dir.x, dir.y, dir.z);
       const roots = this.roots;
       if (roots) {
         for (let i = 0; i < roots.length; i++) {
           this.useRoot(i);
-          this.rayNode(0);
+          this.rayWalk(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z);
         }
-      } else this.raycastShapecast(bvh);
+        if (this.bestTri >= 0) this.triangle(this.bestTri).getNormal(this.bestNormal);
+      } else {
+        this.ray.origin.set(origin.x, origin.y, origin.z);
+        this.ray.direction.set(dir.x, dir.y, dir.z);
+        this.raycastShapecast(bvh);
+      }
       if (this.bestTri >= 0) {
         hit = true;
         const vertex = bvh.geometry.index!.getX(this.bestTri * 3);
@@ -200,7 +201,7 @@ export class StaticWorldQuery implements WorldQuery {
     if (roots) {
       for (let i = 0; i < roots.length; i++) {
         this.useRoot(i);
-        this.sphereNode(0);
+        this.sphereWalk(center.x, center.y, center.z, radius * radius);
       }
     } else {
       bvh.shapecast({
@@ -276,8 +277,13 @@ export class StaticWorldQuery implements WorldQuery {
   // for step: the root's own box is never tested; at an inner node a ray scores both children by
   // the distance from its origin to their boxes and takes the nearer first (the left one on a tie),
   // and skips a child whose score is past the best hit so far (as found by then); a sphere takes
-  // the left child, then the right; a leaf's triangles go in index order. Same order, same three.js
-  // maths on the same numbers: the same hits, ties included.
+  // the left child, then the right; a leaf's triangles go in index order. Same order, same maths on
+  // the same numbers: the same hits, ties included.
+  //
+  // The maths is three.js's (`Ray.intersectBox`, `Ray.intersectTriangle`, `Box3.distanceToPoint`,
+  // `Box3.intersectsSphere`), written out on plain numbers in one loop with a stack of its own: the
+  // stick's aim swings five lines in its head thirty times a second, by up to 250 rays, and through
+  // vector objects these took more than half of its time.
 
   private useRoot(i: number): void {
     const r = this.roots![i];
@@ -286,88 +292,137 @@ export class StaticWorldQuery implements WorldQuery {
     this.u32 = r.u32;
   }
 
-  /** A node's box (node index in 32-bit words). */
-  private nodeBox(n32: number): THREE.Box3 {
-    const f = this.f32;
-    this.box.min.set(f[n32], f[n32 + 1], f[n32 + 2]);
-    this.box.max.set(f[n32 + 3], f[n32 + 4], f[n32 + 5]);
-    return this.box;
+  /**
+   * The nearest triangle in the ray's way, into `best`, `bestTri` and `bestPoint`, if it is nearer than `best`: front
+   * faces only, as the colliders are closed and wound outward.
+   */
+  private rayWalk(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): void {
+    const f = this.f32, u16 = this.u16, u32 = this.u32;
+    const I = this.indexArray!, P = this.posArray!;
+    const nodes = STACK, scores = SCORES;
+    let best = this.best;
+
+    // A box: which of its faces the ray meets first along each axis.
+    const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
+    const nearX = ix >= 0 ? 0 : 3, farX = 3 - nearX;
+    const nearY = iy >= 0 ? 1 : 4, farY = 5 - nearY;
+    const nearZ = iz >= 0 ? 2 : 5, farZ = 7 - nearZ;
+    // A box the ray only enters behind the best hit has no nearer one in it (`shapecast` looks into it all the
+    // same). The centimetre below is far more than the rounding in here can come to.
+    const metres = hypot3(dx, dy, dz);
+
+    // A triangle: seen along the axis the ray goes most (kz), the other two swapped where it goes backwards.
+    const adx = Math.abs(dx), ady = Math.abs(dy), adz = Math.abs(dz);
+    let kx = 0, ky = 1, kz = 2, sx = dx, sy = dy, dkz = dz, okx = ox, oky = oy, okz = oz;
+    if (adx >= ady && adx >= adz) {
+      kx = 1; ky = 2; kz = 0; sx = dy; sy = dz; dkz = dx; okx = oy; oky = oz; okz = ox;
+    } else if (ady >= adz) {
+      kx = 2; ky = 0; kz = 1; sx = dz; sy = dx; dkz = dy; okx = oz; oky = ox; okz = oy;
+    }
+    if (dkz === 0) return;
+    if (!(dkz >= 0)) {
+      const k = kx, d = sx, o = okx;
+      kx = ky; sx = sy; okx = oky;
+      ky = k; sy = d; oky = o;
+    }
+    sx /= dkz;
+    sy /= dkz;
+    const sz = 1 / dkz;
+
+    let node = 0;
+    let top = 0;
+    for (;;) {
+      if (u16[node * 2 + 15] === LEAF_FLAG) {
+        const from = u32[node + 6];
+        for (let i = from, end = from + u16[node * 2 + 14]; i < end; i++) {
+          const a = I[i * 3] * 3, b = I[i * 3 + 1] * 3, c = I[i * 3 + 2] * 3;
+          const akz = P[a + kz] - okz, bkz = P[b + kz] - okz, ckz = P[c + kz] - okz;
+          const ax = P[a + kx] - okx - sx * akz, ay = P[a + ky] - oky - sy * akz;
+          const bx = P[b + kx] - okx - sx * bkz, by = P[b + ky] - oky - sy * bkz;
+          const cx = P[c + kx] - okx - sx * ckz, cy = P[c + ky] - oky - sy * ckz;
+          const u = cx * by - cy * bx;
+          if (u < 0) continue;
+          const v = ax * cy - ay * cx;
+          if (v < 0) continue;
+          const w = bx * ay - by * ax;
+          if (w < 0) continue;
+          const det = u + v + w;
+          if (det === 0) continue;
+          const scaled = sz * (u * akz + v * bkz + w * ckz);
+          if (scaled < 0) continue;
+          const t = scaled / det;
+          const x = ox + dx * t, y = oy + dy * t, z = oz + dz * t;
+          const ex = x - ox, ey = y - oy, ez = z - oz;
+          const d = Math.sqrt(ex * ex + ey * ey + ez * ez);
+          if (d < best) {
+            best = d;
+            this.bestTri = i;
+            this.bestPoint.set(x, y, z);
+          }
+        }
+      } else {
+        const c1 = node + NODE_WORDS;
+        const c2 = node + u32[node + 6] * NODE_WORDS;
+        const s1 = Math.sqrt(away2(f, c1, ox, oy, oz));
+        const s2 = Math.sqrt(away2(f, c2, ox, oy, oz));
+        // The nearer one on top; the other waits below it, and is looked at with the best hit there is by then.
+        const swap = s2 < s1;
+        nodes[top] = swap ? c1 : c2;
+        scores[top++] = swap ? s1 : s2;
+        nodes[top] = swap ? c2 : c1;
+        scores[top++] = swap ? s2 : s1;
+      }
+      for (;;) {
+        if (top === 0) {
+          this.best = best;
+          return;
+        }
+        if (scores[--top] > best) continue;
+        node = nodes[top];
+        let t0 = (f[node + nearX] - ox) * ix, t1 = (f[node + farX] - ox) * ix;
+        const u0 = (f[node + nearY] - oy) * iy, u1 = (f[node + farY] - oy) * iy;
+        if (t0 > u1 || u0 > t1) continue;
+        // (`x !== x`: nought times infinity, where the ray runs in the very plane of a face.)
+        if (u0 > t0 || t0 !== t0) t0 = u0;
+        if (u1 < t1 || t1 !== t1) t1 = u1;
+        const w0 = (f[node + nearZ] - oz) * iz, w1 = (f[node + farZ] - oz) * iz;
+        if (t0 > w1 || w0 > t1) continue;
+        if (w0 > t0 || t0 !== t0) t0 = w0;
+        if (w1 < t1 || t1 !== t1) t1 = w1;
+        if (t1 < 0 || t0 * metres > best + 0.01) continue;
+        break;
+      }
+    }
   }
 
-  private rayNode(n32: number): void {
-    const u16 = this.u16;
-    const u32 = this.u32;
-    if (u16[n32 * 2 + 15] === LEAF_FLAG) {
-      this.rayLeaf(u32[n32 + 6], u16[n32 * 2 + 14]);
-      return;
+  private sphereWalk(x: number, y: number, z: number, radius2: number): void {
+    const f = this.f32, u16 = this.u16, u32 = this.u32;
+    const nodes = STACK;
+    let node = 0;
+    let top = 0;
+    for (;;) {
+      if (u16[node * 2 + 15] === LEAF_FLAG) {
+        const from = u32[node + 6];
+        for (let i = from, end = from + u16[node * 2 + 14]; i < end; i++) this.sphereTriangle(this.triangle(i), i);
+      } else {
+        const c1 = node + NODE_WORDS;
+        const c2 = node + u32[node + 6] * NODE_WORDS;
+        if (away2(f, c2, x, y, z) <= radius2) nodes[top++] = c2;
+        if (away2(f, c1, x, y, z) <= radius2) nodes[top++] = c1;
+      }
+      if (top === 0) return;
+      node = nodes[--top];
     }
-    const ray = this.ray;
-    let c1 = n32 + NODE_WORDS;
-    let c2 = n32 + u32[n32 + 6] * NODE_WORDS;
-    let s1 = this.nodeBox(c1).distanceToPoint(ray.origin);
-    let s2 = this.nodeBox(c2).distanceToPoint(ray.origin);
-    if (s2 < s1) {
-      const c = c1;
-      c1 = c2;
-      c2 = c;
-      const t = s1;
-      s1 = s2;
-      s2 = t;
-    }
-    if (!(s1 > this.best) && ray.intersectBox(this.nodeBox(c1), this.boxPoint) !== null) this.rayNode(c1);
-    if (!(s2 > this.best) && ray.intersectBox(this.nodeBox(c2), this.boxPoint) !== null) this.rayNode(c2);
   }
 
-  private rayLeaf(offset: number, count: number): void {
-    const I = this.indexArray!;
-    const P = this.posArray!;
+  private triangle(i: number): THREE.Triangle {
+    const I = this.indexArray!, P = this.posArray!;
+    const a = I[i * 3] * 3, b = I[i * 3 + 1] * 3, c = I[i * 3 + 2] * 3;
     const t = this.tri;
-    for (let i = offset, end = offset + count; i < end; i++) {
-      const a = I[i * 3] * 3, b = I[i * 3 + 1] * 3, c = I[i * 3 + 2] * 3;
-      t.a.set(P[a], P[a + 1], P[a + 2]);
-      t.b.set(P[b], P[b + 1], P[b + 2]);
-      t.c.set(P[c], P[c + 1], P[c + 2]);
-      this.rayTriangle(t, i);
-    }
-  }
-
-  /** One triangle against the ray: front faces only, as the colliders are closed and wound outward. */
-  private rayTriangle(tri: THREE.Triangle, triIndex: number): void {
-    const ray = this.ray;
-    if (ray.intersectTriangle(tri.a, tri.b, tri.c, true, this.hitPoint) === null) return;
-    const d = this.hitPoint.distanceTo(ray.origin);
-    if (d < this.best) {
-      this.best = d;
-      this.bestTri = triIndex;
-      this.bestPoint.copy(this.hitPoint);
-      tri.getNormal(this.bestNormal);
-    }
-  }
-
-  private sphereNode(n32: number): void {
-    const u16 = this.u16;
-    const u32 = this.u32;
-    if (u16[n32 * 2 + 15] === LEAF_FLAG) {
-      this.sphereLeaf(u32[n32 + 6], u16[n32 * 2 + 14]);
-      return;
-    }
-    const c1 = n32 + NODE_WORDS;
-    const c2 = n32 + u32[n32 + 6] * NODE_WORDS;
-    if (this.nodeBox(c1).intersectsSphere(this.sphere)) this.sphereNode(c1);
-    if (this.nodeBox(c2).intersectsSphere(this.sphere)) this.sphereNode(c2);
-  }
-
-  private sphereLeaf(offset: number, count: number): void {
-    const I = this.indexArray!;
-    const P = this.posArray!;
-    const t = this.tri;
-    for (let i = offset, end = offset + count; i < end; i++) {
-      const a = I[i * 3] * 3, b = I[i * 3 + 1] * 3, c = I[i * 3 + 2] * 3;
-      t.a.set(P[a], P[a + 1], P[a + 2]);
-      t.b.set(P[b], P[b + 1], P[b + 2]);
-      t.c.set(P[c], P[c + 1], P[c + 2]);
-      this.sphereTriangle(t, i);
-    }
+    t.a.set(P[a], P[a + 1], P[a + 2]);
+    t.b.set(P[b], P[b + 1], P[b + 2]);
+    t.c.set(P[c], P[c + 1], P[c + 2]);
+    return t;
   }
 
   /** One triangle against the sphere: a contact into `found` when it reaches into it. */
@@ -414,6 +469,19 @@ export class StaticWorldQuery implements WorldQuery {
     f.surface = this.surfaceAt(vertex, tn, this.closest);
   }
 
+  /** One triangle against the ray, for the walk below. */
+  private rayTriangle(tri: THREE.Triangle, triIndex: number): void {
+    const ray = this.ray;
+    if (ray.intersectTriangle(tri.a, tri.b, tri.c, true, this.hitPoint) === null) return;
+    const d = this.hitPoint.distanceTo(ray.origin);
+    if (d < this.best) {
+      this.best = d;
+      this.bestTri = triIndex;
+      this.bestPoint.copy(this.hitPoint);
+      tri.getNormal(this.bestNormal);
+    }
+  }
+
   /** The walk through the BVH's own shapecast, where its node buffers cannot be read directly. */
   private raycastShapecast(bvh: MeshBVH): void {
     const ray = this.ray;
@@ -434,6 +502,18 @@ export class StaticWorldQuery implements WorldQuery {
 /** three-mesh-bvh's packed node: 32 bytes; a leaf has 0xffff in its last 16-bit word. */
 const NODE_WORDS = 8;
 const LEAF_FLAG = 0xffff;
+/** What a walk has still to look into, and how far away it is: two a level, and the tree has 40 levels at most. */
+const STACK = new Uint32Array(128);
+const SCORES = new Float64Array(128);
+
+/** The square of the distance from a point to a node's box: nothing inside it. */
+function away2(f: Float32Array, n32: number, x: number, y: number, z: number): number {
+  const x0 = f[n32], y0 = f[n32 + 1], z0 = f[n32 + 2], x1 = f[n32 + 3], y1 = f[n32 + 4], z1 = f[n32 + 5];
+  const dx = x < x0 ? x0 - x : x > x1 ? x1 - x : 0;
+  const dy = y < y0 ? y0 - y : y > y1 ? y1 - y : 0;
+  const dz = z < z0 ? z0 - z : z > z1 ? z1 - z : 0;
+  return dx * dx + dy * dy + dz * dz;
+}
 const EMPTY_F32 = new Float32Array(0);
 const EMPTY_U16 = new Uint16Array(0);
 const EMPTY_U32 = new Uint32Array(0);
