@@ -40,6 +40,7 @@ export const disguise: Mission = {
   reward: { fans: 50_000, bolts: 400 },
   front: { headline: 'VEHICLE FAILS TEST, SAVES MELONS', subhead: 'Inspector “saw it, and wrote it down”' },
   scenes: ['disguise', 'disguiseRadio'],
+  furniture: ['iceCream', 'pram'],
   *play(k, giver) {
     const s = street(k.places);
     const { a: norm, at } = meet(k, disguise, giver, 5);

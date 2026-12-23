@@ -37,6 +37,8 @@ export interface StoryScript {
   missions: readonly Mission[];
   /** After the last one, before its front page: the credits and what comes after them. */
   credits(k: Stage): Flow;
+  /** Every letter the credits are written in. */
+  letters?: string;
 }
 
 /** The Moon by chapter (missions done): how near it has come, and how much of a face it has. */
@@ -259,6 +261,7 @@ export class Story {
       return this.take(null);
     }
     this.preload([...next.scenes, 'title', 'free', 'bark']);
+    host.pieces.prepare?.(next.furniture ?? []);
     if (!next.giver) {
       // It follows on by itself: at once, or when the game was left in between, in a moment.
       if (this.leads) return { mission: next, giver: null };
@@ -312,6 +315,9 @@ export class Story {
     host.controls('stick');
     host.emit({ type: 'missionStart', id: m.id });
     this.preload([...m.scenes, 'title']);
+    host.pieces.prepare?.(m.furniture ?? []);
+    // The names on the road, while there is still something else to look at.
+    if (m === this.script.missions[this.script.missions.length - 1]) host.pieces.prepare?.([], this.script.letters);
     const k = new Stage(s);
     if (giver) k.adopt(giver);
     let finished = false;

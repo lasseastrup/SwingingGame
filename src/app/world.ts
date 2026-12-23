@@ -238,6 +238,10 @@ export class GameWorld implements WorldRuntime {
   private readonly ground = newGroundSample();
   private readonly chart = { x: 0, y: 0, z: 0 };
   private readonly focus = new THREE.Vector3();
+  /** The middle of the world the story is visiting (planet-local metres): (0, 0, 0), and false, at home. */
+  private readonly away = new THREE.Vector3();
+  private isAway = false;
+  private readonly eye = new THREE.Vector3();
   private readonly frameStats = { culledChunks: 0, cascadeCells: 0, farSectors: 0 };
   /** The buildings' massings merged by sector (made once the city is playable). */
   private farCells: { mesh: THREE.Mesh; x: number; y: number; z: number; r: number; hidden: boolean }[] | null = null;
@@ -500,7 +504,7 @@ export class GameWorld implements WorldRuntime {
   update(dt: number, camera: THREE.PerspectiveCamera, pose: CameraPose, focus: Vec3 | null): void {
     this.camera = camera;
     const p = this.planet;
-    if (focus) this.focus.set(focus.x, focus.y, focus.z);
+    if (focus) this.focus.set(focus.x, focus.y, focus.z).add(this.away);
     p.setShadowFocus(focus);
     p.update(dt);
     // The lamps come on chunk by chunk as the sun goes down: a look at them every quarter of a degree.
@@ -508,7 +512,7 @@ export class GameWorld implements WorldRuntime {
       this.lampSun.copy(p.sunDirection);
       this.furniture.updateLighting(p.sunDirection, undefined, LAMP_HEAD);
     }
-    const eye = pose.position;
+    const eye = this.eye.set(pose.position.x, pose.position.y, pose.position.z).add(this.away);
     const city = this.buildings;
     const R = GROUND_RADIUS - 2;
     if (city) {
@@ -639,7 +643,32 @@ export class GameWorld implements WorldRuntime {
     return this.planet.daylightAt(p);
   }
 
+  sunward(out: Vec3): Vec3 {
+    const s = this.planet.sunDirection;
+    out.x = s.x;
+    out.y = s.y;
+    out.z = s.z;
+    return out;
+  }
+
+  /**
+   * The story takes the car to another small world round `centre`, or brings it home (null). What moves
+   * is drawn round that centre from now on, and poses and positions given to this interface are
+   * reckoned from it; the planet and its city stay where they are and hang in the sky there.
+   */
+  visit(centre: Vec3 | null): void {
+    this.isAway = centre !== null;
+    if (centre) this.away.set(centre.x, centre.y, centre.z);
+    else this.away.set(0, 0, 0);
+    this.planet.visit(centre);
+    const g = this.dynamicGroup;
+    g.position.copy(this.away).divideScalar(this.planet.metresPerUnit);
+    g.updateMatrix();
+    g.updateMatrixWorld(true);
+  }
+
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'] {
+    if (this.isAway) return 'countryside';
     if (this.planet.ground(p, this.ground).water) return 'water';
     const r = Math.hypot(p.x, p.y, p.z) || 1;
     if (!this.inCity(p.x / r, p.y / r, p.z / r)) return 'countryside';

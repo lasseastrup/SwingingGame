@@ -15,6 +15,7 @@ export async function run(h) {
   const n = (k, d) => Number(process.env[k] ?? d);
   await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 90000 });
   await sb('settings', { tutorialDone: true, timeOfDay: process.env.TOD || 'golden' });
+  await sb('gameClock');
   const id = process.env.MISSION || 'arms';
   if (id === 'begin') await sb('play');
   else await sb('mission', id, (process.env.DONE || '').split(',').filter(Boolean));

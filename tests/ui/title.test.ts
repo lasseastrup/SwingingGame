@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { titleLockup } from '../../src/ui/title/layout';
 import { TITLE, titleTiming } from '../../src/ui/title/timing';
+import { TITLE_WORD_AT } from '../../src/contracts/story';
 import { findGag, GAG_WORDS } from '../../src/ui/title/gags';
 import { layoutWord } from '../../src/ui/lettering/word';
 import { glyphFor } from '../../src/ui/lettering/glyphs';
@@ -31,6 +32,7 @@ describe('title cards', () => {
   });
 
   it('lands at the same moments whatever the word, so a voice can be cut to it', () => {
+    expect(TITLE.word).toBe(TITLE_WORD_AT);
     for (const word of ['HAT?', 'DISGUISE?', 'LEGS.']) {
       const t = titleTiming({ lead: 'CAR WITH', word, seconds: 4 });
       expect(t.lead).toBe(TITLE.lead);

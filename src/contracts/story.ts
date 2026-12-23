@@ -57,6 +57,8 @@ export interface VoiceHandle {
 export interface VoicePlayer {
   /** How long a line takes (s): the recording's length, or an estimate from its text. */
   duration(id: string): number;
+  /** When each word of a line starts (s); empty when nobody has listened for it. */
+  words?(id: string): readonly number[];
   /** Fetch and decode recordings ahead of their cue. */
   preload(ids: readonly string[]): void;
   play(id: string, o?: { channel?: VoiceChannel; volume?: number; rate?: number }): VoiceHandle;
@@ -187,6 +189,9 @@ export interface HeroActing {
 
 // ---------------------------------------------------------------------------------------------
 // What the story asks of the interface (implemented by `src/ui/`, `ui.story`)
+
+/** When a title card's word lands, in seconds after the card is called for (`ui/title/timing.ts`): its voice is cut to it. */
+export const TITLE_WORD_AT = 1.2;
 
 export interface TitleCard {
   /** Slams in on the first line, then the second: "CAR WITH", "PIZZA?". */

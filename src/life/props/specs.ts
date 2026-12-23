@@ -75,7 +75,7 @@ export const PROPS: readonly PropSpec[] = [
   of('duck', { ball: 0.22 }, 0.2, { mass: 0.2, spin: 9, bounce: 0.8, up: 1.35, roll: 0.9, floats: true, proud: true, soft: 1.2 }),
   of('drum', { round: [0.31, 0.31, 0.36] }, 0.18, { mass: 0.7, spin: 10, bounce: 0.62, roll: 0.25, floats: true, soft: 0.4 }),
   of('letter', { box: [0.17, 0.012, 0.11] }, 0.012, { mass: 0.05, spin: 6, fall: 0.18, drag: 1.5, bounce: 0.05 }),
-  of('clamp', { round: [0.33, 0.33, 0.26] }, 0.13, { mass: 1.6, spin: 9, bounce: 0.4 }),
+  of('clamp', { round: [0.46, 0.36, 0.5] }, 0.27, { mass: 1.6, spin: 9, bounce: 0.4 }),
   of('glove', { box: [0.2, 0.27, 0.11] }, 0.24, { mass: 0.3, spin: 10, fall: 0.7, bounce: 0.35, soft: 0.9 }),
   of('balloon', { ball: 0.27 }, 1.25, { mass: 0.05, spin: 1, fall: -0.16, drag: 1.6, up: 0.6, go: 0.5, bounce: 0.6, soft: 1 }),
   of('teddy', { round: [0.2, 0.14, 0.58] }, 0.2, { mass: 0.35, spin: 9, bounce: 0.3, proud: true, soft: 1 }),

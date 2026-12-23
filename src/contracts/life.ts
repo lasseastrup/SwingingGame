@@ -127,6 +127,11 @@ export interface TrafficSystem extends LifeSystem {
   setDensity(density: number): void;
   /** Keep moving traffic away from a place for a while (a set-piece, a mission giver). */
   clear(center: Vec3, radius: number, seconds: number): void;
+  /**
+   * Nothing is parked there, from this moment until the returned function is called: a scene is about
+   * to be played there, and its cut hides them going.
+   */
+  vacate?(center: Vec3, radius: number): () => void;
   /** Push a vehicle (by its body's id) with a velocity change `impulse` at `point`; it rocks, spins and recovers. */
   push(bodyId: number, impulse: Vec3, point: Vec3): void;
   /** Its horn; louder traffic round it may join in. */
@@ -205,6 +210,8 @@ export interface PropSystem extends LifeSystem {
   strike(center: Vec3, radius: number, velocity: Vec3, slapped: boolean, out: PropHit[]): number;
   /** The loose thing nearest `center` within `radius` that a hand could slap; its position in `out`. False if none. */
   nearest(center: Vec3, radius: number, out: Vec3): boolean;
+  /** Nothing stands or lies about there, from this moment until the returned function is called (as in `TrafficSystem.vacate`). */
+  vacate?(center: Vec3, radius: number): () => void;
   /** One more loose thing for the story: returns a handle, or −1 when the pool is full. */
   spawn(kind: PropKind, position: Vec3, velocity: Vec3): number;
   /** Where a spawned one is now. False once it is gone. */

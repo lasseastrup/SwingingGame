@@ -172,7 +172,8 @@ export class CityProps implements PropSystem {
     }
     for (let i = 0; i < BITS.length; i++) this.bitShapes[i] = this.batch.addShape([0, 1, 2].map((d) => bitGeometry(BITS[i], d)));
     yield;
-    this.water.dress(this.bitShapes[BITS.indexOf('drop')], this.batch.addShape([0, 1, 2].map((d) => bitGeometry('foam', d))));
+    const water = (['jet', 'foam'] as const).map((kind) => this.batch.addShape([0, 1, 2].map((d) => bitGeometry(kind, d))));
+    this.water.dress(this.bitShapes[BITS.indexOf('drop')], water[0], water[1]);
     yield* paintPropsAtlas(this.atlas);
     this.atlas.done();
     this.built = true;
@@ -277,7 +278,7 @@ export class CityProps implements PropSystem {
     for (let i = 0; i < n; i++) {
       const s = this.spots[i];
       const d = Math.sqrt((s.x - p.x) ** 2 + (s.y - p.y) ** 2 + (s.z - p.z) ** 2);
-      if (this.away[i] === DUE && (d > 105 || (d > 22 && !this.inSight(s.x, s.y, s.z)))) this.away[i] = HOME;
+      if (this.away[i] === DUE && (d > 105 || (d > 22 && !this.inSight(s.x, s.y, s.z))) && !this.isKept(s)) this.away[i] = HOME;
       if (d < reach && this.away[i] === HOME) this.rings[(d / step) | 0]++;
     }
     let out = 0, sum = 0;
@@ -294,6 +295,28 @@ export class CityProps implements PropSystem {
         else if (!shown && inside && this.free.length > 0) this.show(i, this.free.pop()!);
       }
     }
+  }
+
+  /** Where nothing is put back for now. */
+  private readonly kept = new Set<{ x: number; y: number; z: number; r: number }>();
+
+  vacate(center: Vec3, radius: number): () => void {
+    if (!this.built) this.later.finish();
+    const zone = { x: center.x, y: center.y, z: center.z, r: radius };
+    this.kept.add(zone);
+    const n = this.around(center, radius);
+    for (let k = 0; k < n; k++) {
+      const i = this.found[k];
+      if (!this.isKept(this.spots[i])) continue;
+      this.away[i] = DUE;
+      this.hide(i);
+    }
+    return () => void this.kept.delete(zone);
+  }
+
+  private isKept(s: { x: number; y: number; z: number }): boolean {
+    for (const z of this.kept) if (Math.hypot(s.x - z.x, s.y - z.y, s.z - z.z) < z.r) return true;
+    return false;
   }
 
   private show(i: number, slot: number): void {
@@ -479,6 +502,8 @@ export class CityProps implements PropSystem {
     }
     this.jostle();
     // More than may move at once: the ones that have nearly finished finish now, farthest first.
+    awake = 0;
+    for (const l of this.loose) if (l.on && l.awake) awake++;
     while (awake > q.awake) {
       let who: Loose | null = null;
       let worst = -Infinity;
@@ -1094,7 +1119,7 @@ export class CityProps implements PropSystem {
         return;
       case 'planter':
         b.burst('petal', 14, x, y, z, vx * 0.7, vy * 0.7, vz * 0.7, 2.6, 3.6, this.paintOf(l), 1.2);
-        b.burst('scrap', 4, x, y, z, vx, vy, vz, 1.8, 3, 0x57392b, 0.8);
+        b.burst('clod', 5, x, y, z, vx, vy, vz, 1.8, 3, 0x6b4a38);
         return;
       case 'binBag':
         b.burst('scrap', 5, x, y, z, vx, vy, vz, 2.6, 4, [0xf3ead2, 0x86b3d9, 0xe59aa9][l.turn % 3]);
@@ -1106,7 +1131,7 @@ export class CityProps implements PropSystem {
         else b.burst('scrap', 3, x, y, z, vx, vy, vz, 2, 3, 0xe2bd8e, 0.8);
         return;
       case 'crate':
-        b.burst('scrap', 4, x, y, z, vx, vy, vz, 2.4, 3.4, 0xb98254, 0.9);
+        b.burst('slat', 5, x, y, z, vx, vy, vz, 2.8, 4.2, 0xc49060);
         if (l.turn % 9 === 2) this.loosen('duck', x, y, z, vx, vy, vz, 5);
         return;
       case 'cafeTable':
@@ -1329,7 +1354,7 @@ export class CityProps implements PropSystem {
     this.batch.far = o.far;
     this.batch.shadow = o.shadow;
     this.bits.limit = o.bits;
-    this.water.drops = q.tier === 'low' ? 18 : q.tier === 'medium' ? 24 : DROPS;
+    this.water.drops = q.tier === 'low' ? 18 : q.tier === 'medium' ? 26 : DROPS;
     for (let i = o.loose; i < LOOSE_MAX; i++) if (this.loose[i].on) this.giveBack(this.loose[i]);
     this.chooseIn = 0;
   }

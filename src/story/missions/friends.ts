@@ -37,6 +37,7 @@ export const friends: Mission = {
   reward: { fans: 100_000, bolts: 450 },
   front: { headline: 'MAN HAS WHEELS', subhead: '“We thought he knew,” says everybody' },
   scenes: ['friends', 'friendsCall'],
+  furniture: ['clamp'],
   *play(k, giver) {
     const s = street(k.places);
     const { a: perigee, at } = meet(k, friends, giver, 5);

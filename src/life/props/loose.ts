@@ -234,6 +234,8 @@ export class Loose {
       if (water) this.swim(h);
       else this.touchGround(h);
     }
+    // Round and proud is a weeble: it rocks itself upright on its heavy bottom.
+    if (s.proud && 'ball' in s.form && this.down && !water && weight > 0.6 && this.vx * this.vx + this.vy * this.vy + this.vz * this.vz < 5) this.upright(dt, 14, 0, 0);
     this.square();
     if (this.knock > 1.2) this.squashing += Math.min(this.knock, 12) * s.soft * 1.15;
 
@@ -558,9 +560,21 @@ export class Loose {
     this.lz = this.ux * this.fy - this.uy * this.fx;
   }
 
-  /** How high its lowest corner is over the floor (m): the tests'. */
+  /** How high its lowest corner is over the floor (m); below nothing it is in it. For the tests. */
   clearance(): number {
-    return Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z) - this.floor;
+    const r = Math.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
+    const nx = this.x / r, ny = this.y / r, nz = this.z / r;
+    const f = this.spec.form, com = this.spec.com;
+    const up = this.ux * nx + this.uy * ny + this.uz * nz;
+    const high = r - this.floor;
+    if ('ball' in f) return high - f.ball;
+    if ('box' in f) {
+      const [hx, hy, hz] = f.box;
+      return high + (hy - com) * up - hx * Math.abs(this.lx * nx + this.ly * ny + this.lz * nz) - hy * Math.abs(up) - hz * Math.abs(this.fx * nx + this.fy * ny + this.fz * nz);
+    }
+    const [low, top, tall] = f.round;
+    const flat = Math.sqrt(Math.max(0, 1 - up * up));
+    return high + Math.min(-com * up - low * flat, (tall - com) * up - top * flat);
   }
 }
 

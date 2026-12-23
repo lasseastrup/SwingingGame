@@ -27,6 +27,7 @@ export const arms: Mission = {
   reward: { fans: 500, bolts: 100 },
   front: { headline: 'CAR HAS ARMS, SAY ALL', subhead: 'Cat “satisfied with the arrangement”' },
   scenes: ['arms', 'armsRadio', 'armsCall'],
+  furniture: ['deliveryBay'],
   *play(k) {
     const street = highStreet(k.places);
     k.traffic(0.35);
