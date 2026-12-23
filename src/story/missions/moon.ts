@@ -29,6 +29,8 @@ export const MOON = 60;
 /** How far the arm has to go, and how large it is as seen from beside the two of them (m). */
 export const TOUCH = 1500;
 export const BALL = 300;
+/** From the middle of the car to the palm of a glove held as far out as it goes (m). */
+export const REACH = 3.35;
 
 export function foot(p: Places): Stretch {
   const n = needle(p);
@@ -280,6 +282,7 @@ function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
       hero.feel('focus');
       // The arm: from the shoulder to wherever it has got to, on a slow curve.
       const arm = k.piece('longArm', null);
+      arm.set('thick', 0.24);
       const acting = k.play.acts.out.right;
       const from = v3();
       const tip = v3();
@@ -306,7 +309,7 @@ function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
       let wide = false;
       k.each((gdt) => {
         const holding = k.handDown || k.fast;
-        const pace = wide ? Math.max(24, Math.min(310, (TOUCH - reach) * 1.9)) : 60 + reach * 0.85;
+        const pace = wide ? Math.max(24, Math.min(310, (TOUCH - reach) * 1.9)) : 60 + Math.min(330, reach) * 0.85;
         speed += ((holding ? pace : -20) - speed) * Math.min(1, gdt * (wide ? 6 : 2.5));
         reach = Math.min(TOUCH, Math.max(3, reach + speed * gdt));
       });
@@ -326,7 +329,19 @@ function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
       k.fork(k.turn('moonSize', 12, 5));
       // It has been up for four and a half billion years, and what is coming is slow and warm.
       k.fork(k.turn('moonEyes', 0, 3.4));
-      yield* k.until(() => reach > 420, 20);
+      yield* k.until(() => reach > 210, 20);
+      // From ahead of the glove, looking back down past it: a hand, and a town that gets smaller.
+      const back = v3();
+      k.camera.cut((t, out) => {
+        const f = smooth(t / 2.4);
+        addScaled(out.position, tip, moonward, 4.2 - 0.5 * f);
+        addScaled(out.position, out.position, side, 2.9 - 0.5 * f);
+        normalize(back, sub(back, from, tip));
+        addScaled(out.target, tip, back, 3.2);
+        scale(out.up, side, -1);
+        out.fov = 66 + 10 * f;
+      });
+      yield* k.until(() => reach > 860, 20);
       // How far that is, from beside it: a line from a small town to the sky. The Moon of the skies is a
       // picture on the inside of a dome; this one has a side to be seen from.
       wide = true;
@@ -739,6 +754,19 @@ function* across(k: Stage, luna: Luna, moon: Actor, side: 'left' | 'right'): Flo
 }
 
 /** One of them has hands and one has not. There is a way round that. */
+/** Rockets, everywhere round its face: much nearer to us than to it. */
+function* rocketsRound(k: Stage, luna: Luna): Flow {
+  const at = v3();
+  for (let i = 0; ; i++) {
+    const a = i * 2.4;
+    const far = 40 + 18 * ((i * 0.618) % 1);
+    addScaled(at, scale(at, luna.f, 200 - far), luna.r, Math.cos(a) * far * 0.72);
+    addScaled(at, at, luna.u, 8 + Math.sin(a) * far * 0.42);
+    k.burst('fireworks', at, 2.4);
+    yield* k.wait(0.1);
+  }
+}
+
 function* highBumper(k: Stage, luna: Luna, moon: Actor): Flow {
   const { hero } = k;
   yield* k.scene(
@@ -760,48 +788,91 @@ function* highBumper(k: Stage, luna: Luna, moon: Actor): Flow {
       k.prompt({ button: 'stick', action: 'hold', text: 'Drive!' });
       yield* k.until(() => Math.hypot(k.s.input.stick.x, k.s.input.stick.y) > 0.3 || k.handDown || k.slapDown);
       k.prompt(null);
-      // Off its cheek and into its hand.
+      // Off its cheek and into its hand: nobody misses this one.
       const palm = moon.palm(v3());
-      const aside = dot(palm, luna.r) >= 0 ? 90 : -90;
-      const from = luna.spot(34, aside);
-      const way = sub(v3(), palm, from.point);
+      const aside = dot(palm, luna.r) >= 0 ? 1 : -1;
+      const from = above(luna.spot(34, aside * 90).point, 1.2);
+      const way = sub(v3(), palm, from);
+      const far = len(way) - REACH;
       normalize(way, way);
-      hero.place({ ...from, ahead: way }, 1);
       hero.speedLimit(Infinity);
       k.host.sim.setGravity(0.02);
       k.music('chase');
-      hero.feel('joy');
-      k.camera.cut((t, out) => {
-        addScaled(out.position, hero.at, way, -7 + 2 * t);
-        addScaled(out.position, out.position, luna.f, 2.4);
-        addScaled(out.target, hero.at, way, 30);
-        copy(out.up, luna.f);
-        out.fov = 66 + 8 * t;
+      hero.feel('joy', 20);
+      k.own(hero.hold());
+      const glove = k.play.acts.out.right;
+      k.own(() => void (glove.weight = 0));
+      const p = copy(v3(), from);
+      const nose = copy(v3(), luna.f);
+      let flown = 0;
+      let hit = false;
+      let homeward = false;
+      let since = 0;
+      let fall = 0;
+      k.each((gdt) => {
+        if (!hit) flown = Math.min(1, flown + gdt / 2.7);
+        else since += gdt;
+        // Up to it, and then back the way it came, round and round, and in the end home.
+        addScaled(p, from, way, flown * far - 9 * (1 - Math.exp(-since * 2.1)) - 3 * since);
+        addScaled(p, p, luna.f, fall);
+        if (homeward) fall += 95 * gdt;
+        rotateAround(nose, luna.f, way, since * 9);
+        k.host.sim.teleport({ ...p }, nose);
+        if (homeward) k.host.sim.push(scale(v3(), luna.f, 95));
+        else if (!hit) k.host.sim.push(scale(v3(), way, far / 2.7));
+        addScaled(glove.target, p, way, REACH - 0.25);
+        copy(glove.palm, way);
+        glove.shape = 'open';
+        glove.weight = hit ? 0 : 1;
       });
-      let there = false;
-      k.each(() => {
-        // Straight at it: nobody misses this one.
-        sub(way, palm, hero.at);
-        const d = len(way);
-        normalize(way, way);
-        const v = hero.now.velocity;
-        if (!there) k.host.sim.push(sub(v3(), scale(v3(), way, 30), v));
-        if (d < 7) there = true;
+      k.camera.cut(luna.shot({ distance: 236, distanceTo: 226, yaw: aside * 9, yawTo: aside * 6, pitch: 2, fov: 46, look: MOON * 0.1 }));
+      yield* k.until(() => flown > 0.3, 6);
+      // Face to face with it, and over it the largest hand there is. (All that white is as bright as day.)
+      k.look({ exposure: 0.5, snap: true });
+      k.camera.cut((_t, out) => {
+        const e = smooth((flown - 0.3) / 0.7);
+        addScaled(out.position, p, way, -2.6 + 0.6 * e);
+        addScaled(out.position, out.position, luna.f, 9.5 - 2.6 * e);
+        addScaled(out.target, p, way, 5.2 - 1.6 * e);
+        copy(out.up, way);
+        out.fov = 60;
       });
-      yield* k.until(() => there, 6);
-      k.slow(0.04, 0.02);
-      k.cue('giantFive', palm);
-      k.burst('stars', palm, 6);
-      k.burst('moondust', palm, 6);
-      k.burst('fireworks', palm, 4);
+      yield* k.until(() => flown >= 1, 8);
+      hit = true;
+      const near = addScaled(v3(), palm, way, -0.5);
+      const down = scale(v3(), way, -1);
+      k.cue('giantFive', near);
+      k.burst('stars', near, 6, down);
+      k.burst('moondust', near, 6, down);
+      k.burst('confetti', near, 3, down);
+      k.burst('fireworks', addScaled(v3(), near, luna.f, 1), 2.6);
       k.shout('HIGH BUMPER', 'great');
-      k.camera.cut(luna.shot({ distance: 190, distanceTo: 200, yaw: aside * 0.3, pitch: 4, fov: 48, look: 0 }));
-      yield* k.wait(1.1);
+      hero.gesture('jazz', 0);
+      k.look({ exposure: 3.2, bloom: 1.6, snap: true });
+      const sideways = cross(v3(), way, luna.f);
+      normalize(sideways, sideways);
+      k.camera.cut((t, out) => {
+        const shake = Math.exp(-t * 5);
+        addScaled(out.position, palm, way, -7.5 - 3.6 * t);
+        addScaled(out.position, out.position, luna.f, 15 + 10 * t);
+        addScaled(out.target, palm, way, -4.6 + 1.2 * shake * Math.sin(t * 51));
+        addScaled(out.target, out.target, sideways, 1.5 * shake * Math.sin(t * 69));
+        copy(out.up, way);
+        out.fov = 62;
+      });
+      yield* k.wait(0.05);
+      k.fork(k.turn('exposure', 0.85, 0.3));
+      k.fork(k.turn('bloom', 0.5, 0.4));
+      yield* k.wait(1);
+      // It has waited four and a half billion years for that, and there is room for fireworks.
       moon.play('cheer');
-      k.slow(1, 0.4);
+      k.look({ exposure: 1, snap: true });
+      k.camera.cut(luna.shot({ distance: 190, distanceTo: 216, yaw: aside * 10, yawTo: aside * 6, pitch: 3, fov: 50, look: MOON * 0.18, seconds: 3 }));
+      const rockets = k.fork(rocketsRound(k, luna));
+      yield* k.wait(2.2);
+      rockets.cancel();
       // Home is that way, and downhill.
-      there = true;
-      k.host.sim.push(sub(v3(), scale(v3(), luna.f, 95), hero.now.velocity));
+      homeward = true;
       yield* k.wait(1.4);
       yield* k.fade(1, 0.7, '#ffffff');
     },
