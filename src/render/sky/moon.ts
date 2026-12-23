@@ -93,7 +93,8 @@ vec4 moonAt(vec3 dir, float night) {
   float c = dot(dir, uMoonDir);
   float R = uMoon.x;
   vec4 result = vec4(0.0);
-  if (c <= 0.0) return result;
+  // (Of no size at all it is not there: one is standing on it.)
+  if (c <= 0.0 || R < 0.001) return result;
   float reach = uMoon.w > 0.001 ? 2.7 : 1.02;
   vec2 flat2 = vec2(dot(dir, uMoonRight), dot(dir, uMoonUp)) / (c * R / sqrt(1.0 - R * R));
   if (dot(flat2, flat2) > reach * reach) return result;
@@ -218,6 +219,6 @@ vec3 moonGlow(vec3 dir, float night) {
   float R = uMoon.x;
   float off = max(acos(clamp(dot(dir, uMoonDir), -1.0, 1.0)) - asin(R), 0.0);
   float near = exp(-off / (0.02 + 0.35 * R)), wide = exp(-off / (0.1 + 0.9 * R));
-  return vec3(0.62, 0.74, 1.0) * (0.03 * near + 0.012 * wide) * night;
+  return vec3(0.62, 0.74, 1.0) * ((0.03 * near + 0.012 * wide) * night * smoothstep(0.0, 0.01, R));
 }
 `;

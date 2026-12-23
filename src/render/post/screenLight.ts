@@ -89,7 +89,9 @@ float contact(vec3 P, vec2 uv, float jitter, float spin) {
       h1 = max(h1, mix(-1.0, dot(a, V) / la, wa));
       h0 = max(h0, mix(-1.0, dot(b, V) / lb, wb));
     }
-    float a0 = n + max(-acos(h0) - n, -0.5 * PI), a1 = n + min(acos(h1) - n, 0.5 * PI);
+    // (Whatever stands less than three degrees over the surface is the surface: big round things are
+    // built from flat pieces, and their edges should not show.)
+    float a0 = n + max(-acos(h0) - n - 0.055, -0.5 * PI), a1 = n + min(acos(h1) - n + 0.055, 0.5 * PI);
     float cn = cos(n), sn = sin(n);
     seen += plen * 0.25 * ((cn + 2.0 * a0 * sn - cos(2.0 * a0 - n)) + (cn + 2.0 * a1 * sn - cos(2.0 * a1 - n)));
   }
