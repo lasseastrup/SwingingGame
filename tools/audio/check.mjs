@@ -54,7 +54,6 @@ export async function run(h) {
   if (info.state !== 'running') fail(`audio state ${info.state}`);
   const bank = await h.sandbox('bankStats');
   if (bank.error) fail(`bank: ${bank.error}`);
-  // Nothing may edit the sources while this runs: Vite would reload the page under the script.
   h.log('bank (in the sandbox page)', `${Math.round(bank.totalMs)} ms wall`, `${Math.round(bank.mainThreadMs)} ms main thread`, `${(bank.bytes / 1e6).toFixed(1)} MB in ${bank.buffers} buffers`);
 
   // 2. Start-up synthesis, isolated: a page with no renderer, several runs.
