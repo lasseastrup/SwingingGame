@@ -6,13 +6,13 @@
 import { newRayHit, type SphereContact } from '../../contracts/world';
 import type { Actor, SpeakerId } from '../../contracts/story';
 import type { Vec3 } from '../../contracts/world';
-import { addScaled, copy, len, lerpV, normalize, projectOnPlane, scale, sub, v3 } from '../../sim/vec';
+import { addScaled, copy, dot, len, lerpV, normalize, projectOnPlane, scale, sub, v3 } from '../../sim/vec';
 import { around, beside, dolly, smooth } from '../camera';
 import type { Flow } from '../flow';
 import type { Mission } from '../mission';
 import type { Places, Spot, Stretch } from '../places';
 import type { Stage } from '../stage';
-import { above, facing, hourAt, meet, titleShot, Track, upAt } from './kit';
+import { above, facing, hourAt, meet, skyward, titleShot, Track, upAt } from './kit';
 
 /** Before the Inspector, and after him. */
 const FIRST = 5;
@@ -22,6 +22,10 @@ const GRAVITY = 0.5;
 const LIGHTER = 0.018;
 /** From somebody's hands to their feet, at a stretch (m): the length of a link. */
 const LINK = 2.25;
+/** It is dusk by the sun wherever the car gets to: a long way round this planet, that takes some keeping up with. */
+const DUSK = 18.6;
+/** The middle of the right-hand lanes of the ring (m from the trees in its middle). */
+const LANE = 5.6;
 
 function street(p: Places): Stretch {
   return p.stretch([175, 70], 110, { minWidth: 12 });
@@ -47,7 +51,8 @@ export const friends: Mission = {
     k.clearRoad(at.point, 160, 300);
     k.host.sim.setGravity(GRAVITY);
     k.own(() => k.host.sim.setGravity(1));
-    k.look({ hour: hourAt(friends.where(k.places), 18.6), wind: 0.45, moonSize: k.host.look.moonSize * 1.2 });
+    k.look({ hour: hourAt(friends.where(k.places), DUSK), wind: 0.45, moonSize: k.host.look.moonSize * 1.2 });
+    k.each(() => void (k.host.look.hour = hourAt({ x: k.places.chart(k.hero.at)[0] }, DUSK)));
     const tail = new Tail(k);
     yield* k.part((k) => loose(k, perigee, at));
     k.hero.place(track.spot(k.places, from + 6, 0, 3));
@@ -57,7 +62,7 @@ export const friends: Mission = {
     yield* k.part((k) => manWithWheels(k, tail, track, from + 250, norm, pip));
     yield* k.part((k) => catchThem(k, tail, track, from + 292, REST, null));
     // He knows what holds a thing to the ground. He has vans full of it.
-    for (const [along, right] of [[10, 5.2], [18, 5.2], [14, -5.2]] as const) k.hire('dnv', track.spot(k.places, from + 520 + along, 0, right));
+    for (const [along, right] of [[4, -LANE], [12, -LANE], [20, -LANE]] as const) k.hire('dnv', track.spot(k.places, from + 520 + along, 0, right));
     yield* k.part((k) => clamped(k, tail, track, from + 520, norm));
     yield* k.part((k) => somebodyHasTo(k, track, from + 520, perigee, norm, pip));
   },
@@ -230,7 +235,7 @@ function* loose(k: Stage, perigee: Actor, at: Spot): Flow {
       other.play('float');
       yield* k.say('friends.upHereNow');
       lift(mayor, 0.5);
-      mayor.play('float');
+      mayor.play('panic');
       k.camera.cut(k.closeUp(mayor, 1, { distance: 3.4, distanceTo: 3 }));
       yield* k.say('friends.panic');
       k.hero.feel('worried', 2);
@@ -468,8 +473,8 @@ function* manWithWheels(k: Stage, tail: Tail, track: Track, s: number, norm: Act
 
 /** Everybody down, with something round one ankle. */
 function* clamped(k: Stage, tail: Tail, track: Track, s: number, norm: Actor): Flow {
-  const depot = track.spot(k.places, s);
-  norm.place(track.spot(k.places, s + 6).point, scale(v3(), depot.ahead, -1));
+  const depot = track.spot(k.places, s, 0, LANE);
+  norm.place(track.spot(k.places, s + 6, 0, LANE).point, scale(v3(), depot.ahead, -1));
   norm.play('point');
   yield* k.part(function* (k) {
     k.music('chase');
@@ -488,7 +493,7 @@ function* clamped(k: Stage, tail: Tail, track: Track, s: number, norm: Actor): F
       for (let i = 0; i < down.length; i++) {
         const a = down[i].actor;
         const side = i % 2 ? 1 : -1;
-        const spot = track.spot(k.places, s - 3 + (i >> 1) * 2.3, 0, side * (3.4 + 0.3 * (i % 3)));
+        const spot = track.spot(k.places, s - 3 + (i >> 1) * 2.3, 0, LANE + side * (2.7 + 0.25 * (i % 3)));
         const to = spot.point;
         const from = copy(v3(), above(to, 7 + i * 0.6));
         down[i].state = 'down';
@@ -530,51 +535,67 @@ function sideways(s: Spot, side: number): Vec3 {
 function* somebodyHasTo(k: Stage, track: Track, s: number, perigee: Actor, norm: Actor, pip: Actor): Flow {
   yield* k.scene(
     function* (k) {
-      const at = track.spot(k.places, s);
+      const at = track.spot(k.places, s, 0, LANE);
       k.music('moon');
+      // Everybody has their feet on the ground for this.
+      k.host.sim.setGravity(1);
       k.hero.place(at);
-      const crowd = k.crowd({ center: at.point, count: 26, radius: 13, inner: 6, focus: above(at.point, 60), mood: 'watch' });
-      const put = (a: Actor, forward: number, right: number) => {
-        const p = k.places.floor(beside(at.point, at.ahead, forward, 0, right, v3()), scale(v3(), at.ahead, -1));
-        a.place(p.point, p.ahead);
-      };
-      put(perigee, 5, -1.8);
-      put(norm, 6.4, 1.8);
-      put(pip, 4.6, 0.6);
-      norm.play('lookUp');
-      pip.play('lookUp');
-      const legs = k.actor('legs', facing(k, at, 9, 3));
-      perigee.play('lookUp');
-      k.camera.cut(k.closeUp(perigee, 1));
-      yield* k.wait(0.5);
-      yield* k.say('friends.atYou');
-      const moon = k.moonward();
+      // It hangs at the end of this very street, and it takes up most of it.
       const size = k.host.look.moonSize;
+      const moon = skyward(at.point, at.ahead, 20);
+      k.look({ moonToward: moon, moonFace: 1, moonEyes: 0, wind: 0.15, snap: true });
+      const sky = addScaled(v3(), at.point, moon, 200);
+      const crowd = k.crowd({ center: at.point, count: 26, radius: 13, inner: 5.5, focus: sky, mood: 'watch' });
+      const put = (a: Actor, forward: number, right: number) => {
+        const p = k.places.floor(beside(at.point, at.ahead, forward, 0, right, v3()), at.ahead);
+        a.place(p.point, p.ahead);
+        a.play('lookUp');
+      };
+      put(perigee, 3.6, -3.1);
+      put(norm, 5.4, 3);
+      put(pip, 3.4, 2.2);
+      const legs = k.actor('legs', facing(k, at, 9, 3.6));
+      legs.face(sky);
+      // Their faces have its light on them.
+      k.camera.cut(k.closeUp(perigee, 1, { pitch: -5 }, at.ahead));
+      yield* k.wait(0.6);
+      const line = k.fork(k.say('friends.atYou'));
+      yield* k.wait(1.25);
+      const low = beside(at.point, at.ahead, -8.2, 0.85, -1.3, v3());
+      const near = beside(at.point, at.ahead, -6.6, 0.8, -1, v3());
+      const view = skyward(at.point, at.ahead, 14);
       k.camera.cut((t, out) => {
+        const f = smooth(t / 6.5);
+        lerpV(out.position, low, near, f);
         copy(out.up, k.hero.up);
-        beside(k.hero.at, moon, -10, 1, 1.2, out.position);
-        addScaled(out.target, out.position, moon, 60);
-        out.fov = 48 - 10 * smooth(t / 5);
+        addScaled(out.target, out.position, view, 60);
+        out.fov = 62 - 4 * f;
       });
-      k.look({ moonSize: size * 1.25 });
-      yield* k.wait(1);
+      k.fork(k.turn('moonSize', size * 1.12, 6));
+      yield* k.wait(0.9);
       k.cue('moonStir');
-      yield* k.turn('moonEyes', 1, 1.4);
-      k.own(() => void (k.host.look.moonEyes = 0));
+      yield* k.wait(0.5);
+      yield* k.turn('moonEyes', 1, 1.5);
       k.cue('moonBlink');
+      yield* k.until(() => line.done, 6);
+      // Nobody has anything to add to that.
       yield* k.wait(1.6);
+      perigee.face(k.hero.at);
+      perigee.play('talk');
       k.camera.cut(k.closeUp(perigee, -1));
-      perigee.play('idle');
       yield* k.say('friends.askIt');
       // Everybody turns, one after another, to the only one with arms.
       copy(crowd.focus, k.hero.at);
-      for (const a of [perigee, pip, norm]) {
+      k.camera.cut(around(k.hero.at, at.ahead, { distance: 9.5, distanceTo: 8.4, yaw: 158, yawTo: 166, pitch: 13, lift: 0.9, fov: 46, seconds: 3 }));
+      for (const a of [pip, perigee, norm, legs]) {
+        yield* k.wait(0.28);
         a.face(k.hero.at);
         a.play('point');
       }
-      k.camera.cut(k.portrait({ distance: 7, distanceTo: 4.6, yaw: 0, yawTo: 0, seconds: 2.4 }));
+      yield* k.wait(0.7);
+      k.camera.cut(k.portrait({ distance: 4.9, distanceTo: 4.1, yaw: 5, yawTo: 2, pitch: 2, seconds: 2.4 }));
       k.hero.feel('surprised');
-      yield* k.wait(1.6);
+      yield* k.wait(1);
       k.hero.gesture('point', 1.2);
       yield* k.wait(1.3);
       k.camera.cut(k.closeUp(legs, 1));
@@ -589,11 +610,21 @@ function* somebodyHasTo(k: Stage, track: Track, s: number, perigee: Actor, norm:
       const needle = k.places.landmark('needle', [at.x, at.z]);
       if (needle) {
         // There is only one thing in the city that goes nearly there.
-        const eye = above(k.hero.at, 1.4);
-        k.camera.cut(dolly(eye, above(eye, 3), needle.top, { seconds: 3.4, fov: 34, fovTo: 26 }));
-        yield* k.wait(2.6);
+        const eye = k.places.lookout(k.hero.at, needle.top, 1.4);
+        const to = sub(v3(), needle.top, eye);
+        const h = elevation(eye, to);
+        k.look({ moonToward: skyward(eye, to, h + 18), snap: true });
+        const aim = addScaled(v3(), eye, skyward(eye, to, h + 13), 200);
+        k.camera.cut(dolly(eye, above(eye, 5), aim, { seconds: 3.8, fov: 62, fovTo: 55 }));
+        yield* k.wait(3);
       }
     },
     { release: 0.6 },
   );
+}
+
+/** How high in the sky something is that lies `to` from `p` (degrees). */
+function elevation(p: Vec3, to: Vec3): number {
+  const l = len(to) || 1;
+  return (Math.asin(dot(to, upAt(p)) / l) * 180) / Math.PI;
 }

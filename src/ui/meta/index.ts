@@ -66,6 +66,7 @@ export class MetaView implements MetaUI {
     if (!view) return this.shell.shut('garage');
     const { cb } = this.shell;
     this.garageScreen ??= new GarageScreen({
+      shelf: (slot) => cb.onGarageShelf?.(slot),
       preview: (slot, id) => cb.onPreview?.(slot, id),
       equip: (slot, id) => cb.onEquip?.(slot, id),
       buy: (slot, id) => cb.onBuy?.(slot, id) ?? false,

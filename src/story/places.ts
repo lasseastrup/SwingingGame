@@ -92,6 +92,28 @@ export class Places {
     return p;
   }
 
+  /** From at least `height` metres above `from`, a place that has a point elsewhere in the city in full view. */
+  lookout(from: Vec3, at: Vec3, height: number): Vec3 {
+    const r = Math.hypot(from.x, from.y, from.z);
+    const p = { x: 0, y: 0, z: 0 };
+    const d = { x: 0, y: 0, z: 0 };
+    for (const h of [0, 6, 14, 24, 38, 56, 80, 110]) {
+      const k = (r + height + h) / r;
+      p.x = from.x * k;
+      p.y = from.y * k;
+      p.z = from.z * k;
+      d.x = at.x - p.x;
+      d.y = at.y - p.y;
+      d.z = at.z - p.z;
+      const far = Math.hypot(d.x, d.y, d.z) || 1;
+      d.x /= far;
+      d.y /= far;
+      d.z /= far;
+      if (!this.query.raycast(p, d, Math.max(1, far - 6), this.hit)) return p;
+    }
+    return p;
+  }
+
   /** Whether something as large as the Moon can be seen in the direction `dir` (unit) by eyes this far above `from` (m). */
   sees(from: Vec3, dir: Vec3, eyes = 1.6): boolean {
     const r = Math.hypot(from.x, from.y, from.z);

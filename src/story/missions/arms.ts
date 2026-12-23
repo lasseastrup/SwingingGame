@@ -5,7 +5,7 @@
 import { around, beside } from '../camera';
 import type { Mission } from '../mission';
 import type { Stage } from '../stage';
-import { copy, len, scale, v3 } from '../../sim/vec';
+import { v3 } from '../../sim/vec';
 import type { Stretch } from '../places';
 import type { Places } from '../places';
 
@@ -166,19 +166,7 @@ function* firstFive(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) 
 /** Far above, something four and a half billion years old feels a small, warm tap. */
 export function* theMoonNotices(k: Stage) {
   // Up past the roofs, to where the Moon hangs.
-  const m = k.moonward();
-  const eye = k.places.clearView(k.hero.at, m, 7);
-  const up = scale(v3(), eye, 1 / len(eye));
-  k.camera.cut((t, out) => {
-    copy(out.position, eye);
-    out.target.x = out.position.x + m.x * 100;
-    out.target.y = out.position.y + m.y * 100;
-    out.target.z = out.position.z + m.z * 100;
-    out.up.x = up.x;
-    out.up.y = up.y;
-    out.up.z = up.z;
-    out.fov = 22 - 2.5 * Math.min(1, t / 1.6);
-  });
+  k.camera.cut(k.moonView({ fov: 22, fovTo: 19.5, seconds: 1.6 }));
   yield* k.wait(0.45);
   k.cue('moonStir');
   const { moonEyes } = k.host.look;
