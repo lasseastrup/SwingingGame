@@ -308,6 +308,7 @@ export class Simulation {
       return target;
     }
     this.aimState.altitude = this.player.altitude;
+    this.aimState.gravity = this.tuning.gravity * this.player.gravityScale;
     // Pair with the other hand's line if it has only just gone out (a double swing in the making).
     const other = this.player.rope(hand === 'left' ? 'right' : 'left');
     const fresh = other.active && !other.elastic && (other.phase === 'flying' || this.player.time - other.attachedAt < PAIR_WINDOW);

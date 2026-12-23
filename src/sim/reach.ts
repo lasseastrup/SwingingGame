@@ -80,6 +80,8 @@ export interface ReachState {
   up: Vec3;
   heading: Vec3;
   altitude: number;
+  /** What pulls at the car now (m/s²): a cow on a balloon, or the Moon, makes every arc another one. Without it: the tuning's. */
+  gravity?: number;
 }
 
 export class StickAim {
@@ -109,6 +111,7 @@ export class StickAim {
   private readonly heading = v3();
   private readonly wish: { dir: Vec3; amount: number } = { dir: v3(), amount: 0 };
   private altitude = 0;
+  private gravity = 0;
   private speed = 0;
   private minDistance = 0;
   /** How much of a turn to this side is asked for (0..1), and the corner to take it round. */
@@ -153,6 +156,7 @@ export class StickAim {
     copy(this.v, s.velocity);
     copy(this.heading, s.heading);
     this.altitude = s.altitude;
+    this.gravity = s.gravity ?? this.tuning.gravity;
     this.lastRayCount = 0;
     this.count = 0;
     projectOnPlane(f, s.velocity, up);
@@ -411,6 +415,7 @@ export class StickAim {
     this.swing.begin(rope, T);
     copy(this.from, g.p);
     const drag = dragCoefficient(T, true);
+    const pull = this.gravity;
     let low = this.altitude;
     let struck = 0;
     let theta = -1;
@@ -419,7 +424,7 @@ export class StickAim {
     for (; i <= STEPS; i++) {
       this.swing.steer(rope, this.wish, T, STEP);
       const speed = len(g.v);
-      set(a, -g.up.x * T.gravity - drag * speed * g.v.x, -g.up.y * T.gravity - drag * speed * g.v.y, -g.up.z * T.gravity - drag * speed * g.v.z);
+      set(a, -g.up.x * pull - drag * speed * g.v.x, -g.up.y * pull - drag * speed * g.v.y, -g.up.z * pull - drag * speed * g.v.z);
       this.swing.forces(rope, a, T, 1);
       addScaled(g.v, g.v, a, STEP);
       addScaled(g.p, g.p, g.v, STEP);

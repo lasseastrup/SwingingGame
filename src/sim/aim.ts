@@ -26,6 +26,8 @@ export interface AimState {
   heading: Vec3;
   /** Height of the centre of mass above the ground or sea (m). */
   altitude: number;
+  /** What pulls at the car now (m/s²), for the stick's aim (reach.ts). */
+  gravity?: number;
   /**
    * The other hand's anchor when its line has only just gone out (in flight or attached a moment
    * ago): the player is pressing both hands one after the other, a double swing (DESIGN §3.6).
