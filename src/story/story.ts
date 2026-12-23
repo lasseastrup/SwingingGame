@@ -123,6 +123,13 @@ export class Story {
     return true;
   }
 
+  /** Something else in place of the story: the shots of a film are played by the same rules (tools/trailer). */
+  direct(play: (k: Stage) => Flow): void {
+    this.abort();
+    const k = (this.root = new Stage(this.s));
+    this.flow = k.run(play(k));
+  }
+
   /** Drop everything (quitting to the menu, another planet): nothing of it is left on the street. */
   abort(): void {
     const { flow, root } = this;

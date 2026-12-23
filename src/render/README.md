@@ -81,11 +81,13 @@ The same programs everywhere: a tier is uniforms, counts and sizes, so changing 
 | Contact shadows, beams | – | 2×2, 5 | 2×3, 9 | 3×5, 16 |
 | Reflections in the wet | sky, lamps, walls | 11 steps | 15 | 20 |
 | Bloom, motion blur | –, – | yes, – | yes, 7 | yes, 12 |
+| Street furniture drawn, against `app/world.ts` | 0.8 | 1 | 1 | 1.7 |
 
-Passes of an ordinary dry street: Low 4 (clouds, scene, composite, film), the others 3 more for the screen's light and 6
-short ones for the bloom. Rain adds one, depth of field two while something is blurred. Phones pay for every change of
-target, so multisamples are thrown away as soon as they are resolved, the half-size work is 8 bits where it can be, and
-nothing blends into a float target (iOS renders to half floats, but not every device blends them).
+Passes of a dry street: clouds, scene, composite and film on Low; on the others two more at half size for the contact
+shadows and the beams, and nine to eleven ever smaller ones for the bloom. Rain adds one at half size, depth of field
+another while something is blurred. Before them come the shadow maps: the hero's every frame, a slice of the planet's
+while the sun moves. Phones pay for every change of target in memory traffic, so the multisamples are thrown away as soon
+as they are resolved, the screen's light is kept in bytes, and no target needs more than half floats (iOS has no others).
 
 ## Things that bite
 

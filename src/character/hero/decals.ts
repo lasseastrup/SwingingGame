@@ -125,7 +125,7 @@ const DRAWINGS: readonly Drawing[] = [
   },
   { name: 'one', width: 1.7, height: 2, pen: 0.42, strokes: textStrokes('1', 1.4) },
   { name: 'sign', width: 7.4, height: 5, pen: 0.4, strokes: lines(['FREE', 'FIVES'], 1.65, 2.25) },
-  { name: 'parcel', width: 7, height: 4.4, pen: 0.24, strokes: [...lines(['TO: NANA', 'NOT A BOMB'], 0.98, 1.5), [[-3, -1.55], [3, -1.6]]] },
+  { name: 'parcel', width: 7, height: 4.4, pen: 0.24, strokes: [...shifted(textStrokes('TO: NANA', 0.84), 0, 1.46), ...shifted(textStrokes('NOT A', 0.95), 0, 0.24), ...shifted(textStrokes('BOMB', 0.95), 0, -1.02), [[-1.75, -1.86], [1.8, -1.9]]] },
   { name: 'fernanda', width: 9.6, height: 2.8, pen: 0.26, strokes: textStrokes('FERNANDA', 1.5) },
   { name: 'nobody', width: 7.4, height: 5.6, pen: 0.34, strokes: lines(['NOBODY', 'ON', 'BOARD'], 1.25, 1.75) },
 ];

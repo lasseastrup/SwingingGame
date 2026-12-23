@@ -23,7 +23,7 @@ import { Atlas } from '../kit/atlas';
 import { KeptClear } from '../kit/clear';
 import { Decals, MARK } from '../kit/decals';
 import { Later } from '../kit/slices';
-import { LOOK, ToyBatch } from '../kit/toyBatch';
+import { LOOK, ToyBatch, layShape } from '../kit/toyBatch';
 import { toyShared } from '../kit/toyMaterial';
 import { townOf, type Paving } from '../town';
 import { paintPropsAtlas } from './art';
@@ -169,14 +169,13 @@ export class CityProps implements PropSystem {
     yield;
     for (let kind = 0; kind < PROPS.length; kind++) {
       for (let v = 0; v < versionsOf(PROPS[kind].kind); v++) {
-        this.shapes[kind].push(this.batch.addShape([0, 1, 2].map((d) => propGeometry(PROPS[kind].kind, d, v))));
-        yield;
+        this.shapes[kind].push(yield* layShape(this.batch, (d) => propGeometry(PROPS[kind].kind, d, v)));
       }
     }
-    for (let i = 0; i < BITS.length; i++) this.bitShapes[i] = this.batch.addShape([0, 1, 2].map((d) => bitGeometry(BITS[i], d)));
-    yield;
-    const water = (['jet', 'foam'] as const).map((kind) => this.batch.addShape([0, 1, 2].map((d) => bitGeometry(kind, d))));
-    this.water.dress(this.bitShapes[BITS.indexOf('drop')], water[0], water[1]);
+    for (let i = 0; i < BITS.length; i++) this.bitShapes[i] = yield* layShape(this.batch, (d) => bitGeometry(BITS[i], d));
+    const jet = yield* layShape(this.batch, (d) => bitGeometry('jet', d));
+    const foam = yield* layShape(this.batch, (d) => bitGeometry('foam', d));
+    this.water.dress(this.bitShapes[BITS.indexOf('drop')], jet, foam);
     yield* paintPropsAtlas(this.atlas);
     this.atlas.done();
     this.built = true;

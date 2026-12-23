@@ -17,6 +17,9 @@ const renderer = {
   getSize: (v: THREE.Vector2) => v.set(844, 390),
   getPixelRatio: () => 3,
   extensions: { has: () => true },
+  getRenderTarget: () => null,
+  setRenderTarget: () => {},
+  compile: () => {},
 } as unknown as THREE.WebGLRenderer;
 
 function setup() {
@@ -89,6 +92,42 @@ describe('the studio', () => {
     studio.dispose();
   });
 
+  it('can be made ready a little at a time, with the car still at home', () => {
+    const { hero, world, studio } = setup();
+    const play = hero.meshes.body.geometry;
+    let calls = 1;
+    while (!studio.warm(renderer, 'garage', 0)) {
+      calls++;
+      expect(hero.root.parent).toBe(world);
+      expect(hero.meshes.body.geometry).toBe(play);
+      expect(calls).toBeLessThan(5000);
+    }
+    expect(calls).toBeGreaterThan(20);
+    expect(studio.warm(renderer, 'garage')).toBe(true);
+    const start = performance.now();
+    studio.enter('garage');
+    studio.update(1 / 60);
+    // (A cold one takes a second or so. This is generous, for a busy machine.)
+    expect(performance.now() - start).toBeLessThan(400);
+    expect(hero.meshes.body.geometry).not.toBe(play);
+    studio.leave();
+    studio.dispose();
+  });
+
+  it('can be walked into when it is only half ready', () => {
+    const { hero, studio } = setup();
+    for (let i = 0; i < 30; i++) expect(studio.warm(renderer, 'garage', 0)).toBe(false);
+    studio.enter('garage');
+    studio.update(1 / 60);
+    expect(studio.active).toBe(true);
+    // Nothing is made behind the back of whoever is on a set.
+    expect(studio.warm(renderer, 'advert', 0)).toBe(false);
+    studio.leave();
+    expect(studio.warm(renderer, 'garage', 0)).toBe(true);
+    expect(hero.root.parent).not.toBe(null);
+    studio.dispose();
+  });
+
   it('turns dials over the time they are given', () => {
     const { studio } = setup();
     studio.enter('garage');
@@ -114,6 +153,21 @@ describe('the studio', () => {
       covered ||= studio.acting.gesture === 'coverEyes';
     }
     expect(covered).toBe(true);
+    studio.dispose();
+  });
+
+  it('talks about the shelf that is open, though the last thing tried on goes back', () => {
+    const { hero, studio } = setup();
+    studio.enter('garage');
+    const tried = (slot: 'gloves' | 'hat', id: string) => {
+      studio.shot(slot, 0.7);
+      hero.applyLoadout({ ...DEFAULT_LOADOUT, [slot]: id } as typeof DEFAULT_LOADOUT);
+      for (let i = 0; i < 30; i++) studio.update(1 / 30);
+      return studio.acting.gesture;
+    };
+    expect(tried('hat', 'viking')).toBe('flex');
+    // The helmet comes off as the socks go on.
+    expect(tried('gloves', 'socks')).toBe('offer');
     studio.dispose();
   });
 });

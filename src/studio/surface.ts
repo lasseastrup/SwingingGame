@@ -84,7 +84,7 @@ vec3 studioPaint(vec3 n, vec3 P) {
     seen *= smoothstep(0.62, 0.3, length(fract(cell) - 0.5 - 0.4 * fl));
     vec3 rf = reflect(-V, normalize(N + fl * 0.5));
     vec3 lit = lampSeen(0, P, rf, 0.12) + lampSeen(1, P, rf, 0.12) + roomAt(rf, 0.3) * 0.5;
-    c += S.flake * (seen * min(lit, vec3(9.0)) * 0.07 + 0.02 * mirrored(P, R, 0.55)) * mix(vec3(1.0), S.color * 1.6, 0.6);
+    c += S.flake * (seen * min(lit, vec3(7.0)) * 0.042 + 0.02 * mirrored(P, R, 0.55)) * mix(vec3(1.0), S.color * 1.6, 0.7);
   }
 
   // Behind glass it is dark, but for what falls in.

@@ -163,8 +163,8 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
     // (Round ones, each somewhere in its cell: a grid of them shows.)
     seen *= smoothstep(0.62, 0.3, length(fract(cell) - 0.5 - 0.4 * fl));
     vec3 rf = reflect(-V, normalize(N + fl * 0.55));
-    float s = pow(max(dot(rf, W.toSun), 0.0), 90.0) * 22.0 * shown + pow(max(dot(rf, W.up), 0.0), 12.0) * 0.5;
-    c += S.flake * seen * s * (W.sun * 0.35 + W.sky * 0.4) * mix(vec3(1.0), S.color * 1.6, 0.6);
+    float s = min(pow(max(dot(rf, W.toSun), 0.0), 60.0) * 9.0, 5.0) * shown + pow(max(dot(rf, W.up), 0.0), 12.0) * 0.5;
+    c += S.flake * seen * s * (W.sun * 0.35 + W.sky * 0.4) * mix(vec3(1.0), S.color * 1.6, 0.75);
     // From afar they are a glow round the highlight.
     c += S.flake * S.color * heroSun(R, 0.42) * shown * 0.35;
   }
@@ -183,10 +183,17 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
 
   // Clear coat.
   float fc = (mix(0.075, 0.065, gGlass) + 0.68 * graze) * S.coat;
-  vec3 shine = heroEnv(R, 0.02);
+  float drop = 0.0;
+  if (dot(gBead, gBead) > 1e-5) {
+    N = normalize((vec4(gCoat, 0.0) * viewMatrix).xyz);
+    R = reflect(-V, N);
+    fc = mix(0.09, 0.8, pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0)) * S.coat;
+    drop = 0.05;
+  }
+  vec3 shine = heroEnv(R, 0.02 + drop);
   // (A blue sky over orange paint makes pink. Painters of cars leave it white, and so does this.)
   shine = mix(shine, vec3(dot(shine, third)) * vec3(1.05, 1.0, 0.94), 0.75 * vivid * warm);
-  c = c * (1.0 - fc) + (shine * open + heroSun(R, 0.03) * shown) * fc;
+  c = c * (1.0 - fc) + (shine * open + heroSun(R, 0.03 + drop) * shown) * fc;
   return c + S.glow;
 }
 `;
@@ -235,6 +242,11 @@ export function patchHero(shader: Shader, light: string, compose: string): void 
     /* glsl */ `
   surface();
   normal = normalize(vToView * bumped(normalize(vRestN), S.height, S.tilt));
+  gCoat = normal;
+  if (dot(gBead, gBead) > 1e-5) {
+    vec3 rn = normalize(vRestN);
+    gCoat = normalize(vToView * (rn - (gBead - rn * dot(gBead, rn))));
+  }
   // The lights are measured on a white card; the paint comes after.
   diffuseColor.rgb = vec3(1.0);`,
   );

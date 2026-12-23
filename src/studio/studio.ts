@@ -6,6 +6,7 @@
  *   studio.cue('sweep')           something happens
  *   studio.set('haze', 0.4, 2)    a dial, turned over so many seconds
  *   studio.leave()                the car goes home
+ *   studio.warm(renderer, set)    makes a set ready in the background, a few milliseconds a frame
  *
  * While `active`, the app does this instead of posing the car and drawing the world:
  *
@@ -21,11 +22,12 @@
 import * as THREE from 'three';
 import type { CarView } from '../character/carView';
 import { newHeroActing } from '../character/acting';
+import { type Slices, atOnce } from '../character/clay';
 import { CAR } from '../character/carModel';
 import { type PlayerSnapshot, copyPlayerSnapshot, newPlayerSnapshot } from '../contracts/game';
 import type { FaceMood, HeroActing, HeroGesture } from '../contracts/story';
 import { HeroUniforms } from '../character/hero/shader';
-import { dressGloves, dressPaint } from '../character/hero/wardrobe';
+import { closeupSlices, dressGloves, dressPaint } from '../character/hero/wardrobe';
 import { AdvertSet } from './advert';
 import { Floor } from './floor';
 import { GarageSet } from './garage';
@@ -67,6 +69,9 @@ export class Studio implements Backlot {
   private readonly heroOnSet = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly dials = new Map<string, Dial>();
   private readonly sets: Partial<Record<SetName, StageSet>> = {};
+  /** What is being made ahead of time (`warm`), and what has been. */
+  private readonly making = new Map<SetName, Slices<void>>();
+  private readonly made = new Set<SetName>();
   private stage: StageSet | null = null;
   private readonly prev: PlayerSnapshot = newPlayerSnapshot();
   private readonly next: PlayerSnapshot = newPlayerSnapshot();
@@ -112,6 +117,13 @@ export class Studio implements Backlot {
   enter(set: SetName): void {
     if (this.current === set) return;
     if (this.current) this.leave();
+    const rest = this.making.get(set);
+    if (rest) {
+      // Half made already: the rest of it now.
+      atOnce(rest);
+      this.making.delete(set);
+      this.made.add(set);
+    }
     this.current = set;
     this.time = 0;
     this.gestureLeft = this.moodLeft = 0;
@@ -123,7 +135,7 @@ export class Studio implements Backlot {
     Object.assign(this.stance.at, { x: 0, y: 0, z: 0 });
     this.platform.position.set(0, 0, 0);
     this.platform.quaternion.identity();
-    const stage = (this.stage = this.sets[set] ??= this.build(set));
+    const stage = (this.stage = this.sets[set] ??= atOnce(this.build(set)));
     this.platform.add(stage.root);
     this.borrow();
     stage.enter();
@@ -211,8 +223,27 @@ export class Studio implements Backlot {
   }
 
   /**
-   * Build and compile a set ahead of time, so that entering it is a cut and not a wait. Give it a
-   * moment when nobody is looking (a loading screen): it builds the set's meshes on the spot.
+   * Make a set ready while something else is on the screen: call it once a frame with the milliseconds
+   * there are to spare, until it says there is nothing left to do. Entering the set is then a cut. (Without
+   * it the first time is a wait of a second or two: the car's closeup meshes, the set and its programs.)
+   */
+  warm(renderer: THREE.WebGLRenderer, set: SetName = 'garage', ms = 4): boolean {
+    if (this.made.has(set)) return true;
+    if (this.current) return false;
+    let work = this.making.get(set);
+    if (!work) this.making.set(set, (work = this.prepare(renderer, set)));
+    const until = performance.now() + ms;
+    do {
+      if (!work.next().done) continue;
+      this.making.delete(set);
+      this.made.add(set);
+      return true;
+    } while (performance.now() < until);
+    return false;
+  }
+
+  /**
+   * The same all at once, for a moment when nobody is looking (a loading screen).
    */
   precompile(renderer: THREE.WebGLRenderer, sets: readonly SetName[] = ['advert']): void {
     if (this.current) return;
@@ -224,6 +255,7 @@ export class Studio implements Backlot {
       renderer.compile(this.world, this.camera.camera);
       renderer.setRenderTarget(target);
       this.leave();
+      this.made.add(name);
     }
     this.picture.compile(renderer);
   }
@@ -274,8 +306,25 @@ export class Studio implements Backlot {
 
   // -------------------------------------------------------------------------------------------------
 
-  private build(name: SetName): StageSet {
-    return name === 'advert' ? new AdvertSet(this) : new GarageSet(this);
+  private build(name: SetName): Slices<StageSet> {
+    return name === 'advert' ? AdvertSet.built(this) : GarageSet.built(this);
+  }
+
+  private *prepare(renderer: THREE.WebGLRenderer, name: SetName): Slices<void> {
+    yield* closeupSlices(this.hero.loadout);
+    const stage = (this.sets[name] ??= yield* this.build(name));
+    yield;
+    // The programs, with the car still wherever it is: the set is of the same stuff.
+    this.platform.add(stage.root);
+    this.world.add(...stage.also);
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.picture.scene);
+    renderer.compile(this.world, this.camera.camera);
+    renderer.setRenderTarget(before);
+    stage.root.removeFromParent();
+    this.world.remove(...stage.also);
+    yield;
+    this.picture.compile(renderer);
   }
 
   /** The garage tells the car what to do itself. */

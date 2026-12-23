@@ -13,13 +13,33 @@
  *   several hundred kilometres long.
  *
  * It is light added to the sky, as the real one is: by day the dark side is simply sky.
+ *
+ * Nobody covers a face one is meant to look at: as it comes, clouds, cirrus and haze make way for it
+ * (`moonWay`), and by day a soft shade behind it lifts it off a bright sky.
  */
-export const MOON_GLSL = /* glsl */ `
-// Toward the Moon and its right and up as seen from the city; x: sine of its angular radius,
-// y: the face, z: the eyes, w: the arms.
+
+/** Where the Moon stands, and what the clouds leave open for it: for the dome and for the clouds. */
+export const MOON_WAY_GLSL = /* glsl */ `
+// Toward the Moon, and its right and up as seen from the city.
 uniform vec3 uMoonDir;
 uniform vec3 uMoonRight;
 uniform vec3 uMoonUp;
+// x: how much they make way (0…1); y, z: the angles from its middle up to which all of them are gone, and
+// from which on they are all there (radians); w: the same sideways, where its arms are, is so much less.
+uniform vec4 uMoonWay;
+
+// How far the clouds have drawn back in direction dir: 1 before its face … 0.
+float moonWay(vec3 dir) {
+  if (uMoonWay.x <= 0.0) return 0.0;
+  vec2 at = vec2(dot(dir, uMoonRight), dot(dir, uMoonUp));
+  float off = acos(clamp(dot(dir, uMoonDir), -1.0, 1.0)) * length(at * vec2(uMoonWay.w, 1.0)) / max(length(at), 1e-5);
+  return uMoonWay.x * (1.0 - smoothstep(uMoonWay.y, uMoonWay.z, off));
+}
+`;
+
+export const MOON_GLSL = /* glsl */ `
+${MOON_WAY_GLSL}
+// x: sine of its angular radius, y: the face, z: the eyes, w: the arms.
 uniform vec4 uMoon;
 // How large a pixel is there (radians).
 uniform float uPixel;
@@ -95,7 +115,7 @@ vec4 moonAt(vec3 dir, float night) {
   vec4 result = vec4(0.0);
   // (Of no size at all it is not there: one is standing on it.)
   if (c <= 0.0 || R < 0.001) return result;
-  float reach = uMoon.w > 0.001 ? 2.7 : 1.02;
+  float reach = uMoon.w > 0.001 ? 2.7 : 1.16;
   vec2 flat2 = vec2(dot(dir, uMoonRight), dot(dir, uMoonUp)) / (c * R / sqrt(1.0 - R * R));
   if (dot(flat2, flat2) > reach * reach) return result;
   float px = uPixel / R;
@@ -175,9 +195,14 @@ vec4 moonAt(vec3 dir, float night) {
       mouth = max(mouth, 0.7 * (1.0 - smoothstep(0.02, 0.02 + soft, length(vec2(abs(mo.x) - 0.142, mo.y - 0.036)))));
       col = mix(col, vec3(0.05, 0.035, 0.06), drawn * mouth * 0.88);
     }
+    // Against a bright sky a ball wants a darker rim.
+    float rim = 1.0 - limb;
+    col *= 1.0 - 0.34 * (1.0 - night) * uMoonWay.x * rim * rim;
     float edge = 1.0 - smoothstep(1.0 - 1.6 * px, 1.0, length(f));
     result = vec4(col * edge, edge);
   }
+  // And behind it, by day, a soft shade.
+  result.a = max(result.a, 0.42 * (1.0 - night) * uMoonWay.x * (1.0 - smoothstep(0.98, 1.15, length(flat2))));
 
   if (uMoon.w > 0.001) {
     // The arms, in the plane the Moon is seen in, in units of its radius. One hand waves, the other

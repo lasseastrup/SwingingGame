@@ -115,9 +115,27 @@ export interface ClayOptions {
   keep?: (x: number, y: number, z: number) => boolean;
 }
 
+/**
+ * Work that can be put down and picked up again: it yields wherever somebody may want to draw a frame.
+ * The studio's closeup meshes take a second or two to make, which nobody should have to wait for with a
+ * finger on a button (Studio.warm).
+ */
+export type Slices<T> = Generator<undefined, T, undefined>;
+
+/** All of it, now. */
+export function atOnce<T>(work: Slices<T>): T {
+  for (;;) {
+    const r = work.next();
+    if (r.done) return r.value;
+  }
+}
+
 const FAR = 1e3;
 
-export function meshClay(f: Clay, o: ClayOptions): ClayMesh {
+export const meshClay = (f: Clay, o: ClayOptions): ClayMesh => atOnce(claySlices(f, o));
+
+/** `meshClay`, a few milliseconds at a time. */
+export function* claySlices(f: Clay, o: ClayOptions): Slices<ClayMesh> {
   const h = o.cell;
   const mirror = o.mirror ?? false;
   let nx = Math.max(2, Math.ceil((o.max[0] - o.min[0]) / h));
@@ -138,7 +156,7 @@ export function meshClay(f: Clay, o: ClayOptions): ClayMesh {
   // Nodes in blocks: a block whose centre is far from the surface is filled with its sign.
   const B = 4;
   const reach = (Math.sqrt(3) * (B * h)) / 2 + h;
-  for (let bk = 0; bk < nz; bk += B) {
+  const blocks = (bk: number): void => {
     for (let bj = 0; bj < ny; bj += B) {
       for (let bi = iStart; bi < nx; bi += B) {
         const c = f(x0 + (bi + B / 2) * h, y0 + (bj + B / 2) * h, z0 + (bk + B / 2) * h);
@@ -157,6 +175,10 @@ export function meshClay(f: Clay, o: ClayOptions): ClayMesh {
         }
       }
     }
+  };
+  for (let bk = 0; bk < nz; bk += B) {
+    blocks(bk);
+    yield;
   }
   if (mirror) {
     for (let k = 0; k < mz; k++) for (let j = 0; j < my; j++) for (let i = 0; i < nx / 2; i++) node[at(i, j, k)] = node[at(nx - i, j, k)];
@@ -170,7 +192,7 @@ export function meshClay(f: Clay, o: ClayOptions): ClayMesh {
   const nrm: number[] = [];
   const e = h * 0.12;
   const corner = new Float64Array(8);
-  for (let k = 0; k < nz; k++) {
+  const vertices = (k: number): void => {
     for (let j = 0; j < ny; j++) {
       for (let i = iStart; i < nx; i++) {
         let mask = 0;
@@ -232,6 +254,10 @@ export function meshClay(f: Clay, o: ClayOptions): ClayMesh {
         nrm.push(gx / l, gy / l, gz / l);
       }
     }
+  };
+  for (let k = 0; k < nz; k++) {
+    vertices(k);
+    yield;
   }
   if (mirror) {
     const half = pos.length / 3;
@@ -275,7 +301,7 @@ export function meshClay(f: Clay, o: ClayOptions): ClayMesh {
       tri(b, c, d);
     }
   };
-  for (let k = 0; k < nz; k++) {
+  const quads = (k: number): void => {
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
         const inside = node[at(i, j, k)] < 0;
@@ -290,43 +316,53 @@ export function meshClay(f: Clay, o: ClayOptions): ClayMesh {
         }
       }
     }
+  };
+  for (let k = 0; k < nz; k++) {
+    quads(k);
+    if (k % 8 === 7) yield;
   }
 
   const position = new Float32Array(pos);
   const normal = new Float32Array(nrm);
-  if (o.flow) flow(normal, idx, o.flow);
-  const ao = occlusion(position, normal, o.occluder ?? f, o.aoReach ?? 0.4);
+  for (let r = 0; r < (o.flow ?? 0); r++) {
+    flow(normal, idx);
+    yield;
+  }
+  const count = normal.length / 3;
+  const ao = new Float32Array(count);
+  const LOT = 1500;
+  for (let v = 0; v < count; v += LOT) {
+    occlude(position, normal, o.occluder ?? f, o.aoReach ?? 0.4, ao, v, Math.min(count, v + LOT));
+    yield;
+  }
   smoothOver(ao, idx, 3);
   return { position, normal, ao, index: new Uint32Array(idx) };
 }
 
-/** Normals drawn towards their neighbours', but not round corners. */
-function flow(n: Float32Array, idx: readonly number[], rounds: number): void {
+/** Normals drawn towards their neighbours', but not round corners: once. */
+function flow(n: Float32Array, idx: readonly number[]): void {
   const sum = new Float32Array(n.length);
-  for (let r = 0; r < rounds; r++) {
-    sum.fill(0);
-    for (let t = 0; t < idx.length; t += 3) {
-      for (let k = 0; k < 3; k++) {
-        const a = idx[t + k] * 3;
-        const b = idx[t + ((k + 1) % 3)] * 3;
-        const d = n[a] * n[b] + n[a + 1] * n[b + 1] + n[a + 2] * n[b + 2];
-        const w = d > 0.5 ? d ** 6 : 0;
-        for (let i = 0; i < 3; i++) {
-          sum[a + i] += n[b + i] * w;
-          sum[b + i] += n[a + i] * w;
-        }
+  for (let t = 0; t < idx.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = idx[t + k] * 3;
+      const b = idx[t + ((k + 1) % 3)] * 3;
+      const d = n[a] * n[b] + n[a + 1] * n[b + 1] + n[a + 2] * n[b + 2];
+      const w = d > 0.5 ? d ** 6 : 0;
+      for (let i = 0; i < 3; i++) {
+        sum[a + i] += n[b + i] * w;
+        sum[b + i] += n[a + i] * w;
       }
     }
-    for (let i = 0; i < n.length; i += 3) {
-      // (Every edge has been counted from both of its triangles: half a dozen neighbours, a dozen shares.)
-      const x = n[i] * 4 + sum[i];
-      const y = n[i + 1] * 4 + sum[i + 1];
-      const z = n[i + 2] * 4 + sum[i + 2];
-      const l = Math.sqrt(x * x + y * y + z * z) || 1;
-      n[i] = x / l;
-      n[i + 1] = y / l;
-      n[i + 2] = z / l;
-    }
+  }
+  for (let i = 0; i < n.length; i += 3) {
+    // (Every edge has been counted from both of its triangles: half a dozen neighbours, a dozen shares.)
+    const x = n[i] * 4 + sum[i];
+    const y = n[i + 1] * 4 + sum[i + 1];
+    const z = n[i + 2] * 4 + sum[i + 2];
+    const l = Math.sqrt(x * x + y * y + z * z) || 1;
+    n[i] = x / l;
+    n[i + 1] = y / l;
+    n[i + 2] = z / l;
   }
 }
 
@@ -353,9 +389,13 @@ function smoothOver(v: Float32Array, idx: readonly number[], rounds: number): vo
 
 /** How open the space above each vertex is, asked of a distance function at a few heights. */
 export function occlusion(position: Float32Array, normal: Float32Array, f: Clay, reach: number): Float32Array {
-  const n = position.length / 3;
-  const out = new Float32Array(n);
-  for (let v = 0; v < n; v++) {
+  const out = new Float32Array(position.length / 3);
+  occlude(position, normal, f, reach, out, 0, out.length);
+  return out;
+}
+
+function occlude(position: Float32Array, normal: Float32Array, f: Clay, reach: number, out: Float32Array, from: number, to: number): void {
+  for (let v = from; v < to; v++) {
     const x = position[v * 3];
     const y = position[v * 3 + 1];
     const z = position[v * 3 + 2];
@@ -373,7 +413,6 @@ export function occlusion(position: Float32Array, normal: Float32Array, f: Clay,
     }
     out[v] = clamp01(1 - (occ / sum) * 1.15);
   }
-  return out;
 }
 
 /**
