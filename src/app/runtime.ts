@@ -14,6 +14,8 @@ import type { Vec3, WorldQuery } from '../contracts/world';
 import type { GameQuality } from '../render/quality';
 import type { BodyTouch } from '../sim/index';
 import type { CityContent } from '../world/content/types';
+import type { CitySigns } from '../world/signs/index';
+import type { StudioSet } from '../story/host';
 
 /** A camera pose in planet-local metres. */
 export interface CameraPose {
@@ -49,6 +51,8 @@ export interface PlayableWorld {
   spawn: { position: Vec3; heading: Vec3 };
   /** Sparks, courses and the tutorial's spots for this planet (workstream H). */
   content: CityContent;
+  /** Where the lamp posts stand (chart metres): nothing hits them, but they do stand in front of people. */
+  poles: readonly { readonly x: number; readonly z: number }[];
   /** A roof near chart (x, z), in whatever district is there, facing the centre (the harness's `teleportNear`). */
   spawnNear(chartX: number, chartZ: number): { position: Vec3; heading: Vec3 };
 }
@@ -96,6 +100,8 @@ export interface WorldRuntime {
    * is drawn there, and every position given to this interface is reckoned from it until then.
    */
   visit?(centre: Vec3 | null): void;
+  /** The billboards, the video screens and what they say; null until the city is dressed. */
+  readonly signs?: CitySigns | null;
   /** What is around `p`, for the ambience. */
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'];
   applySettings(s: Settings): void;
@@ -109,6 +115,16 @@ export interface WorldRuntime {
   /** Draw calls and triangles of the last main pass (what is on screen), kept up to date by `render`. */
   readonly mainPass: { readonly mainCalls: number; readonly mainTriangles: number };
   dispose(): void;
+}
+
+/** The studio (`src/studio/`): while it is active it is updated and drawn instead of the world. */
+export interface StudioRuntime extends StudioSet {
+  readonly active: boolean;
+  update(dt: number): void;
+  render(renderer: THREE.WebGLRenderer): void;
+  resize(width: number, height: number, pixelRatio: number): void;
+  /** Build and compile a set ahead of time, so that entering it is a cut and not a wait. */
+  precompile(renderer: THREE.WebGLRenderer, sets: readonly ('advert' | 'garage')[]): void;
 }
 
 /** The movement simulation and its camera rig (workstream D). */

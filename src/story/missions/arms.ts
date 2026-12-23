@@ -5,7 +5,7 @@
 import { around, beside } from '../camera';
 import type { Mission } from '../mission';
 import type { Stage } from '../stage';
-import { v3 } from '../../sim/vec';
+import { copy, len, scale, v3 } from '../../sim/vec';
 import type { Stretch } from '../places';
 import type { Places } from '../places';
 
@@ -23,10 +23,12 @@ export const arms: Mission = {
   title: { lead: 'CAR WITH', word: 'ARMS?', line: 'title.arms', colour: 'coral', finePrint: 'Arms not included. Arms extremely included.' },
   giver: null,
   where: (p) => p.lane(highStreet(p), 30),
+  hour: 16.9,
   place: 'The high street',
   reward: { fans: 500, bolts: 100 },
   front: { headline: 'CAR HAS ARMS, SAY ALL', subhead: 'Cat “satisfied with the arrangement”' },
   scenes: ['arms', 'armsRadio', 'armsCall'],
+  furniture: ['deliveryBay'],
   *play(k) {
     const street = highStreet(k.places);
     k.traffic(0.35);
@@ -163,13 +165,12 @@ function* firstFive(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) 
 
 /** Far above, something four and a half billion years old feels a small, warm tap. */
 export function* theMoonNotices(k: Stage) {
+  // Up past the roofs, to where the Moon hangs.
+  const m = k.moonward();
+  const eye = k.places.clearView(k.hero.at, m, 7);
+  const up = scale(v3(), eye, 1 / len(eye));
   k.camera.cut((t, out) => {
-    // Up past the roofs, to where the Moon hangs.
-    const up = k.hero.up;
-    const m = k.moonward();
-    out.position.x = k.hero.at.x + up.x * 7;
-    out.position.y = k.hero.at.y + up.y * 7;
-    out.position.z = k.hero.at.z + up.z * 7;
+    copy(out.position, eye);
     out.target.x = out.position.x + m.x * 100;
     out.target.y = out.position.y + m.y * 100;
     out.target.z = out.position.z + m.z * 100;

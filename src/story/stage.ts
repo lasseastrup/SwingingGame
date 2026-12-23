@@ -12,6 +12,7 @@ import { newInputFrame } from '../contracts/game';
 import type { CrowdGroup, CrowdMood, DynamicBody, VehicleKind } from '../contracts/life';
 import type { LookState } from '../contracts/look';
 import type { Actor, ActorGesture, ActorOptions, CarryId, CastId, ObjectiveView, PromptView, SpeakerId, TitleCard, WaypointView } from '../contracts/story';
+import { TITLE_WORD_AT } from '../contracts/story';
 import type { AudioScene, BurstKind } from '../contracts/systems';
 import type { Point2 } from '../contracts/city';
 import type { Vec3 } from '../contracts/world';
@@ -20,6 +21,7 @@ import { addScaled, copy, cross, dist, len, normalize, projectOnPlane, scale, su
 import { around, over, smooth, StageCamera, type AroundOptions, type At, type OverOptions, type Shot } from './camera';
 import { Flows, type Flow, type Task } from './flow';
 import { Hero } from './hero';
+import { Lens } from './lens';
 import type { Elsewhere, StoryHost } from './host';
 import type { Piece, PieceKind } from './pieces';
 import type { Spot } from './places';
@@ -82,7 +84,9 @@ export class Production {
   private markerIds = 0;
 
   constructor(readonly host: StoryHost) {
-    this.camera = new StageCamera(host.query);
+    this.camera = new StageCamera(host.query, host.places.poles);
+    const lens = new Lens(host);
+    this.camera.onCut = (shot) => lens.clear(shot);
     this.speech = new Speech(host.voice, host.ui);
     this.hero = new Hero(host, () => this.fast);
   }
@@ -445,19 +449,34 @@ export class Stage {
     m.remove();
   }
 
-  /** The words slam in, the Announcer reads them out (`after` seconds later). */
-  *title(card: Omit<TitleCard, 'seconds'> & { seconds?: number }, line?: string, after = 0.35): Flow {
+  /**
+   * The words slam in and the Announcer reads them out: cut so that he and the card arrive at the last
+   * word together, which has him start over the end of the shot before when he takes his time. `after`
+   * has him speak that long after the card instead.
+   */
+  *title(card: Omit<TitleCard, 'seconds'> & { seconds?: number }, line?: string, after?: number): Flow {
     if (this.s.fast) return;
+    // What was said before it is said.
+    while (this.speech.busy) yield;
+    this.ui.subtitle(null);
     const seconds = card.seconds ?? 3.4;
+    let wait = after ?? 0.35;
+    if (line && after === undefined) {
+      const words = this.host.voice.words?.(line) ?? [];
+      if (words.length > 1) wait = TITLE_WORD_AT - words[words.length - 1];
+    }
+    const spoken = line ? this.fork(this.when(Math.max(0, wait), line)) : null;
+    if (wait < 0) yield* this.wait(-wait);
     this.music('title');
     this.ui.titleCard({ ...card, seconds });
-    this.cue('titleSlam');
-    const from = this.s.time;
+    yield* this.wait(seconds);
+    // A long line is heard out.
+    if (spoken) yield* this.until(() => spoken.done, 2);
+  }
+
+  private *when(after: number, line: string): Flow {
     yield* this.wait(after);
-    if (line) yield* this.say(line, { unwritten: true });
-    yield* this.wait(seconds - 0.4 - (this.s.time - from));
-    this.cue('titleOut');
-    yield* this.wait(0.4);
+    yield* this.say(line, { unwritten: true });
   }
 
   shout(text: string, tone?: 'good' | 'great' | 'bad' | 'count'): void {
@@ -540,6 +559,8 @@ export class Stage {
     const a = this.host.cast.create(who, o);
     a.visible = true;
     a.place(at.point, at.ahead);
+    // Nobody with something to say stands behind a parked car.
+    if (who !== 'cow') this.sweep(at.point);
     return this.adopt(a);
   }
 
@@ -636,6 +657,17 @@ export class Stage {
     this.own(() => this.host.traffic.setDensity(1));
   }
 
+  /** The stage is swept: nothing parked, standing or lying about within `radius`, for as long as this stage lasts. */
+  sweep(at: Vec3, radius = 9): void {
+    const { traffic, props } = this.host;
+    const cars = traffic.vacate?.(at, at, radius);
+    const things = props.vacate?.(at, at, radius);
+    this.own(() => {
+      cars?.();
+      things?.();
+    });
+  }
+
   /** No cars round here for a while. */
   clearRoad(at: Vec3, radius: number, seconds: number): void {
     this.host.traffic.clear(at, radius, seconds);
@@ -705,6 +737,8 @@ export class Stage {
     s.skip = o.bars === false || o.skip === false ? null : () => void (skip = true);
     if (o.bars !== false) this.ui.cinema(true, s.skip ?? undefined);
     const k = new Stage(s);
+    k.sweep(this.hero.at, 12);
+    this.clearRoad(this.hero.at, 30, 10);
     const flow = k.run(script(k));
     try {
       let done = flow.next().done;

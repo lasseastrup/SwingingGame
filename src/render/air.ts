@@ -100,10 +100,12 @@ export interface AirArt {
 }
 
 export const DEFAULT_AIR: AirArt = {
-  gain: 1.55,
+  gain: 1.7,
   saturation: 1.22,
-  shadeSaturation: 1.02,
-  shade: 1.5,
+  // The sky alone would make every shadow three to six times as blue as it is red. An eye (and a
+  // camera set for daylight) makes less of that: the shade is blue, not painted blue.
+  shadeSaturation: 0.62,
+  shade: 1.7,
   ground: [0.4, 0.34, 0.27],
 };
 
@@ -495,7 +497,8 @@ const bias3 = (s: readonly number[]): string => `vec3(${s.map((n) => f(0.5 / n))
  * The air for shaders. Needs `uSunDir` and `uSunColor` declared; `up` is the direction away from the
  * planet's centre, `horizon` comes from `airHorizon(distance from the centre)`.
  *
- * - `skyRadiance(dir, up, horizon)`: the clear sky (no sun disc, no clouds) toward a unit direction;
+ * - `skyAt(dir, up, e, mu, s)`: the clear sky (no sun disc, no clouds) toward a unit direction, e =
+ *   skyHeight(dir, up, horizon) (`skyRadiance` in `shaders/light.ts` works the rest out);
  * - `skyShade(n, up, mu, s)`: the sky's and the ground's light on a surface (mu = dot(up, uSunDir),
  *   s = airSunSine(mu, horizon));
  * - `airTransmittance(s)`: the colour the air leaves of the sun;
@@ -548,10 +551,6 @@ vec3 skyAt(vec3 dir, vec3 up, float e, float mu, float s) {
   day = mix(day, grey * vec3(0.93, 0.98, 1.05) * (0.85 + 0.2 * e), uOvercast);
   return day + mix(uNightLow, uNightUp, root);
 }
-vec3 skyRadiance(vec3 dir, vec3 up, float horizon) {
-  float mu = dot(up, uSunDir);
-  return skyAt(dir, up, skyHeight(dir, up, horizon), mu, airSunSine(mu, horizon));
-}
 vec3 skyShade(vec3 n, vec3 up, float mu, float s) {
   float ny = dot(n, up);
   float nx = (dot(n, uSunDir) - ny * mu) / sqrt(max(1.0 - mu * mu, 0.02));
@@ -575,4 +574,23 @@ vec3 sunGlow(vec3 dir, float e, float s) {
   return sunHaze(dir, e, s) + uSunColor * airTransmittance(max(e, s)) * min(0.012 * close, 9.0) * (1.0 - uOvercast) * smoothstep(-0.1, 0.03, s);
 }
 #endif
+`;
+
+/** Where the air above the camera gives out as it climbs, metres over the ground: from, to. */
+export const AIR_TOP: readonly [number, number] = [170, 620];
+
+/**
+ * What is left of the sky in a direction from high up, for whoever draws it (after LIGHT_GLSL). Straight
+ * up it goes first, and the stars come out by day; a band of it along the horizon, where one looks through
+ * the thick of it, stays longest.
+ */
+export const AIR_LEFT_GLSL = /* glsl */ `
+// x: of the air overhead, 1 down among the houses … 0; y: of the band along the horizon, 0 out in space.
+uniform vec2 uAirOver;
+float airLeft(vec3 q, float r, vec3 dir) {
+  float b = dot(q, dir);
+  // The lowest a ray comes on its way.
+  float low = b < 0.0 ? sqrt(max(r * r - b * b, 0.0)) : r;
+  return (1.0 - smoothstep(${f(AIR_TOP[0])} * uMetre, ${f(AIR_TOP[1])} * uMetre, low - uAirGround)) * uAirOver.y;
+}
 `;

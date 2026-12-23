@@ -5,13 +5,13 @@
 import { addScaled, copy, dist, v3 } from '../../sim/vec';
 import type { HeroGesture } from '../../contracts/story';
 import type { Vec3 } from '../../contracts/world';
-import { around, beside } from '../camera';
+import { around, beside, over, type AroundOptions, type Shot } from '../camera';
 import type { Flow } from '../flow';
 import type { Mission } from '../mission';
 import type { Piece } from '../pieces';
 import type { Places, Spot, Stretch } from '../places';
 import type { Stage } from '../stage';
-import { above, facing, meet, ringRoad, titleShot, Track, upAt } from './kit';
+import { above, block, facing, meet, ringRoad, titleShot, Track, upAt } from './kit';
 
 /** The podium's top (m). */
 const PODIUM = 1.15;
@@ -28,16 +28,20 @@ export const hat: Mission = {
   title: { lead: 'CAR WITH', word: 'HAT?', line: 'title.hat', colour: 'sky', finePrint: 'Hat may contain further hat.' },
   giver: { who: 'mayor' },
   where: (p) => p.kerb(square(p), 30, 'right', 0.2),
+  hour: 9.4,
   place: 'Outside the town hall',
   reward: { fans: 3000, bolts: 200 },
   front: { headline: 'MAYOR SPEAKS SENSE AT LAST', subhead: 'Promises more benches; has grown wheels' },
   scenes: ['hat', 'hatRadio'],
+  furniture: ['podium', 'lectern', 'hat', 'smallHat'],
   *play(k, giver) {
     const { a: mayor, at } = meet(k, hat, giver, 8);
     k.traffic(0.3);
     k.clearRoad(at.point, 40, 90);
     k.piece('podium', at);
+    block(k, at.point, at.ahead, { x: 1.32, y: PODIUM / 2, z: 1.08 });
     const stand = above(at.point, PODIUM);
+    const lectern = k.piece('lectern', { ...at, point: beside(at.point, at.ahead, 0.72, PODIUM, 0, v3()) });
     const bare = k.actor('mayor', { ...at, point: stand }, { variant: 'hatless' });
     bare.visible = false;
     k.cast('mayor', mayor);
@@ -48,7 +52,7 @@ export const hat: Mission = {
     yield* k.part((k) => aTallMan(k, at, stand, mayor, bare, flight));
     k.cast('mayor', bare);
     yield* k.part((k) => chase(k, flight));
-    yield* k.part((k) => theSpeech(k, at, mayor, bare));
+    yield* k.part((k) => theSpeech(k, at, mayor, bare, lectern));
   },
 };
 
@@ -128,20 +132,29 @@ class Flight {
   }
 }
 
+/** From the wings, where one sees past the lectern: him, and whatever he has on his head. */
+function wings(at: Spot): (who: ReturnType<Stage['actor']>, side: number, o: Partial<AroundOptions>) => Shot {
+  return (who, side, o) => around(() => who.head(v3()), at.ahead, { distance: 4, yaw: 66 * side, yawTo: 58 * side, pitch: 0, fov: 36, seconds: 5, ...o });
+}
+
 function* aTallMan(k: Stage, at: Spot, stand: Vec3, mayor: ReturnType<Stage['actor']>, bare: ReturnType<Stage['actor']>, flight: Flight): Flow {
+  const fromTheWings = wings(at);
   yield* k.scene(
     function* (k) {
       k.music('dialogue');
       const front = facing(k, at, 9);
       k.hero.place({ ...facing(k, at, 9, 7), ahead: front.ahead });
       const people = k.crowd({ center: front.point, count: 34, radius: 8.5, inner: 2, focus: stand, mood: 'watch' });
-      const wide = around(() => stand, at.ahead, { distance: 17, distanceTo: 13, yaw: 26, yawTo: 14, pitch: 6, lift: 1, fov: 40, seconds: 5 });
-      k.camera.cut(wide);
-      mayor.play('bow');
-      yield* k.wait(1.1);
-      k.camera.cut(k.closeUp(mayor, 1, { distance: 5.2, distanceTo: 4.4, pitch: -9, fov: 40 }));
+      // All there is to be seen of him from the front is the hat, and the hat is magnificent.
+      k.camera.cut(around(() => stand, at.ahead, { distance: 9.5, distanceTo: 6.4, yaw: 7, yawTo: 2, pitch: -9, pitchTo: -7, lift: 1.25, fov: 36, seconds: 4.5, exact: true }));
+      yield* k.wait(0.9);
       mayor.play('talk');
       yield* k.say('hat.tall');
+      yield* k.wait(0.35);
+      // From the side there is the rest of him.
+      k.camera.cut(fromTheWings(mayor, 1, { distance: 5.2, distanceTo: 4.6, lift: 0.3 }));
+      mayor.play('bow');
+      yield* k.wait(1.4);
       people.mood = 'cheer';
       k.cue('crowdClap', front.point, 0.5);
       yield* k.wait(0.7);
@@ -158,13 +171,13 @@ function* aTallMan(k: Stage, at: Spot, stand: Vec3, mayor: ReturnType<Stage['act
       k.cue('crowdGasp', front.point);
       yield* k.wait(1.5);
       people.mood = 'shy';
-      k.camera.cut(k.closeUp(bare, 1, { distance: 5.2, pitch: -9, fov: 40 }));
+      k.camera.cut(fromTheWings(bare, 1, { distance: 5.2, distanceTo: 4.6, lift: 0.3 }));
       bare.play('idle');
       yield* k.wait(0.9);
       bare.play('shrug');
       yield* k.say('hat.aMan');
       yield* k.wait(0.5);
-      k.camera.cut(k.closeUp(bare, -1, { distance: 2.6, distanceTo: 2 }));
+      k.camera.cut(fromTheWings(bare, -1, { distance: 2.5, distanceTo: 2.1 }));
       bare.play('panic');
       yield* k.say('hat.building');
       k.camera.cut(k.overThem(bare, 1, { back: 2.6, side: 1.2 }));
@@ -254,8 +267,11 @@ function* grab(k: Stage, flight: Flight): Flow {
 }
 
 /** Nobody asked for the Mayor. They asked for the hat. */
-function* theSpeech(k: Stage, at: Spot, mayor: ReturnType<Stage['actor']>, bare: ReturnType<Stage['actor']>): Flow {
+function* theSpeech(k: Stage, at: Spot, mayor: ReturnType<Stage['actor']>, bare: ReturnType<Stage['actor']>, lectern: Piece): Flow {
   const stand = above(at.point, PODIUM);
+  // A car needs the whole platform, and is no judge of microphones: they come down to meet it.
+  const low = k.places.floor(beside(at.point, at.ahead, 2.5, 0, 0, v3()), at.ahead);
+  lectern.place(low.point, low.ahead);
   const side = k.places.floor(beside(at.point, at.ahead, 0.4, 0, 3.4, v3()), at.ahead);
   bare.place(side.point, side.ahead);
   bare.play('think');
@@ -276,7 +292,7 @@ function* theSpeech(k: Stage, at: Spot, mayor: ReturnType<Stage['actor']>, bare:
     people.mood = 'film';
     yield* k.say('hat.itsMayor', { at: inFront(-3) });
     yield* k.say('hat.looksWell', { at: inFront(2) });
-    k.camera.cut(k.closeUp(bare, -1, { distance: 2.8 }));
+    k.camera.cut(around(() => bare.head(v3()), at.ahead, { distance: 3.4, distanceTo: 3, yaw: -20, yawTo: -14, pitch: 1, fov: 36, seconds: 4 }));
     bare.play('shrug');
     yield* k.wait(1);
     k.camera.cut(around(face, at.ahead, { distance: 8, distanceTo: 6.6, yaw: -12, yawTo: 0, pitch: 4, lift: 0.9, fov: 38, seconds: 4 }));
@@ -318,7 +334,7 @@ function* theSpeech(k: Stage, at: Spot, mayor: ReturnType<Stage['actor']>, bare:
     k.hero.feel('surprised', 1.5);
     yield* k.wait(1.3);
     k.hero.look(null);
-    k.camera.cut(k.closeUp(mayor, -1, { distance: 4, distanceTo: 3.4, pitch: -5 }));
+    k.camera.cut(around(() => mayor.head(v3()), at.ahead, { distance: 4.2, distanceTo: 3.5, yaw: 16, yawTo: 10, pitch: -4, fov: 38, seconds: 4 }));
     mayor.play('talk');
     yield* k.say('hat.spare');
     k.camera.cut(around(() => k.hero.at, at.ahead, { distance: 9, distanceTo: 12, yaw: 10, yawTo: 24, pitch: 5, lift: 1, fov: 40, seconds: 4 }));
@@ -341,7 +357,9 @@ function* gestures(k: Stage, at: Spot, front: Spot, people: { mood: string }, pr
   const o = k.objective('Say something', SENTENCES);
   o.meter(0.15, 'Approval');
   k.prompt({ button: 'both', action: 'tap', text: 'Say something. Anything.' });
-  k.camera.cut(around(() => k.hero.at, at.ahead, { distance: 8.2, distanceTo: 7, yaw: 10, yawTo: -6, pitch: 3, lift: 0.9, fov: 40, seconds: 20 }));
+  const speaker = (n: number) => around(() => k.hero.at, at.ahead, { distance: 8.4 - 0.35 * n, distanceTo: 7.6 - 0.35 * n, yaw: n % 2 ? -13 : 13, yawTo: n % 2 ? -7 : 7, pitch: 1 - n, lift: 0.75, fov: 39, seconds: 5 });
+  const audience = over(() => k.hero.at, () => above(front.point, 1.2), { side: 3.1, back: 4.6, up: 2.6, fov: 50, creep: 0.08 });
+  k.camera.cut(speaker(0));
   while (presses.n < SENTENCES) {
     yield* k.until(() => k.handPressed || k.slapPressed);
     const g = said[k.handPressed ? 'hand' : 'slap'][presses.n];
@@ -357,8 +375,12 @@ function* gestures(k: Stage, at: Spot, front: Spot, people: { mood: string }, pr
     if (presses.n >= 3) k.burst('confetti', above(front.point, 4), 0.5 * presses.n);
     if (presses.n === 4) k.photograph();
     const line = lines[presses.n];
+    yield* k.wait(0.35);
+    // They have never heard it put like that.
+    k.camera.cut(audience);
     if (line) yield* k.say(line, { at: inFront(presses.n * 1.6 - 5) });
-    else yield* k.wait(0.45);
+    else yield* k.wait(1);
+    if (presses.n < SENTENCES) k.camera.cut(speaker(presses.n));
     if (presses.n < SENTENCES) k.prompt({ button: 'both', action: 'tap', text: ['', 'Go on.', 'They like it.', 'Bigger.', 'Finish strong.'][presses.n] });
   }
   k.prompt(null);

@@ -13,6 +13,8 @@
  * - `skyRadiance(dir, up, horizon)`: the sky's colour in a direction (reflections);
  * - `sunLightAt(p, n)`: the sun's colour at a point, shadows included, before the cosine;
  * - `sunShadowMap(p, n)`: how much of the key light reaches a surface, 0…1;
+ * - `groundUp(p)`: straight up at a point, on the planet or on the other world the story is visiting
+ *   (use it rather than the way from `uPlanetCenter`, which is wrong on the Moon);
  * - `cityGlow(texture(uCityMap, cityUv(up)), n, up, metres)`: the lamps' light round about, by night.
  *
  * Light is relative to the sun's own on a white wall facing it (about 2, `uSunColor`). What glows, before
@@ -49,15 +51,17 @@ export type LightUniforms = ShadowUniforms & {
   uCloudShade: THREE.IUniform<THREE.Vector3>;
   uCloudDrift: THREE.IUniform<THREE.Vector3>;
   uCloudGap: THREE.IUniform<THREE.Vector4>;
+  uMoonGap: THREE.IUniform<THREE.Vector4>;
   uCityMap: THREE.IUniform<THREE.Texture | null>;
   uCityOn: THREE.IUniform<THREE.Vector2>;
+  uAway: THREE.IUniform<THREE.Vector4>;
 };
 
 export function lightUniforms(): LightUniforms {
   return {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(1, 0, 0) },
-    uSunColor: { value: new THREE.Color(2.1, 2.0, 1.9) },
+    uSunColor: { value: new THREE.Color(1.92, 1.82, 1.72) },
     uPlanetCenter: { value: new THREE.Vector3() },
     uPlanetRadius: { value: 1 },
     uMetre: { value: 1 / 689 },
@@ -74,8 +78,10 @@ export function lightUniforms(): LightUniforms {
     uCloudShade: { value: new THREE.Vector3(1.4, 0, 0.5) },
     uCloudDrift: { value: new THREE.Vector3() },
     uCloudGap: { value: new THREE.Vector4(0, 1, 0, 0) },
+    uMoonGap: { value: new THREE.Vector4(0, 1, 0, 0) },
     uCityMap: { value: null },
     uCityOn: { value: new THREE.Vector2() },
+    uAway: { value: new THREE.Vector4(0, 0, 0, 0) },
     ...shadowUniforms(),
   };
 }
@@ -111,11 +117,24 @@ uniform vec3 uCloudShade;
 uniform vec3 uCloudDrift;
 // The clouds keep out of the light's way to the city: the gap's direction, and its size (radians).
 uniform vec4 uCloudGap;
+uniform vec4 uMoonGap;
 
 // Chart-space map of the city: rgb the lamps' glow on the ground (square-rooted), a the height of
 // the roofs round about. On: x the lamps' brightness, y the map itself.
 uniform sampler2D uCityMap;
 uniform vec2 uCityOn;
+
+// Another small world, while the story is visiting one (WorldRuntime.visit): its middle, and how far
+// round it things are on it rather than on the planet (squared; 0: nobody is away).
+uniform vec4 uAway;
+bool isAway(vec3 p) {
+  vec3 d = p - uAway.xyz;
+  return dot(d, d) < uAway.w;
+}
+// Straight up at a point: away from the middle of whichever world it is on.
+vec3 groundUp(vec3 p) {
+  return normalize(p - (isAway(p) ? uAway.xyz : uPlanetCenter));
+}
 
 float ditherNoise(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
@@ -127,15 +146,44 @@ vec2 cityUv(vec3 up) {
   return vec2(dot(up, ${v3(CITY_EAST)}), dot(up, ${v3(CITY_SOUTH)})) * k + 0.5;
 }
 
+// ---- Out there, without air ---------------------------------------------------------------------
+// The sun is white, and what it leaves out would be black, but for the stars, for home hanging in the
+// sky, and for what the sunlit ground sends back up.
+
+// The light in the shade, by the surface's normal; day: the sun's height there (a sine).
+vec3 shadeOut(vec3 n, vec3 up, float day) {
+  float ny = dot(n, up);
+  vec3 stars = mix(vec3(0.036, 0.04, 0.072), vec3(0.062, 0.074, 0.13), 0.5 + 0.5 * ny);
+  // A little more from the sun's side, day or night: round things look round in the dark, too.
+  stars *= 0.78 + 0.34 * dot(n, uSunDir);
+  return stars + uSunColor * vec3(0.115, 0.11, 0.102) * ((0.95 - 0.9 * ny) * smoothstep(-0.12, 0.7, day));
+}
+// What a polished thing mirrors: the dark, the milky band as a haze, and home.
+vec3 skyOut(vec3 dir, vec3 up) {
+  float band = dot(dir, vec3(0.4273, 0.6308, -0.6477));
+  vec3 col = vec3(0.012, 0.015, 0.03) + vec3(0.05, 0.05, 0.075) * exp(-band * band * 18.0);
+  float home = dot(dir, normalize(uPlanetCenter - uAway.xyz));
+  return col + vec3(0.1, 0.17, 0.34) * smoothstep(0.955, 0.985, home) + vec3(0.02, 0.035, 0.07) * smoothstep(0.7, 1.0, home);
+}
+
 // The colour the air leaves of the sun at p.
 vec3 sunTransmittance(vec3 p) {
+  if (isAway(p)) return vec3(1.0);
   vec3 q = p - uPlanetCenter;
   float r = length(q);
   return airTransmittance(airSunSine(dot(q, uSunDir) / r, airHorizon(r)));
 }
 // Light from the sky and the ground on a surface (see skyShade). The night's own light is in it.
 vec3 skyLight(vec3 N, vec3 up, float sunDot) {
+  if (uAway.w > 0.0) return shadeOut(N, up, sunDot);
   return skyShade(N, up, sunDot, airSunSine(sunDot, 0.0));
+}
+// The clear sky (no sun disc, no clouds) toward a unit direction. Nobody at home has anything polished
+// enough to tell that the sky is black while the story is away.
+vec3 skyRadiance(vec3 dir, vec3 up, float horizon) {
+  if (uAway.w > 0.0) return skyOut(dir, up);
+  float mu = dot(up, uSunDir);
+  return skyAt(dir, up, skyHeight(dir, up, horizon), mu, airSunSine(mu, horizon));
 }
 
 // ---- Shadows --------------------------------------------------------------------------------
@@ -237,10 +285,10 @@ float sunShadowMap(vec3 p, vec3 n) {
       vec2 uv = clamp(q.xy * 0.5 + 0.5, texel.y * 3.0, 1.0 - texel.y * 3.0);
       vec3 c = vec3(uv.x * 0.5 + (sharp ? 0.0 : 0.5), uv.y, q.z * 0.5 + 0.5 - bias);
       s = shadowTent(uShadowMapNear, c, texel);
-      if (uShadowTaps == 16) {
+      if (uShadowTaps == 16 && uAway.w == 0.0) {
         // A tower's shadow is soft by the time it lands, a car's under its wheels is not. The coarse
         // planet-wide map gives the soft one (blockers over ten metres off); what the sharp map adds
-        // beyond the same blockers is what stands close by.
+        // beyond the same blockers is what stands close by. (Away from home there is no such map.)
         float distant = shadowTent3(uShadowMapNear, vec3(c.xy, c.z - uShadowSoft.y), texel);
         s = shadowFar(p, n, slope, 1.0) * clamp(1.0 - (distant - s), 0.0, 1.0);
       }
@@ -273,14 +321,16 @@ float sunReaches(vec3 p) {
 // Where the clouds are, by direction from the planet's centre: below 0 none, at 1 as tall as they get.
 float cloudField(vec3 d) {
   float n = texture(uNoise, d * 1.5 + uCloudDrift).r;
-  n -= 0.5 * (1.0 - smoothstep(0.35, 1.0, length(d - uCloudGap.xyz) / max(uCloudGap.w, 1e-3)));
-  return (n - 1.02 + uCloudShade.z) / 0.28;
+  n -= 0.5 * (1.0 - smoothstep(0.35, 1.0, min(length(d - uCloudGap.xyz) / max(uCloudGap.w, 1e-3), length(d - uMoonGap.xyz) / max(uMoonGap.w, 1e-3))));
+  // (A narrower ramp would cut the tallest off at the layer's top: tables, not heaps.)
+  return (n - 1.02 + uCloudShade.z) / 0.38;
 }
 // Broad, soft shadows of the clouds drifting over: how much light they leave.
 float cloudShade(vec3 p, vec3 up) {
-  if (uCloudShade.y <= 0.001) return 1.0;
-  // Where the ray to the light meets the layer (the layer is far above: no root to choose).
   vec3 q = p - uPlanetCenter;
+  // (Above them, nothing.)
+  if (uCloudShade.y <= 0.001 || dot(q, q) > uCloudShade.x * uCloudShade.x) return 1.0;
+  // Where the ray to the light meets the layer (from below there is only one place).
   float b = dot(q, uKeyDir);
   float t = -b + sqrt(max(b * b - dot(q, q) + uCloudShade.x * uCloudShade.x, 0.0));
   return 1.0 - uCloudShade.y * smoothstep(0.0, 1.0, cloudField(normalize(q + uKeyDir * t)));
@@ -304,15 +354,21 @@ float skyOpen(vec4 map, float metres) {
 }
 
 struct Light {
-  vec3 key;   // the key light where the point is (shadows in, cosine out)
-  vec3 toKey; // the way it comes from
-  vec3 sun;   // the sun itself when it is not the key (deep night): cosine out
-  vec3 fill;  // sky, bounce and lamps on this surface
+  vec3 key;     // the key light where the point is (shadows in, cosine out)
+  vec3 toKey;   // the way it comes from
+  vec3 other;   // the other one of sun and Moon, when it is up as well (no shadows): cosine out
+  vec3 toOther; // the way that comes from
+  vec3 fill;    // sky, bounce and lamps on this surface
   float open; // how much sky it sees
 };
 
 // The light at p on a surface with normal n; shadow from sunShadowMap(p, n).
 Light lightAt(vec3 p, vec3 n, float shadow) {
+  if (isAway(p)) {
+    vec3 top = normalize(p - uAway.xyz);
+    // (The other light is home's own, blue and faint.)
+    return Light(uSunColor * shadow, uSunDir, vec3(0.05, 0.08, 0.14), normalize(uPlanetCenter - p), shadeOut(n, top, dot(top, uSunDir)), 1.0);
+  }
   vec3 q = p - uPlanetCenter;
   float r = length(q);
   vec3 up = q / r;
@@ -324,14 +380,20 @@ Light lightAt(vec3 p, vec3 n, float shadow) {
   vec3 sun = uSunColor * airTransmittance(s) * (1.0 - 0.94 * uOvercast);
   float cloud = cloudShade(p, up);
   l.toKey = uKeyDir;
+  l.toOther = uSunDir;
+  // The Moon lights what the sun has left.
+  float left = (1.0 - smoothstep(-0.16, -0.02, s)) * (1.0 - 0.8 * uOvercast);
   if (uKeyMoon > 0.5) {
-    // The Moon lights what the sun has left.
-    float moon = smoothstep(-0.06, 0.12, dot(up, uKeyDir) + 0.3 * horizon) * (1.0 - smoothstep(-0.16, -0.02, s));
-    l.key = uMoonlight * moon * shadow * cloud * (1.0 - 0.8 * uOvercast);
-    l.sun = sun;
+    l.key = uMoonlight * (left * smoothstep(-0.06, 0.12, dot(up, uKeyDir) + 0.3 * horizon) * shadow * cloud);
+    l.other = sun;
   } else {
     l.key = sun * shadow * cloud;
-    l.sun = vec3(0.0);
+    l.other = vec3(0.0);
+    if (uAway.w > 0.0) {
+      // Seen from the Moon: the night at home lies in its light, and the shadows hide behind what casts them.
+      l.toOther = normalize(uAway.xyz - p);
+      l.other = uMoonlight * left;
+    }
   }
   vec4 map = uCityOn.y > 0.0 || uCityOn.x > 0.0 ? texture(uCityMap, cityUv(up)) : vec4(0.0);
   l.open = skyOpen(map, metres);
@@ -343,7 +405,7 @@ Light lightAt(vec3 p, vec3 n, float shadow) {
 }
 // Diffuse light on the surface.
 vec3 directOn(Light l, vec3 n) {
-  return l.key * max(dot(n, l.toKey), 0.0) + l.sun * max(dot(n, uSunDir), 0.0);
+  return l.key * max(dot(n, l.toKey), 0.0) + l.other * max(dot(n, l.toOther), 0.0);
 }
 // The sun's colour at a point, shadows included, before the cosine (for highlights).
 vec3 sunLightAt(vec3 p, vec3 n) {
@@ -356,7 +418,7 @@ vec3 sunLightAt(vec3 p, vec3 n) {
 // Changes the colour in place; returns how shiny the surface has become (0…1).
 float weatherOn(inout vec3 albedo, vec3 p, vec3 n, vec3 up, float open) {
   float shine = 0.0;
-  if (uWeather.z > 0.001 || uWeather.y > 0.001) {
+  if ((uWeather.z > 0.001 || uWeather.y > 0.001) && !isAway(p)) {
     float level = dot(n, up);
     vec3 m = p / uMetre;
     float grain = textureLod(uNoise, m * 0.021, 0.0).g;

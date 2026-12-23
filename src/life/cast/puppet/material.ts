@@ -12,7 +12,7 @@ import { BackSide, DataTexture, FloatType, NearestFilter, RGBAFormat, ShaderMate
 import { createLitMaterial } from '../../../render/litMaterial';
 import { FACE_GLSL, PRINT_GLSL } from './face.glsl';
 import { MODE } from './geometry';
-import { KIND, LOOK, LOOK_TEXELS, NODE, POSE_TEXELS, REST, T_FACE, T_HANDS, T_LIMBS, T_NODES, T_ROOT, T_SKIRT } from './layout';
+import { KIND, LOOK, LOOK_TEXELS, NODE, POSE_TEXELS, REST, T_FACE, T_HANDS, T_LIMBS, T_MISC, T_NODES, T_ROOT, T_SKIRT } from './layout';
 
 const f = (x: number) => x.toFixed(5);
 
@@ -222,6 +222,8 @@ varying vec3 vRest;
 varying vec3 vTone;
 /** Mode, row, print. */
 flat varying ivec3 vTag;
+/** More fill light than everybody else, and a glow of its own. */
+flat varying vec2 vOwn;
 ${PLACE_PARS}`;
 
 const VERTEX_BODY = /* glsl */ `
@@ -234,6 +236,7 @@ vec3 objectNormal = pup.n;
   vInkB = ink.rgb;
   vRest = pup.rest;
   vTone = vec3(pup.gloss + ink.a, pup.ao, 1.0);
+  vOwn = PP_POSE(ppRow, ${T_MISC}).xy;
   int print = 0;
   vec4 prints = PP_LOOK(ppRow, ${LOOK.prints});
   bool lower = pup.mode == ${MODE.bottom} || (pup.mode == ${MODE.skirt} && pup.ink >= 3);
@@ -248,6 +251,10 @@ vec3 objectNormal = pup.n;
   } else if (pup.mode == ${MODE.bare}) {
     vInkB = PP_LOOK(ppRow, 6).rgb;
     vTone.z = aPart.y > 1.5 && aPart.y < 3.5 ? PP_LOOK(ppRow, ${LOOK.slots}).w : 0.0;
+  } else if (pup.mode == ${MODE.knit}) {
+    vInkB = PP_LOOK(ppRow, pup.ink + 1).rgb;
+    // Along a hose the wool is measured by the metre, on anything else by its height.
+    if (int(aPart.x + 0.5) == ${KIND.hose}) vRest = vec3(atan(aPart.w > 1.0 ? 0.0 : position.y, position.x) * 0.06, pup.rest.x * pup.rest.y, 0.0);
   }
   vTag = ivec3(pup.mode, ppRow, print);
 }
@@ -266,6 +273,7 @@ varying vec3 vInkB;
 varying vec3 vRest;
 varying vec3 vTone;
 flat varying ivec3 vTag;
+flat varying vec2 vOwn;
 #define PP_POSE(row, i) texelFetch(uPose, ivec2(i, row), 0)
 #define PP_LOOK(row, i) texelFetch(uLook, ivec2(i, row), 0)
 #define PP_FACE ${T_FACE}
@@ -289,6 +297,9 @@ float ppGlow = 0.0;
     } else if (vTag.z == 4) {
       float x = vRest.x * vRest.y / (0.0628 * vTone.z);
       c = mix(vInkA, vInkB, 0.25 + 0.5 * ppBand(x, fwidth(x)));
+    } else if (vTag.z == 5 && vTone.z > 1.5) {
+      vec2 g = vec2(vRest.x * vRest.y / 0.0785, 0.0);
+      c *= mix(vec3(1.0), vec3(0.62, 0.5, 0.5), 0.25 + 0.5 * ppBand(g.x, fwidth(g.x)));
     }
   } else if (mode == ${MODE.bare}) {
     // Socks.
@@ -301,6 +312,15 @@ float ppGlow = 0.0;
     vec4 ink = texture2D(uSigns, vec2(uv.x, 1.0 - uv.y));
     c = mix(vInkA, ink.rgb, ink.a);
   } else if (mode == ${MODE.glow}) ppGlow = 1.0;
+  else if (mode == ${MODE.knit}) {
+    // Two colours in broad stripes, and close up the stitches: rows of little Vs.
+    float y = vRest.y / 0.15;
+    c = mix(vInkA, vInkB, ppBand(y, fwidth(y)));
+    vec2 st = vec2(vRest.x + vRest.z, vRest.y) / vec2(0.022, 0.018);
+    st.y += abs(fract(st.x) - 0.5) * 1.1;
+    float w = max(fwidth(st.x), fwidth(st.y));
+    c *= 1.0 - 0.34 * smoothstep(0.55, 0.15, w) * (1.0 - smoothstep(0.0, 0.3, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
+  }
   diffuseColor.rgb = c * vTone.y;
 }`;
 
@@ -310,17 +330,20 @@ const FRAGMENT_STUDIO = /* glsl */ `
   vec3 N = normalize(normal);
   vec3 albedo = max(diffuseColor.rgb, vec3(0.02));
   vec3 around = reflectedLight.indirectDiffuse / albedo;
+  // The fill is a studio's, half way to white: under a blue sky skin would go grey.
+  vec3 fill = mix(around, vec3(dot(around, vec3(0.2126, 0.7152, 0.0722))) * vec3(1.06, 1.0, 0.92), 0.6);
   vec3 sunny = reflectedLight.directDiffuse / albedo;
   float edge = 1.0 - max(dot(N, V), 0.0);
   float gloss = clamp(vTone.x, 0.0, 1.0);
   float rim = edge * edge * edge;
-  outgoingLight += diffuseColor.rgb * around * uStudio.x * (0.55 + 0.45 * (1.0 - edge));
-  outgoingLight += (around * uStudio.y + sunny * 0.10) * rim * (0.35 + gloss);
-  #ifdef SUN_STEPS
-    vec3 H = normalize(V + (viewMatrix * vec4(uSunDir, 0.0)).xyz);
+  outgoingLight += diffuseColor.rgb * fill * (uStudio.x + vOwn.x) * (0.55 + 0.45 * (1.0 - edge));
+  outgoingLight += (fill * uStudio.y + sunny * 0.10) * rim * (0.35 + gloss);
+  #ifdef SUN_SHADOWS
+    // The light that casts the shadows: the sun, or the Moon in its place.
+    vec3 H = normalize(V + (viewMatrix * vec4(uKeyDir, 0.0)).xyz);
     outgoingLight += sunny * pow(max(dot(N, H), 0.0), 48.0) * gloss * uStudio.z;
   #endif
-  outgoingLight += vInkA * ppGlow * uStudio.w;
+  outgoingLight += vInkA * ppGlow * uStudio.w + diffuseColor.rgb * vOwn.y;
 }
 #include <opaque_fragment>`;
 

@@ -54,11 +54,11 @@ vec4 moonCraters(vec3 n, float scale, float amount) {
 }
 
 float moonStroke(vec2 p, vec2 a, vec2 b, vec2 c) {
-  // Distance to the bow from a by b to c, walked in six straight pieces: cheap, and the hose is thick.
+  // Distance to the bow from a by b to c, walked in straight pieces: only the arms' own pixels get here.
   float d = 9.0;
   vec2 last = a;
-  for (int i = 1; i <= 6; i++) {
-    float t = float(i) / 6.0;
+  for (int i = 1; i <= 14; i++) {
+    float t = float(i) / 14.0;
     vec2 next = mix(mix(a, b, t), mix(b, c, t), t);
     vec2 pa = p - last, ba = next - last;
     d = min(d, length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)));
@@ -93,7 +93,8 @@ vec4 moonAt(vec3 dir, float night) {
   float c = dot(dir, uMoonDir);
   float R = uMoon.x;
   vec4 result = vec4(0.0);
-  if (c <= 0.0) return result;
+  // (Of no size at all it is not there: one is standing on it.)
+  if (c <= 0.0 || R < 0.001) return result;
   float reach = uMoon.w > 0.001 ? 2.7 : 1.02;
   vec2 flat2 = vec2(dot(dir, uMoonRight), dot(dir, uMoonUp)) / (c * R / sqrt(1.0 - R * R));
   if (dot(flat2, flat2) > reach * reach) return result;
@@ -136,7 +137,7 @@ vec4 moonAt(vec3 dir, float night) {
     // The Moon's dust sends light back the way it came: full, it is a flat bright disc to its very edge.
     float lit = pow(max(dot(bent, sun), 0.0), 0.62) * smoothstep(-0.02, 0.12, dot(n, sun));
     // Once it has a face, it turns enough of it to the light to be seen.
-    lit = mix(lit, max(lit, 0.42 + 0.3 * n.y), 0.75 * smile);
+    lit = mix(lit, max(lit, 0.58 + 0.3 * n.y), 0.85 * smile);
     // Earthshine: the little planet's own light on the dark side.
     vec3 light = vec3(1.0, 0.97, 0.9) * lit + vec3(0.032, 0.045, 0.075) * (0.45 + 0.55 * limb) * (0.35 + 0.65 * night);
     vec3 col = grey * light;
@@ -153,13 +154,13 @@ vec4 moonAt(vec3 dir, float night) {
       float shut = (1.0 - smoothstep(0.012, 0.012 + soft, abs(e.y + 0.05 - 0.9 * e.x * e.x * (1.0 - open)))) * (1.0 - smoothstep(0.13, 0.15, abs(e.x))) * (1.0 - smoothstep(0.1, 0.35, open));
       vec3 lid = vec3(0.96, 0.93, 0.87) * (0.35 + 0.65 * lit);
       float lidded = (1.0 - smoothstep(-soft * 5.0, soft * 5.0, length(e / vec2(0.17, 0.225)) - 1.0)) * smoothstep(-soft, soft, e.y - lidLine);
-      col = mix(col, lid, drawn * lidded * 0.9);
+      col = mix(col, lid, drawn * lidded * smoothstep(0.5, 0.85, face) * 0.9);
       col = mix(col, vec3(0.012, 0.012, 0.03), drawn * max(ink, shut * 0.85));
       // A cut of light in each eye, up and to the left, and a small one below: it is looking at you.
       vec2 g = vec2(f.x - (f.x > 0.0 ? 0.335 : -0.335), e.y);
       float glint = 1.0 - smoothstep(0.052, 0.052 + soft, length((g - vec2(-0.045, 0.075)) * vec2(1.0, 0.85)));
       glint = max(glint, 0.7 * (1.0 - smoothstep(0.022, 0.022 + soft, length(g - vec2(0.055, -0.085)))));
-      col += vec3(1.0, 0.98, 0.94) * 1.1 * drawn * glint * ink;
+      col += vec3(1.0, 0.98, 0.94) * 1.1 * drawn * smoothstep(0.55, 0.9, face) * glint * ink;
       // Brows, a little anxious.
       vec2 b = vec2(abs(f.x) - 0.33, f.y - 0.42);
       float brow = 1.0 - smoothstep(0.016, 0.016 + soft * 1.4, abs(b.y + 0.2 * b.x + 0.9 * b.x * b.x) + 0.35 * max(abs(b.x) - 0.1, 0.0));
@@ -174,7 +175,7 @@ vec4 moonAt(vec3 dir, float night) {
       mouth = max(mouth, 0.7 * (1.0 - smoothstep(0.02, 0.02 + soft, length(vec2(abs(mo.x) - 0.142, mo.y - 0.036)))));
       col = mix(col, vec3(0.05, 0.035, 0.06), drawn * mouth * 0.88);
     }
-    float edge = smoothstep(0.0, px * 2.0 * max(limb, 0.25) + 1e-4, limb * limb);
+    float edge = 1.0 - smoothstep(1.0 - 1.6 * px, 1.0, length(f));
     result = vec4(col * edge, edge);
   }
 
@@ -218,6 +219,6 @@ vec3 moonGlow(vec3 dir, float night) {
   float R = uMoon.x;
   float off = max(acos(clamp(dot(dir, uMoonDir), -1.0, 1.0)) - asin(R), 0.0);
   float near = exp(-off / (0.02 + 0.35 * R)), wide = exp(-off / (0.1 + 0.9 * R));
-  return vec3(0.62, 0.74, 1.0) * (0.03 * near + 0.012 * wide) * night;
+  return vec3(0.62, 0.74, 1.0) * ((0.03 * near + 0.012 * wide) * night * smoothstep(0.0, 0.01, R));
 }
 `;

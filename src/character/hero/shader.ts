@@ -193,7 +193,7 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
 
 /** What the lighting in use knows, put into `W`. */
 const PLANET_WORLD = /* glsl */ `
-  W.up = normalize(vLitWorldPos - uPlanetCenter);
+  W.up = groundUp(vLitWorldPos);
   // Whatever casts the shadows makes the highlights: the sun, or the Moon once it is dark.
   W.toSun = uKeyDir;
   W.s = dot(W.up, uSunDir);

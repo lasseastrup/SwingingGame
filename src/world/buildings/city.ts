@@ -5,10 +5,16 @@ import * as THREE from 'three';
 import type { CityLayout, Lot } from '../../contracts/city';
 import type { AnchorFeature } from '../../contracts/world';
 import type { QualityTier } from '../../render/quality';
+import { dressCity } from '../dressing/assemble';
+import { CityDressing, type DressingData } from '../dressing/index';
+import type { RoofPlan } from '../dressing/roofs';
+import { ATLAS_SIZE, type CitySigns } from '../signs/index';
+import { paintAtlas } from '../signs/paint';
 import { BuildingLod, type BuildingLodOptions } from './lod';
 import { BuildingTextures, createMassingMaterial, setFacadeQuality } from './material';
 import { buildCityData, cellKeyOf, unpackAnchors, type BuildingRecord, type CityData } from './massing';
 import { areaCentroid } from './polygon';
+import type { LotPlan } from './lot';
 import { drawRooms } from './rooms';
 import type { FromWorker, ToWorker } from './worker';
 
@@ -24,6 +30,10 @@ export interface CityBuildingsOptions {
   lod?: BuildingLodOptions;
   /** Default 'high'. */
   tier?: QualityTier;
+  /** Dress the city: signs, awnings, balconies, rooftops (../dressing). Default true, except in the synchronous build. */
+  dress?: boolean;
+  /** Puts the dressing into the scene (hidden until its program is compiled, say). Default: into `group`. */
+  place?: (dressing: THREE.Object3D) => void;
 }
 
 export interface CityBuildings {
@@ -39,24 +49,36 @@ export interface CityBuildings {
   textures: BuildingTextures;
   /** `ms`: the slowest worker's own time; `wallMs`: from the call to the result, workers' start-up included. */
   stats: CityData['stats'] & { wallMs: number; inWorker: boolean; workers: number; workerMs: number[] };
-  /** Resolves once the pictures behind the windows are drawn and in place (they arrive after the city). */
+  /** What stands on the buildings, and its signs (../signs/README.md): null until `dressed`. */
+  dressing: CityDressing | null;
+  signs: CitySigns | null;
+  /** Resolves once the dressing, the pictures behind the windows and those on the signs are in place (after the city). */
   dressed: Promise<void>;
   /** Uniforms and counts only: nothing compiles, nothing is rebuilt. */
   setQuality(tier: QualityTier): void;
   dispose(): void;
 }
 
+/** What the buildings need of the city's layout. Without its streets nothing is laid out before the houses. */
+export type BuiltLayout = Pick<CityLayout, 'lots'> & Partial<Pick<CityLayout, 'streets'>>;
+
 /**
  * Generate every lot's building: massings merged per cell, colliders and anchors. Call `lod.update(camera, eye)`
  * every frame.
  */
-export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, opts: CityBuildingsOptions = {}): Promise<CityBuildings> {
+export async function generateCityBuildings(layout: BuiltLayout, opts: CityBuildingsOptions = {}): Promise<CityBuildings> {
   const t0 = performance.now();
   const useWorker = opts.worker ?? typeof Worker !== 'undefined';
   if (!useWorker) {
     const r = buildCityData(layout);
     const city = assemble(r.data, opts, performance.now() - t0, false, [r.data.stats.ms]);
-    city.dressed = roomsHere(city.textures);
+    city.dressed = (async () => {
+      if (opts.dress !== false) {
+        dressWith(city, await dressHere(r.plans, r.roofs, layout.streets), opts);
+        await signsHere(city.dressing!, opts.tier ?? 'high');
+      }
+      await roomsHere(city.textures);
+    })();
     return city;
   }
   const n = Math.max(1, Math.min(opts.workers ?? 1, layout.lots.length || 1));
@@ -68,7 +90,7 @@ export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, op
     parts = await Promise.all(
       workers.map(async (worker, w) => {
         const indices = groups[w];
-        const m = await ask(worker, { type: 'city', lots: indices.map((i) => layout.lots[i]), indices, slotBase: w * slotLimit, slotLimit });
+        const m = await ask(worker, { type: 'city', lots: layout.lots, indices, slotBase: w * slotLimit, slotLimit });
         if (m.type !== 'city') throw new Error('buildings worker: unexpected answer');
         return m.data;
       }),
@@ -79,15 +101,60 @@ export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, op
   }
   const data = mergeCityData(parts, layout.lots.length);
   const city = assemble(data, opts, performance.now() - t0, true, parts.map((p) => p.stats.ms));
-  city.dressed = ask(workers[0], { type: 'rooms' })
-    .then((m) => {
-      if (m.type === 'rooms' && m.image) city.textures.setRooms(m.image.data, m.image.width, m.image.height);
-      else return roomsHere(city.textures);
-    })
-    .finally(() => {
+  city.dressed = (async () => {
+    try {
+      if (opts.dress !== false) {
+        const dressing = await ask(workers[0], { type: 'dress', streets: layout.streets ?? [] });
+        if (dressing.type === 'dress') dressWith(city, dressing.data, opts);
+      }
+      const rooms = await ask(workers[0], { type: 'rooms' });
+      if (rooms.type === 'rooms' && rooms.image) city.textures.setRooms(rooms.image.data, rooms.image.width, rooms.image.height);
+      else await roomsHere(city.textures);
+      if (city.dressing) {
+        const signs = await ask(workers[0], { type: 'signs', size: ATLAS_SIZE[opts.tier ?? 'high'] });
+        if (signs.type === 'signs' && signs.image) city.dressing.setAtlas(signs.image);
+        else await signsHere(city.dressing, opts.tier ?? 'high');
+      }
+    } finally {
       for (const w of workers) w.terminate();
-    });
+    }
+  })();
   return city;
+}
+
+/** Put a city's dressing in its place. */
+function dressWith(city: CityBuildings, data: DressingData, opts: CityBuildingsOptions): void {
+  const d = new CityDressing(data, opts.tier ?? 'high');
+  d.setRange(city.lod.opts.nearRange, city.lod.opts.smallRange);
+  for (const m of d.near) city.lod.addNear(m);
+  for (const m of d.far) city.lod.addFar(m);
+  city.dressing = d;
+  city.signs = d.signs;
+  if (opts.place) opts.place(d.group);
+  else city.group.add(d.group);
+}
+
+/** Work a slice at a time: the thread has frames to draw. */
+async function inSlices<T>(work: Generator<void, T>, ms = 5): Promise<T> {
+  for (;;) {
+    const until = performance.now() + ms;
+    while (performance.now() < until) {
+      const r = work.next();
+      if (r.done) return r.value;
+    }
+    await new Promise((next) => setTimeout(next, 0));
+  }
+}
+
+/** The same without a worker. */
+const dressHere = (plans: readonly LotPlan[], roofs: readonly (RoofPlan | null)[], streets?: CityLayout['streets']): Promise<DressingData> => inSlices(dressCity({ plans, roofs, streets }));
+
+async function signsHere(dressing: CityDressing, tier: QualityTier): Promise<void> {
+  if (typeof document === 'undefined') return;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = ATLAS_SIZE[tier];
+  await inSlices(paintAtlas(canvas.getContext('2d', { alpha: false })!, canvas.width));
+  dressing.setAtlas(canvas);
 }
 
 /** One question to a worker, and its answer. */
@@ -258,6 +325,8 @@ function assemble(data: CityData, opts: CityBuildingsOptions, wallMs: number, in
     lod,
     textures,
     stats: { ...data.stats, wallMs, inWorker, workers: workerMs.length, workerMs },
+    dressing: null,
+    signs: null,
     dressed: Promise.resolve(),
     setQuality: setFacadeQuality,
     dispose() {
@@ -265,6 +334,7 @@ function assemble(data: CityData, opts: CityBuildingsOptions, wallMs: number, in
       material.dispose();
       textures.dispose();
       colliders.dispose();
+      this.dressing?.dispose();
     },
   };
 }

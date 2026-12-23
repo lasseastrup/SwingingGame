@@ -3,9 +3,9 @@
  * prompt, as plain DOM and CSS over the canvas. It receives data and emits callbacks; it knows
  * nothing about the simulation or the renderer. See README.md in this directory for the API.
  */
-import type { ControlScheme, GameEvent, Hand, PlayerSnapshot, Progress, Settings } from '../contracts/game';
+import type { ControlScheme, CueId, GameEvent, Hand, PlayerSnapshot, Progress, Settings } from '../contracts/game';
 import { css } from './styles';
-import { MetaView } from './meta';
+import { MetaView, type MetaScreen } from './meta';
 import { StoryView } from './story';
 import { h } from './dom';
 import { Hud, type HudStick, type InputDevice } from './hud';
@@ -47,6 +47,7 @@ export type { PauseOptions, PauseStats } from './screens/pause';
 const SUBSCREENS = new Set<ScreenName>(['challenges', 'settings', 'newplanet', 'credits']);
 /** Screens the app opens with something to show (`ui.meta`), and closes again. */
 const META_SCREENS = new Set<ScreenName>(['garage', 'album', 'map', 'photo']);
+const isMeta = (s: ScreenName): s is MetaScreen => META_SCREENS.has(s);
 
 const WAY_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape']);
 
@@ -230,7 +231,28 @@ class UIShell implements UI {
       written: () => this.prefs.settings.subtitles,
       mark: (what, on) => this.root.classList.toggle(what, on),
     }, this.hudView);
-    this.meta = new MetaView(this.hudView);
+    const cue = (id: CueId, strength: number) => this.cb.onEvent?.({ type: 'cue', cue: id, strength });
+    this.meta = new MetaView(this.hudView, {
+      cb: this.cb,
+      prefs: this.prefs,
+      open: (name, el) => {
+        if (!this.views[name]) {
+          this.views[name] = { el };
+          this.pages.append(el);
+        }
+        if (!this.stack.includes(name)) this.push(name);
+        else this.nav.point();
+      },
+      shut: (name) => {
+        if (!this.stack.includes(name)) return;
+        this.setStack(this.stack.filter((s) => s !== name));
+      },
+      cue,
+      tap: () => this.ui('tap'),
+      reduced: () => this.reduced,
+      quiet: () => this.quiet(),
+      banner: (on) => this.root.classList.toggle('is-banner', on),
+    });
     this.tutorialView = new TutorialView(this.root);
     this.nav = new Nav(this.root, { layer: () => this.layer(), back: () => this.goBack() });
     this.views = {
@@ -245,6 +267,7 @@ class UIShell implements UI {
     this.root.append(
       this.probe,
       this.hudView.el,
+      this.meta.moments.el,
       this.tutorialView.el,
       this.pages,
       this.story.el,
@@ -392,17 +415,27 @@ class UIShell implements UI {
   }
 
   show(screen: ScreenName): void {
-    if (screen === 'pause' || screen === 'results') this.stack = ['play', screen];
-    else if (SUBSCREENS.has(screen)) this.stack = ['menu', screen];
-    else this.stack = [screen];
     if (screen === 'pause') this.pauseScreen.configure(this.pauseOptions());
-    this.sync();
+    if (screen === 'pause' || screen === 'results') this.setStack(['play', screen]);
+    else if (SUBSCREENS.has(screen)) this.setStack(['menu', screen]);
+    // Those are the app's to open: it knows what goes in them.
+    else if (isMeta(screen)) this.openMeta(screen);
+    else this.setStack([screen]);
   }
 
   back(): void {
-    if (this.stack.length < 2 || !SUBSCREENS.has(this.screen)) return;
-    this.stack.pop();
+    const top = this.screen;
+    if (this.stack.length < 2 || !(SUBSCREENS.has(top) || isMeta(top))) return;
+    if (isMeta(top) && this.meta.escape(top)) return;
     this.ui('back');
+    if (isMeta(top)) this.meta.close(top);
+    // The app may have closed it already, being told.
+    if (this.screen === top) this.setStack(this.stack.slice(0, -1));
+  }
+
+  private setStack(to: ScreenName[]): void {
+    for (const s of this.stack) if (isMeta(s) && !to.includes(s)) this.meta.left(s);
+    this.stack = to;
     this.sync();
   }
 
@@ -410,6 +443,7 @@ class UIShell implements UI {
     this.hudView.update(snapshot, info);
     this.tutorialView.update(dt);
     this.story.update();
+    this.meta.update(dt);
   }
 
   onEvent(e: GameEvent): void {
@@ -490,7 +524,8 @@ class UIShell implements UI {
     if (this.blocked || this.loaderView.visible) return null;
     if (this.dialog.open) return this.dialog.el;
     if (this.story.paper.open) return this.story.paper.el;
-    return this.views[this.screen]?.el ?? null;
+    const own = isMeta(this.screen) ? this.meta.layer(this.screen) : null;
+    return own ?? this.views[this.screen]?.el ?? null;
   }
 
   /** Esc or B, in a menu. */
@@ -501,11 +536,19 @@ class UIShell implements UI {
       return true;
     }
     if (this.story.paper.open) return true;
-    if (SUBSCREENS.has(this.screen) && this.stack.length > 1) {
+    if ((SUBSCREENS.has(this.screen) || isMeta(this.screen)) && this.stack.length > 1) {
       this.back();
       return true;
     }
     return false;
+  }
+
+  /** Whether news can be shown now: not over a scene, a card, a front page or a menu, and rather not over a voice. */
+  private quiet(): 'yes' | 'talk' | 'no' {
+    const c = this.root.classList;
+    if (this.screen !== 'play' || this.blocked || this.loaderView.visible) return 'no';
+    if (c.contains('is-title') || c.contains('is-cinema') || c.contains('is-paper') || c.contains('is-asked')) return 'no';
+    return this.story.speaking ? 'talk' : 'yes';
   }
 
   private get reduced(): boolean {
@@ -526,6 +569,12 @@ class UIShell implements UI {
   }
 
   private act(action: string, el: HTMLElement): void {
+    const was = this.layer();
+    if (this.meta.handle(action, el)) {
+      // It may have put something over itself, or taken it away: the keys go with it.
+      if (this.layer() !== was) this.nav.sync();
+      return;
+    }
     switch (action) {
       case 'play':
         this.ui('tap');
@@ -707,8 +756,7 @@ class UIShell implements UI {
   private openPause(o?: PauseOptions): void {
     this.pauseScreen.configure(this.pauseOptions(o));
     this.ui('open');
-    this.stack = ['play', 'pause'];
-    this.sync();
+    this.setStack(['play', 'pause']);
   }
 
   /** The app is asked for what goes in there and opens it (`ui.meta`); the screen changes when it does. */
@@ -722,8 +770,7 @@ class UIShell implements UI {
   private openResults(d: ResultsData): void {
     this.resultsScreen.set(d);
     this.ui('open');
-    this.stack = ['play', 'results'];
-    this.sync();
+    this.setStack(['play', 'results']);
   }
 
   private finish(challengeId: string, time: number): ResultsData | null {

@@ -13,7 +13,7 @@ export interface StoryHooks extends Omit<TitleHooks, 'active'> {
   /** The cast's words are to be written (the subtitles setting). */
   written(): boolean;
   /** Mark the interface's root while the stage belongs to the story. */
-  mark(what: 'is-title' | 'is-cinema' | 'is-paper', on: boolean): void;
+  mark(what: 'is-title' | 'is-cinema' | 'is-paper' | 'is-asked' | 'is-fine', on: boolean): void;
 }
 
 export class StoryView implements StoryUI {
@@ -25,7 +25,7 @@ export class StoryView implements StoryUI {
   readonly paper: Newspaper;
 
   constructor(
-    hooks: StoryHooks,
+    private readonly hooks: StoryHooks,
     private readonly hud: Hud,
   ) {
     this.titles = new TitleCards({ ...hooks, active: (on) => hooks.mark('is-title', on) });
@@ -48,11 +48,17 @@ export class StoryView implements StoryUI {
   }
 
   titleCard(card: TitleCard): TitleTiming {
+    // There is room for one line of small print: whoever speaks last has it.
+    if (card.finePrint) this.finePrint(null);
     return this.titles.show(card);
   }
   subtitle(line: SubtitleView | null): void {
     this.voices.subtitle(line);
     this.hud.setTalk(this.voices.speaking);
+  }
+  /** Somebody of the cast has the word. */
+  get speaking(): boolean {
+    return this.voices.speaking;
   }
   voiceLevel(level: number): void {
     this.voices.voiceLevel(level);
@@ -63,6 +69,7 @@ export class StoryView implements StoryUI {
   }
   finePrint(line: string | null): void {
     this.curtain.finePrint(line);
+    this.hooks.mark('is-fine', line !== null);
   }
   cinema(on: boolean, skip?: () => void): void {
     this.bars.set(on, skip);
@@ -72,6 +79,8 @@ export class StoryView implements StoryUI {
   }
   prompt(p: PromptView | null): void {
     this.hud.setPrompt(p);
+    this.bars.share(p !== null);
+    this.hooks.mark('is-asked', p !== null);
   }
   waypoints(list: readonly WaypointView[], count: number): void {
     this.hud.waypoints.set(list, count);
@@ -92,6 +101,7 @@ export class StoryView implements StoryUI {
   clear(): void {
     this.titles.clear();
     this.voices.clear();
+    this.prompt(null);
     this.bars.set(false);
     this.curtain.clear();
     this.paper.show(null);

@@ -19,16 +19,18 @@ import { mixSeed, mulberry32 } from '../../core/rng';
 import type { GameQuality, QualityTier } from '../../render/quality';
 import { GROUND_RADIUS } from '../../world/chart';
 import { Atlas } from '../kit/atlas';
+import { KeptClear } from '../kit/clear';
 import { Decals, MARK } from '../kit/decals';
 import { Later } from '../kit/slices';
 import { LOOK, ToyBatch } from '../kit/toyBatch';
 import { toyShared } from '../kit/toyMaterial';
+import { townOf, type Paving } from '../town';
 import { BOARDS, BOATS, PLATES, WEAR, paintTrafficAtlas } from './art';
 import { layCourses, sail, type Course } from './boats';
 import { armsGeometry, vehicleGeometry, versionsOf } from './models/index';
 import { layParking, type Slot } from './parking';
 import { Population } from './population';
-import { buildRoads, type Roads } from './roads';
+import type { Roads } from './roads';
 import { TICK, TrafficSim, newPose, type Car, type CarPose } from './sim';
 import { KIND, SPECS } from './specs';
 import { ROLE, STATE, Vehicle, clamp, copyPose } from './vehicle';
@@ -105,6 +107,7 @@ export class CityTraffic implements TrafficSystem {
   readonly later = new Later();
   roads!: Roads;
   sim!: TrafficSim;
+  private paving!: Paving;
   people!: Population;
   readonly slots: Slot[] = [];
   readonly courses: Course[] = [];
@@ -170,7 +173,9 @@ export class CityTraffic implements TrafficSystem {
   /** Everything that takes time, a few milliseconds at a time. */
   private *build(): Generator<void> {
     const { layout, seed, query } = this.ctx;
-    this.roads = yield* buildRoads(layout.streets, seed);
+    const town = yield* townOf(layout, seed);
+    this.roads = town.roads;
+    this.paving = town.ground;
     this.sim = new TrafficSim(this.roads, MOVING_MAX, mixSeed(seed, 0x51b));
     this.sim.onHonk = (c, atHero) => {
       const v = this.vehicles[c.index];
@@ -183,7 +188,7 @@ export class CityTraffic implements TrafficSystem {
     this.people = new Population(this.sim, this.roads, mixSeed(seed, 0x90b));
     this.applyPopulation();
     yield;
-    yield* layParking(this.roads, seed, this.slots);
+    yield* layParking(this.roads, seed, this.slots, town.works);
     this.owner = new Int16Array(this.slots.length).fill(-1);
     yield* layCourses(layout, query, seed, BOATS_MAX, this.courses);
     for (let kind = 0; kind < SPECS.length; kind++) {
@@ -394,7 +399,7 @@ export class CityTraffic implements TrafficSystem {
     for (let i = 0; i < slots.length; i++) {
       if (this.owner[i] >= 0) continue;
       const s = slots[i];
-      if (Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) > reach) continue;
+      if (Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) > reach || (this.kept.any && this.kept.holds(s, () => this.inSight(s.x, s.y, s.z)))) continue;
       while (next < end && this.vehicles[next].role !== ROLE.none) next++;
       if (next === end) break;
       const v = this.vehicles[next];
@@ -482,7 +487,7 @@ export class CityTraffic implements TrafficSystem {
     const a = v.at;
     const fx = a.fx, fy = a.fy, fz = a.fz;
     const before = v.settled;
-    if (v.role !== ROLE.parked || v.state !== STATE.seated || !before || !v.still || v.awake > 0) v.move(dt, dip, 0, this.ctx.query);
+    if (v.role !== ROLE.parked || v.state !== STATE.seated || !before || !v.still || v.awake > 0) v.move(dt, dip, 0, this.ctx.query, this.paving);
     else v.vx = v.vy = v.vz = 0;
     if (v.state === STATE.loose || v.state === STATE.dazed) v.hazards = Math.max(v.hazards, 0.6);
     if (v.cameBack) {
@@ -957,6 +962,20 @@ export class CityTraffic implements TrafficSystem {
   clear(center: Vec3, radius: number, seconds: number): void {
     if (!this.built) this.later.finish();
     this.sim.zones.push({ x: center.x, y: center.y, z: center.z, r: radius, left: seconds });
+  }
+
+  /** Where nobody may park for now. */
+  private readonly kept = new KeptClear();
+
+  vacate(a: Vec3, b: Vec3, radius: number): () => void {
+    if (!this.built) this.later.finish();
+    const zone = this.kept.add(a, b, radius);
+    for (const v of this.vehicles) {
+      if (v.role === ROLE.parked ? !zone.holds(v.seat) : v.role !== ROLE.road || !zone.holds(v.at)) continue;
+      if (v.role === ROLE.road) this.sim.despawn(this.sim.cars[v.index]);
+      this.dismiss(v);
+    }
+    return () => this.kept.open(zone);
   }
 
   hire(kind: VehicleKind): DynamicBody | null {

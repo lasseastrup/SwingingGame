@@ -275,6 +275,7 @@ export const story = {
   },
   moonWake: {
     n: 1,
+    keep: true,
     make: (r) => {
       const sec = 5.4;
       const rise = line([0, 0], [3.1, 1, 1.8], [4, 0.7], [5.4, 0, 1.2]);
@@ -334,17 +335,17 @@ export const story = {
   },
   splatBig: { n: 2, make: (r) => mix([splat(r, { sec: 0.7, f: 260, wet: 2 }), 0, 1], [thump(120, 46, 0.16), 0, 0.8], [splat(r, { sec: 0.3, f: 520 }), 0.31, 0.25]) },
   boingBig: { n: 2, make: (r, v) => mix([boing(r, v ? 98 : 110, { sec: 1.25, wag: v ? 11 : 13 }), 0, 1], [thump(150, 80, 0.08), 0, 0.4]) },
-  bellDing: { n: 1, make: (r) => mix([modes(1.9, [[2349, 1, 1.5, 3.3], [2349 * 2.76, 0.4, 0.6], [2349 * 5.1, 0.15, 0.2], [1175, 0.12, 0.5]], { touch: 0.00012, r }), 0, 1], [wood(r, 900, { t60: 0.02 }), 0, 0.25]) },
-  dingDong: { n: 1, make: (r) => mix([chimeTone(r, hz(78), 1.3, { hard: 0.0008, soft: true }), 0, 1], [chimeTone(r, hz(74), 1.6, { hard: 0.0008, soft: true }), 0.5, 1], [wood(r, 300, { t60: 0.03 }), 0, 0.2], [wood(r, 260, { t60: 0.03 }), 0.5, 0.2]) },
+  bellDing: { n: 1, keep: true, make: (r) => mix([modes(1.9, [[2349, 1, 1.5, 3.3], [2349 * 2.76, 0.4, 0.6], [2349 * 5.1, 0.15, 0.2], [1175, 0.12, 0.5]], { touch: 0.00012, r }), 0, 1], [wood(r, 900, { t60: 0.02 }), 0, 0.25]) },
+  dingDong: { n: 1, keep: true, make: (r) => mix([chimeTone(r, hz(78), 1.3, { hard: 0.0008, soft: true }), 0, 1], [chimeTone(r, hz(74), 1.6, { hard: 0.0008, soft: true }), 0.5, 1], [wood(r, 300, { t60: 0.03 }), 0, 0.2], [wood(r, 260, { t60: 0.03 }), 0.5, 0.2]) },
   timerTick: { n: 2, make: (r, v) => mix([wood(r, v ? 1180 : 1480, { t60: 0.045, hard: 0.0002 }), 0, 1], [metal(r, 0.05, [[3100, 1, 0.02]], { bright: 0.4, t60: 0.015 }), 0, 0.2]) },
-  timerWarn: { n: 1, make: (r) => mix([wood(r, 1760, { t60: 0.05, hard: 0.0002 }), 0, 0.9], [wood(r, 880, { t60: 0.07 }), 0, 0.8], [chimeTone(r, hz(81), 0.16), 0, 0.5]) },
-  countBeep: { n: 1, make: (r) => mix([gain(tone(0.2, hz(74), 'square'), fall(0.24, 0.002)), 0, 0.25], [chimeTone(r, hz(74), 0.3), 0, 0.8], [smack(r), 0, 0.5]) },
-  goBeep: { n: 1, make: (r) => mix([chord([74, 78, 81, 86], (f) => brass(r, f, 0.55, { n: 2, attack: 0.012 })), 0, 0.8], [smack(r, { cup: 640, flat: 1800, length: 0.06 }), 0, 0.8], [whoosh(r, 0.5, glide([0, 500], [0.5, 3200]), { top: 0.3 }), 0, 0.4], [chimeTone(r, hz(98), 0.6), 0, 0.2]) },
-  equip: { n: 2, make: (r) => mix([ratchet(r, 7, 0.028, 0.022), 0, 0.5], [fat(mix([wood(r, 230, { t60: 0.06 }), 0, 1], [metal(r, 0.3, [[612, 1, 0.12], [1490, 0.6, 0.09]], { bright: 0.35 }), 0, 0.7], [thump(130, 70, 0.09), 0, 0.8])), 0.19, 0.9], [chimeTone(r, hz(90), 0.5), 0.23, 0.22], [chimeTone(r, hz(93), 0.6), 0.3, 0.22]) },
+  timerWarn: { n: 1, keep: true, make: (r) => mix([wood(r, 1760, { t60: 0.05, hard: 0.0002 }), 0, 0.9], [wood(r, 880, { t60: 0.07 }), 0, 0.8], [chimeTone(r, hz(81), 0.16), 0, 0.5]) },
+  countBeep: { n: 1, keep: true, make: (r) => mix([gain(tone(0.2, hz(74), 'square'), fall(0.24, 0.002)), 0, 0.25], [chimeTone(r, hz(74), 0.3), 0, 0.8], [smack(r), 0, 0.5]) },
+  goBeep: { n: 1, keep: true, make: (r) => mix([chord([74, 78, 81, 86], (f) => brass(r, f, 0.55, { n: 2, attack: 0.012 })), 0, 0.8], [smack(r, { cup: 640, flat: 1800, length: 0.06 }), 0, 0.8], [whoosh(r, 0.5, glide([0, 500], [0.5, 3200]), { top: 0.3 }), 0, 0.4], [chimeTone(r, hz(98), 0.6), 0, 0.2]) },
+  equip: { n: 2, keep: true, make: (r) => mix([ratchet(r, 7, 0.028, 0.022), 0, 0.5], [fat(mix([wood(r, 230, { t60: 0.06 }), 0, 1], [metal(r, 0.3, [[612, 1, 0.12], [1490, 0.6, 0.09]], { bright: 0.35 }), 0, 0.7], [thump(130, 70, 0.09), 0, 0.8])), 0.19, 0.9], [chimeTone(r, hz(90), 0.5), 0.23, 0.22], [chimeTone(r, hz(93), 0.6), 0.3, 0.22]) },
   stampDown: { n: 2, make: (r) => mix([wood(r, 190, { t60: 0.04 }), 0, 0.3], [fat(mix([thump(135, 62, 0.13), 0, 1], [wood(r, 118, { t60: 0.1, hard: 0.0012 }), 0, 0.9], [gain(low(noise(0.08, r), 1200), fall(0.05, 0.001)), 0, 0.9], [smack(r, { cup: 480, flat: 1100, length: 0.03 }), 0, 0.4]), 1.8), 0.075, 1], [squeak(r, 0.05, glide([0, 520], [0.05, 700]), { grain: 0.4 }), 0.2, 0.1]) },
   /** A film clapperboard: the only hand clap made of wood. */
   clapper: { n: 1, make: (r) => space(mix([fat(mix([wood(r, 470, { t60: 0.07, hard: 0.0002, n: 6 }), 0, 1], [smack(r, { cup: 1100, flat: 2400, length: 0.03 }), 0, 0.7]), 1.6), 0, 1], [wood(r, 300, { t60: 0.03 }), 0.09, 0.12]), { seconds: 0.5, delay: 0.012, dark: 5200, wet: 0.2, seed: 53 }) },
-  objective: { n: 1, make: (r) => mix([gain(band(noise(0.09, r), 3200, 1), (t) => Math.sin((Math.PI * t) / 0.09)), 0, 0.18], [modes(0.4, [[hz(81), 1, 0.25], [hz(81) * 3.93, 0.4, 0.08]], { touch: 0.0003, r }), 0.09, 0.8], [modes(0.5, [[hz(86), 1, 0.3], [hz(86) * 3.93, 0.4, 0.08]], { touch: 0.0003, r }), 0.19, 1]) },
+  objective: { n: 1, keep: true, make: (r) => mix([gain(band(noise(0.09, r), 3200, 1), (t) => Math.sin((Math.PI * t) / 0.09)), 0, 0.18], [modes(0.4, [[hz(81), 1, 0.25], [hz(81) * 3.93, 0.4, 0.08]], { touch: 0.0003, r }), 0.09, 0.8], [modes(0.5, [[hz(86), 1, 0.3], [hz(86) * 3.93, 0.4, 0.08]], { touch: 0.0003, r }), 0.19, 1]) },
 };
 
 function harmonicHum(sec) {
@@ -354,10 +355,11 @@ function harmonicHum(sec) {
 /** Wide ones. */
 export const big = {
   setCrash: { n: 1, floor: -58, make: crash },
-  titleOne: { n: 1, make: (r) => slam(r, false) },
-  titleTwo: { n: 1, make: (r) => slam(r, true) },
+  titleOne: { n: 1, keep: true, make: (r) => slam(r, false) },
+  titleTwo: { n: 1, keep: true, make: (r) => slam(r, true) },
   titleOut: {
     n: 1,
+    keep: true,
     make: (r) => {
       const suck = reverse(cut(cymbal(r, 0.6, { t60: 0.5 }), 0, 0.42));
       const go = whoosh(r, 0.75, glide([0, 420], [0.34, 2400], [0.75, 900]), { q: 0.9, top: 0.5, sharp: 1.6 });
@@ -368,6 +370,7 @@ export const big = {
   giantWave: { n: 1, floor: -58, make: giantWave },
   success: {
     n: 1,
+    keep: true,
     make: (r) => {
       const ta = (notes, sec, w, g, o) => [chord(notes, (f) => brass(r, f, sec, { n: 3, ...o })), w, g];
       const dry = mix(ta([62, 66, 69, 74], 0.11, 0, 0.8), ta([62, 67, 71, 74], 0.11, 0.136, 0.8), ta([64, 69, 73, 76], 0.11, 0.272, 0.8), ta([62, 66, 69, 74, 78], 0.95, 0.409, 1, { drop: 0 }), [taiko(r, 98), 0, 0.4], [taiko(r, 98), 0.409, 0.6], [cymbal(r, 1.3, { t60: 1.2 }), 0.409, 0.25], [smack(r), 0.409, 0.5], [smack(r), 0.682, 0.4], [smack(r), 0.818, 0.55], ...[86, 90, 93, 98].map((m, i) => [glock(r, hz(m), { t60: 0.9 }), 0.409 + i * 0.045, 0.16]));
@@ -376,6 +379,7 @@ export const big = {
   },
   fail: {
     n: 1,
+    keep: true,
     make: (r) => {
       // Four notes that everybody knows how to feel about.
       const wah = (m, sec, slide = 0) => trombone(r, (t) => hz(m) * 2 ** ((-0.5 * Math.exp(-t * 30) + (slide ? -slide * Math.max(0, t / sec - 0.35) + 0.18 * Math.sin(TAU * 5.4 * t) : 0)) / 12), sec, line([0, 0.05], [0.09, 0.95], [sec * 0.7, 0.6], [sec, 0.05]));
@@ -384,6 +388,7 @@ export const big = {
   },
   unlocked: {
     n: 1,
+    keep: true,
     make: (r) => {
       const run = [62, 66, 69, 73, 74, 78, 81, 85, 86, 90, 93].map((m, i) => [harp(r, hz(m), { sec: 1.3 }), 0.036 * i, 0.34 + 0.02 * i]);
       return hall(mix(...run, [chord([62, 69, 74, 78, 85], (f) => strings(r, f, 1.3, { attack: 0.06, release: 0.7 })), 0.4, 0.5], [chord([86, 90, 93, 97], (f) => glock(r, f), 0.03), 0.42, 0.45], [cymbal(r, 1.4, { swell: 0.4, t60: 1 }), 0, 0.12], [smack(r), 0.41, 0.35]), { seconds: 1.6, delay: 0.02, dark: 7000, bottom: 220, wet: 0.4, seed: 141 }).map((x) => cut(x, 0, 2.3));
@@ -416,6 +421,6 @@ function fame(r, size) {
   parts.push([cymbal(r, 1.8, { t60: 1.5 }), top, 0.28], ...[86, 90, 93, 98].map((m, i) => [glock(r, hz(m)), top + i * 0.05, 0.17]));
   return hall(squash(mix(...parts), { over: -11, ratio: 2.5 }), { seconds: 1.5, delay: 0.018, dark: 6000, bottom: 180, wet: 0.32, seed: 151 + size }).map((x) => cut(x, 0, [2, 3.2, 4.2][size]));
 }
-big.fameOne = { n: 1, make: (r) => fame(r, 0) };
-big.fameTwo = { n: 1, make: (r) => fame(r, 1) };
-big.fameThree = { n: 1, make: (r) => fame(r, 2) };
+big.fameOne = { n: 1, keep: true, make: (r) => fame(r, 0) };
+big.fameTwo = { n: 1, keep: true, make: (r) => fame(r, 1) };
+big.fameThree = { n: 1, keep: true, make: (r) => fame(r, 2) };

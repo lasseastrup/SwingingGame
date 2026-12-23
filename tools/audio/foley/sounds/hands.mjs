@@ -122,18 +122,20 @@ export const hands = {
     n: 2,
     make: (r) => mix([whoosh(r, 0.32, glide([0, 420], [0.12, 1250], [0.32, 480]), { q: 1.1, top: 0.35 }), 0, 1], [gain(tone(0.22, (t) => 150 * (1 + 0.35 * Math.sin(2 * Math.PI * 21 * t) * Math.exp(-t * 9)), 'tri'), fall(0.16, 0.004)), 0.01, 0.5]),
   },
-  caught: { n: 2, make: (r) => mix([fat(mix([smack(r, { cup: 620, flat: 1400, length: 0.04 }), 0, 0.8], [thump(160, 90, 0.09), 0, 0.8]), 1.3), 0, 0.8], [chimeTone(r, hz(81), 0.35), 0.03, 0.28], [chimeTone(r, hz(86), 0.7), 0.1, 0.4]) },
+  caught: { n: 2, keep: true, make: (r) => mix([fat(mix([smack(r, { cup: 620, flat: 1400, length: 0.04 }), 0, 0.8], [thump(160, 90, 0.09), 0, 0.8]), 1.3), 0, 0.8], [chimeTone(r, hz(81), 0.35), 0.03, 0.28], [chimeTone(r, hz(86), 0.7), 0.1, 0.4]) },
   dropped: { n: 2, make: (r) => mix([splat(r, { sec: 0.36, f: 360 }), 0, 0.9], [thump(120, 70, 0.1), 0, 0.6], [gain(tone(0.42, glide([0, 330], [0.42, 175]), 'tri'), (t) => 0.5 * Math.min(1, t / 0.02) * (1 - t / 0.42)), 0.12, 0.35]) },
 
   // One link more: a wooden bar at D5, played higher as the chain grows.
-  chainLink: { n: 1, keep: true, make: (r) => mix([modes(0.45, [[hz(74), 1, 0.3], [hz(74) * 3.93, 0.55, 0.11], [hz(74) * 9.4, 0.25, 0.04]], { touch: 0.0002, r }), 0, 1], [gain(high(noise(0.012, r), 4000), fall(0.006)), 0, 0.25]) },
-  bank: { n: 2, make: (r) => till(r, false) },
-  bankBig: { n: 1, make: (r) => till(r, true) },
+  // On the same three notes as the ring.
+  chainLink: { n: 3, keep: true, make: (r, v) => mix([modes(0.45, [[1, 1, 0.3], [3.93, 0.55, 0.11], [9.4, 0.25, 0.04]].map(([k, a, t]) => [hz([74, 81, 86][v]) * k, a, t * (1 - 0.15 * v)]), { touch: 0.0002, r }), 0, 1], [gain(high(noise(0.012, r), 4000), fall(0.006)), 0, 0.25]) },
+  bank: { n: 2, keep: true, make: (r) => till(r, false) },
+  bankBig: { n: 1, keep: true, make: (r) => till(r, true) },
   chainLost: { n: 2, make: deflate },
 
-  gloveGet: { n: 2, make: (r) => mix([squeak(r, 0.13, glide([0, 520], [0.13, 1350]), { grain: 0.25 }), 0, 0.5], [cork(r, 520, { t60: 0.06 }), 0.12, 0.9], [chimeTone(r, hz(86), 0.8), 0.13, 0.4], [chimeTone(r, hz(90), 0.8), 0.2, 0.36], [chimeTone(r, hz(93), 1), 0.27, 0.4]) },
+  gloveGet: { n: 2, keep: true, make: (r) => mix([squeak(r, 0.13, glide([0, 520], [0.13, 1350]), { grain: 0.25 }), 0, 0.5], [cork(r, 520, { t60: 0.06 }), 0.12, 0.9], [chimeTone(r, hz(86), 0.8), 0.13, 0.4], [chimeTone(r, hz(90), 0.8), 0.2, 0.36], [chimeTone(r, hz(93), 1), 0.27, 0.4]) },
   boltGet: {
     n: 2,
+    keep: true,
     make: (r) => {
       // A golden bolt: it rings like money but heavier, and it was not going to stay up there.
       const bolt = (g) => modes(0.7, [[1480, 0.8, 0.5, 6], [2349, 1, 0.65, 4], [3520, 0.7, 0.5], [5230, 0.45, 0.3], [7400, 0.3, 0.18]].map(([f, a, t, w]) => [f * r.about(0.004), a * g, t, w]), { touch: 0.0001, r });
@@ -142,6 +144,7 @@ export const hands = {
   },
   billboardGet: {
     n: 2,
+    keep: true,
     make: (r) => {
       // A palm the size of a door on a board the size of a house, and the poster comes with it.
       const board = modes(0.9, [[61, 1, 0.35], [97, 0.9, 0.3], [148, 0.8, 0.24], [233, 0.6, 0.18], [371, 0.4, 0.12], [610, 0.3, 0.08]], { touch: 0.0016, r });

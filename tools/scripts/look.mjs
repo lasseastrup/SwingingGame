@@ -11,9 +11,19 @@
  *   { "name", "view" (a name below) or "at": {...}, "tod", "look": {...}, "quality", "settle" }
  * where `at` is { x, z } chart metres, `y` metres up, `yaw` degrees (0 north, 90 east), `pitch`
  * degrees up, `fov`; or `street: [x, z]` for the middle of the street nearest that point, looking
- * along it (`turn` degrees off); or `orbit: true` for the menu's view.
- * TOD, LOOK (JSON) and QUALITY give the defaults for every shot.
+ * along it (`turn` degrees off); or `orbit: true` for the menu's view. `moon: true` turns the camera to
+ * the Moon wherever it stands (`aside` degrees to the right of it, `above` degrees over it). `round:
+ * { dist, yaw, up }` stands about the hero (yaw from the way it faces; `hero: [x, z]` on the shot puts
+ * it on a roof near there first), and `fly` (m/s) moves the camera ahead, for motion blur. `sunrise: h`
+ * is the last shot of the credits: straight at the sun from over a meadow, at h o'clock there.
+ * `photo: "HEADLINE"` on a shot also photographs it as the story does, saves that as <name>-photo.png
+ * and puts it on the city's screens for the shots after it; `at: { screen: n }` stands before one.
+ * TOD, LOOK (JSON) and QUALITY give the defaults for every shot. `read: ["litBlurRT"]` also saves
+ * those targets of the post chain, as <name>-<target>.png (their alpha as <name>-<target>-a.png).
  */
+import { writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
 export const VIEWS = {
   // Down a downtown avenue at a driver's height, toward the afternoon sun and away from it.
   street: { street: [40, 60], y: 2.4, pitch: 6, fov: 62 },
@@ -58,6 +68,18 @@ export async function run(h) {
     const at = { ...(s.view || !s.at ? (VIEWS[s.view] ?? VIEWS.street) : {}), ...(s.at ?? {}) };
     const ms = await h.page.evaluate(draw, { at, look: { ...defaults.look, ...(s.look ?? {}) }, settle: s.settle ?? 0, keep: !!s.keep });
     await h.shot(s.name);
+    for (const target of s.read ?? []) {
+      const out = process.argv.indexOf('--out');
+      const dir = resolve(out > 0 ? process.argv[out + 1] : 'shots/game');
+      const [rgb, a] = await h.page.evaluate(readTarget, target);
+      writeFileSync(join(dir, `${s.name}-${target}.png`), Buffer.from(rgb.split(',')[1], 'base64'));
+      writeFileSync(join(dir, `${s.name}-${target}-a.png`), Buffer.from(a.split(',')[1], 'base64'));
+    }
+    if (s.photo) {
+      const out = process.argv.indexOf('--out');
+      const url = await h.page.evaluate(photograph, s.photo);
+      writeFileSync(join(resolve(out > 0 ? process.argv[out + 1] : 'shots/game'), `${s.name}-photo.png`), Buffer.from(url.split(',')[1], 'base64'));
+    }
     h.log(s.name, `${Math.round(ms)} ms`);
   }
   h.log(JSON.stringify(await h.page.evaluate(() => {
@@ -65,6 +87,51 @@ export async function run(h) {
     const s = window.__sandbox.stats?.() ?? {};
     return { programs: app.renderer.info.programs?.length, textures: app.renderer.info.memory.textures, geometries: app.renderer.info.memory.geometries, gpuMB: app.world.stats().gpuMB, load: app.world.stats().load, stats: Object.keys(s) };
   })));
+}
+
+/** In the page: the next frame as the front page gets it, on the city's screens with its headline. */
+async function photograph(headline) {
+  const { app } = window.__sandbox;
+  const taken = app.world.photograph(960, 600);
+  app.world.render(app.renderer, app.camera, 1 / 60);
+  const c = await taken;
+  app.world.signs?.photo(c, headline);
+  return c.toDataURL('image/png');
+}
+
+/** In the page: a target of the post chain as two pictures, its colour and its alpha. */
+function readTarget(name) {
+  const { app } = window.__sandbox;
+  const rt = app.world.planet.chain[name];
+  const { width: w, height: h } = rt;
+  // Three.js names the types: 1016 is half float, 1009 bytes.
+  const half = rt.texture.type === 1016;
+  const px = half ? new Uint16Array(w * h * 4) : new Uint8Array(w * h * 4);
+  app.renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
+  const real = (v) => {
+    const e = (v >> 10) & 31, m = v & 1023;
+    return (v & 0x8000 ? -1 : 1) * (e === 0 ? m / 1024 / 16384 : (1 + m / 1024) * 2 ** (e - 15));
+  };
+  const make = (alpha) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d');
+    const img = g.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const from = ((h - 1 - y) * w + x) * 4, to = (y * w + x) * 4;
+        for (let k = 0; k < 3; k++) {
+          const v = px[from + (alpha ? 3 : k)];
+          img.data[to + k] = half ? 255 * Math.min(1, Math.max(0, real(v))) ** (alpha ? 1 : 1 / 2.2) : v;
+        }
+        img.data[to + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return c.toDataURL('image/png');
+  };
+  return [make(false), make(true)];
 }
 
 /** In the page: set the look, stand the camera where `at` says and draw one frame. */
@@ -77,11 +144,47 @@ async function draw({ at, look, settle, keep }) {
   const pose = { position: v(), target: v(), up: v(), fov: at.fov ?? 60, shift: 0 };
   Object.assign(world.look, keep ? {} : newLook(), look, { snap: true });
   let focus = null;
+  let ahead3 = null;
+  // The light round the hero knows where it is: not so where these views look.
+  world.planet.heroSize = at.round ? 0.95 : 0;
   // Markers and sparks keep their size on the screen: from space the game hides them, and so do we.
   app.showPlayViews?.(!at.orbit && !at.bare);
+  // Nor the hero's: speed lines are drawn over the whole picture, wherever it falls just now.
+  if (app.views.effects) app.views.effects.root.visible = !!at.round;
   if (at.orbit) {
     const c = app.renderer.domElement;
     world.orbitPose(at.time ?? 0, { width: c.clientWidth, height: c.clientHeight, left: at.left ?? c.clientWidth * 0.3 }, pose);
+  } else if (at.round) {
+    const s = app.sim.current;
+    const set = (q) => v().set(q.x, q.y, q.z);
+    const up = set(s.up), hero = set(s.position), a = ((at.round.yaw ?? 180) * Math.PI) / 180;
+    const facing = set(s.heading), right = facing.clone().cross(up);
+    pose.position.copy(hero).addScaledVector(facing, Math.cos(a) * at.round.dist).addScaledVector(right, Math.sin(a) * at.round.dist).addScaledVector(up, at.round.up ?? 1);
+    pose.target.copy(hero).addScaledVector(up, at.round.aim ?? 0.3);
+    pose.up.copy(up);
+    focus = hero;
+  } else if (at.screen !== undefined) {
+    // Across the street from a video screen, looking up at it.
+    const p = world.signs.screens[at.screen];
+    const set = (q) => v().set(q.x, q.y, q.z);
+    const middle = set(p.position), up = middle.clone().normalize();
+    pose.position.copy(middle).addScaledVector(set(p.normal), at.dist ?? p.width * 1.7).addScaledVector(set(p.right), at.side ?? p.width * 0.7).addScaledVector(up, -(at.under ?? p.height * 0.7));
+    pose.target.copy(middle);
+    pose.up.copy(up);
+    focus = pose.position.clone();
+  } else if (at.sunrise) {
+    const { hourAt } = await import('/src/story/missions/kit.ts');
+    const s = app.story.host.places.meadow([1, 0.1], 60);
+    world.look.hour = hourAt(s, at.sunrise);
+    pose.up.set(s.point.x, s.point.y, s.point.z).normalize();
+    pose.position.set(s.point.x, s.point.y, s.point.z).addScaledVector(pose.up, 30);
+    // Where the sun will be: the first look at it places it.
+    world.update(0, app.camera, pose, null);
+    world.look.snap = true;
+    const sun = world.sunward(v());
+    const level = sun.addScaledVector(pose.up, -sun.dot(pose.up)).normalize();
+    pose.target.copy(pose.position).addScaledVector(level.addScaledVector(pose.up, at.lift ?? 0.035), 100);
+    pose.fov = at.fov ?? 20;
   } else {
     let { x = 0, z = 0, y = 2, yaw = 0 } = at;
     if (at.street) {
@@ -112,7 +215,17 @@ async function draw({ at, look, settle, keep }) {
     pose.up.set(f.up.x, f.up.y, f.up.z);
     focus = { x: pose.position.x + dir.x * 10, y: pose.position.y + dir.y * 10, z: pose.position.z + dir.z * 10 };
   }
+  const aim = () => {
+    // The Moon moves with the look, so this follows it once the first frame has placed it.
+    const m = world.planet.chain.dome.uniforms.uMoonDir.value;
+    const u = pose.up, p = pose.position;
+    const side = m.clone().cross(u).normalize();
+    const d = m.clone().addScaledVector(side, Math.tan(((at.aside ?? 0) * Math.PI) / 180));
+    d.addScaledVector(side.clone().cross(m).normalize(), Math.tan(((at.above ?? 0) * Math.PI) / 180));
+    pose.target.copy(p).addScaledVector(d.normalize(), 10);
+  };
   const mode = at.orbit ? 'orbit' : 'street';
+  ahead3 = pose.target.clone().sub(pose.position).normalize();
   const step = (dt) => {
     world.applyCamera(app.camera, pose, mode);
     world.update(dt, app.camera, pose, focus);
@@ -124,9 +237,16 @@ async function draw({ at, look, settle, keep }) {
   for (let i = 0; i < 3; i++) {
     world.look.snap = true;
     step(1 / 60);
+    if (at.moon) aim();
     await new Promise((r) => setTimeout(r, 30));
   }
   for (let t = 0; t < settle; t += 1 / 15) step(1 / 15);
+  const fly = (at.fly ?? 0) / 60;
+  if (fly) {
+    pose.position.addScaledVector(ahead3, -fly);
+    step(1 / 60);
+    pose.position.addScaledVector(ahead3, fly);
+  }
   // Reading a pixel back waits for the GPU (Chrome's `finish` does not), before and after.
   const gl = app.renderer.getContext();
   const px = new Uint8Array(4);
@@ -135,6 +255,8 @@ async function draw({ at, look, settle, keep }) {
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   };
   sync();
+  // As if the last frame had been a sixtieth of a second ago: motion blur goes by real time.
+  world.planet.lastRender = performance.now() - 1000 / 60;
   const t0 = performance.now();
   step(1 / 60);
   sync();

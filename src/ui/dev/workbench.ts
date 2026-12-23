@@ -3,9 +3,12 @@
  * things in it, over a photograph of the real game. Development only: nothing here is in the build's
  * main path, and the photographs are fetched from the dev server by name, never imported.
  */
+import { CATALOGUE } from '../../meta/catalogue';
 import { FAME_LEVELS, type HudMetaView } from '../../contracts/meta';
 import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } from '../../contracts/story';
 import type { UI } from '../index';
+import { fakeGarage } from './fake';
+import { fakeAlbum } from './fakeStickers';
 
 const PHOTOS = ['downtown', 'oldtown', 'night', 'warm', 'space', 'garage'] as const;
 /** States that sit over the planet or bring a background of their own. */
@@ -75,6 +78,8 @@ export class Workbench {
   readonly hold = { hand: false, slap: false };
   private points: WaypointView[] = [];
   private live = false;
+  /** The film script has stopped the clock: nobody may count seconds. */
+  still = false;
 
   constructor(
     private readonly ui: UI,
@@ -152,6 +157,7 @@ export class Workbench {
       stick: { button: 'stick', text: 'Drive' },
       both: { button: 'both', action: 'hold', text: 'Hold both to hug' },
       release: { button: 'hand', action: 'release', text: 'Let go at the bottom' },
+      give: { button: 'hand', action: 'tap', text: 'Give a hand' },
       text: { text: 'Look up' },
     };
     this.ui.story.prompt(P[which] ?? null);
@@ -266,6 +272,54 @@ export class Workbench {
       case 'clear':
         this.ui.story.clear();
         return true;
+      case 'garage':
+        this.ui.meta.garage(o.off ? null : fakeGarage(num(o.bolts, 1240)));
+        if (o.slot) this.ui.root.querySelector<HTMLElement>(`.gr__tab:nth-child(${String(o.slot)})`)?.click();
+        if (o.item) this.ui.root.querySelector<HTMLElement>(`.gi[data-id="${String(o.item)}"]`)?.click();
+        return true;
+      case 'still':
+        this.still = o.on !== 0;
+        return true;
+      case 'sticker': {
+        // One, or as many as `n`, at once instead of in a quiet moment.
+        const all = fakeAlbum(2).stickers;
+        const i = Math.max(0, all.findIndex((s) => s.id === str(o.id, 'backflip')));
+        for (let k = 0; k < num(o.n, 1); k++) this.ui.meta.sticker(all[(i + k * 7) % all.length]);
+        this.ui.show('play');
+        this.live = true;
+        if (o.wait === undefined) {
+          this.ui.meta.moments.clear();
+          this.ui.meta.moments.update(60, 'yes');
+        }
+        return true;
+      }
+      case 'fame': {
+        const level = num(o.level, 3);
+        const { name, fans } = FAME_LEVELS[level];
+        const items = CATALOGUE.filter((c) => c.source.by === 'fame').slice(0, num(o.items, 2));
+        this.ui.show('play');
+        this.live = true;
+        this.ui.meta.fameUp({ level, name, fans, toNext: 0.02, next: FAME_LEVELS[level + 1]?.name ?? null }, items.length < num(o.items, 2) ? CATALOGUE.slice(3, 3 + num(o.items, 2)) : items);
+        this.meta.fame = { level, name, fans, toNext: 0.02, next: FAME_LEVELS[level + 1]?.name ?? null };
+        if (o.wait === undefined) {
+          this.ui.meta.moments.clear();
+          this.ui.meta.moments.update(60, 'yes');
+        }
+        return true;
+      }
+      case 'album': {
+        // `seen` keeps the old ones where they are; without it everything is new.
+        const view = fakeAlbum(num(o.share, 1));
+        const keep = num(o.fresh, 0);
+        const got = view.stickers.filter((s) => s.earned);
+        if (o.fresh !== undefined) this.ui.prefs.seeStickers(got.slice(0, got.length - keep).map((s) => s.id));
+        this.ui.meta.album(view);
+        // From the first page, wherever it was left.
+        for (let i = 0; i < 40; i++) this.ui.root.querySelector<HTMLElement>('.al__turn--prev:not([hidden])')?.click();
+        for (let i = 0; i < num(o.turns, 0); i++) this.ui.root.querySelector<HTMLElement>('.al__turn--next')?.click();
+        if (o.open) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.al__half .as[data-id="${String(o.open)}"]`)?.click(), 750);
+        return true;
+      }
       case 'finished':
         this.ui.menu.setFinished(o.on !== 0);
         return true;
@@ -286,6 +340,7 @@ export class Workbench {
       case 'press':
         // A button by its action, or a key by its name: for screens only a player can open.
         if (o.key) window.dispatchEvent(new KeyboardEvent('keydown', { key: String(o.key), bubbles: true, cancelable: true }));
+        else if (o.sel) this.ui.root.querySelector<HTMLElement>(String(o.sel))?.click();
         else this.ui.root.querySelector<HTMLElement>(`.is-open [data-action="${String(o.action)}"]${o.nth ? `:nth-child(${String(o.nth)})` : ''}`)?.click();
         return true;
       case 'shout':

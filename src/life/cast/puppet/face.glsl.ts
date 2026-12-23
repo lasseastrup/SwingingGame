@@ -23,19 +23,24 @@ float ppSegment(vec2 p, vec2 a, vec2 b) {
 float ppFill(float d, float aa) { return clamp(0.5 - d / aa, 0.0, 1.0); }
 
 // One eye: p from its centre (angular head units), s = +1 for the puppet's left eye.
-void ppEye(inout vec3 col, vec2 p, float s, float aa, vec4 eyes, vec4 f0, vec4 f1, vec4 f3, vec4 paint, vec3 lineInk, vec3 lidInk, vec3 whiteInk) {
+void ppEye(inout vec3 col, vec2 p, float s, float aa, vec4 eyes, vec4 f0, vec4 f1, vec4 f3, vec4 paint, float slit, vec3 lineInk, vec3 lidInk, vec3 whiteInk) {
   float pop = clamp(f1.w, 0.0, 1.0);
   float white = max(eyes.w, pop);
   float size = max(eyes.x, aa * 0.75);
   vec2 dotR = size * vec2(0.86, 1.18);
   vec2 ball = mix(dotR, size * vec2(1.72, 2.0) * (1.0 + 0.22 * pop), white);
-  vec2 pupil = mix(dotR, size * vec2(0.98, 1.12) * mix(1.0, 0.5, pop), white);
+  vec2 pupil = mix(dotR, size * vec2(1.12, 1.3) * mix(1.0, 0.46, pop), white);
+  // A cat's: narrow until it is startled.
+  pupil *= mix(vec2(1.0), vec2(0.30, 1.22), slit * (1.0 - 0.8 * pop));
   vec2 gaze = f0.xy * max(ball - pupil * 0.78, vec2(0.0));
   float dBall = ppEllipse(p, ball);
   float closed = clamp(f0.z, 0.0, 1.0);
   // The upper lid's edge, a flat curve that comes down; the lower lid pushes up in the middle.
   float k = p.x / ball.x;
   float upper = mix(ball.y * 1.08, -ball.y * 0.32, closed) - ball.y * 0.22 * k * k * (1.0 - closed) + ball.y * 0.28 * k * k * closed;
+  // Lids take the brows' side: down at the outer ends when tender, at the inner ones when cross.
+  float tilt = clamp(f1.y, -1.0, 1.0);
+  upper -= ball.y * 0.34 * tilt * k * s * (1.0 - closed) * smoothstep(0.05, 0.4, closed + 0.35 * max(0.0, -tilt));
   float lower = mix(-ball.y * 1.15, ball.y * 0.34, clamp(f0.w, 0.0, 1.0)) - ball.y * 0.5 * k * k * clamp(f0.w, 0.0, 1.0);
   float open = ppFill(p.y - upper, aa) * ppFill(lower - p.y, aa);
   float inBall = ppFill(dBall, aa);
@@ -79,7 +84,7 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
   float aa = clamp(length(fwidth(q)) * 1.05, 1e-3, 0.6);
   if (q.z < -0.05) return skin;
   vec4 f0 = PP_POSE(row, PP_FACE), f1 = PP_POSE(row, PP_FACE + 1), f2 = PP_POSE(row, PP_FACE + 2), f3 = PP_POSE(row, PP_FACE + 3);
-  vec4 eyes = PP_LOOK(row, 22), paint = PP_LOOK(row, 23);
+  vec4 eyes = PP_LOOK(row, 22), paint = PP_LOOK(row, 23), odd = PP_LOOK(row, 27);
   vec3 lineInk = PP_LOOK(row, 12).rgb, hair = PP_LOOK(row, 7).rgb, lip = PP_LOOK(row, 13).rgb, white = PP_LOOK(row, 15).rgb;
   vec3 col = skin;
   // Features slide a little with the look, as if the face were soft.
@@ -107,8 +112,8 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
 
   vec2 e0 = vec2(eyes.y, eyes.z);
   vec3 lid = skin * 0.86;
-  ppEye(col, g - e0, 1.0, aa, eyes, f0, f1, f3, paint, lineInk, lid, white);
-  ppEye(col, g - vec2(-e0.x, e0.y), -1.0, aa, eyes, f0, f1, f3, paint, lineInk, lid, white);
+  ppEye(col, g - e0, 1.0, aa, eyes, f0, f1, f3, paint, odd.y, lineInk, lid, white);
+  ppEye(col, g - vec2(-e0.x, e0.y), -1.0, aa, eyes, f0, f1, f3, paint, odd.y, lineInk, lid, white);
 
   // Brows: two strokes in the hair's colour that do half of the acting.
   float reach = eyes.x * 1.15 + 0.03;
@@ -118,8 +123,8 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
     vec2 p = vec2((g.x - s * e0.x) * s, g.y - e0.y - lift - f1.z * s * 0.10);
     float bend = -0.22 * (p.x / reach) * (p.x / reach) * reach + 0.02;
     // Angle: + lifts the inner ends (worried), − drops them (cross).
-    float d = ppSegment(vec2(p.x, p.y - bend), vec2(-reach, f1.y * 0.115), vec2(reach, -f1.y * 0.085)) - max(0.03 + 0.35 * max(0.0, eyes.x - 0.105), aa * 0.55);
-    col = mix(col, mix(hair, lineInk, 0.35), ppFill(d, aa));
+    float d = ppSegment(vec2(p.x, p.y - bend), vec2(-reach, f1.y * 0.115), vec2(reach, -f1.y * 0.085)) - max(0.03 * odd.z + 0.35 * max(0.0, eyes.x - 0.105), aa * 0.55);
+    col = mix(col, mix(hair, lineInk, odd.w), ppFill(d, aa) * step(0.01, odd.z));
   }
 
   // The mouth: between an upper and a lower curve; closed, a stroke.
@@ -142,6 +147,8 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
     float tongue = ppFill(ppEllipse(p - vec2(0.0, smile - hBot * 0.98), vec2(wide * 0.72, 0.03 + hBot * 0.52)), aa);
     inside = mix(inside, lip * vec3(1.25, 0.75, 0.78), tongue * clamp(f3.z, 0.0, 1.0));
     float teeth = ppFill(-(p.y - (smile + hTop - 0.045 * min(1.0, open * 2.0) - 0.012)), aa) * clamp(f3.y, 0.0, 1.0);
+    // Nine years old: two teeth and a gap.
+    teeth *= mix(1.0, ppFill(abs(p.x) - 0.085, aa) * ppFill(0.012 - abs(p.x), aa), odd.x);
     inside = mix(inside, white, teeth);
     col = mix(col, mix(lineInk, lip * 0.35, 0.4), line);
     col = mix(col, inside, hole);
@@ -203,7 +210,8 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     float s = 0.0628 * k;
     n = 0.5 * ppBand(u / s, px / s) + 0.5 * ppBand(v / s, px / s);
   } else if (id == 5) {
-    // Dungarees: a bib and straps over the shirt.
+    // Dungarees: a bib and straps over the shirt (which is a checked one when the scale says so).
+    if (k > 1.5) a *= mix(vec3(1.0), vec3(0.62, 0.5, 0.5), 0.5 * ppBand(u / 0.0785, px / 0.0785) + 0.5 * ppBand(v / 0.0785, px / 0.0785));
     float front = step(0.0, r.z);
     float bib = ppFill(max(abs(u) - 0.092 - 0.25 * max(0.0, 0.72 - v), v - 0.815), px * 1.4) * front;
     float strap = ppFill(abs(abs(u) - mix(0.075, 0.062, front)) - 0.0185, px * 1.4) * step(0.70, v);
@@ -247,6 +255,12 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     n = max(ppFill(d, px * 1.4) * step(0.0, r.z), ppFill(abs(v - 0.655) - 0.012, px * 1.4));
   } else if (id == 14) n = ppFill(0.835 + 0.012 * cos(ang * 6.0) - v, px * 1.4);
   else if (id == 15) n = ppFill(abs((v - 0.75) * 0.8 - u * 0.75) - 0.032, px * 1.4);
+  else if (id == 16) {
+    // Patches: a few big blots, no two cows' the same.
+    vec3 q = r * 1.35 + k * vec3(7.13, 3.71, 5.17);
+    float s = sin(q.x * 3.1 + 1.7 * sin(q.z * 2.3)) + sin(q.y * 3.7 + 1.9 * sin(q.x * 2.1 + 1.0)) + sin(q.z * 3.3 + 1.6 * sin(q.y * 2.7 + 2.0));
+    n = smoothstep(-1.0, 1.0, (s - 0.55) / max(length(vec2(dFdx(s), dFdy(s))) * 1.2, 0.02));
+  }
   return mix(a, b, clamp(n, 0.0, 1.0));
 }
 `;
