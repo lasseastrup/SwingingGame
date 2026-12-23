@@ -316,3 +316,19 @@ function speck(): THREE.BufferGeometry {
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0);
   return g;
 }
+
+/**
+ * Builds a thing in its three versions and hands them to the batch, a step at a time. The coarse ones
+ * first: by the time it comes to the big one the code has warmed up, which makes the longest step a
+ * fraction of what it would be.
+ */
+export function* layShape(batch: ToyBatch, make: (detail: number) => THREE.BufferGeometry, reach = 1): Generator<void, number> {
+  const versions: THREE.BufferGeometry[] = [];
+  for (const detail of [2, 1, 0]) {
+    versions.unshift(make(detail));
+    yield;
+  }
+  const shape = batch.addShape(versions, reach);
+  yield;
+  return shape;
+}

@@ -20,7 +20,7 @@ describe('The course of the day', () => {
   });
 
   it('is another one tomorrow, and takes its time to repeat itself', () => {
-    expect(DAYS.length).toBeGreaterThanOrEqual(7);
+    expect(DAYS.length).toBeGreaterThanOrEqual(30);
     const seen = new Set<number>();
     for (let d = 0; d < DAYS.length; d++) {
       expect(dailyPick(d).seed).not.toBe(dailyPick(d + 1).seed);

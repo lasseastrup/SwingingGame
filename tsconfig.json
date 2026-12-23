@@ -17,5 +17,5 @@
     "allowJs": true,
     "checkJs": false
   },
-  "include": ["src", "tests", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "tests", "tools/trailer", "vite.config.ts", "vitest.config.ts"]
 }
