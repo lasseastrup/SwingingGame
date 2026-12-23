@@ -118,6 +118,8 @@ Without the read-out: the app starts without what was added to the address.
 
 - [ ] The stick appears where the left thumb lands, also at the very edge. No page swipes back, nothing is
   selected or magnified, and nothing zooms when you hammer on it.
+- [ ] It stays there, however far the thumb slides: the fist stops at the ring, and the car still goes where the
+  thumb points. Does the thumb find its way back to the middle without looking?
 - [ ] HAND and SLAP lie under the right thumb without looking. Steer, hold HAND and tap SLAP, all at once:
   nothing sticks, nothing gets lost.
 - [ ] The Control Centre and the home bar stay out of the way while you play.

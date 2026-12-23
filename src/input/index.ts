@@ -7,8 +7,8 @@
  * ← / A is the left hand, → / D the right.
  *
  * **The stick** (`setScheme('stick')`, DESIGN §2.4; what the game starts with, and what the story is played with). A touch that starts in the left half is the
- * stick: its base appears where the thumb lands, the deflection is the thumb's offset from it over
- * `STICK_RADIUS` (beyond that the base follows the thumb), with a small dead zone. A touch in the
+ * stick: its base appears where the thumb lands and stays there, the deflection is the thumb's offset
+ * from it over `STICK_RADIUS` (beyond that only the direction counts), with a small dead zone. A touch in the
  * right half is one of the two round buttons, HAND or SLAP: whichever centre is nearer, so a thumb
  * that misses the drawing still hits the button (`setButtons` says where the HUD drew them). Two
  * fingers hold both. WASD or the arrows are the stick, Space (or Enter, or J) HAND, Shift (or K, or
@@ -343,7 +343,7 @@ export class InputController {
     }
   }
 
-  /** The stick's thumb moves: the deflection follows it, and past the edge the base is dragged along. */
+  /** The stick's thumb moves: the deflection follows it. The base stays, and past the stick's edge only the direction counts. */
   private pointerMove(e: PointerEvent): void {
     if (e.pointerId === this.lookPointer) {
       this.dragX = (e.clientX - this.lookFromX) / LOOK_DRAG;
@@ -353,18 +353,11 @@ export class InputController {
     if (e.pointerId !== this.stickPointer) return;
     const rect = this.el.getBoundingClientRect();
     const v = this.stickView;
-    let dx = e.clientX - rect.left - v.baseX;
-    let dy = e.clientY - rect.top - v.baseY;
-    const d = Math.hypot(dx, dy);
-    if (d > STICK_RADIUS) {
-      const k = (d - STICK_RADIUS) / d;
-      v.baseX += dx * k;
-      v.baseY += dy * k;
-      dx -= dx * k;
-      dy -= dy * k;
-    }
-    v.dx = dx;
-    v.dy = dy;
+    const dx = e.clientX - rect.left - v.baseX;
+    const dy = e.clientY - rect.top - v.baseY;
+    const k = Math.min(1, STICK_RADIUS / Math.max(Math.hypot(dx, dy), 1e-6));
+    v.dx = dx * k;
+    v.dy = dy * k;
   }
 
   private pointerUp(e: PointerEvent): void {

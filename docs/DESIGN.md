@@ -104,7 +104,7 @@ for it.
 
 | Input | On the ground | In the air |
 | --- | --- | --- |
-| **Stick** (left half; its base appears under the thumb, 52 px of travel, and follows the thumb beyond) | drives where it points, as the camera sees it (§3.10) | on a line: turns the swing; otherwise bends the flight a little |
+| **Stick** (left half; its base appears under the thumb and stays there, 52 px of travel; beyond that only the direction counts) | drives where it points, as the camera sees it (§3.10) | on a line: turns the swing; otherwise bends the flight a little |
 | **HAND** (right half) | tap: hop. Hold: hop, throw an arm at the marked anchor and swing | hold: grab and swing. Tap: zip. On a wall: jump off. From a perch: leap |
 | **SLAP** (right half, further in) | tap: slap or high-five the best thing near, or honk. Hold: both arms out | tap or hold: a trick chosen by the stick (§23.3) |
 
