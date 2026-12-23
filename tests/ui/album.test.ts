@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BLANK_PAGES, OWNER, PAGE_HEADS } from '../../src/ui/copy/album';
+import { BLANK_PAGES, OWNER, PAGE_HEADS, SMALL_ADS } from '../../src/ui/copy/album';
 import { fakeAlbum } from '../../src/ui/dev/fakeStickers';
 import { STICKER_GLYPHS } from '../../src/ui/art/stickers';
-import { albumPages, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage } from '../../src/ui/meta/albumPages';
+import { albumPages, chaptersOf, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage } from '../../src/ui/meta/albumPages';
 import { MemoryStore, Preferences } from '../../src/ui/storage';
 
 const ranges = (pages: AlbumPage[], kind: 'stickers' | 'stats') => pages.flatMap((p) => (p.kind === kind ? Array.from({ length: p.to - p.from }, (_, i) => p.from + i) : []));
@@ -12,7 +12,7 @@ describe('how the album is bound', () => {
     for (const perPage of [6, 9]) {
       for (const stickers of [0, 1, 5, 6, 7, 30, 61, 126]) {
         for (const stats of [0, 1, 8, 9, 20]) {
-          const pages = albumPages(stickers, stats, perPage, 8);
+          const pages = albumPages(stickers, [], stats, perPage, 8);
           expect(ranges(pages, 'stickers')).toEqual(Array.from({ length: stickers }, (_, i) => i));
           expect(ranges(pages, 'stats')).toEqual(Array.from({ length: stats }, (_, i) => i));
           expect(pages.length % 2, 'pages come in pairs').toBe(0);
@@ -24,20 +24,37 @@ describe('how the album is bound', () => {
   });
 
   it('opens at the spread a sticker is on', () => {
-    const pages = albumPages(48, 14, 6, 8);
+    const pages = albumPages(48, [], 14, 6, 8);
     for (let n = 0; n < 48; n++) {
-      const at = spreadOfSticker(n, 6);
+      const at = spreadOfSticker(pages, n);
       const open = [pages[at * 2], pages[at * 2 + 1]];
       expect(open.some((p) => p.kind === 'stickers' && n >= p.from && n < p.to), String(n)).toBe(true);
     }
   });
 
+  it('gives every chapter a page of its own to begin on, and lists them opposite the owner', () => {
+    const stickers = ['a', 'a', 'a', 'a', 'a', 'a', 'a', 'b', 'c', 'c'].map((page) => ({ page }));
+    const chapters = chaptersOf(stickers);
+    expect(chapters).toEqual([{ name: 'a', from: 0, to: 7 }, { name: 'b', from: 7, to: 8 }, { name: 'c', from: 8, to: 10 }]);
+    const pages = albumPages(stickers.length, chapters, 3, 6, 8);
+    expect(pages.map((p) => p.kind)).toEqual(['owner', 'contents', 'stickers', 'stickers', 'stickers', 'stickers', 'stats', 'blank']);
+    expect(ranges(pages, 'stickers')).toEqual(stickers.map((_, i) => i));
+    expect(pages.flatMap((p) => (p.kind === 'stickers' && p.first ? [p.chapter] : []))).toEqual([0, 1, 2]);
+    expect(spreadOfSticker(pages, 7)).toBe(2);
+  });
+
+  it('has no chapters unless every sticker says where it belongs', () => {
+    expect(chaptersOf([{}, {}])).toEqual([]);
+    expect(chaptersOf([{ page: 'a' }, {}])).toEqual([]);
+    expect(albumPages(2, [], 0, 6, 8).map((p) => p.kind)).toEqual(['owner', 'stickers']);
+  });
+
   it('begins the numbers on a left page', () => {
     for (const stickers of [3, 6, 12, 18, 40]) {
-      const pages = albumPages(stickers, 5, 6, 8);
+      const pages = albumPages(stickers, [], 5, 6, 8);
       expect(pages[spreadOfStats(pages) * 2].kind).toBe('stats');
     }
-    expect(spreadOfStats(albumPages(10, 0, 6, 8))).toBe(-1);
+    expect(spreadOfStats(albumPages(10, [], 0, 6, 8))).toBe(-1);
   });
 
   it('sticks each on a little crooked, and never by much', () => {
@@ -51,7 +68,8 @@ describe('how the album is bound', () => {
 
   it('has a different running head on every page, short enough to stand beside Back', () => {
     expect(new Set(PAGE_HEADS).size).toBe(PAGE_HEADS.length);
-    for (const line of [...PAGE_HEADS, ...OWNER.figures]) expect(line.length, line).toBeLessThanOrEqual(44);
+    for (const line of [...PAGE_HEADS, OWNER.figures, ...SMALL_ADS.map((a) => a.line)]) expect(line.length, line).toBeLessThanOrEqual(44);
+    expect(new Set(SMALL_ADS.map((a) => a.title)).size).toBe(SMALL_ADS.length);
     expect(BLANK_PAGES.length).toBeGreaterThanOrEqual(2);
     expect(OWNER.pie.slices.reduce((n, s) => n + s.share, 0)).toBeCloseTo(1, 5);
   });

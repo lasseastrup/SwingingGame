@@ -32,6 +32,20 @@ export const BLANK_PAGES: readonly { title: string; line: string }[] = Object.fr
   { title: 'Notes', line: 'Remember to buy notes.' },
 ]);
 
+/** Where a chapter ends early there is room for small ads. */
+export const SMALL_ADS: readonly { title: string; line: string }[] = Object.freeze([
+  { title: 'YOUR ADVERT HERE', line: 'It would stick.' },
+  { title: 'LOST', line: 'One question mark. Answers to “huh”.' },
+  { title: 'FOR SALE', line: 'Hat, tall. Worn once, from above.' },
+  { title: 'WANTED', line: 'Right gloves. Twenty-four would do.' },
+  { title: 'NAP CLUB', line: 'Meets often. Nobody comes.' },
+  { title: 'STRONG GLUE', line: 'Holds everything but a grudge.' },
+  { title: 'ROOM TO LET', line: 'Second floor. Occasional car.' },
+  { title: 'LEARN TO DRIVE', line: 'Bring your own hands.' },
+  { title: 'THANK YOU', line: 'To whoever moved the bus.' },
+  { title: 'FREE BENCH', line: 'Must collect. It is still moving.' },
+]);
+
 export const OWNER = Object.freeze({
   belongs: 'This album belongs to',
   name: 'CAR',
@@ -39,7 +53,14 @@ export const OWNER = Object.freeze({
   none: 'Nothing stuck yet. The page is not angry.',
   all: 'Every last one. The page is speechless.',
   stats: 'Numbers people like',
+  /** The list of what is where. */
+  contents: 'Contents',
+  contentsLine: 'may have shifted.',
+  /** What the numbers come to, in that list. */
+  some: 'Sixteen, roughly',
+  /** Stamped on a page with nothing left to do. */
+  full: 'ALL OF THEM',
   /** The chart at the end, a pizza: how much of it (they add up to 1), and what that is. */
   pie: { title: 'Fig. 1. Where the time went.', slices: [{ share: 0.58, label: 'Swinging' }, { share: 0.25, label: 'Falling, with style' }, { share: 0.17, label: 'Explaining' }] },
-  figures: ['All figures approximate. One is a guess.', 'Counted by hand. Naturally.'],
+  figures: 'All figures approximate. One is a guess.',
 });

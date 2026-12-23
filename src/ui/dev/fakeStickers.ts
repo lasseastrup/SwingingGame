@@ -7,6 +7,9 @@ import type { AlbumView, StickerView } from '../../contracts/meta';
 type Row = [art: string, name: string, hint: string, colour: string, progress?: number | 'got', rare?: boolean];
 const C = { coral: '#ff6b57', teal: '#19c6b5', gold: '#ffcf3f', sky: '#6cc6ff', pink: '#ff9ec4', purple: '#8d7bff', orange: '#ff9f2e', green: '#5cc46a' };
 
+/** Where each chapter begins, by the glyph it begins with. */
+const CHAPTERS: Record<string, string> = { five: 'Hands', swing: 'Getting about', backflip: 'Tricks', bus: 'Vehicles', crane: 'Things that were standing there', pizza: 'The story', goldenGlove: 'Being somewhere' };
+
 const ROWS: Row[] = [
   ['five', 'Pleased to Meet You', 'Give somebody a high five.', C.coral, 'got'],
   ['fiveTen', 'Ten in a Row', 'Ten high fives without a break. Your hand may tingle.', C.sky, 'got'],
@@ -59,8 +62,10 @@ const ROWS: Row[] = [
 ];
 
 export function fakeAlbum(share = 1): AlbumView {
-  const stickers: StickerView[] = ROWS.map(([art, name, hint, colour, progress, rare], i) => ({
+  let page = '';
+  const stickers: (StickerView & { page: string })[] = ROWS.map(([art, name, hint, colour, progress, rare], i) => ({
     id: art,
+    page: (page = CHAPTERS[art] ?? page),
     name,
     hint,
     colour,

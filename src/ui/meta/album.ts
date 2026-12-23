@@ -9,13 +9,13 @@ import { area, disc, fine, marks, part } from '../art/ink';
 import { art } from '../art/menuArt';
 import { placeSvg, stickerSvg } from '../art/stickers';
 import { FINE } from '../copy/fine';
-import { BLANK_PAGES, OWNER, PAGE_HEADS } from '../copy/album';
+import { BLANK_PAGES, OWNER, PAGE_HEADS, SMALL_ADS } from '../copy/album';
 import { blocking, h, svg } from '../dom';
 import { icon } from '../icons';
 import { PAINTS, STICKER_SHAPE, wordArt } from '../lettering/word';
 import { play, release, sample, kick } from '../motion';
 import { backButton } from '../screens/parts';
-import { albumPages, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage } from './albumPages';
+import { albumPages, chaptersOf, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage, type Chapter } from './albumPages';
 
 export interface AlbumHooks {
   cue(id: CueId, strength: number): void;
@@ -26,8 +26,13 @@ export interface AlbumHooks {
   see(ids: readonly string[]): void;
 }
 
+/** A sticker may say which page of the album it belongs to; without that they are stuck in one after the other. */
+type Sticker = StickerView & { page?: string };
+/** The name of a sticker that is still a riddle: its place must not give it away either. */
+const SECRET = '???';
+
 /** Numbers to a page. */
-const ROWS = 8;
+const ROWS = 10;
 const PLACE = '#f4e5c4';
 const PLACE_LINE = '#dcc592';
 const SHADOW = '#dcc594';
@@ -86,6 +91,7 @@ export class AlbumScreen {
   private readonly close = h('div', { class: 'al__close' });
   private view: AlbumView | null = null;
   private pages: AlbumPage[] = [];
+  private chapters: Chapter[] = [];
   private spread = 0;
   private perPage = 6;
   private flip: { end(): void } | null = null;
@@ -102,7 +108,7 @@ export class AlbumScreen {
       return b;
     };
     this.turners = [turner('prev', 'Page before'), turner('next', 'Next page')];
-    this.numbers = blocking(h('button', { type: 'button', class: 'al__tab ps-press', 'data-action': 'album-numbers' }, h('span', null, 'Numbers')));
+    this.numbers = blocking(h('button', { type: 'button', class: 'al__tab ps-press', 'data-action': 'album-ribbon' }, h('span', null, 'Numbers')));
     this.book.append(h('div', { class: 'al__board' }), this.numbers, ...this.halves, h('div', { class: 'al__spine' }), ...this.turners);
     this.el = blocking(h('section', { class: 'ps-screen al', 'data-screen': 'album', role: 'dialog', 'aria-label': 'Sticker album' }, this.book, backButton(), this.close));
     this.close.hidden = true;
@@ -120,10 +126,11 @@ export class AlbumScreen {
     const tall = window.innerHeight / window.innerWidth > 0.66;
     this.perPage = tall ? 9 : 6;
     this.el.classList.toggle('is-tall', tall);
-    this.pages = albumPages(view.stickers.length, view.stats.length, this.perPage, tall ? ROWS + 3 : ROWS);
+    this.chapters = chaptersOf(view.stickers as readonly Sticker[]);
+    this.pages = albumPages(view.stickers.length, this.chapters, view.stats.length, this.perPage, tall ? ROWS + 3 : ROWS);
     const last = this.pages.length / 2 - 1;
     const fresh = view.stickers.findIndex((s) => s.earned && !this.hooks.seen(s.id));
-    if (fresh >= 0) this.spread = spreadOfSticker(fresh, this.perPage);
+    if (fresh >= 0) this.spread = spreadOfSticker(this.pages, fresh);
     else if (first) this.spread = 0;
     this.spread = Math.min(last, this.spread);
     this.lay();
@@ -152,9 +159,11 @@ export class AlbumScreen {
   handle(action: string, el: HTMLElement): boolean {
     if (action === 'album-turn') {
       if (!this.opened) this.turn(el.dataset.page === 'prev' ? -1 : 1);
-    } else if (action === 'album-numbers') {
-      const to = spreadOfStats(this.pages);
-      if (to >= 0) this.goTo(to === this.spread ? 0 : to);
+    } else if (action === 'album-ribbon') {
+      // From the front to the numbers, and from anywhere else to the front.
+      this.goTo(this.spread === 0 ? spreadOfStats(this.pages) : 0);
+    } else if (action === 'album-page') {
+      this.goTo(Number(el.dataset.to));
     } else if (action === 'album-open') {
       // The end of a swipe is not a tap.
       if (!this.swiped) this.look(el);
@@ -175,13 +184,18 @@ export class AlbumScreen {
   private settle(): void {
     const v = this.view!;
     const last = this.pages.length / 2 - 1;
-    const fresh = v.stickers.map((s, i) => (s.earned && !this.hooks.seen(s.id) ? spreadOfSticker(i, this.perPage) : -1)).filter((i) => i >= 0);
+    const fresh = v.stickers.map((s, i) => (s.earned && !this.hooks.seen(s.id) ? spreadOfSticker(this.pages, i) : -1)).filter((i) => i >= 0);
     this.turners[0].hidden = this.spread === 0;
     this.turners[1].hidden = this.spread >= last;
     this.turners[0].classList.toggle('has-news', fresh.some((i) => i < this.spread));
     this.turners[1].classList.toggle('has-news', fresh.some((i) => i > this.spread));
-    this.numbers.hidden = v.stats.length === 0;
-    this.numbers.classList.toggle('is-here', this.pages[this.spread * 2]?.kind === 'stats');
+    this.numbers.hidden = this.spread === 0 && v.stats.length === 0;
+    this.numbers.classList.toggle('is-here', this.spread > 0);
+    this.numbers.firstElementChild!.textContent = this.spread === 0 ? 'Numbers' : this.chapters.length ? 'Contents' : 'Front';
+    // The keys begin on the page, not on the way out of it.
+    this.book.querySelector('[data-default]')?.removeAttribute('data-default');
+    this.book.querySelector('.al__half :is(.as.is-new, .ac)')?.setAttribute('data-default', '');
+    if (!this.book.querySelector('[data-default]')) this.book.querySelector('.al__half .as')?.setAttribute('data-default', '');
     this.stickIn();
   }
 
@@ -278,25 +292,69 @@ export class AlbumScreen {
     const v = this.view!;
     const el = h('div', { class: `al__page al__page--${p?.kind ?? 'blank'}`, 'data-side': index % 2 ? 'r' : 'l' });
     if (!p) return el;
-    if (p.kind !== 'owner') el.append(h('p', { class: 'al__head' }, p.kind === 'stats' ? OWNER.figures[p.from ? 1 : 0] : PAGE_HEADS[index % PAGE_HEADS.length]), h('p', { class: 'al__no' }, String(index)));
+    if (p.kind !== 'owner') el.append(this.head(p, index), h('p', { class: 'al__no' }, String(index)));
     if (p.kind === 'stickers') {
       el.append(h('div', { class: 'al__grid' }, ...v.stickers.slice(p.from, p.to).map((s, i) => this.cell(s, p.from + i))));
+      // A whole row of nothing: somebody has bought the space.
+      const rows = Math.ceil((p.to - p.from) / 3);
+      if (rows < this.perPage / 3 && this.chapters.length) {
+        const ad = SMALL_ADS[index % SMALL_ADS.length];
+        el.append(h('div', { class: 'al__ad', style: `--row:${rows}` }, h('div', null, h('b', null, ad.title), h('span', null, ad.line))));
+      }
     } else if (p.kind === 'stats') {
       el.append(
         h(
           'div',
           { class: 'al__numbers' },
-          p.from === 0 ? h('h3', null, OWNER.stats) : null,
           h('dl', null, ...v.stats.slice(p.from, p.to).map((s) => h('div', null, h('dt', null, s.label), h('i'), h('dd', null, s.value)))),
           // A page of numbers with room at the end gets a chart: numbers people like even more.
-          p.from > 0 && p.to - p.from <= 5 ? pie() : null,
+          p.from > 0 && p.to - p.from <= 6 ? pie() : null,
         ),
       );
     } else if (p.kind === 'blank') {
       const b = BLANK_PAGES[p.which % BLANK_PAGES.length];
       el.append(h('div', { class: 'al__blank' }, h('b', null, b.title), h('span', null, b.line)));
-    } else this.owner(el);
+    } else if (p.kind === 'contents') el.append(this.contents());
+    else this.owner(el);
     return el;
+  }
+
+  /** A chapter's name where it begins; anywhere else the page has something to say. */
+  private head(p: AlbumPage, index: number): HTMLElement {
+    if (p.kind === 'contents') return h('p', { class: 'al__head is-title' }, OWNER.contents, ' ', h('small', null, OWNER.contentsLine));
+    if (p.kind === 'stats' && p.from === 0) return h('p', { class: 'al__head is-title is-long' }, OWNER.stats);
+    if (p.kind === 'stickers' && p.first && p.chapter >= 0) {
+      const c = this.chapters[p.chapter];
+      const full = this.got(c) === c.to - c.from;
+      return h('p', { class: `al__head is-title${c.name.length > 18 ? ' is-long' : ''}` }, c.name, full ? h('i', null, OWNER.full) : null);
+    }
+    return h('p', { class: 'al__head' }, p.kind === 'stats' ? OWNER.figures : PAGE_HEADS[index % PAGE_HEADS.length]);
+  }
+
+  private got(c: Chapter): number {
+    let n = 0;
+    for (let i = c.from; i < c.to; i++) if (this.view!.stickers[i].earned) n++;
+    return n;
+  }
+
+  /** What is where, each with the first sticker that is in, and how far along (below 0: not a matter of that). */
+  private contents(): HTMLElement {
+    const v = this.view!;
+    const row = (spread: number, picture: string, name: string, line: string, part: number) => {
+      const b = h('button', { type: 'button', class: `ac ps-press${part >= 1 ? ' is-full' : ''}`, 'data-action': 'album-page', 'data-to': String(spread) });
+      const pic = h('span', { class: 'ac__pic' });
+      pic.innerHTML = picture;
+      b.append(pic, h('span', { class: 'ac__text' }, h('b', null, name), part < 0 ? null : h('span', { class: 'ac__bar' }, h('i', { style: `transform:scaleX(${part.toFixed(3)})` })), h('small', null, line)));
+      return b;
+    };
+    const rows = this.chapters.map((c) => {
+      const got = this.got(c);
+      const of = c.to - c.from;
+      const s = v.stickers.slice(c.from, c.to).find((x) => x.earned);
+      return row(spreadOfSticker(this.pages, c.from), s ? stickerSvg(s) : placeSvg(v.stickers[c.from], PLACE, PLACE_LINE), c.name, got === of ? `All ${of}` : `${got} of ${of}`, got / of);
+    });
+    if (v.stats.length) rows.push(row(spreadOfStats(this.pages), stickerSvg({ art: 'stopwatch', colour: '#ff9ec4' }), OWNER.stats, OWNER.some, -1));
+    return h('div', { class: 'al__contents', 'data-rows': rows.length > 10 ? 'many' : 'few' }, ...rows);
   }
 
   private owner(el: HTMLElement): void {
@@ -312,20 +370,25 @@ export class AlbumScreen {
     el.append(title, hero, name, this.count, h('p', { class: 'al__fine' }, line), h('p', { class: 'al__fine al__fine--2' }, FINE.album));
   }
 
+  /** The sticker, or a question mark in its place while it is a riddle. */
+  private known(s: StickerView): { art: string; colour: string; rare?: boolean } {
+    return s.earned || s.name !== SECRET ? s : { art: 'question', colour: s.colour };
+  }
+
   private cell(s: StickerView, n: number): HTMLElement {
     const fresh = s.earned && !this.hooks.seen(s.id);
     const b = h('button', { type: 'button', class: `as ps-press${s.earned ? ' is-got' : ''}${fresh ? ' is-new' : ''}${s.rare ? ' is-rare' : ''}`, 'data-action': 'album-open', 'data-id': s.id, 'aria-label': `${s.name}${s.earned ? '' : ', not yet'}` });
     const at = stuckAt(n);
     // The place stays printed on the page under the sticker.
     const spot = h('span', { class: 'as__spot' });
-    spot.innerHTML = placeSvg(s, PLACE, PLACE_LINE);
+    spot.innerHTML = placeSvg(this.known(s), PLACE, PLACE_LINE);
     const art = h('span', { class: 'as__art' });
     if (s.earned) {
       art.innerHTML = stickerSvg(s, { shadow: SHADOW });
       art.style.rotate = `${at.turn}deg`;
       art.style.translate = `${at.x}em ${at.y}em`;
     } else if (s.progress > 0) spot.append(h('i', { class: 'as__bar' }, h('i', { style: `transform:scaleX(${Math.min(1, s.progress).toFixed(3)})` })));
-    b.append(h('span', { class: 'as__pic' }, spot, art), h('span', { class: 'as__name' }, s.name));
+    b.append(h('span', { class: 'as__pic' }, spot, art), h('span', { class: `as__name${s.name.length > 24 ? ' is-long' : ''}` }, s.name));
     return b;
   }
 
@@ -338,13 +401,13 @@ export class AlbumScreen {
     this.opened = { s, from };
     const n = this.view!.stickers.indexOf(s) + 1;
     const art = h('div', { class: 'al__big' });
-    art.innerHTML = s.earned ? stickerSvg(s, { shadow: '#0b1030' }) : placeSvg(s, '#3a4688', '#5a68b4');
+    art.innerHTML = s.earned ? stickerSvg(s, { shadow: '#0b1030' }) : placeSvg(this.known(s), '#3a4688', '#5a68b4');
     const done = Math.round(Math.min(1, s.progress) * 100);
     const card = h(
       'div',
       { class: 'al__card paper' },
       h('small', null, `No. ${n}${s.rare ? ', and a shiny one' : ''}`),
-      h('h3', { class: s.name.length > 16 ? 'is-long' : '' }, s.name),
+      h('h3', { class: s.name.length > 26 ? 'is-longer' : s.name.length > 16 ? 'is-long' : '' }, s.name),
       h('p', null, s.hint),
       s.earned
         ? h('div', { class: 'al__state is-on' }, icon('check'), 'Stuck')
