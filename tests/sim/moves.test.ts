@@ -159,6 +159,28 @@ describe('flow (DESIGN §3.8)', () => {
     expect(player.flowLevel).toBe(2);
   });
 
+  it('with one thumb a swing takes its time, and flawless swinging gets to ridiculous speed all the same, and stays there', () => {
+    const { player, tuning } = makePlayer(openWorld());
+    player.spawn(at(0, 300, 0), axes(0, 0).east);
+    player.setStickMode(true);
+    const levels: number[] = [];
+    for (let swing = 0; swing < 14; swing++) {
+      player.addFlow(tuning.flowSwing + tuning.flowPerfect);
+      // As long as a swing and its flight take, high up in the air.
+      Object.assign(player.p, at(0, 300, 0));
+      setVelocity(player, axes(0, 0).east.clone().multiplyScalar(20));
+      for (let i = 0; i < 2.6 / DT; i++) player.step(DT);
+      levels.push(player.flowLevel);
+    }
+    expect(levels.indexOf(3)).toBeGreaterThan(2);
+    expect(levels.indexOf(3)).toBeLessThan(12);
+    expect(levels.slice(levels.indexOf(3)).every((l) => l === 3)).toBe(true);
+    // One swing that earns nothing, and it is gone.
+    Object.assign(player.p, at(0, 300, 0));
+    for (let i = 0; i < 2.6 / DT; i++) player.step(DT);
+    expect(player.flowLevel).toBeLessThan(3);
+  });
+
   it('empties after standing still for a second on Standard, only decays on Relaxed', () => {
     for (const relaxed of [false, true]) {
       const { player } = makePlayer(openWorld(), relaxed ? { ...TUNING_PROFILES.relaxed } : {});

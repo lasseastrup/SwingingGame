@@ -167,8 +167,12 @@ export interface Tuning {
    * more to gain (m/s), and the other one reaches out once the car falls this fast (m/s).
    */
   holdEnd: number;
-  /** The last stretch of the arc before that (°): letting go oneself in it is what pays best. */
+  /**
+   * The last stretch of the arc before that (°), and no less than this much time of it (s): letting go oneself in it
+   * is what pays best. It is told, and a thumb needs a moment to follow, however fast the car comes round.
+   */
   holdSweet: number;
+  sweetTime: number;
   holdSlow: number;
   holdFall: number;
   /** The same high above the road, where there is a good fall to be had first (m/s). */
@@ -402,6 +406,12 @@ export interface Tuning {
    * swings (perfect releases, near misses, slingshots), not just swinging about.
    */
   flowDecayPerPoint: number;
+  /**
+   * With the stick a swing takes half as long again as with two hands, and is paid once: in the air the meter
+   * drains at this share of that, and a level lasts until so far below it (points), which is about one swing.
+   */
+  flowStickDecay: number;
+  flowStickHold: number;
   /** Standing still this long empties the meter (s); 0 = never (Relaxed). */
   flowStillReset: number;
   /** Each flow level raises the soft cap and the release boost by this fraction. */
@@ -473,6 +483,7 @@ const STANDARD: Tuning = {
   aimSweep: 0.9,
   holdEnd: 40,
   holdSweet: 13,
+  sweetTime: 0.32,
   holdSlow: 8,
   holdFall: 3,
   holdDrop: 13,
@@ -601,6 +612,8 @@ const STANDARD: Tuning = {
   flowDecayAir: 3,
   flowDecayGround: 12,
   flowDecayPerPoint: 0.1,
+  flowStickDecay: 0.65,
+  flowStickHold: 12,
   flowStillReset: 1,
   flowLevelBonus: 0.1,
   nearMissDistance: 1.5,
@@ -628,6 +641,7 @@ const RELAXED: Tuning = {
   pumpFast: 9,
   flySpeed: 50,
   holdSweet: 18,
+  sweetTime: 0.42,
   clearance: 4,
   aimCone: 50,
   airSteer: 5,
@@ -656,6 +670,7 @@ const PRO: Tuning = {
   swingCap: 52,
   flySpeed: 80,
   holdSweet: 8,
+  sweetTime: 0.18,
   zipMost: 25,
   clearance: 1,
   aimCone: 30,

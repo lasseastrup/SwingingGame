@@ -81,9 +81,10 @@ export class Rope {
   tension = 0;
   /** Signed swing angle of this line (rad), see `Player.swingAngleOf`. */
   theta = 0;
-  /** This swing has been through the bottom of its arc, and has come round to the best place to let go. */
+  /** This swing has been through the bottom of its arc, and has come round to the best place to let go: from this angle on (°). */
   wasLow = false;
   wasSweet = false;
+  sweetFrom = 0;
 
   private readonly histTime = new Float64Array(HISTORY);
   private readonly histTheta = new Float64Array(HISTORY);
@@ -122,6 +123,7 @@ export class Rope {
     this.theta = 0;
     this.wasLow = false;
     this.wasSweet = false;
+    this.sweetFrom = 0;
     this.histCount = 0;
     this.histNext = 0;
   }

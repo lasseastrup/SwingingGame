@@ -372,6 +372,53 @@ describe('letting go in time (DESIGN §3.4)', () => {
     for (const e of all) if (e.type === 'lineReleased') expect(e.perfect).toBe(false);
   });
 
+  /** Down the avenue, letting go `late` seconds after every light, or never, and holding on again as it falls. */
+  const downTheAvenue = (late: number, seconds: number): Told[] => {
+    const sim = inTheCity(-600, 26, 0, 0, 20, 0, -6);
+    const told: Told[] = [];
+    let due = Infinity;
+    let since = 0;
+    press(sim);
+    run(sim, seconds, told, (s, now) => {
+      const { v, up } = s.player;
+      if (now.some((e) => e.type === 'swingSweet')) due = s.time + late;
+      if (s.player.actionDown()) {
+        if (s.time < due) return false;
+        release(s);
+        due = Infinity;
+        since = s.time;
+      } else if (s.time - since > 0.3 && (v.x * up.x + v.y * up.y + v.z * up.z < 0 || s.snapshot.supported)) press(s);
+      return false;
+    });
+    return told;
+  };
+
+  it('the light is on for about a third of a second before the arm lets go by itself', () => {
+    const told = downTheAvenue(Infinity, 24);
+    const on: number[] = [];
+    let lit = NaN;
+    for (const e of told) {
+      if (e.type === 'swingSweet') lit = e.at;
+      else if (e.type === 'lineReleased' && !Number.isNaN(lit)) {
+        on.push(e.at - lit);
+        lit = NaN;
+      }
+    }
+    on.sort((a, b) => a - b);
+    expect(on.length).toBeGreaterThan(5);
+    expect(on[on.length >> 1]).toBeGreaterThan(0.27);
+    expect(on[on.length >> 1]).toBeLessThan(0.55);
+  });
+
+  it('so whoever answers the light is in time, quick or slow', () => {
+    for (const late of [0.05, 0.2, 0.33]) {
+      const releases = downTheAvenue(late, 26).filter((e) => e.type === 'lineReleased');
+      const perfect = releases.filter((e) => e.type === 'lineReleased' && e.perfect).length;
+      expect(releases.length).toBeGreaterThan(6);
+      expect(perfect / releases.length, `${late} s late`).toBeGreaterThan(0.6);
+    }
+  });
+
   it('says when a swing is about to go through its lowest point', () => {
     const sim = aSwing();
     press(sim);

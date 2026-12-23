@@ -147,7 +147,9 @@ const CEILING_UP = -0.5;
 const WALL_ADHESION = 4;
 const WALL_LOST_STEPS = 4;
 /** Letting go this long after the arm did so by itself still counts as in time (s). */
-const LATE = 0.13;
+const LATE = 0.15;
+/** The best part of an arc never begins sooner than this after its bottom (°): from lower down, nothing is thrown. */
+const SWEET_FIRST = 12;
 /** The bottom of the arc is told this long before it (s), so that a sound can swell up to it. */
 const LOW_LEAD = 0.15;
 /** How far off a wall the stick's car still has it (m), and how fast it closes the gap (m/s). */
@@ -951,10 +953,7 @@ export class Player {
     const theta = this.swing.angleOf(rope);
     const side = hand === 'left' ? 1 : -1;
     const over = -off * side > 48 * DEG && this.nextHand() !== hand;
-    // (A slow swing is over sooner: the rest of its arc is only waiting.)
-    const pace = len(this.v);
-    const full = lerp(T.holdEnd - 0.75 * T.holdSweet, T.holdEnd, smoothstep(10, 18, pace));
-    const end = (theta > full * DEG && climb > 0) || (theta > 20 * DEG && climb < 1.5 && pace < T.holdSlow);
+    const end = (theta > this.armEnd() * DEG && climb > 0) || (theta > 20 * DEG && climb < 1.5 && len(this.v) < T.holdSlow);
     if (!end && !over) return;
     h.down = false;
     this.letGo(rope);
@@ -962,6 +961,19 @@ export class Player {
     this.again = true;
     this.turning = over;
     this.againSince = this.time;
+  }
+
+  /** Where the arm of a held button lets go by itself (°). A slow swing is over sooner: the rest of its arc is only waiting. */
+  private armEnd(): number {
+    const T = this.tuning;
+    return lerp(T.holdEnd - 0.75 * T.holdSweet, T.holdEnd, smoothstep(10, 18, len(this.v)));
+  }
+
+  /** Where the best part of this swing begins (°): the last stretch before that, as long as a thumb needs to follow the light. */
+  private sweetFrom(rope: Rope): number {
+    const T = this.tuning;
+    const turned = ((len(this.v) * T.sweetTime) / Math.max(4, rope.length)) / DEG;
+    return Math.max(SWEET_FIRST, this.armEnd() - Math.max(T.holdSweet, turned));
   }
 
   /** The button is held and no arm holds anything: is it time for the next, and is there something for it? */
@@ -1524,8 +1536,9 @@ export class Player {
       // arm gives the car a pull up as it goes, or it would be on the road before the next line). Best of
       // all is as late as one dares: just before the arm would let go by itself, which pays nothing. That
       // is where the throw goes furthest, too, and nobody has to hit it to be paid something.
-      const good = earned ? smoothstep(-5, T.holdEnd - T.holdSweet, theta) * (1 - 0.7 * smoothstep(T.holdEnd + 8, T.holdEnd + 30, theta)) : 0;
-      const perfect = earned && theta >= T.holdEnd - T.holdSweet && theta <= T.holdEnd + 3;
+      const from = rope.wasSweet ? rope.sweetFrom : this.sweetFrom(rope);
+      const good = earned ? smoothstep(-5, from, theta) * (1 - 0.7 * smoothstep(T.holdEnd + 8, T.holdEnd + 30, theta)) : 0;
+      const perfect = earned && theta >= from && theta <= T.holdEnd + 3;
       const speed = len(this.v);
       const climbing = speed > 1 ? dot(this.v, this.up) / speed : 0;
       // (For a swing, not for a snatch at a line: the pull up has to be worth the swing it ends.)
@@ -3331,10 +3344,11 @@ export class Player {
     }
     if (rope.wasSweet || age < T.minSwingTime) return;
     const stick = this.stickMode;
-    const from = stick ? T.holdEnd - T.holdSweet : T.perfectMin;
+    const from = stick ? this.sweetFrom(rope) : T.perfectMin;
     const to = stick ? T.holdEnd + 3 : T.perfectMax;
     if (theta < from || theta > to) return;
     rope.wasSweet = true;
+    rope.sweetFrom = from;
     this.emit({ type: 'swingSweet', hand: rope.hand });
   }
 
@@ -3412,7 +3426,8 @@ export class Player {
   private flowStep(dt: number): void {
     const T = this.tuning;
     const onGround = this.supported && this.mode !== 'perched';
-    const decay = (onGround ? T.flowDecayGround : T.flowDecayAir) + T.flowDecayPerPoint * this.flow;
+    const pace = this.stickMode && !onGround ? T.flowStickDecay : 1;
+    const decay = ((onGround ? T.flowDecayGround : T.flowDecayAir) + T.flowDecayPerPoint * this.flow) * pace;
     this.flow = Math.max(0, this.flow - decay * dt);
     if (onGround && this.groundSpeed < 1) this.stillTime += dt;
     else this.stillTime = 0;
@@ -3422,9 +3437,10 @@ export class Player {
 
   private updateFlowLevel(): void {
     const prev = this.flowLevel;
+    const hold = this.stickMode ? this.tuning.flowStickHold : FLOW_LEVEL_HYSTERESIS;
     let level = prev as number;
     while (level < 3 && this.flow >= FLOW_LEVELS[level]) level++;
-    while (level > 0 && this.flow < FLOW_LEVELS[level - 1] - FLOW_LEVEL_HYSTERESIS) level--;
+    while (level > 0 && this.flow < FLOW_LEVELS[level - 1] - hold) level--;
     if (level !== prev) {
       this.flowLevel = level as FlowLevel;
       this.emit({ type: 'flowLevel', level: this.flowLevel, previous: prev });
