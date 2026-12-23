@@ -697,8 +697,8 @@ lamps at night belong to §9.7.
 ### 15.1 Stack
 
 TypeScript (strict, ES modules), Three.js 0.186 and WebGL 2, built with Vite, shipped as static files. Two more
-libraries: `three-mesh-bvh` for ray casts, `polygon-clipping` for the road generator. The game runs in the browser
-because all three generators did, and because a browser game can be run, photographed and played by bots in the
+libraries: `three-mesh-bvh` for ray casts, `polygon-clipping` for the building generator's roofs. The game runs in the
+browser because all three generators did, and because a browser game can be run, photographed and played by bots in the
 container it is written in.
 
 ### 15.2 The three generators
