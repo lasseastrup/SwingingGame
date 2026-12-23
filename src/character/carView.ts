@@ -203,6 +203,7 @@ export class CarView implements CharacterView, HeroPoints {
     this.weather();
     const { pose, actor } = this;
     actor.update(f, pose, this.acting, dt);
+    pose.facing = this.acting?.facing ?? null;
     pose.update(f, actor.wishes, dt);
     this.chassis.position.copy(pose.carPos);
     this.chassis.quaternion.copy(pose.carQ);

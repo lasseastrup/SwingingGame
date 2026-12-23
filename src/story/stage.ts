@@ -809,13 +809,14 @@ export class Stage {
   /** Close on somebody's face, turned a little to `side` (−1 left, 1 right): from where the car is, or from the way they are `facing`. */
   closeUp(a: Actor, side = 1, o: Partial<AroundOptions> = {}, facing?: Vec3): Shot {
     const p = v3();
+    const feet = v3();
     const h = this.tall(a);
     return around(
       () => {
         a.head(p);
-        const r = len(p);
-        // What they say is written under them: the face goes above the middle.
-        return scale(p, p, (r - 0.2 * h) / r);
+        // What they say is written under them: the face goes above the middle. (Toward their own feet, wherever those are:
+        // some people here hang upside down.)
+        return addScaled(p, p, sub(feet, a.position(feet), p), 0.2);
       },
       facing ?? (() => sub(v3(), this.hero.at, a.position(v3()))),
       { distance: 1.7 * h + 0.5, distanceTo: 1.45 * h + 0.45, yaw: 24 * side, yawTo: 18 * side, pitch: 3, fov: 34, seconds: 5, ...o },

@@ -55,6 +55,12 @@ export interface EffectsView {
   dispose(): void;
 }
 
+/** Where the city is heard from (planet-local metres; `right` a unit vector). */
+export interface AudioEars {
+  position: Vec3;
+  right: Vec3;
+}
+
 /** What the audio needs every frame besides events. */
 export interface AudioListenerState {
   speed: number;
@@ -107,7 +113,8 @@ export interface AudioSystem {
   applySettings(s: Settings): void;
   setScene(scene: AudioScene): void;
   onEvent(e: GameEvent): void;
-  update(dt: number, s: AudioListenerState): void;
+  /** `ears`: where the camera is and what is to its right (planet-local); without them everything is in the middle. */
+  update(dt: number, s: AudioListenerState, ears?: AudioEars | null): void;
   /** The cast's voices (contracts/story.ts). */
   readonly voice?: VoicePlayer;
   /** The horn and the engine it has. */
