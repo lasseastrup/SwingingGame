@@ -2,13 +2,16 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { HandTarget, LifeFocus } from '../../src/contracts/life';
 import type { StreetLine } from '../../src/contracts/city';
-import type { Vec3 } from '../../src/contracts/world';
+import { newRayHit, type Vec3, type WorldQuery } from '../../src/contracts/world';
 import { Crowd } from '../../src/life/crowd/Crowd';
 import { DO, type Citizen } from '../../src/life/crowd/citizen';
-import { PATH } from '../../src/life/crowd/network';
+import { PATH, Streets, plantedStrips } from '../../src/life/crowd/network';
 import { newLifeFocus } from '../../src/life/index';
-import { chartToLocal, frameAt, newFrame } from '../../src/world/chart';
-import { apart, cityPlan, height, lifeContext } from './helpers';
+import { GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../src/world/chart';
+import { StaticWorldQuery, sphereGround } from '../../src/world/physics/staticWorld';
+import { buildCityRoads, treeColliders } from '../../src/world/roads/index';
+import type { MedianStrip } from '../../src/world/roads/extras';
+import { apart, bareGround, cityPlan, height, lifeContext } from './helpers';
 
 const DT = 1 / 60;
 const frame = newFrame();
@@ -60,8 +63,11 @@ class Drive {
 }
 
 const street = (id: string): StreetLine => cityPlan().layout.streets.find((s) => s.id === id)!;
+/** What the roads generator plants down the middle of the Ring, and a world whose rays meet the trees of the city. */
+let medians: MedianStrip[];
+let ground: WorldQuery;
 function town(tier: 'low' | 'high' = 'high') {
-  const life = lifeContext(tier);
+  const life = lifeContext(tier, ground);
   return { ...life, crowd: new Crowd(life.ctx) };
 }
 /** Set up in as many calls as it takes; whoever compares two of them starts counting there. */
@@ -81,7 +87,11 @@ const targets = (): HandTarget[] => Array.from({ length: 24 }, () => ({ id: 0, p
 let ring: StreetLine;
 beforeAll(() => {
   ring = street('ring') ?? cityPlan().layout.streets.reduce((a, b) => (b.points.length > a.points.length ? b : a));
-});
+  const roads = buildCityRoads(cityPlan());
+  medians = roads.medians;
+  const trees = new StaticWorldQuery({ colliders: [treeColliders(roads.furniture.trees)], anchors: [], ground: sphereGround(GROUND_RADIUS), groundSphereRadius: 0 });
+  ground = { ...bareGround(), raycast: trees.raycast.bind(trees) };
+}, 60000);
 
 describe('The crowd', () => {
   it('walks on the pavement, crosses at crossings, and is all round the car', () => {
@@ -115,6 +125,10 @@ describe('The crowd', () => {
       const seen = new Map<number, Vec3>();
       const sides: number[] = [];
       run(crowd, d, 32, () => {
+        // Whoever counts as having a hand up has it up, all the way, for as long as the car can see it.
+        for (const c of crowd.people) {
+          if (c.on && c.raised && apart(c.palm, d.focus.position) < 40) expect(height(c.palm) - c.y).toBeGreaterThan(0.7 * c.palmHeight);
+        }
         const n = crowd.hands(d.focus.position, 7, out);
         for (let i = 0; i < n; i++) {
           const { id, position: p, who } = out[i];
@@ -226,30 +240,104 @@ describe('The crowd', () => {
     expect(film()).toEqual(film());
   });
 
-  it('makes no rubbish once it is running', () => {
+  it('is drawn in six draws, and the more people there are the simpler most of them', () => {
     const { crowd } = town();
+    const d = new Drive(ring, 14, 1, 5);
+    open(crowd, d);
+    let draws = 0;
+    crowd.root.traverse((o) => void (draws += (o as { isMesh?: boolean }).isMesh ? 1 : 0));
+    expect(draws).toBeLessThanOrEqual(6);
+    const drawn = (seconds: number): number => {
+      const all: number[] = [];
+      run(crowd, d, seconds, () => all.push(crowd.stats().triangles));
+      return all.sort((a, b) => a - b)[Math.floor(all.length / 2)];
+    };
+    run(crowd, d, 3);
+    const street = drawn(16);
+    // (There are no walls here, so everybody on both sides of the road is in the picture at once.)
+    expect(street).toBeLessThan(160_000);
+    // Everybody the town has, all round the car at once: before there were figures and a limit to the shadows this was half a million.
+    for (let k = 0; k < 6; k++) crowd.gather({ center: { ...d.focus.position }, count: 46, radius: 8 + 2 * k, inner: 5 + 2 * k, focus: d.focus.position, mood: 'watch' });
+    d.focus.velocity = { x: 0, y: 0, z: 0 };
+    const square: number[] = [];
+    for (let i = 0; i < 300; i++) {
+      crowd.update(DT, d.focus);
+      if (i > 120) square.push(crowd.stats().triangles);
+    }
+    process.stdout.write(`crowd: ${(street / 1000).toFixed(0)}k triangles in a street, ${(Math.max(...square) / 1000).toFixed(0)}k in a full square\n`);
+    expect(Math.max(...square)).toBeLessThan(290_000);
+  });
+
+  it('makes no rubbish once it is running', () => {
+    // On bare ground: what a ray through the city's trees costs is not the crowd's to answer for.
+    const crowd = new Crowd(lifeContext('high').ctx);
     const d = new Drive(ring, 13, 0.8);
     open(crowd, d);
     const out = targets();
-    const still = () => {
-      crowd.update(DT, d.focus);
-      crowd.hands(d.focus.position, 7, out);
-      crowd.dodge(d.focus.position, d.focus.velocity, 3.4);
+    const still = (frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        crowd.update(DT, d.focus);
+        crowd.hands(d.focus.position, 7, out);
+        crowd.dodge(d.focus.position, d.focus.velocity, 3.4);
+      }
     };
     run(crowd, d, 12);
-    // What the heap grows by between two looks at it, whenever nothing was collected in between.
-    let bytes = 0, frames = 0;
+    // Until the compiler has settled down, which when this test is run by itself takes a while.
+    still(1800);
+    // What the heap grows by between two looks at it. The middle one of many: some of them have the
+    // collector in them, and some a function that is being compiled again.
+    const grown: number[] = [];
     for (let k = 0; k < 40; k++) {
       const before = process.memoryUsage().heapUsed;
-      for (let i = 0; i < 15; i++) still();
-      const grown = process.memoryUsage().heapUsed - before;
-      if (grown < 0) continue;
-      bytes += grown;
-      frames += 15;
+      still(15);
+      const bytes = (process.memoryUsage().heapUsed - before) / 15;
+      if (bytes > 0) grown.push(bytes);
     }
-    process.stdout.write(`crowd: ${(bytes / frames).toFixed(0)} bytes a frame\n`);
+    grown.sort((a, b) => a - b);
+    const middle = grown[grown.length >> 1];
+    process.stdout.write(`crowd: ${middle.toFixed(0)} bytes a frame\n`);
     // (Not nothing: numbers are boxed on their way into functions that are not compiled in. With the
     // built-in `hypot` that came to four times as much.)
-    expect(bytes / frames).toBeLessThan(60_000);
+    expect(middle).toBeLessThan(60_000);
   });
+});
+
+describe('The strip down the middle of the Ring', () => {
+  const planted = (x: number, z: number): boolean =>
+    medians.some(({ a, b, dir }) => {
+      const along = (x - a[0]) * dir[0] + (z - a[1]) * dir[1];
+      const across = (z - a[1]) * dir[0] - (x - a[0]) * dir[1];
+      return along > 0 && along < Math.hypot(b[0] - a[0], b[1] - a[1]) && Math.abs(across) < 1.75;
+    });
+
+  it('is found by its trees, and nobody stands in the road where it has ended', () => {
+    const lines = cityPlan().layout.streets;
+    const streets = new Streets(lines);
+    const i = lines.indexOf(ring);
+    const strips = plantedStrips(streets, i, ground, newRayHit());
+    const real = medians.reduce((sum, { a, b }) => sum + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+    expect(strips.reduce((sum, s) => sum + s.to - s.from, 0)).toBeGreaterThan(0.85 * real);
+    const at = { street: 0, u: 0, dx: 0, dz: 0, offset: 0, along: 1, x: 0, z: 0 };
+    for (const s of strips) {
+      for (let u = s.from; u <= s.to; u += 0.5) {
+        streets.point(i, u, 1.36, at);
+        expect(planted(at.x, at.z), `${u.toFixed(1)} m along`).toBe(true);
+      }
+    }
+
+    const { crowd } = town();
+    const d = new Drive(ring, 14, 1, 5);
+    open(crowd, d);
+    let there = 0;
+    run(crowd, d, 45, () => {
+      for (const c of crowd.people) {
+        if (!c.on || c.do !== DO.offer || c.slot < 0) continue;
+        streets.find(c.goalX, c.goalZ, d.focus.heading.x, d.focus.heading.z, 12, at);
+        if (at.street !== i || Math.abs(at.offset) > 2) continue;
+        there++;
+        expect(planted(c.goalX, c.goalZ)).toBe(true);
+      }
+    });
+    expect(there).toBeGreaterThan(200);
+  }, 60000);
 });

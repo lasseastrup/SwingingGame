@@ -14,7 +14,7 @@
 import { CURB_WIDTH } from '../../world/layout/params';
 import { CRATE, DO, type Citizen } from './citizen';
 import type { Crowd } from './Crowd';
-import { alongPath, newStreetPoint } from './network';
+import { alongPath, newStreetPoint, type Strip } from './network';
 import { hypot } from '../cast/puppet/hypot';
 
 interface Slot {
@@ -50,6 +50,8 @@ export class HandDirector {
   dir = 1;
   u = 0;
   offset = 0;
+  /** The planted strip down the middle, by street: where there is one, people stand on it too. */
+  strips: readonly (readonly Strip[])[] = [];
   private planned = 0;
   private side = 1;
   private left = 0;
@@ -168,6 +170,10 @@ export class HandDirector {
       if ((this.gate && !this.far(-this.side) && this.place(this.planned, -this.side)) || met) {
         this.left--;
         this.planned += this.dir * this.step() * rng.range(0.88, 1.14);
+      } else if (abs(this.kerbOf(this.side)) < 2 && !this.planted(this.street, this.lap(this.planned)) && !this.far(-this.side)) {
+        // The strip has ended: the rest of the run is over at the kerb, as soon as one can be there.
+        this.side = -this.side;
+        this.planned += this.dir * max(8, hero.run * 0.8);
       } else this.planned += this.dir * 2.5;
     }
   }
@@ -204,8 +210,7 @@ export class HandDirector {
     const slot = this.slots.find(free);
     if (!slot) return false;
     const i = this.street;
-    const L = streets.length[i];
-    const at = streets.lines[i].closed ? ((u % L) + L) % L : u;
+    const at = this.lap(u);
     const kerb = this.kerbOf(side);
     const median = abs(kerb) < 2;
     if (!median) {
@@ -223,8 +228,8 @@ export class HandDirector {
     const outward = median ? Math.sign(kerb) : -side;
     if (!streets.point(i, at, kerb, this.at)) return false;
     const { x, z, dx, dz } = this.at;
-    // The last metres before a junction belong to the crossing.
-    if (median && streets.clearance(x, z, i) < 3) return false;
+    // It is not planted all the way: near a junction the middle of the road is only that.
+    if (median && !this.planted(i, at)) return false;
     if (this.crowd.blocked(x, z, 0.3)) return false;
     // Somebody is there already.
     for (const s of this.slots) if (s.on && hypot(s.x - x, s.z - z) < 3) return false;
@@ -257,6 +262,20 @@ export class HandDirector {
     c.cue.right = this.handFor(c, road, this.dir * dx, this.dir * dz);
     c.cue.t = rng.range(0, 0.3);
     return true;
+  }
+
+  /** A distance along the hero's street, brought into the one lap a loop has. */
+  private lap(u: number): number {
+    const { lines, length } = this.crowd.net.streets;
+    const L = length[this.street];
+    return lines[this.street].closed ? ((u % L) + L) % L : u;
+  }
+
+  /** The strip in the middle of a street goes by here. */
+  private planted(street: number, u: number): boolean {
+    const L = this.crowd.net.streets.length[street];
+    for (const s of this.strips[street] ?? []) if ((u >= s.from && u <= s.to) || (u + L >= s.from && u + L <= s.to) || (u - L >= s.from && u - L <= s.to)) return true;
+    return false;
   }
 
   /** Tell a place's citizen where exactly it is. */

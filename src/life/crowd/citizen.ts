@@ -342,7 +342,8 @@ export function perform(c: Citizen, dt: number, r: Rows, cut = false): void {
 
   standAt(c.x, c.y, c.z, c.heading + c.spin, Math.max(0.02, c.pop));
   writePuppet(r.data, c.row, r.pose, a, b, stand);
-  if (c.raised) palmPoint(cue.right, c.palm);
+  // From the moment the hand starts up: once it counts as raised, its palm must be known.
+  if (c.gesture === 'highFive') palmPoint(cue.right, c.palm);
   if (c.carry) placeHeld(c.carry, r.data, c.row, r.pose, a, cue);
   if (c.big) placeBig(c, r.data);
 }

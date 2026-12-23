@@ -313,6 +313,47 @@ export class Shape {
     return this;
   }
 
+  /**
+   * Take rings away until at most `most` are left, each time the one that is missed least: for a
+   * figure so far off that only its outline counts.
+   */
+  thin(most: number): this {
+    const { rings } = this;
+    /** How far a ring's points are from the straight lines that would join its neighbours' without it. */
+    const missed = (i: number): number => {
+      const p = rings[i - 1], r = rings[i], n = rings[i + 1];
+      if (r.start || !n || n.start) return Infinity;
+      let most = 0;
+      for (const k of ['u', 'v'] as const) {
+        for (const side of [1, -1]) {
+          a.set(p.cx, p.cy, p.cz).addScaledVector(b.set(p[`${k}x`], p[`${k}y`], p[`${k}z`]), side);
+          c.set(n.cx, n.cy, n.cz).addScaledVector(b.set(n[`${k}x`], n[`${k}y`], n[`${k}z`]), side).sub(a);
+          d.set(r.cx, r.cy, r.cz).addScaledVector(b.set(r[`${k}x`], r[`${k}y`], r[`${k}z`]), side).sub(a);
+          const t = Math.min(1, Math.max(0, d.dot(c) / (c.lengthSq() || 1)));
+          most = Math.max(most, d.addScaledVector(c, -t).length());
+        }
+      }
+      return most;
+    };
+    const point = (r: Ring): boolean => Math.hypot(r.ux, r.uy, r.uz) + Math.hypot(r.vx, r.vy, r.vz) < 1e-6;
+    while (rings.length > most) {
+      let least = Infinity;
+      let at = -1;
+      for (let i = 1; i < rings.length; i++) {
+        const m = missed(i);
+        if (m < least) {
+          least = m;
+          at = i;
+        }
+      }
+      if (at < 0) break;
+      rings.splice(at, 1);
+      // Two ends with nothing between them are nothing.
+      if (rings[at - 1].start && (rings[at + 1]?.start ?? true) && point(rings[at - 1]) && point(rings[at])) rings.splice(at - 1, 2);
+    }
+    return this;
+  }
+
   /** Rings so far (for `mirror`). */
   get mark(): number {
     return this.rings.length;
