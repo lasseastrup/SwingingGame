@@ -90,10 +90,11 @@ export const CAMERA = {
    * have taken it in `probeFall` s, and where the yaw is turning it in `probeTurn` s (at most
    * `probeTurnMax` rad), so a roof edge or a corner coming between is seen before it is there. The
    * camera eases in toward what they allow on a spring (`pullInRate`, rad/s) and back out more
-   * slowly (`recoverRate`); only a wall already between makes it jump. The look-ahead rays alone
-   * never bring it closer than `minDistance` (m). It keeps `collisionMargin` (m) off surfaces, or
-   * more high up, where the renderer's near plane grows. Trees and street furniture are not walls:
-   * it passes through them.
+   * slowly (`recoverRate`); only a wall already between makes it jump. Below `tooClose` of its
+   * distance there is nothing but the hero's roof to be seen, and it does not stay (`escapeRate`).
+   * The look-ahead rays alone never bring it closer than `minDistance` (m). It keeps
+   * `collisionMargin` (m) off surfaces, or more high up, where the renderer's near plane grows.
+   * Trees and street furniture are not walls: it passes through them.
    */
   collisionMargin: 0.35,
   minDistance: 1.5,
@@ -102,16 +103,20 @@ export const CAMERA = {
   probeTurnMax: 0.25,
   pullInRate: 14,
   recoverRate: 2.5,
+  escapeRate: 9,
+  tooClose: 0.6,
   /**
    * Rise: where less than `riseRoom` of the distance is free behind the hero now or after its fall
    * (a facade it is dropping along, a roof edge it has dropped past), the camera climbs over it by
-   * `riseStep` or twice that (deg), to at most `pitchMax` (deg) of look-down, on a spring of
-   * `riseRate` (rad/s), and stays up at least `riseHold` (s).
+   * `riseStep`, twice or three times that (deg), to at most `pitchMax` (deg) of look-down, on a
+   * spring of `riseRate` (rad/s), or `hopRate` when it is too close already, and stays up at least
+   * `riseHold` (s).
    */
   riseRoom: 0.75,
   riseStep: 25,
   pitchMax: 70,
   riseRate: 10,
+  hopRate: 16,
   riseHold: 0.4,
   /** Looking round (`setLook`) and the rig's size (`zoom`) are eased to at these rates (1/s). */
   lookRate: 7,
@@ -367,7 +372,7 @@ export class CameraRig {
     const room = this.room(base, back, height, true);
     let riseWant = 0;
     if (room < (this.riseWant > 0 ? 1 : C.riseRoom)) {
-      for (let i = 1; i <= 2; i++) {
+      for (let i = 1; i <= 3; i++) {
         const extra = Math.min(i * C.riseStep, C.pitchMax - base / DEG) * DEG;
         if (extra <= 0) break;
         if (this.room(base + extra, back, height, false) >= C.riseRoom) {
@@ -385,7 +390,7 @@ export class CameraRig {
       this.rise = riseWant;
       this.riseVel = 0;
     } else {
-      damp(this.rise - riseWant, this.riseVel, C.riseRate, dt, sp);
+      damp(this.rise - riseWant, this.riseVel, riseWant > this.rise && this.reach < C.tooClose ? C.hopRate : C.riseRate, dt, sp);
       this.rise = Math.max(0, riseWant + sp.x);
       this.riseVel = sp.v;
       if (riseWant === 0 && this.rise < 0.2 * DEG && Math.abs(this.riseVel) < 0.01) this.rise = this.riseVel = 0;
@@ -416,7 +421,8 @@ export class CameraRig {
     } else {
       // In fast, out slowly; while still moving in, the fast spring also does the braking, so the
       // camera does not sail on past where it needs to be.
-      const rate = wanted < this.reach || this.reachVel < 0 ? C.pullInRate : C.recoverRate;
+      const rate =
+        wanted < this.reach || this.reachVel < 0 ? C.pullInRate : lerp(C.escapeRate, C.recoverRate, smoothstep(C.tooClose / 2, C.tooClose, this.reach));
       damp(this.reach - wanted, this.reachVel, rate, dt, sp);
       this.reach = wanted + sp.x;
       this.reachVel = sp.v;
