@@ -102,7 +102,8 @@ export const TOWN: Record<string, FilmShot> = {
     *play(k) {
       const now = clock(k, -60);
       heard(k, 60, [[2, 'gust', 0.5], [13, 'honk', 0.7]]);
-      light(k, { x: 250 }, 15.6);
+      // (The camera runs along with the two of them. The blur is the street's, and only one of them is ours to leave out.)
+      light(k, { x: 250 }, 10.5, { motionBlur: 0.25 });
       k.traffic(0);
       const SPEED = 15;
       const c = cruise(k, [260, 220], { from: 6, speed: SPEED, right: -1.9, length: 170, wide: [14, 16] });
