@@ -353,7 +353,7 @@ export const GROUND_FRAGMENT = {
         vec3 gWay = (gBack - gUp * gRise) * (uMetre / gRise);
         vec3 gHigh = textureLod(uCityMap, cityUv(normalize(vLitWorldPos + gWay * 5.0 - uPlanetCenter)), 0.0).rgb;
         vec3 gNear = textureLod(uCityMap, cityUv(normalize(vLitWorldPos + gWay * 1.8 - uPlanetCenter)), 0.0).rgb;
-        totalEmissiveRadiance += (gHigh * gHigh + gNear * gNear) * (lampsOn(gUp) * (0.02 + 0.12 * sqrt(gLow)));
+        totalEmissiveRadiance += (gHigh * gHigh + gNear * gNear) * (lampsOn(gUp) * uCityOn.z * (0.02 + 0.12 * sqrt(gLow)));
       }
     }
     totalEmissiveRadiance += diffuseColor.rgb * gLamp * (vShade.x * vShade.x * 0.45 * gNight);
