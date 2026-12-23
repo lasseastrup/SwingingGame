@@ -1,22 +1,20 @@
-/**
- * The trailer's shots (tools/trailer/README.md has the running order). Each is a script for the story's
- * stage: `lead` frames of it go by unseen, then `frames` are filmed.
- */
-import type { Point2 } from '../../src/contracts/city';
-import { along, fly, light, pan, type Flow, type Stage } from './kit';
-
-interface FilmShot {
-  lead?: number;
-  frames: number;
-  play(k: Stage): Flow;
-}
+/** B. What one does with arms: the city at every hour of the day, at the end of a line. */
+import type { Point2 } from '../../../src/contracts/city';
+import { along, fly, light, pan, type Stage } from '../kit';
+import { forever, type FilmShot } from './shot';
 
 /** Up the high street, from the ring road past the Needle to the other end. */
 const HIGH: Point2[] = [[-52, 171], [-26, 85], [0, 0], [28, -92], [53, -177]];
 /** Across it, west: into the evening sun. */
 const WEST: Point2[] = [[174, 54], [88, 27], [0, 0], [-88, -27], [-170, -52]];
 
-export const SHOTS: Record<string, FilmShot> = {
+/** What is behind the title when the hand takes it away. */
+export function FIRST_FLIGHT(k: Stage): void {
+  light(k, { x: 0 }, 17.6);
+  fly(k, { route: WEST, height: (i) => (i % 2 ? 16 : 9), up: 14, speed: 16 });
+}
+
+export const FLYING: Record<string, FilmShot> = {
   /** Behind it, down the canyon, into the sun. */
   canyon: {
     lead: 60,
@@ -52,6 +50,3 @@ export const SHOTS: Record<string, FilmShot> = {
   },
 };
 
-function* forever(): Flow {
-  for (;;) yield;
-}

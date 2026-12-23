@@ -5,10 +5,10 @@
  */
 import type { SimAdapter } from '../../src/app/sim';
 import type { Point2 } from '../../src/contracts/city';
-import type { ActorOptions, CastId } from '../../src/contracts/story';
+import type { ActorOptions, CastId, GloveShape } from '../../src/contracts/story';
 import type { Vec3 } from '../../src/contracts/world';
 import { goalFor, PlannerBot } from '../../src/modes/bot';
-import { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, scale, sub, v3 } from '../../src/sim/vec';
+import { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, rotateAround, scale, sub, v3 } from '../../src/sim/vec';
 import { beside, smooth, type Shot } from '../../src/story/camera';
 import type { Flow } from '../../src/story/flow';
 import { above, hourAt, upAt } from '../../src/story/missions/kit';
@@ -171,6 +171,14 @@ export function along(k: Stage, o: { ahead: number; up: number; right: number; t
 // ---------------------------------------------------------------------------------------------
 // People
 
+/** Closed for filming: nobody passes, parks or stands about within `radius`. */
+export function empty(k: Stage, at: Vec3, radius = 12): void {
+  k.sweep(at, radius);
+  k.clearRoad(at, radius + 8, 60);
+  const people = k.host.crowd.vacate?.(at, at, radius);
+  if (people) k.own(people);
+}
+
 /** Somebody, standing where the shot wants them. */
 export function put(k: Stage, who: CastId, at: Spot, o?: ActorOptions) {
   const a = k.actor(who, at, o);
@@ -186,4 +194,22 @@ export function towards(from: Vec3, to: Vec3): Vec3 {
   return d;
 }
 
-export { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, scale, sub, v3 };
+export { addScaled, copy, cross, dot, len, lerpV, normalize, projectOnPlane, rotateAround, scale, sub, v3 };
+
+// ---------------------------------------------------------------------------------------------
+// Hands
+
+/**
+ * One of the car's hands goes where the shot wants it: `path(t)` in seconds since the shot began writes
+ * where the palm is and which way it looks, and says how far open the story has it (0: let go).
+ */
+export function hand(k: Stage, side: 'left' | 'right', path: (t: number, target: Vec3, palm: Vec3) => number, shape: GloveShape = 'open'): void {
+  const acting = k.play.acts.out[side];
+  let t = 0;
+  k.own(() => void (acting.weight = 0));
+  k.each((_gdt, dt) => {
+    acting.shape = shape;
+    acting.weight = path(t, acting.target, acting.palm);
+    t += dt;
+  });
+}
