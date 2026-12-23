@@ -121,6 +121,13 @@ describe('trees', () => {
     }
   });
 
+  it('have lamps in them here and there where people sit, and none along the roads', () => {
+    const strung = trees.filter((t) => t.lit), yard = trees.filter((t) => t.lit !== undefined);
+    expect(strung.length).toBeGreaterThan(yard.length * 0.15);
+    expect(strung.length).toBeLessThan(yard.length * 0.6);
+    for (const t of trees) if (t.lit === undefined) expect(t.scale, 'a tree of the roads or the park').toBeGreaterThan(0.7);
+  });
+
   it('give one anchor each, in the upper crown, with its own id', () => {
     const anchors = treeAnchors(trees);
     expect(anchors.length).toBe(trees.length);
