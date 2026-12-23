@@ -1,5 +1,5 @@
 /**
- * One hand's line (DESIGN §3.2): its anchor, its flight out to the anchor, its length (which reels
+ * One hand's line (DESIGN §3.2 with the stick, §3.3 with two hands): its anchor, its flight out to the anchor, its length (which reels
  * in after attaching), the soft-catch state and, for a slingshot, its elastic rest length.
  *
  * The constraint maths lives in `player.ts`, next to the rest of the step, so the order of
@@ -63,6 +63,8 @@ export class Rope {
   attachedAt = 0;
   /** The press was a tap: zip as soon as the line lands (DESIGN §3.5). */
   zipOnAttach = false;
+  /** The stick's zip: the arm pulls once and lets go again by itself, and nothing swings from it. */
+  pulling = false;
   /** Fired from the ground: reel in so the swing starts in the air (DESIGN §3.3). */
   liftOff = false;
   /** The reel-in finished this step (the player turns the pull into a swing). */
@@ -79,6 +81,9 @@ export class Rope {
   tension = 0;
   /** Signed swing angle of this line (rad), see `Player.swingAngleOf`. */
   theta = 0;
+  /** This swing has been through the bottom of its arc, and has come round to the best place to let go. */
+  wasLow = false;
+  wasSweet = false;
 
   private readonly histTime = new Float64Array(HISTORY);
   private readonly histTheta = new Float64Array(HISTORY);
@@ -104,6 +109,7 @@ export class Rope {
     this.elastic = false;
     this.restLength = 0;
     this.zipOnAttach = false;
+    this.pulling = false;
     this.liftOff = false;
     this.reelDone = false;
     this.diveTime = 0;
@@ -114,13 +120,15 @@ export class Rope {
     this.tow = false;
     this.tension = 0;
     this.theta = 0;
+    this.wasLow = false;
+    this.wasSweet = false;
     this.histCount = 0;
     this.histNext = 0;
   }
 
-  /** On its anchor and holding the hero up. (A tow line only pulls: `towing`.) */
+  /** On its anchor and holding the hero up. (A tow line only pulls, and so does a zip: `towing`, `pulling`.) */
   get attached(): boolean {
-    return this.active && this.phase === 'attached' && !this.tow;
+    return this.active && this.phase === 'attached' && !this.tow && !this.pulling;
   }
 
   /** Holding on to a vehicle that pulls the hero along the ground. */

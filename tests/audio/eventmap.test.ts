@@ -15,6 +15,8 @@ const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
   lineAttached: { type: 'lineAttached', hand: 'right', point: p, surface: 'wall' },
   lineFizzled: { type: 'lineFizzled', hand: 'left' },
   lineReleased: { type: 'lineReleased', hand: 'right', quality: 0.5, perfect: false, boost: 2, streak: 0 },
+  swingLow: { type: 'swingLow', hand: 'left', speed: 28, altitude: 6 },
+  swingSweet: { type: 'swingSweet', hand: 'left' },
   zip: { type: 'zip', hand: 'left' },
   perched: { type: 'perched' },
   slingshotFired: { type: 'slingshotFired' },

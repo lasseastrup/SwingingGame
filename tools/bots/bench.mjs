@@ -3,10 +3,11 @@
  * CPU cost of the movement simulation in Node (DESIGN §16: at most 1.5 ms of simulation per frame;
  * §15.6: anchor search at most 0.5 ms per hand per update, player collision at most 0.3 ms a step).
  *
- *   node tools/bots/bench.mjs [--seconds 60] [--bot masher|skilled]
+ *   node tools/bots/bench.mjs [--seconds 60] [--bot masher|skilled|thumb]
  *
  * Times every simulation step and every aim-assist update while a bot plays on the stand-in world,
- * and reports per step, per 60 fps frame (two steps), and per aim update.
+ * and reports per step, per 60 fps frame (two steps), and per aim update. The thumb is on the stick and its
+ * button, in the real city: its aim swings the best anchors in the head before it offers one (src/sim/reach.ts).
  */
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -28,13 +29,40 @@ function stats(a) {
 }
 const fmt = (o) => `mean ${o.mean.toFixed(3)}  p50 ${o.p50.toFixed(3)}  p95 ${o.p95.toFixed(3)}  p99 ${o.p99.toFixed(3)}  max ${o.max.toFixed(3)} ms  (n=${o.n})`;
 
-for (const kind of args.bot ? [args.bot] : ['masher', 'skilled']) {
-  const sim = new simMod.Simulation(world.query, { spawn: bots.chartSpawn(bots.CITY_LOOP_START[0], bots.CITY_LOOP_START[1]) });
-  const bot = kind === 'masher' ? new bots.MasherBot({ seed: 1 }) : new bots.SkilledBot({ course: bots.courseFromChart('loop', bots.CITY_LOOP) });
+/** Round the real city's streets, the button down for a second and up for a third of one. */
+class Thumb {
+  act(sim) {
+    const { up, time } = sim.player;
+    // Slowly round: one circle in two minutes.
+    const a = time * 0.052;
+    const [x, z] = [Math.cos(a), Math.sin(a)];
+    const u = x * up.x + z * up.z;
+    sim.setStick({ x: x - up.x * u, y: -up.y * u, z: z - up.z * u }, 1);
+    const down = time % 1.33 < 1;
+    if (down !== this.down) sim.pushAction({ kind: down ? 'press' : 'release', time: sim.inputClockNow() });
+    this.down = down;
+  }
+}
+
+/** The city the game is played in, without a screen. */
+async function realCity() {
+  const { module: bot } = await runnerImport(resolve(root, 'src/modes/bot/index.ts'));
+  const { module: planet } = await runnerImport(resolve(root, 'src/world/planet/config.ts'));
+  return bot.buildHeadlessCity(planet.DEFAULT_PLANET_SEED);
+}
+
+for (const kind of args.bot ? [args.bot] : ['masher', 'skilled', 'thumb']) {
+  const thumb = kind === 'thumb';
+  const sim = thumb
+    ? new simMod.Simulation((await realCity()).query, { spawn: bots.chartSpawn(-60, 0) })
+    : new simMod.Simulation(world.query, { spawn: bots.chartSpawn(bots.CITY_LOOP_START[0], bots.CITY_LOOP_START[1]) });
+  if (thumb) sim.setControls('stick');
+  const bot = thumb ? new Thumb() : kind === 'masher' ? new bots.MasherBot({ seed: 1 }) : new bots.SkilledBot({ course: bots.courseFromChart('loop', bots.CITY_LOOP) });
   // Time the aim assist separately by wrapping its update.
   const aimTimes = [];
-  const update = sim.aim.update.bind(sim.aim);
-  sim.aim.update = (...a) => {
+  const aim = thumb ? sim.reach : sim.aim;
+  const update = aim.update.bind(aim);
+  aim.update = (...a) => {
     const t0 = performance.now();
     update(...a);
     aimTimes.push(performance.now() - t0);

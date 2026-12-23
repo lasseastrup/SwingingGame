@@ -12,6 +12,7 @@ import { copyPlayerSnapshot, newPlayerSnapshot } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import { AimAssist, type AimState } from './aim';
 import { Player, type TargetSource } from './player';
+import { StickAim } from './reach';
 import { TUNING_PROFILES, type Tuning, tuningFor } from './tuning';
 import { copy } from './vec';
 
@@ -65,7 +66,9 @@ export interface SimExtras {
 
 export class Simulation {
   readonly player: Player;
+  /** Two hands' aim, and the stick's. */
   readonly aim: AimAssist;
+  readonly reach: StickAim;
   /** The state after the latest step. */
   readonly snapshot: PlayerSnapshot = newPlayerSnapshot();
   /** The state one step earlier: render between the two with `alpha`. */
@@ -103,10 +106,11 @@ export class Simulation {
     this.tuning = tuningFor(this.assist);
     const source: TargetSource = {
       target: (hand) => (hand === 'left' ? this.targetLeft : this.targetRight),
-      refresh: (hand) => this.updateAim(hand),
+      refresh: (hand, anything) => this.updateAim(hand, anything),
     };
     this.player = new Player(world, this.tuning, source, this.sink);
     this.aim = new AimAssist(world, this.tuning);
+    this.reach = new StickAim(world, this.tuning);
     const p = this.player;
     this.aimState = { position: p.p, velocity: p.v, up: p.up, heading: p.heading, altitude: 0, pairWith: null };
     if (options.spawn) this.spawn(options.spawn.position, options.spawn.heading);
@@ -163,6 +167,7 @@ export class Simulation {
     this.tuning = t;
     this.player.tuning = t;
     this.aim.tuning = t;
+    this.reach.tuning = t;
   }
 
   /** Settings the simulation cares about: the assist level. (Camera settings go to `CameraRig`.) */
@@ -293,8 +298,8 @@ export class Simulation {
     this.events.length = 0;
   }
 
-  /** Recompute one hand's anchor now. */
-  updateAim(hand: Hand): TargetSnapshot {
+  /** Recompute one hand's anchor now; with the stick, `anything` that can be held on to will do. */
+  updateAim(hand: Hand, anything = false): TargetSnapshot {
     const target = hand === 'left' ? this.targetLeft : this.targetRight;
     if (!this.player.arms[hand]) {
       // That arm is busy, or gone: it has nothing to reach for.
@@ -307,7 +312,8 @@ export class Simulation {
     const other = this.player.rope(hand === 'left' ? 'right' : 'left');
     const fresh = other.active && !other.elastic && (other.phase === 'flying' || this.player.time - other.attachedAt < PAIR_WINDOW);
     this.aimState.pairWith = fresh ? other.anchor : null;
-    this.aim.update(hand, this.aimState, target);
+    if (this.controls === 'stick') this.reach.update(hand, this.aimState, this.player.wishNow(), target, anything || this.player.nextHand() === hand, anything);
+    else this.aim.update(hand, this.aimState, target);
     return target;
   }
 
@@ -326,12 +332,14 @@ export class Simulation {
     p.right.writeSnapshot(s.right);
     copyTarget(this.targetLeft, s.targetLeft);
     copyTarget(this.targetRight, s.targetRight);
+    s.nextHand = this.controls === 'stick' ? p.nextHand() : null;
     s.swingAngle = p.swingAngle();
     s.speed = Math.sqrt(p.v.x * p.v.x + p.v.y * p.v.y + p.v.z * p.v.z);
     s.flow = p.flow;
     s.flowLevel = p.flowLevel;
     s.slingshotCooldown = p.slingCooldown;
     s.altitude = p.altitude;
+    s.over = p.over;
     s.gaitPhase = p.gaitCycle();
     s.perfectStreak = p.perfectStreak;
     s.supported = p.supported;

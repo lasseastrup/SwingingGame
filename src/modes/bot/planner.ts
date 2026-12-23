@@ -58,7 +58,7 @@ const WAIT = 0.12;
 const STUMBLE = 40;
 const HANDS: readonly Hand[] = ['left', 'right'];
 /** With the stick: how far to either side of the way the thumb goes (rad), at first and afterwards. */
-const AIMS_FIRST = [0, -0.45, 0.45, -1.1, 1.1];
+const AIMS_FIRST = [0, -0.3, 0.3, -0.7, 0.7, -1.3, 1.3];
 const AIMS_NEXT = [0, -0.6, 0.6];
 
 interface Running {
@@ -316,7 +316,8 @@ function tick(sim: Simulation, r: Running): boolean {
     // With one button, whichever hand took it.
     const rope = r.move.dir ? (s.left.active ? s.left : s.right) : r.move.hand === 'left' ? s.left : s.right;
     const T = sim.tuning;
-    const sweet = (T.perfectMin + T.perfectMax) / 2 - 2;
+    // The best moment to let go: in the middle of the window, which with the stick ends where the arm lets go by itself.
+    const sweet = r.move.dir ? T.holdEnd - T.holdSweet / 2 : (T.perfectMin + T.perfectMax) / 2 - 2;
     const attached = rope.active && rope.phase === 'attached';
     if ((attached && held >= T.minSwingTime + 0.02 && s.swingAngle >= sweet * DEG) || held >= SWEET_MAX || (!rope.active && held > 0.3)) {
       if (r.move.dir) sim.pushAction({ kind: 'release', time: sim.inputClockNow() });

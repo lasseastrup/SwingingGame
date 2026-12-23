@@ -14,6 +14,12 @@ import { Simulation } from '../../sim/simulation';
 
 type Bag = Record<string, unknown>;
 
+/**
+ * What is not copied: the world (shared), the swing's reference back to its own car, and the aims' lists of
+ * candidates, which are written afresh by every update before anything reads them.
+ */
+const OWN = new Set(['world', 'body', 'candidates']);
+
 export function copySimulation(dst: Simulation, src: Simulation): void {
   if (dst.world !== src.world) throw new Error('copySimulation: the two simulations must share a world');
   copyInto(dst as unknown as Bag, src as unknown as Bag, src.world);
@@ -22,7 +28,7 @@ export function copySimulation(dst: Simulation, src: Simulation): void {
 function copyInto(dst: Bag, src: Bag, world: WorldQuery): void {
   for (const key of Object.keys(src)) {
     const v = src[key];
-    if (typeof v === 'function' || key === 'world' || v === world) continue;
+    if (typeof v === 'function' || OWN.has(key) || v === world) continue;
     if (v === null || typeof v !== 'object') {
       dst[key] = v;
       continue;

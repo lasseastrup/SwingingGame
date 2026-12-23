@@ -297,6 +297,57 @@ function zip(k: Kit): void {
   k.sweep(p.frequency, 0.25, 600 * r, 1500 * r, 0.04);
 }
 
+/** The arm taking the car's weight at the bottom of a swing: a low rubber string leaning on its note, and a creak. */
+function strain(k: Kit): void {
+  const r = k.r(0.9, 1.12);
+  const env = (g: GainNode, level: number): void => {
+    g.gain.setValueAtTime(0, k.at(0));
+    g.gain.linearRampToValueAtTime(level, k.at(0.17));
+    g.gain.setTargetAtTime(0, k.at(0.24), 0.1);
+  };
+  const g = k.gain(0, k.out);
+  env(g, 0.5);
+  const lp = k.lp(380, 4, g);
+  k.sweep(lp.frequency, 0, 380 * r, 760 * r, 0.24);
+  const o = k.osc('sawtooth', 66 * r, 0, 0.65, lp);
+  k.sweep(o.frequency, 0, 66 * r, 92 * r, 0.24);
+  k.osc('sine', 7, 0, 0.65, k.gain(2.5, o.frequency));
+  // The creak: grains of noise that come quicker as the load does.
+  const cg = k.gain(0, k.out);
+  env(cg, 0.5);
+  const chop = k.gain(0.5, cg);
+  const c = k.osc('square', 19 * r, 0, 0.65, k.gain(0.5, chop.gain));
+  k.sweep(c.frequency, 0, 19 * r, 33 * r, 0.3);
+  k.noise('white', 0, 0.65, k.bp(560 * r, 9, chop));
+}
+
+/** Through the bottom of the arc: a broad rush of air that swells for a sixth of a second and falls away behind. */
+function swoop(k: Kit, v: number): void {
+  const r = k.r(0.92, 1.08);
+  const dir = v % 2 === 0 ? 1 : -1;
+  // The body of it, in the middle, with some weight to it.
+  const g = k.gain(0, k.out);
+  g.gain.setValueAtTime(0, k.at(0));
+  g.gain.linearRampToValueAtTime(1, k.at(0.16));
+  g.gain.setTargetAtTime(0, k.at(0.2), 0.2);
+  const f = k.bp(260 * r, 0.8, g);
+  f.frequency.setValueAtTime(260 * r, k.at(0));
+  f.frequency.exponentialRampToValueAtTime(980 * r, k.at(0.18));
+  f.frequency.exponentialRampToValueAtTime(240 * r, k.at(0.95));
+  k.noise('pink', 0, 1.1, f);
+  // And the street going by, one side after the other.
+  for (const side of [-1, 1]) {
+    const late = side === dir ? 0.05 : 0;
+    const g2 = k.gain(0, k.pan(0.75 * side, k.out));
+    g2.gain.setValueAtTime(0, k.at(late));
+    g2.gain.linearRampToValueAtTime(0.4, k.at(late + 0.15));
+    g2.gain.setTargetAtTime(0, k.at(late + 0.17), 0.13);
+    const f2 = k.bp(2300 * r, 1.3, g2);
+    k.sweep(f2.frequency, late, 2300 * r, 900 * r, 0.6);
+    k.noise('pink', late, 0.95, f2);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------
 // The car
 
@@ -807,6 +858,8 @@ export const SFX_RECIPES: Readonly<Record<SfxId, SoundRecipe>> = {
   release: R(0.16, 3, release),
   fizzle: R(0.36, 3, fizzle),
   zip: R(0.4, 3, zip),
+  strain: R(0.6, 3, strain),
+  swoop: R(1.05, 4, swoop, 2),
 
   hop: R(0.55, 2, hop),
   driftChirp: R(0.34, 2, driftChirp),

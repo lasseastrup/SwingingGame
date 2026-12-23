@@ -260,11 +260,14 @@ export default function movement(ctx: SandboxContext): void {
       body: ['gravity', 'terminalSpeed', 'bodyRadius', 'standHeight'],
       line: ['lineSpeed', 'softCatchTime', 'maxStretch', 'catchStiffness', 'catchDamping', 'reelSpeed', 'stretchTakeUp', 'minLength'],
       assists: ['clearance', 'pump', 'swingSoftCap', 'capBand', 'liftOffJump', 'liftOffReel', 'attachCarry', 'pivotShift', 'pivotLift', 'airSteer'],
+      swing: ['pullMax', 'pullHard', 'reelCap', 'tug', 'tugSlow', 'tugTime', 'tugRest', 'pumpSlow', 'pumpFast', 'swingCap', 'flySpeed', 'swingOver', 'lean', 'leanGain', 'leanEase', 'stickSnap', 'stickSide', 'swingLow', 'aimSweep'],
+      hold: ['holdEnd', 'holdSweet', 'holdSlow', 'holdFall', 'holdDrop', 'holdRest', 'hop'],
+      wall: ['wallGravity', 'wallAccel', 'wallSpeed', 'wallTake'],
       steering: ['streetSteer', 'streetSnap', 'streetCentre', 'turnDelay', 'turnRamp', 'turnGuide', 'turnRadius', 'turnAccel', 'turnSettle'],
       release: ['releaseBoost', 'windowMin', 'windowMax', 'perfectMin', 'perfectMax', 'minSwingTime', 'boostFloor'],
-      zip: ['tapTime', 'zipSpeed', 'zipUp', 'zipRepeatWindow', 'zipRepeatFactor', 'perchRange', 'leapForward', 'leapUp'],
+      zip: ['tapTime', 'zipTime', 'zipAdd', 'zipTop', 'zipLift', 'zipMost', 'zipAim', 'zipSpeed', 'zipUp', 'zipRepeatWindow', 'zipRepeatFactor', 'perchRange', 'leapForward', 'leapUp'],
       slingshot: ['slingWindow', 'slingCooldown', 'slingRestFraction', 'slingStiffness', 'slingDamping', 'slingMaxSpeed'],
-      driving: ['driveSpeed', 'driveAccel', 'driveBrake', 'driveTurn', 'driveTurnSpeed', 'driveGrip', 'driveWaterGrip', 'driftAngle', 'driftMinSpeed', 'driftTurn', 'driftGrip', 'driftExit', 'boostSpeed', 'boostAccel', 'stickJump', 'stickAirTurn', 'stickAirAccel'],
+      driving: ['driveSpeed', 'driveAccel', 'driveBrake', 'driveTurn', 'driveTurnSpeed', 'driveGrip', 'driveWaterGrip', 'driftAngle', 'driftMinSpeed', 'driftTurn', 'driftGrip', 'driftExit', 'boostSpeed', 'boostAccel', 'stickJump', 'stickLeap', 'airPush', 'airSpeed'],
       ground: ['runSpeed', 'sprintSpeed', 'turnRate', 'wallRunAngle', 'wallRunTime', 'wallRunGravity', 'rollImpact', 'diveDragFactor', 'diveBonus'],
       aim: ['aimCone', 'aimRange', 'aimSideFast', 'aimSideSlow', 'aimElevationFast', 'aimElevationSlow', 'aimDistMin', 'aimDistMax', 'aimMinTime', 'aimHysteresis', 'aimCornerBonus'],
       flow: ['flowSwing', 'flowPerfect', 'flowDecayAir', 'flowDecayGround', 'flowLevelBonus'],
@@ -272,7 +275,7 @@ export default function movement(ctx: SandboxContext): void {
     for (const [name, keys] of Object.entries(groups)) {
       const folder = gui.addFolder(name);
       for (const k of keys) if (typeof t[k] === 'number') folder.add(t, k);
-      if (name !== 'assists' && name !== 'steering' && name !== 'release') folder.close();
+      if (name !== 'swing' && name !== 'hold' && name !== 'release') folder.close();
     }
     gui.add(t, 'headOnWall', ['bounce', 'runUp']);
   }

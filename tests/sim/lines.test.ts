@@ -3,7 +3,7 @@ import { CITY_LOOP, CITY_LOOP_START, MasherBot, SkilledBot, chartSpawn, courseFr
 import type { Simulation } from '../../src/sim/simulation';
 import { DT, at, axes, energy, makePlayer, openWorld, setVelocity, standIn } from './helpers';
 
-describe('lines (DESIGN §3.2)', () => {
+describe('lines (DESIGN §3.3)', () => {
   it('never stretch beyond length·(1 + maxStretch), on every step of masher and skilled runs', () => {
     const world = standIn().query;
     let worst = -Infinity;

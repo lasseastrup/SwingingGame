@@ -14,7 +14,9 @@ import { CameraRig, Simulation } from './sim';
 | `simulation.ts` | `Simulation`: the fixed 120 Hz step, input timing, aim scheduling, snapshots, events |
 | `player.ts` | `Player`: the hero's state machine and physics step (lines, assists, collision, flow) |
 | `rope.ts` | `Rope`: one hand's line (flight, length, soft catch, reel-in, slingshot elastic) |
-| `aim.ts` | `AimAssist`: the anchor each hand fires at (DESIGN §5) |
+| `swing.ts` | `StickSwing`: the stick's swing, a pendulum with an arm that gives (DESIGN §3.2) |
+| `reach.ts` | `StickAim`: what the stick's next line takes hold of, by swinging the best few in its head (DESIGN §5.2) |
+| `aim.ts` | `AimAssist`: the anchor each of two hands fires at (DESIGN §5.1) |
 | `camera.ts` | `CameraRig`: the chase camera (DESIGN §8), engine-free |
 | `tuning.ts` | `Tuning`: every number, per assist profile, as data (DESIGN §3.9) |
 | `bots.ts` | masher and skilled bots, courses, `runBot` metrics (DESIGN §6) |
@@ -72,13 +74,35 @@ function frame(dt: number): void {       // once per render frame
 gives the stick as a planet-local direction (`sim.setStick(dir, amount)`: the shell turns the
 screen's stick by the camera; only its part along the ground counts) and queues the action
 button's presses and releases (`input.actions`, or `sim.pushAction`), timed like a hand's. The
-player turns these into the hands' machinery: a press picks a hand (the stick's side, or the other
-one from last time) and presses it; on the ground it jumps first (`stickJump`) and fires a line only
-if the button is still held a tap later. The stick runs the hero on the ground (`groundDrive`: as
-fast as it is pushed, braking when centred), turns them gently in the air (`stickAirTurn`, less when fast: `stickAirAccel`), and turns a
-swing (`stickTurn`: toward the stick, or round the next street's corner past `stickCorner`). The
-numbers are the `stick*` values in `tuning.ts`; `tests/sim/stick.test.ts` plays them on the
-stand-in grid.
+player turns these into the hands' machinery: a press picks a hand (`nextHand`: the stick's side, or
+the other one from last time) and presses it; on the ground it jumps first (`stickJump`) and fires a
+line only if the button is still held a tap later. From there the two schemes share the state
+machine, the collisions and the tricks, and part ways in what a line does:
+
+- **On a line** `StickSwing` has the car: `steer` (before the forces: which side the pull comes from,
+  the lean, the walls beside it, winding in), `forces` (drawing in, leaning, working itself up) and
+  `hold` (after the step: the line's pull, which turns the speed and never eats it). `hold` stops at
+  `pullMax`, so what is caught too late draws the line out. None of the "assists and rules" below act
+  on it: no carry, no moved pivot, no street steering, no hold to turn.
+- **The aim** is `StickAim`, with the same `StickSwing` in its head on a `ghost` of the car. Whatever
+  is changed in `swing.ts` the aim knows of at once.
+- **What counts as worth it** differs. `refresh` finds the marker's anchor, and only one with `WORTH` is offered;
+  a press without a marker (`handNow`) asks again with `WORTH_PRESSED`, and gets whatever there is.
+- **Held**, `handOverHand` changes arms: `holdEnd` is where one lets go by itself, `holdSweet` the
+  stretch before it in which the player does better, `holdFall` and `holdDrop` how fast the car falls
+  before the next arm goes out. An arm that let go by itself is only told a blink later (`LATE`), in
+  case the thumb was about to. `reachOn` begins again after everything that is not a swing: a press that
+  found nothing, a wall, a landing (`holdRest` after it, and every landing has its own).
+- **In the air** `stickSteer` nudges (`airPush`, `airSpeed`). **A tap** is `pull`/`pullStep` (`zip*`).
+- **A wall** is `takeWall`, `rideWall` and `wallSteer` (`wall*`): a ramp that turns the speed and adds
+  none. The wheels are held to it at the distance `rideWall` measures, `feelAhead` lifts them over what
+  stands out (`LEDGES`, up to 2.2 m) before they get there, `rollRound` takes them round a bend with all
+  their speed, and `rampUp` up a wall that stands across the way.
+- On the ground the car drives (`drive`, DESIGN §3.10).
+
+Its numbers stand together in `tuning.ts` ("The stick's swing"). `tests/sim/swing.test.ts` holds it to
+being a pendulum, to getting about with one held button, and to no wall and no tapping being a way to
+make speed out of nothing; `tests/sim/stick.test.ts` plays the buttons on the stand-in grid.
 
 ### Camera
 
@@ -86,8 +110,9 @@ stand-in grid.
 target, up with the bank roll, vertical fov). `rig.startDiveIn(fromPose, seconds)` flies from the
 menu's orbit pose to the chase pose along a great circle (the radius drops late, so the path curves
 over the planet). The numbers are in `CAMERA` (camera.ts): 6.5–9 m back, 1.5–2.5 m up, fov 62–80°,
-critically damped springs for yaw, pitch and speed, 6° bank, kicks on perfect releases and
-slingshots, wall avoidance that climbs over the hero or slides in (never inside a wall, never a
+critically damped springs for yaw, pitch and speed, led by the hero's own acceleration, 7° of bank and
+8° toward the line it hangs from, a view that falls back and sinks with an arc, kicks on perfect
+releases and slingshots, wall avoidance that climbs over the hero or slides in (never inside a wall, never a
 pop; trees and furniture are passed through), trauma shake. It frames the hero, not the anchors
 (DESIGN §8). `node tools/camera/jank.mjs` measures its smoothness behind the bots on the real city;
 `node tools/camera/shots.mjs` takes frame sequences of five moves in the real game.
@@ -99,13 +124,21 @@ pop; trees and furniture are passed through), trauma shake. It frames the hero, 
   `&bot=masher|skilled`, `&assist=…`, `&start=x,z,h,headingDeg,speed`. Harness hooks: `press`,
   `release`, `advance(seconds)` (deterministic), `assist`, `snapshot`, `bot`, `spawn`, `spawnRoof`.
 - `node tools/bots/run.mjs [--seconds 180] [--assist all] [--seeds 1,2,3]`: bot metrics against the
-  targets. `node tools/bots/bench.mjs`: CPU cost per step, per 60 fps frame and per aim update.
+  targets. `node tools/bots/bench.mjs`: CPU cost per step, per 60 fps frame and per aim update, with both
+  schemes. The stick's aim is the dear part, as it swings five lines in its head; so the ghost looks for
+  the walls beside it less often than the car does (`streetEvery`).
+- `node tools/bots/feel.mjs [--play street,corner,…] [--thumb plain,cue,hold]`: the stick on the real
+  city with thumbs like a person's. It prints how hard the line pulls and what else shoves the car, how
+  low the arcs sweep, how long the arms hold, how many corners are taken; `--draw` draws the runs from
+  above and from the side, `--record` keeps them for `tools/scripts/replay.mjs`, which films them in
+  the game, `--tune key=value` tries a number.
 
 ## The step (DESIGN §15.5 order)
 
 input due this step → timers and buffered presses → lines in flight (attach: length, carry, zip)
-→ hold to turn, street steering, the carry, the release boost → forces (gravity, quadratic drag, soft catch,
-slingshot elastic, pump, steering, running, wall-run) → integrate → line constraints (slack
+→ with the stick, the swing's steering; with two hands, hold to turn, street steering and the carry →
+a tap's pull, the release boost → forces (gravity, quadratic drag, soft catch, slingshot elastic, the
+swing's or the pump, steering, running, wall-run) → integrate → line constraints (slack
 take-up and pay-out, reel, position projection, radial velocity, energy guard) →
 collision (sweep ray, sphere push-out, low-ledge vault, legs on ground/roofs) → contacts become
 modes (landing/roll, wall-run, head-on bounce or run-up, water, roof-edge leap, slingshot release)
@@ -118,7 +151,7 @@ bottom of the arc. A double swing reports the angle about the bar between its tw
 
 ## Assists and rules beyond DESIGN's list
 
-All are named values in `tuning.ts`, so they can be tuned or switched off:
+These are the two hands' (DESIGN §3.3), except for the flow and the last two. All are named values in `tuning.ts`, so they can be tuned or switched off:
 
 - **Swing carry** (`attachCarry`, `carryWhenRising`, `carryTime`, `carryOnset`). A line fired at an
   anchor ahead lands with the hero moving toward it: honest rope physics leaves it slack until well

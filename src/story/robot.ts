@@ -57,8 +57,8 @@ export class Robot {
     };
   }
 
-  /** Which buttons to hold this frame. */
-  fingers = { hand: false, slap: false };
+  /** Which buttons to hold this frame, and how far to push the stick (0..1, always straight ahead). */
+  fingers = { hand: false, slap: false, stick: 0 };
 
   update(dt: number): void {
     this.since += dt;
@@ -129,7 +129,9 @@ export class Robot {
       this.be(best, 0.8);
       return this.done('go');
     }
-    // Nothing in particular wanted: whoever is out there with a hand up will do.
+    // Nothing in particular wanted: on down the street, with a stop now and then, and whoever is out there with
+    // a hand up will do.
+    this.fingers.stick = this.log.length % 8 < 5 ? 1 : 0;
     this.story.host.emit({ type: 'highFive', hand: 'left', position: { ...this.story.s.hero.at }, quality: 0.7, chain: 2 });
     this.done('five');
   }
@@ -141,6 +143,7 @@ export class Robot {
 
   /** Stand near a place, on whatever there is to stand on. */
   private be(at: Vec3, away: number): void {
+    this.fingers.stick = 0;
     const { hero } = this.story.s;
     normalize(this.up, at);
     projectOnPlane(this.d, sub(this.d, at, hero.at), this.up);

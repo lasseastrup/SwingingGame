@@ -1,5 +1,5 @@
 /**
- * The soft catch and the stretch take-up after it (DESIGN §3.2), from the M5 physics review: the
+ * The soft catch and the stretch take-up after it (DESIGN §3.3), from the M5 physics review: the
  * take-up used to be a motor that set the hero's speed toward the anchor to `stretchTakeUp` in one
  * step, outside the energy guard (+18 J/kg); the kick left the line slack, it caught again, and the
  * hero yo-yoed on the line. It is taken up by position now.

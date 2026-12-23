@@ -27,6 +27,9 @@ export const SFX_IDS = [
   'release',
   'fizzle',
   'zip',
+  // A swing (DESIGN §3.2): the arm taking the weight, the air at the bottom of the arc.
+  'strain',
+  'swoop',
   // The car: the hop, a drift's chirp, its charge, the grip coming back, the mini-turbo, the horn.
   'hop',
   'driftChirp',
@@ -68,7 +71,7 @@ export const SFX_IDS = [
 export type SfxId = (typeof SFX_IDS)[number];
 
 /** Pitched musical cues, played from the bank's instrument samples in the music's key. */
-export const MUSIC_CUE_IDS = ['chime', 'spark', 'ringChord'] as const;
+export const MUSIC_CUE_IDS = ['chime', 'spark', 'ringChord', 'sweet'] as const;
 export type MusicCueId = (typeof MUSIC_CUE_IDS)[number];
 
 /** Ambient one-shots (birds) share a pool of their own. */
@@ -119,6 +122,8 @@ export const SFX_MIX: Readonly<Record<SfxId | MusicCueId, SoundMix>> = {
   release: m(-13.5, 3, 4, 0.08),
   fizzle: m(-12.5, 2, 5, 0),
   zip: m(-3, 3, 6, 0.12),
+  strain: m(-12.5, 2, 4, 0.05, 0.05, 'world', 0.4),
+  swoop: m(-6, 2, 5, 0.05, 0.05, 'world', 0.4),
 
   hop: m(-3, 2, 6, 0.08),
   driftChirp: m(-10, 2, 5, 0.06),
@@ -161,6 +166,7 @@ export const SFX_MIX: Readonly<Record<SfxId | MusicCueId, SoundMix>> = {
   chime: m(-8, 6, 8, 0.3, 0),
   spark: m(-12, 10, 6, 0.25, 0),
   ringChord: m(-12, 8, 7, 0.25, 0),
+  sweet: m(-18, 2, 6, 0.35, 0),
 };
 
 /** The soundtrack's layers (DESIGN §13.2). */

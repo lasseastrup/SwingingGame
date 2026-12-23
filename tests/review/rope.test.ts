@@ -1,5 +1,5 @@
 /**
- * M5 review of the line constraint (DESIGN §3.2): regression tests for the review's findings, each
+ * M5 review of the line constraint (DESIGN §3.3): regression tests for the review's findings, each
  * named in its comment. All were fixed in the M5 movement merge.
  */
 import { describe, expect, it } from 'vitest';

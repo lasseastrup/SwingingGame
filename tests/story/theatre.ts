@@ -212,6 +212,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     if (drive) robot.update(dt);
     button(input.action, input.actions, drive && robot.fingers.hand);
     button(input.slap, input.slaps, drive && robot.fingers.slap);
+    input.stick.y = drive ? robot.fingers.stick : 0;
     const f = story.steer(input, now);
     const gdt = play.clock.frame(dt);
     if (o.walking) {

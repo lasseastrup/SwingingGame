@@ -737,6 +737,7 @@ class AudioSystemImpl implements GameAudio {
       case 'music':
         if (c.music === 'chime') this.chime(c.value, now);
         else if (c.music === 'spark') this.spark(c.value, c.gainDb, c.delay, now);
+        else if (c.music === 'sweet') this.sweet(now);
         else this.ringChord(c.value, now);
         return;
       case 'foley':
@@ -842,6 +843,14 @@ class AudioSystemImpl implements GameAudio {
     this.bell('chime', 'bell', midi, 1, 0, 0.15, now);
     this.bell('chime', 'bell', chimeHarmony(chord, midi), 0.5, 0.012, -0.15, now);
     if (streak >= 4) this.bell('chime', 'bell', midi + 12, 0.25, 0.024, 0, now);
+  }
+
+  /** Time to let go: one soft note of the current chord, under where the chime answers it. */
+  private sweet(now: number): void {
+    const chord = this.chordAt(now);
+    let m = 74;
+    while (m < 86 && !isChordTone(chord, m)) m++;
+    this.bell('sweet', 'bell', m, 1, 0, 0, now);
   }
 
   /** A spark: a quick arpeggio up the current chord; the last spark runs further. */

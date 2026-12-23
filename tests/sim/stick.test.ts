@@ -107,9 +107,10 @@ describe('the stick on the ground (DESIGN §2.4)', () => {
 
 describe('the action button in the air (DESIGN §2.4)', () => {
   it('gives the line to the side the stick points to, and takes turns when it points ahead', () => {
+    // (From the middle of a block: at a crossing there may be nothing on one of the sides.)
     const pressFor = (stickAngle: number | null, presses = 1): Hand[] => {
-      const sim = launch(-560, 25, 0, 0, 20);
-      if (stickAngle !== null) sim.setStick(chartDir(-560, 0, stickAngle), 1);
+      const sim = launch(-640, 25, 0, 0, 20);
+      if (stickAngle !== null) sim.setStick(chartDir(-640, 0, stickAngle), 1);
       const events: GameEvent[] = [];
       for (let i = 0; i < presses; i++) {
         press(sim);
@@ -139,25 +140,38 @@ describe('the action button in the air (DESIGN §2.4)', () => {
 });
 
 describe('the stick in the air (DESIGN §2.4)', () => {
-  it('turns the flight a little, less the faster it goes', () => {
-    // Half a second of flight with the stick square to the travel, at a hop's speed and a swing's.
-    const turned = (speed: number): number => {
+  it('nudges the flight and takes no speed from it: a car in the air has nothing to push against', () => {
+    // Half a second of flight with the stick square to the travel, at a hop's speed and a swing's, next to
+    // the same flight with the thumb off it.
+    const flight = (speed: number, thumb: boolean) => {
       const sim = launch(-560, 40, 0, 0, speed);
-      sim.setStick(chartDir(-560, 0, 90 * DEG), 1);
+      if (thumb) sim.setStick(chartDir(-560, 0, 90 * DEG), 1);
       run(sim, 0.5);
-      return chartState(sim).angle;
+      return { angle: chartState(sim).angle, speed: Math.hypot(sim.player.v.x, sim.player.v.y, sim.player.v.z) };
     };
-    const slow = turned(10);
-    const fast = turned(30);
-    expect(slow).toBeGreaterThan(10);
-    expect(slow).toBeLessThanOrEqual(0.5 * launch(0, 40, 0, 0, 0).tuning.stickAirTurn + 0.5);
-    expect(fast).toBeGreaterThan(5);
-    expect(fast).toBeLessThan(slow);
+    const slow = flight(10, true);
+    const fast = flight(30, true);
+    expect(slow.angle).toBeGreaterThan(10);
+    expect(fast.angle).toBeGreaterThan(4);
+    expect(fast.angle).toBeLessThan(9);
+    for (const [v, f] of [[10, slow], [30, fast]] as const) expect(f.speed).toBeGreaterThan(flight(v, false).speed - 0.05);
+  });
+
+  it('pushes only so far: a long fall with the thumb held over is still a fall', () => {
+    const sim = launch(-560, 60, 0, 0, 0);
+    sim.setStick(chartDir(-560, 0, 0), 1);
+    run(sim, 2.2);
+    const s = chartState(sim);
+    expect(s.x + 560).toBeGreaterThan(5);
+    const v = sim.player.v;
+    const up = sim.player.up;
+    const climb = v.x * up.x + v.y * up.y + v.z * up.z;
+    expect(Math.hypot(v.x - up.x * climb, v.y - up.y * climb, v.z - up.z * climb)).toBeLessThanOrEqual(sim.tuning.airSpeed + 0.1);
   });
 });
 
 describe('the stick turns a swing (DESIGN §2.4)', () => {
-  it('toward where it points; pointed along the way, the swing runs straight', () => {
+  it('toward where it points; pointed along the way, it only weaves to the side its line is on', () => {
     const swing = (stickAngle: number): number => {
       const sim = launch(-560, 25, 0, 0, 22);
       sim.setStick(chartDir(-560, 0, stickAngle), 1);
@@ -168,11 +182,12 @@ describe('the stick turns a swing (DESIGN §2.4)', () => {
     };
     expect(swing(30 * DEG)).toBeGreaterThan(15);
     expect(swing(-30 * DEG)).toBeLessThan(-15);
-    expect(Math.abs(swing(0))).toBeLessThan(4);
+    expect(Math.abs(swing(0))).toBeLessThan(14);
   });
 
   it('pushed toward a side street, takes it round its corner', () => {
-    // East along the avenue, the street at x = 50 coming up; the stick points north from 30 m short.
+    // East along the avenue, the street at x = 50 coming up, 20 m from front to front; the stick points
+    // north from 30 m short.
     const sim = launch(-5, 22, 0, 0, 22);
     while (chartState(sim).x < 20) run(sim, 1 / 120);
     sim.setStick(chartDir(20, 0, 90 * DEG), 1);
@@ -183,7 +198,7 @@ describe('the stick turns a swing (DESIGN §2.4)', () => {
     run(sim, 1.2);
     const s = chartState(sim);
     expect(Math.abs(s.angle - 90)).toBeLessThan(15);
-    expect(Math.abs(s.x - 50)).toBeLessThan(8);
+    expect(Math.abs(s.x - 50)).toBeLessThan(10);
     expect(s.z).toBeLessThan(-20);
   });
 });

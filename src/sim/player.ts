@@ -19,32 +19,21 @@ import type { DriftLevel, FlowLevel, GameEvent, Hand, PlayerMode, TargetSnapshot
 import type { GroundSample, RayHit, SphereContact, StreetSample, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
 import { OBJECT_IDS, newGroundSample, newRayHit, newSphereContact, newStreetSample } from '../contracts/world';
 import { Rope } from './rope';
+import { StickSwing, type Wish } from './swing';
 import { Tricks } from './tricks';
 import type { Tuning } from './tuning';
 import { dragCoefficient } from './tuning';
-import {
-  DEG,
-  addScaled,
-  clamp,
-  copy,
-  cross,
-  dot,
-  len,
-  normalize,
-  projectOnPlane,
-  rotateAround,
-  set,
-  smoothstep,
-  sub,
-  v3,
-} from './vec';
+import { DEG, addScaled, clamp, copy, cross, dot, len, lerp, normalize, projectOnPlane, rotateAround, set, smoothstep, sub, v3 } from './vec';
 
 /** Where the hero gets its anchors from: the aim assist, through the simulation. */
 export interface TargetSource {
   /** The anchor the hand's marker shows now. */
   target(hand: Hand): TargetSnapshot;
-  /** Recompute a hand's anchor right now (a press found none; maybe one just came into view). */
-  refresh(hand: Hand): TargetSnapshot;
+  /**
+   * Recompute a hand's anchor right now (a press found none; maybe one just came into view). `anything`:
+   * the stick's aim, which is choosy, settles for a poor swing too.
+   */
+  refresh(hand: Hand, anything?: boolean): TargetSnapshot;
 }
 
 export type EventSink = (e: GameEvent) => void;
@@ -157,6 +146,22 @@ const CEILING_UP = -0.5;
 /** Wall-run: pull into the wall so the contact holds (m/s²), and steps without contact before it ends. */
 const WALL_ADHESION = 4;
 const WALL_LOST_STEPS = 4;
+/** Letting go this long after the arm did so by itself still counts as in time (s). */
+const LATE = 0.13;
+/** The bottom of the arc is told this long before it (s), so that a sound can swell up to it. */
+const LOW_LEAD = 0.15;
+/** How far off a wall the stick's car still has it (m), and how fast it closes the gap (m/s). */
+const WALL_GRIP = 0.8;
+const WALL_CLOSE = 8;
+/** The most a hit throws the car up a wall (m/s). */
+const WALL_UP = 19;
+/** What stands out of a wall by less than the last of these (m) the wheels roll over: a ledge, a pilaster, the house next door. */
+const LEDGES = [0.1, 0.35, 0.7, 1.1, 1.6, 2.2] as const;
+/** They feel this far ahead for it (s), lift the car over it at this pace at most (m/s², m/s), and know the wall behind it again for this long (s). */
+const LEDGE_LOOK = 0.2;
+const LEDGE_LIFT = 150;
+const LEDGE_RISE = 12;
+const LEDGE_PAST = 0.4;
 /** Over the top of a wall during a wall-run: a push onto the roof (m/s). */
 const MANTLE_PUSH = 3.5;
 /** Peel off the wall at the end of a wall-run (m/s). */
@@ -235,14 +240,6 @@ const CORNER_EASE = 0.15;
 /** Cosine of the widest angle between a cross street and the turn's side (50°). */
 const GUIDE_SIDE_COS = Math.cos(50 * DEG);
 /**
- * The stick (DESIGN §2.4): the gain from the angle between the travel and the stick to the turn
- * rate (1/s), the fastest a swing turns toward the stick (rad/s), and how near the stick a corner's
- * street must run for the turn to take it (cos 60°).
- */
-const STICK_GAIN = 3;
-const STICK_MAX_RATE = 4;
-const STICK_CORNER_COS = Math.cos(60 * DEG);
-/**
  * Driving (DESIGN §3.10): the gain from the angle between the nose and the stick to the turn rate
  * (1/s), so the nose eases onto the stick instead of overshooting it; the stick's push below which
  * a drift neither starts nor goes on; how long the nose must sit at the stick before a drift ends,
@@ -312,8 +309,9 @@ export class Player {
   supportSurface: SurfaceKind = 'ground';
   readonly supportNormal = v3();
   supportWater = false;
-  /** Height of the centre of mass above the city ground or sea along the radius (m). */
+  /** Height of the centre of mass above the city ground or sea along the radius (m), and which it is. */
   altitude = 0;
+  over: SurfaceKind = 'ground';
   wallContact = false;
   readonly wallNormal = v3();
   wallSurface: SurfaceKind = 'wall';
@@ -330,11 +328,25 @@ export class Player {
   private stumbleLeft = 0;
   private rollLeft = 0;
   private zipLeft = 0;
+  /** The stick's zip under way: how long it has pulled (s) and all the speed it gives (m/s). */
+  private pullAge = 0;
+  private readonly pullGives = v3();
   private lastZipTime = -1e9;
   private runTime = 0;
   private wallRunTime = 0;
   private wallLost = 0;
   private wallClimb = false;
+  /** The stick's car on a wall (`rideWall`): the wall it was on a step ago, and the way it is asked to go on it. */
+  private readonly wallWas = v3();
+  private readonly wallWay = v3();
+  /** How far it is off the wall (m), how fast it is rising (m/s, below 0 back onto it), and whether something is in its way as it is. */
+  private wallGap = 0;
+  private wallRise = 0;
+  private lifting = false;
+  /** The last thing it rolled over: how far it stands out (m), and for how long that counts (s). */
+  private ledge = 0;
+  private ledgeLeft = 0;
+  private ledgeIn = 0;
   diveTime = 0;
   perfectStreak = 0;
   private stillTime = 0;
@@ -403,6 +415,25 @@ export class Player {
   private actionFireAt = 0;
   /** The hand of the action button's last line: going straight on, the next is the other one. */
   private lastActionHand: Hand = 'right';
+
+  /**
+   * The button is held and no arm holds anything: another is to follow (`handOverHand`). Since when; into a
+   * turn; or because there was nothing to take hold of when the thumb came down, which is no reason to wait.
+   */
+  private again = false;
+  private againSince = 0;
+  private turning = false;
+  private eager = false;
+  /** When the thumb came down on the button, and since when the car it holds is on the road (−1: it is not). */
+  private actionSince = 0;
+  private downSince = -1;
+  /** An arm that has let go by itself and has not said so yet (`letGo`), and since when. */
+  private untold: Hand | null = null;
+  private untoldAt = 0;
+
+  /** The stick's swing: one line, honestly (swing.ts). */
+  readonly swing: StickSwing;
+  private readonly wish = { dir: this.stickHere, amount: 0 };
 
   // --- Driving (DESIGN §3.10) -------------------------------------------------------------------
   /** How hard the car is driven (0..1) and how far its front wheels are turned (−1..1, + left). */
@@ -497,7 +528,9 @@ export class Player {
     public tuning: Tuning,
     private readonly targets: TargetSource,
     private readonly emit: EventSink,
-  ) {}
+  ) {
+    this.swing = new StickSwing(world, this);
+  }
 
   // =============================================================================================
   // Setup
@@ -511,6 +544,7 @@ export class Player {
     this.normalizeHeading();
     this.left.reset();
     this.right.reset();
+    this.swing.rest();
     Object.assign(this.handLeft, newHand());
     Object.assign(this.handRight, newHand());
     this.mode = 'airborne';
@@ -541,6 +575,8 @@ export class Player {
     this.guideCheckAt = -1;
     this.actionHand = null;
     this.actionJump = false;
+    this.again = this.eager = false;
+    this.untold = null;
     this.throttle = this.wheelSteer = 0;
     this.driftSide = this.driftTime = this.driftAligned = this.driftAir = 0;
     this.driftLevel = 0;
@@ -770,6 +806,8 @@ export class Player {
       this.stickAmount = 0;
       this.actionHand = null;
       this.actionJump = false;
+      this.again = false;
+      this.untold = null;
       if (this.driftSide !== 0) this.endDrift(false);
       this.boost = 0;
     }
@@ -801,7 +839,14 @@ export class Player {
    */
   actionPress(t: number): void {
     if (this.actionHand) return;
-    const hand = this.actionHandFor();
+    this.actionSince = t;
+    this.downSince = -1;
+    this.setOff(t);
+  }
+
+  /** From the road a hop, and the arm after it; from anywhere else the arm. */
+  private setOff(t: number): void {
+    const hand = this.handNow();
     this.actionHand = hand;
     this.lastActionHand = hand;
     if (this.supported && (this.mode === 'running' || this.mode === 'waterRun' || this.mode === 'rolling')) {
@@ -823,6 +868,14 @@ export class Player {
     const hand = this.actionHand;
     if (!hand) return;
     this.actionHand = null;
+    if (this.again && this.untold) {
+      // The arm was a blink quicker than the thumb: that was the moment all the same.
+      this.again = false;
+      this.untold = null;
+      this.payRelease(this.rope(hand), 1, true, false);
+      return;
+    }
+    this.again = false;
     if (this.actionJump) {
       this.actionJump = false;
       return;
@@ -836,7 +889,7 @@ export class Player {
    * hand from last time, as a swing down a street takes turns. A hand with no anchor gives way to
    * one with.
    */
-  private actionHandFor(): Hand {
+  nextHand(): Hand {
     if (this.mode === 'wallrun') return this.isAwayFromWall('left') ? 'left' : 'right';
     let hand: Hand = this.lastActionHand === 'left' ? 'right' : 'left';
     if (this.stickAmount > 0 && this.stickAlong()) {
@@ -849,6 +902,104 @@ export class Player {
     const other: Hand = hand === 'left' ? 'right' : 'left';
     if (!this.targets.target(hand).valid && this.targets.target(other).valid) hand = other;
     return hand;
+  }
+
+  /**
+   * `nextHand` for a thumb that has come down. If nothing is marked for that hand, both arms look again, here
+   * and now, and take what there is: whoever presses a button wants to see it do something.
+   */
+  private handNow(): Hand {
+    const hand = this.nextHand();
+    if (this.targets.target(hand).valid || this.targets.refresh(hand, true).valid || this.mode === 'wallrun') return hand;
+    const other: Hand = hand === 'left' ? 'right' : 'left';
+    return this.targets.refresh(other, true).valid ? other : hand;
+  }
+
+  /**
+   * The button held (DESIGN §2.4). While it is, and no arm holds anything, the next hold is wanted, whatever
+   * became of the last one: its arc was over, a wall took it, the car touched the road, or there was nothing
+   * to reach for when the thumb came down. And with the stick pushed, the arms take turns by themselves: the
+   * one that holds lets go at the end of its arc, or as soon as the stick goes over to the other side, and the
+   * other reaches out: at once into a turn, else when the car falls again. Letting go in time oneself is what
+   * earns the speed.
+   */
+  private handOverHand(hand: Hand): void {
+    const T = this.tuning;
+    const h = this.hand(hand);
+    const climb = dot(this.v, this.up);
+    if (this.left.active || this.right.active) {
+      this.again = this.eager = false;
+      this.downSince = -1;
+    } else {
+      if (!this.again) {
+        this.again = true;
+        this.turning = false;
+        this.againSince = this.time;
+      }
+      if (h.buffered) {
+        h.buffered = false;
+        this.eager = true;
+      }
+      this.reachOn(h, climb);
+      return;
+    }
+    const rope = this.swung();
+    if (!rope || rope.hand !== hand || rope.bodyId >= 0 || this.stickAmount < 0.3 || this.time - rope.attachedAt < T.minSwingTime) return;
+    const off = this.swing.off;
+    // Pulled right back, the stick means back: the car swings to and fro.
+    if (Math.abs(off) > 115 * DEG) return;
+    const theta = this.swing.angleOf(rope);
+    const side = hand === 'left' ? 1 : -1;
+    const over = -off * side > 48 * DEG && this.nextHand() !== hand;
+    // (A slow swing is over sooner: the rest of its arc is only waiting.)
+    const pace = len(this.v);
+    const full = lerp(T.holdEnd - 0.75 * T.holdSweet, T.holdEnd, smoothstep(10, 18, pace));
+    const end = (theta > full * DEG && climb > 0) || (theta > 20 * DEG && climb < 1.5 && pace < T.holdSlow);
+    if (!end && !over) return;
+    h.down = false;
+    this.letGo(rope);
+    if (over) this.tellLetGo();
+    this.again = true;
+    this.turning = over;
+    this.againSince = this.time;
+  }
+
+  /** The button is held and no arm holds anything: is it time for the next, and is there something for it? */
+  private reachOn(h: HandControl, climb: number): void {
+    const T = this.tuning;
+    if (this.mode === 'stumbling' || this.mode === 'perched') return;
+    // Every landing has its own rest.
+    if (!this.supported) this.downSince = -1;
+    if (this.mode === 'wallrun') {
+      // Up or along the wall for as long as the thumb pushes that way, then off it into the next swing.
+      const at = this.stickAmount > 0 && this.stickAlong() ? -dot(this.stickHere, this.wallNormal) : 0;
+      this.eager = false;
+      this.againSince = this.time;
+      if (this.wallRunTime < 0.4 || (at > 0.5 && this.wallRunTime < T.wallRunTime - 0.05)) return;
+    } else if (this.supported) {
+      // Down on the road: it gets its wheels under it, and is off again.
+      this.eager = false;
+      this.againSince = this.time;
+      if (this.downSince < 0) this.downSince = this.time;
+      if (this.time - this.downSince < T.holdRest || !this.targets.target(this.nextHand()).valid) return;
+      this.downSince = this.time;
+    } else {
+      // High up it falls a while first: that is where the speed is, and the street.
+      const fall = lerp(T.holdFall, T.holdDrop, smoothstep(20, 42, this.altitude));
+      if (!this.eager && climb > -fall && this.altitude > 7 && !this.turning && this.time - this.againSince < 2) return;
+      if (!this.targets.target(this.nextHand()).valid) return;
+    }
+    h.down = false;
+    this.again = this.eager = false;
+    this.setOff(this.time);
+    // The thumb has been down for longer than this arm: letting go of it is no tap.
+    if (this.actionHand) this.hand(this.actionHand).pressTime = this.actionSince;
+  }
+
+  /** What the thumb asks for now, along the ground here. */
+  wishNow(): Wish {
+    this.wish.amount = this.stickAmount > 0 && this.stickAlong() ? this.stickAmount : 0;
+    return this.wish;
   }
 
   /** The stick's direction along the ground at the hero, into `stickHere`; false if it has none. */
@@ -876,6 +1027,8 @@ export class Player {
     } else if (this.mode === 'wallrun' && this.isAwayFromWall(hand)) {
       this.wallJump(hand);
       h.fired = true;
+      // Off the wall the car is going somewhere else, and there is more in reach.
+      if (this.stickMode) target = this.targets.refresh(hand, true);
     } else if (target.valid && this.supported && this.mode !== 'stumbling') {
       // Lift-off (DESIGN §3.3): jump, then the line reels in so the swing starts in the air.
       addScaled(this.v, this.v, this.up, this.tuning.liftOffJump);
@@ -886,8 +1039,8 @@ export class Player {
       this.fireLine(hand, target, t);
       h.fired = true;
     } else {
-      // (An arm that is not there throws nothing that could fall short.)
-      if (this.arms[hand]) this.emit({ type: 'lineFizzled', hand });
+      // (An arm that is not there throws nothing that could fall short. And a jump off a wall is an answer.)
+      if (this.arms[hand] && !(this.stickMode && h.fired)) this.emit({ type: 'lineFizzled', hand });
       h.buffered = true;
       h.bufferUntil = t + PRESS_BUFFER;
     }
@@ -923,10 +1076,17 @@ export class Player {
       return;
     }
 
-    this.steerSwing(dt);
-    this.followStreet(dt);
-    this.carryStep(dt);
+    const swung = this.swung();
+    if (swung) {
+      this.swing.steer(swung, this.wishNow(), this.tuning, dt);
+    } else {
+      this.steerSwing(dt);
+      this.followStreet(dt);
+      this.carryStep(dt);
+    }
     this.mark('other');
+    this.pullStep(dt);
+    this.mark('zip');
     this.boostStep(dt);
     this.mark('boost');
     copy(this.prevP, this.p);
@@ -1117,13 +1277,21 @@ export class Player {
     // the hand the stick asks for now, and reels in like a lift-off's.
     if (this.actionJump && this.actionHand && this.time >= this.actionFireAt) {
       this.actionJump = false;
-      const hand = this.actionHandFor();
+      const hand = this.handNow();
       this.actionHand = hand;
       this.lastActionHand = hand;
       this.press(hand, this.time);
+      // (After a hop of its own the button has long been down: letting go of it now is no tap.)
+      if (this.time - this.actionSince > 2 * this.tuning.tapTime) this.hand(hand).pressTime = this.actionSince;
       const rope = this.rope(hand);
-      if (rope.active && rope.phase === 'flying') rope.liftOff = true;
+      if (rope.active && rope.phase === 'flying') {
+        rope.liftOff = true;
+        // The arm goes up and the car after it: a start from the road is a leap, not a slide along it.
+        addScaled(this.v, this.v, this.up, Math.max(0, this.tuning.stickLeap - dot(this.v, this.up)));
+      }
     }
+    if (this.actionHand && !this.actionJump) this.handOverHand(this.actionHand);
+    if (this.untold && this.time - this.untoldAt >= LATE) this.tellLetGo();
     this.slingCooldown = Math.max(0, this.slingCooldown - dt);
     this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
     this.zipLeft = Math.max(0, this.zipLeft - dt);
@@ -1171,6 +1339,7 @@ export class Player {
   // --- Lines ----------------------------------------------------------------------------------
 
   private fireLine(hand: Hand, target: TargetSnapshot, t: number): void {
+    this.tellLetGo();
     const rope = this.rope(hand);
     rope.reset();
     rope.active = true;
@@ -1228,6 +1397,21 @@ export class Player {
     }
     if (rope.zipOnAttach) {
       this.zip(rope, this.time);
+      return;
+    }
+    if (this.stickMode) {
+      this.swing.begin(rope, T);
+      this.world.groundAt(rope.anchor, this.ground);
+      rope.maxLength = Math.max(T.minLength, len(rope.anchor) - this.ground.radius - T.clearance);
+      rope.targetLength = rope.length;
+      rope.touchedGround = this.supported;
+      this.emit({
+        type: 'lineAttached',
+        hand: rope.hand,
+        point: { x: rope.anchor.x, y: rope.anchor.y, z: rope.anchor.z },
+        surface: rope.surface,
+        normal: { x: rope.normal.x, y: rope.normal.y, z: rope.normal.z },
+      });
       return;
     }
     this.placePivot(rope);
@@ -1335,6 +1519,20 @@ export class Player {
       return;
     }
     const earned = swingTime >= T.minSwingTime;
+    if (this.stickMode) {
+      // Every way of letting go is good for something: on the way up for height, low down for speed (the
+      // arm gives the car a pull up as it goes, or it would be on the road before the next line). Best of
+      // all is as late as one dares: just before the arm would let go by itself, which pays nothing. That
+      // is where the throw goes furthest, too, and nobody has to hit it to be paid something.
+      const good = earned ? smoothstep(-5, T.holdEnd - T.holdSweet, theta) * (1 - 0.7 * smoothstep(T.holdEnd + 8, T.holdEnd + 30, theta)) : 0;
+      const perfect = earned && theta >= T.holdEnd - T.holdSweet && theta <= T.holdEnd + 3;
+      const speed = len(this.v);
+      const climbing = speed > 1 ? dot(this.v, this.up) / speed : 0;
+      // (For a swing, not for a snatch at a line: the pull up has to be worth the swing it ends.)
+      if (earned && rope.taut) addScaled(this.v, this.v, this.up, T.hop * smoothstep(T.minSwingTime, T.minSwingTime + 0.5, swingTime) * (1 - smoothstep(0.1, 0.5, climbing)));
+      this.payRelease(rope, perfect ? 1 : 0.6 * good, perfect, earned);
+      return;
+    }
     let quality = 0;
     if (earned) {
       if (theta >= T.windowMin && theta <= T.windowMax) {
@@ -1346,7 +1544,31 @@ export class Player {
         quality = T.boostFloor; // Relaxed: any rising release earns part of the boost (DESIGN §7)
       }
     }
-    const perfect = earned && theta >= T.perfectMin && theta <= T.perfectMax;
+    this.payRelease(rope, quality, earned && theta >= T.perfectMin && theta <= T.perfectMax, earned);
+  }
+
+  /**
+   * The arm lets go by itself: the end of the swing, and nothing to be paid for. Nothing is said of it for a
+   * moment, though (`LATE`): the thumb may be about to, and then that was the release, and a good one.
+   */
+  private letGo(rope: Rope): void {
+    rope.active = false;
+    if (!rope.touchedGround) this.addFlow(this.tuning.flowSwing);
+    this.untold = rope.hand;
+    this.untoldAt = this.time;
+  }
+
+  private tellLetGo(): void {
+    if (!this.untold) return;
+    const hand = this.untold;
+    this.untold = null;
+    this.perfectStreak = 0;
+    this.emit({ type: 'lineReleased', hand, quality: 0, perfect: false, boost: 0, streak: 0 });
+  }
+
+  /** The end of a swing: its boost, its flow, and the word that goes out about it. */
+  private payRelease(rope: Rope, quality: number, perfect: boolean, earned: boolean): void {
+    const T = this.tuning;
     const boost = T.releaseBoost * (1 + this.flowLevel * T.flowLevelBonus) * quality;
     if (boost > 0) {
       // Pushed in over `boostTime` (boostStep), with whatever of the last one is still to come.
@@ -1377,11 +1599,18 @@ export class Player {
 
   private zipNow(rope: Rope, t: number): void {
     const T = this.tuning;
-    const strength = t - this.lastZipTime < T.zipRepeatWindow ? T.zipRepeatFactor : 1;
+    const since = t - this.lastZipTime;
+    let strength = since < T.zipRepeatWindow ? T.zipRepeatFactor : 1;
+    // (One thumb can tap five times a second. In time with the arm it gets five times as much out of it.)
+    if (this.stickMode) strength = lerp(0.1, 1, smoothstep(0.35, 1, since));
     this.lastZipTime = t;
     rope.active = false;
     this.emit({ type: 'zip', hand: rope.hand });
     this.addFlow(T.flowZip);
+    if (this.stickMode) {
+      this.pull(rope, strength);
+      return;
+    }
 
     if (this.findPerch(rope)) {
       // Pre-zip travel direction is the way to leap on from the perch.
@@ -1404,6 +1633,69 @@ export class Player {
     addScaled(this.v, this.v, this.up, T.zipUp * strength);
     this.zipLeft = ZIP_TIME;
     this.supported = false;
+  }
+
+  /**
+   * The stick's zip: one long pull of the arm. It goes where the thumb points, as far as that is where the
+   * line goes too, it takes a fall out and throws the car a little up, and it never takes speed away that
+   * goes the right way. What it gives comes over a quarter of a second (`pullStep`), so it is felt as an
+   * arm that pulls and not as a kick.
+   */
+  private pull(rope: Rope, strength: number): void {
+    const T = this.tuning;
+    const up = this.up;
+    const d = this.t1;
+    sub(this.t0, rope.anchor, this.p);
+    projectOnPlane(d, this.t0, up);
+    if (normalize(d, d) < 0.5) copy(d, this.heading);
+    const wish = this.wishNow();
+    const to = this.t2;
+    if (wish.amount > 0) copy(to, wish.dir);
+    else {
+      projectOnPlane(to, this.v, up);
+      if (normalize(to, to) < 2) copy(to, d);
+    }
+    const off = this.angleTo(d, to);
+    const most = T.zipAim * DEG;
+    if (Math.abs(off) > most) rotateAround(to, d, up, clamp(off, -most, most));
+    const along = dot(this.v, to);
+    const goal = Math.max(along, Math.min(along + T.zipAdd * strength, T.zipTop));
+    const climb = dot(this.v, up);
+    // (With what the car's weight takes off it meanwhile. One that climbs faster than that already gets
+    // nothing: a tap is for getting up, not for going on up for ever.)
+    const lift = Math.max(climb, T.zipLift * strength + T.gravity * this.gravityScale * T.zipTime);
+    const g = this.pullGives;
+    // Half of what goes across the way is left: it is a turn, not a new beginning.
+    projectOnPlane(g, this.v, up);
+    addScaled(g, g, to, -along);
+    set(g, -0.5 * g.x, -0.5 * g.y, -0.5 * g.z);
+    addScaled(g, g, to, goal - along);
+    addScaled(g, g, up, lift - climb);
+    const all = len(g);
+    if (all > T.zipMost) set(g, (g.x * T.zipMost) / all, (g.y * T.zipMost) / all, (g.z * T.zipMost) / all);
+    rope.active = true;
+    rope.phase = 'attached';
+    rope.pulling = true;
+    rope.taut = true;
+    rope.tension = 1;
+    rope.length = this.distanceTo(rope.anchor);
+    this.pullAge = 0;
+    this.zipLeft = T.zipTime + ZIP_TIME;
+    this.supported = false;
+  }
+
+  /** The pull of a zip, this step. */
+  private pullStep(dt: number): void {
+    for (const rope of this.ropes()) {
+      if (!rope.active || !rope.pulling) continue;
+      const T = this.tuning;
+      const before = smoothstep(0, T.zipTime, this.pullAge);
+      this.pullAge += dt;
+      addScaled(this.v, this.v, this.pullGives, smoothstep(0, T.zipTime, this.pullAge) - before);
+      rope.length = this.distanceTo(rope.anchor);
+      if (this.pullAge >= T.zipTime) rope.active = false;
+      return;
+    }
   }
 
   /**
@@ -1560,11 +1852,11 @@ export class Player {
     const a = this.a;
     const up = this.up;
     const wallrun = this.mode === 'wallrun';
-    const g = T.gravity * this.gravityScale * (wallrun ? T.wallRunGravity : 1);
+    const g = T.gravity * this.gravityScale * (!wallrun ? 1 : this.stickMode ? T.wallGravity : T.wallRunGravity);
     set(a, -up.x * g, -up.y * g, -up.z * g);
 
     // Quadratic drag (DESIGN §3.1); diving halves it, roughly.
-    const k = dragCoefficient(T) * (this.mode === 'diving' ? T.diveDragFactor : 1);
+    const k = dragCoefficient(T, this.stickMode) * (this.mode === 'diving' ? T.diveDragFactor : 1);
     const speed = len(this.v);
     addScaled(a, a, this.v, -k * speed);
     this.workDrag = -k * speed * speed * speed;
@@ -1572,8 +1864,9 @@ export class Player {
     this.workElastic = 0;
 
     // Lines: the soft catch and the slingshot's elastic pull.
+    const swung = this.swung();
     for (const rope of this.ropes()) {
-      if (!rope.attached) continue;
+      if (!rope.attached || swung) continue;
       sub(this.t0, this.p, rope.pivot);
       const d = normalize(this.t0, this.t0);
       if (d < 1e-6) continue;
@@ -1587,7 +1880,7 @@ export class Player {
         }
         rope.tension = clamp(x / Math.max(1, rope.restLength * 3), 0, 1);
       } else if (rope.catchTimer >= 0) {
-        // The first moments after going taut: a stiff spring, so a fast catch has some give (§3.2).
+        // The first moments after going taut: a stiff spring, so a fast catch has some give (§3.3).
         const x = d - rope.length;
         if (x > 0) {
           const pull = T.catchStiffness * x + T.catchDamping * vr;
@@ -1599,7 +1892,7 @@ export class Player {
       }
     }
 
-    this.workPump = this.pump(a);
+    this.workPump = swung ? this.swing.forces(swung, a, T, 1 + this.flowLevel * T.flowLevelBonus) : this.pump(a);
     if (this.stickMode) this.stickSteer(dt);
     else this.steer(a, dt);
 
@@ -1640,21 +1933,17 @@ export class Player {
   }
 
   /**
-   * The stick in the air with no line (DESIGN §2.4): the travel turns toward it, keeping its speed.
-   * On the ground the car drives (`drive`); swinging, `steerSwing` turns.
+   * The stick in the air with no line (DESIGN §2.4). There is nothing to push against up here: it is a
+   * nudge the way the stick points, until the car drifts that way about as fast as it could throw itself.
+   * What speed it has, it keeps. On the ground the car drives (`drive`); on a line, the line turns it.
    */
   private stickSteer(dt: number): void {
     if (this.supported || this.stickAmount <= 0 || this.mode === 'stumbling' || this.mode === 'slingshot' || this.mode === 'wallrun' || this.mode === 'perched') return;
     if (this.left.attached || this.right.attached || !this.stickAlong()) return;
     const T = this.tuning;
-    const up = this.up;
-    const f = this.t2;
-    projectOnPlane(f, this.v, up);
-    const speed = normalize(f, f);
-    if (speed < 2) return;
-    const max = Math.min(T.stickAirTurn * DEG, T.stickAirAccel / speed) * this.stickAmount;
-    const rate = clamp(this.angleTo(f, this.stickHere) * STICK_GAIN, -max, max);
-    rotateAround(this.v, this.v, up, rate * dt);
+    const has = dot(this.v, this.stickHere);
+    const may = T.airSpeed * this.stickAmount;
+    if (has < may) addScaled(this.v, this.v, this.stickHere, Math.min(T.airPush * this.stickAmount * dt, may - has));
   }
 
   /** Holding a side with no line: turn on the ground, lean in the air (DESIGN §2.1). */
@@ -1862,6 +2151,10 @@ export class Player {
 
   /** Wall-run: stick to the wall and keep running along it, or up it on Relaxed (DESIGN §3.7). */
   private wallDrive(a: Vec3): void {
+    if (this.stickMode) {
+      this.wallSteer(a);
+      return;
+    }
     const T = this.tuning;
     const n = this.wallNormal;
     addScaled(a, a, n, -WALL_ADHESION);
@@ -1876,7 +2169,21 @@ export class Player {
     if (s > 0.5 && s < T.runSpeed) addScaled(a, a, f, T.runAccel * 0.5);
   }
 
-  // --- Line constraints (DESIGN §3.2) -------------------------------------------------------
+  /** The stick on a wall: toward the wall is up it, along the wall is along it, away is off it. */
+  private wallSteer(a: Vec3): void {
+    const T = this.tuning;
+    const n = this.wallNormal;
+    addScaled(a, a, n, -WALL_ADHESION);
+    set(this.wallWay, 0, 0, 0);
+    if (this.stickAmount <= 0 || !this.stickAlong()) return;
+    const at = -dot(this.stickHere, n);
+    const d = this.wallWay;
+    addScaled(d, this.stickHere, n, at);
+    addScaled(d, d, this.up, Math.max(0, at));
+    if (normalize(d, d) > 0.1 && dot(this.v, d) < T.wallSpeed) addScaled(a, a, d, T.wallAccel * this.stickAmount);
+  }
+
+  // --- Line constraints (DESIGN §3.3) -------------------------------------------------------
 
   /**
    * Inextensible lines as position-based constraints: after integrating, the hero is put back on
@@ -1896,7 +2203,15 @@ export class Player {
     const hardL = rl.attached && !rl.elastic;
     const hardR = rr.attached && !rr.elastic;
     if (!hardL && !hardR) return;
-    // Lines take up their own slack (DESIGN §3.2): moving toward the pivot shortens the line with
+    const swung = this.swung();
+    if (swung) {
+      this.shrinkLeft = this.shrinkRight = 0;
+      this.swing.hold(swung, T, dt);
+      if (swung.reelRate > 0) this.shrinkLeft = swung.reelRate;
+      else this.keepEnergy();
+      return;
+    }
+    // Lines take up their own slack (DESIGN §3.3): moving toward the pivot shortens the line with
     // the hero, so a line never hangs loose and then snaps taut at speed (the owner's playtest:
     // yanks). It does no work: it only follows. And a line the hero moves away from fast (a fall
     // caught, a dive, a fly-by past the anchor) pays out while the carry turns that speed along the
@@ -1959,21 +2274,33 @@ export class Player {
         }
       }
     }
-    if (!motor) {
-      // Energy guard: over the whole step the energy may rise by the work of the forces (drag, pump,
-      // the catch's spring) and no more; anything above that is the projection's doing (or a stretch
-      // taken up) and comes out of the kinetic energy. Judged on the whole step, not the projection
-      // alone: the projection mostly gives back height the free step lost drifting outward along
-      // the line, and charging for that doubled the integrator's damping.
-      const rise = this.energy() - this.expectedEnergy;
-      const ke = 0.5 * dot(this.v, this.v);
-      if (rise > 0 && ke > 1e-9) {
-        const s = Math.sqrt(Math.max(0, 1 - rise / ke));
-        this.v.x *= s;
-        this.v.y *= s;
-        this.v.z *= s;
-      }
+    if (!motor) this.keepEnergy();
+  }
+
+  /**
+   * Energy guard: over the whole step the energy may rise by the work of the forces (drag, pump,
+   * the catch's spring) and no more; anything above that is the projection's doing (or a stretch
+   * taken up) and comes out of the kinetic energy. Judged on the whole step, not the projection
+   * alone: the projection mostly gives back height the free step lost drifting outward along
+   * the line, and charging for that doubled the integrator's damping.
+   */
+  private keepEnergy(): void {
+    const rise = this.energy() - this.expectedEnergy;
+    const ke = 0.5 * dot(this.v, this.v);
+    if (rise > 0 && ke > 1e-9) {
+      const s = Math.sqrt(Math.max(0, 1 - rise / ke));
+      this.v.x *= s;
+      this.v.y *= s;
+      this.v.z *= s;
     }
+  }
+
+  /** The line the stick's swing hangs from (swing.ts), or null: with two hands, or no line. */
+  private swung(): Rope | null {
+    if (!this.stickMode) return null;
+    const l = this.left.attached && !this.left.elastic;
+    const r = this.right.attached && !this.right.elastic;
+    return l === r ? null : l ? this.left : this.right;
   }
 
   /** Shrink a line by reel-in or stretch take-up this step; returns the reel-in's rate (m/s). */
@@ -2089,9 +2416,7 @@ export class Player {
       return;
     }
     const rope = l.attached ? l : r;
-    // With the stick, the swing turns toward it from the start; with the hands, a line held past
-    // `turnDelay` turns to its own side.
-    const k = this.stickMode ? 1 : smoothstep(T.turnDelay, T.turnDelay + T.turnRamp, this.time - rope.attachedAt);
+    const k = smoothstep(T.turnDelay, T.turnDelay + T.turnRamp, this.time - rope.attachedAt);
     if (k <= 0) {
       this.turnRate = 0;
       this.turnAngle = 0;
@@ -2105,29 +2430,24 @@ export class Player {
     const speed = len(vh);
     if (speed < 3) return;
     normalize(this.t3, vh);
-    let want: number;
-    if (this.stickMode) want = this.stickTurn(this.t3, speed);
-    else {
-      const side = rope.hand === 'left' ? 1 : -1;
-      // In the city the turn takes the next street on its side; off the streets, the tightest
-      // clear circle (round a tree, a plaza, back the way you came).
-      want = this.guideTurn(this.t3, speed, side);
-      if (Number.isNaN(want)) {
-        const radius = this.turnRoom(vh, side, Math.max(T.turnRadius, (speed * speed) / T.turnAccel));
-        want = radius > 0 ? side * (speed / radius) : 0;
-      }
-      want *= k;
+    const side = rope.hand === 'left' ? 1 : -1;
+    // In the city the turn takes the next street on its side; off the streets, the tightest
+    // clear circle (round a tree, a plaza, back the way you came).
+    let want = this.guideTurn(this.t3, speed, side);
+    if (Number.isNaN(want)) {
+      const radius = this.turnRoom(vh, side, Math.max(T.turnRadius, (speed * speed) / T.turnAccel));
+      want = radius > 0 ? side * (speed / radius) : 0;
     }
-    // The turn rate eases toward what the corner, the room or the stick asks (a few hundredths of a
-    // second), so finding room, or losing it, does not jolt the hero sideways.
+    want *= k;
+    // The turn rate eases toward what the corner or the room asks (a few hundredths of a second), so
+    // finding room, or losing it, does not jolt the hero sideways.
     this.turnRate += (want - this.turnRate) * (1 - Math.exp(-dt / TURN_EASE));
     // Once it is a real turn (not the S-line's few degrees), the swing settles to the bottom of its
     // arc: the hero orbits round the corner at the height the turn found them, instead of swinging
     // on up and stalling. It never unsettles while held: easing back down swung the hero back the
     // way they came. A hold that is not turning is a swing like any other (a long one, for a
     // perfect release); one waiting for its corner hangs from over it (hangOverCorner).
-    // (The stick steers all the time: its swings never settle.)
-    const settleTo = this.stickMode ? 0 : smoothstep(SETTLE_FROM, SETTLE_TO, this.turnAngle);
+    const settleTo = smoothstep(SETTLE_FROM, SETTLE_TO, this.turnAngle);
     if (settleTo > this.settle) this.settle += (settleTo - this.settle) * (1 - Math.exp(-dt / SETTLE_EASE));
     const settle = T.turnSettle * this.settle;
     if (Math.abs(this.turnRate) < 1e-4 && settle < 1e-3 && !this.guiding) return;
@@ -2153,37 +2473,6 @@ export class Player {
       rope.length = d;
       rope.targetLength = Math.min(d, rope.maxLength);
     }
-  }
-
-  /**
-   * The swing's turn rate toward the stick (rad/s, + to the left) for a hero moving along `f` (unit,
-   * horizontal) at `speed` (DESIGN §2.4). A stick along the way (within `stickStreet`) or centred
-   * leaves the swing to the street. Pushed well to one side (past `stickCorner`) in the city, it
-   * takes the next street that way within reach, round its corner (`guideTurn`), if that street
-   * runs about where the stick points. Otherwise the swing turns toward the stick, faster the
-   * further off it is, as far as `turnAccel` allows.
-   */
-  private stickTurn(f: Vec3, speed: number): number {
-    const T = this.tuning;
-    if (this.stickAmount <= 0 || !this.stickAlong()) {
-      this.guiding = false;
-      return 0;
-    }
-    const off = this.angleTo(f, this.stickHere);
-    const abs = Math.abs(off);
-    if (abs < T.stickStreet * DEG) {
-      this.guiding = false;
-      return 0;
-    }
-    const side = off > 0 ? 1 : -1;
-    // A corner once found is kept round to the end, while the stick still points down its street.
-    if (this.guiding || abs >= T.stickCorner * DEG) {
-      const g = this.guideTurn(f, speed, side);
-      if (this.guiding && dot(this.guideDir, this.stickHere) < STICK_CORNER_COS) this.guiding = false;
-      else if (this.guiding) return g;
-    }
-    const max = Math.min(STICK_MAX_RATE, (T.turnAccel * GUIDE_ACCEL) / speed) * this.stickAmount;
-    return side * Math.min(max, abs * STICK_GAIN);
   }
 
   /**
@@ -2526,6 +2815,8 @@ export class Player {
   private collide(dt: number): void {
     const T = this.tuning;
     const R = T.bodyRadius;
+    const riding = this.mode === 'wallrun' && this.stickMode;
+    if (riding) copy(this.wallWas, this.wallNormal);
     this.wallContact = false;
 
     // 1. Sweep: a step longer than the radius could carry the sphere through a thin wall or a
@@ -2547,9 +2838,127 @@ export class Player {
 
     // 2. Push the sphere out of whatever it overlaps, deepest first.
     this.pushOut();
+    if (riding) this.rideWall(dt);
 
     // 3. Feet: the ground and roofs underneath.
     this.supportCheck(dt, true);
+  }
+
+  /**
+   * The stick's car on a wall (DESIGN §3.7): its wheels stay on it, whatever the wall does. They roll round a bend
+   * and into a corner (`rollRound`), and over whatever stands out: a ledge, a pilaster, the front of the house next
+   * door. The car sees those coming, rises off the wall in time and comes down again behind them. It has left the
+   * wall only where there is no wall any more.
+   */
+  private rideWall(dt: number): void {
+    const R = this.tuning.bodyRadius;
+    const was = this.wallWas;
+    const n = this.wallNormal;
+    const wall = this.t1;
+    this.ledgeLeft -= dt;
+    // The wall under the wheels. (Coming off a ledge it is that much further down.)
+    const grip = Math.max(WALL_GRIP, this.wallGap + 0.1, this.ledgeLeft > 0 ? this.ledge + 0.4 : 0);
+    let gap = -1;
+    set(this.t0, -was.x, -was.y, -was.z);
+    if (this.world.raycast(this.p, this.t0, R + grip, this.hit)) {
+      projectOnPlane(wall, this.hit.normal, this.up);
+      if (normalize(wall, wall) > 0.7 && dot(wall, was) > 0.8) gap = Math.max(0, this.hit.distance - R);
+    }
+    // Something was met that is not this wall. A face of its own, and not to be rolled over: the next wall.
+    if (this.wallContact && dot(n, gap < 0 ? was : wall) < 0.97) {
+      set(this.t0, -n.x, -n.y, -n.z);
+      if (this.world.raycast(this.p, this.t0, R + 0.1, this.hit) && dot(this.hit.normal, n) > 0.9) {
+        this.rollRound(was, n);
+        this.wallGap = 0;
+        this.wallRise = 0;
+        this.lifting = false;
+        return;
+      }
+    }
+    this.lifting = false;
+    if (gap < 0) return;
+    if (dot(wall, was) < 0.999) this.rollRound(was, wall);
+    copy(n, wall);
+    this.wallContact = true;
+    addScaled(this.v, this.v, n, -dot(this.v, n));
+
+    const out = this.feelAhead(n, gap);
+    const rise = this.lifting ? Math.min(LEDGE_RISE, (out - gap) / Math.max(dt, this.ledgeIn)) : Math.max(-WALL_CLOSE, (out - gap) / 0.1);
+    this.wallRise += clamp(rise - this.wallRise, -LEDGE_LIFT * dt, LEDGE_LIFT * dt);
+    let step = this.wallRise * dt;
+    if (gap + step <= 0) {
+      step = -gap;
+      this.wallRise = 0;
+    }
+    this.wallGap = gap + step;
+    addScaled(this.p, this.p, n, step);
+  }
+
+  /** Is anything coming that the car, `gap` metres off wall `n`, has to rise for, and how far? */
+  private feelAhead(n: Vec3, gap: number): number {
+    const out = this.standsOut(n, gap);
+    if (out > 0) {
+      this.ledge = out;
+      this.ledgeLeft = LEDGE_PAST;
+      this.lifting = gap < out;
+    }
+    return out;
+  }
+
+  /**
+   * How far out of the wall something stands that is coming up under the wheels (m, a little more rather than less;
+   * 0: nothing is), and in `ledgeIn` how soon it is there (s). What stands out too far to be rolled over is nothing
+   * to this either: it will be met, and is a wall itself, or somebody's balcony.
+   */
+  private standsOut(n: Vec3, gap: number): number {
+    const R = this.tuning.bodyRadius;
+    const f = this.t2;
+    projectOnPlane(f, this.v, n);
+    let speed = normalize(f, f);
+    if (speed < 3) {
+      // Hardly moving: up against it, perhaps. Then it is a matter of where the car wants to go.
+      copy(f, this.wallWay);
+      if (dot(f, f) < 0.5) return 0;
+      speed = 3;
+    }
+    const from = this.t0;
+    let near = R + Math.max(0.8, speed * LEDGE_LOOK);
+    for (let i = 0; i < LEDGES.length; i++) {
+      // Feelers from close to the wall outward, until the way is free.
+      addScaled(from, this.p, n, LEDGES[i] - gap - R);
+      const { hit } = this;
+      const blocked = this.world.raycast(from, f, near + (i ? 0.6 : 0), hit) && dot(hit.normal, f) < -0.3 && hit.surface !== 'ground' && hit.surface !== 'water';
+      if (blocked) {
+        near = Math.min(near, hit.distance);
+        continue;
+      }
+      if (i === 0) return 0;
+      this.ledgeIn = Math.max(0, near - R) / speed;
+      return LEDGES[i];
+    }
+    return 0;
+  }
+
+  /**
+   * From wall `was` round into wall `n`: wheels roll on, so what was level along the one is level along the other
+   * and nothing is lost. The sharper the corner the more of it goes up the new wall instead, and into a square one
+   * the car drives as it does into any wall (`takeWall`).
+   */
+  private rollRound(was: Vec3, n: Vec3): void {
+    const { up, preV } = this;
+    const climb = dot(preV, up);
+    const level = this.t2;
+    projectOnPlane(level, preV, up);
+    addScaled(level, level, was, -dot(level, was));
+    const s = normalize(level, level);
+    const on = this.t0;
+    cross(on, up, n);
+    normalize(on, on);
+    const straight = dot(on, level);
+    const keeps = s * smoothstep(0, 0.6, Math.abs(straight));
+    const rise = rampUp(climb, Math.sqrt(Math.max(0, s * s - keeps * keeps)));
+    const way = straight < 0 ? -keeps : keeps;
+    set(this.v, on.x * way + up.x * rise, on.y * way + up.y * rise, on.z * way + up.z * rise);
   }
 
   /** Resolve sphere overlaps; each contact also removes the velocity into it. */
@@ -2564,7 +2973,7 @@ export class Player {
         sub(this.t1, this.p, c.point);
         const remaining = R - dot(this.t1, c.normal);
         if (remaining <= 0) continue;
-        if (this.vault(c)) continue;
+        if (!(this.stickMode && this.mode === 'wallrun') && this.vault(c)) continue;
         addScaled(this.p, this.p, c.normal, Math.min(remaining, c.depth) + 1e-4);
         this.contact(c.normal, c.surface, c.objectId);
       }
@@ -2599,6 +3008,8 @@ export class Player {
       this.surface = surface;
       return;
     }
+    // On its way over something that stands out of the wall: it waits for that, and keeps its speed for afterwards.
+    if (this.lifting && this.mode === 'wallrun' && dot(n, this.wallWas) < 0.97) return;
     const upDot = dot(n, this.up);
     const vn = dot(this.v, n);
     if (vn < 0) addScaled(this.v, this.v, n, -vn);
@@ -2628,6 +3039,7 @@ export class Player {
     const r = len(this.p);
     const hGround = r - this.ground.radius;
     this.altitude = hGround;
+    this.over = this.ground.water ? 'water' : this.ground.surface;
     let h = hGround;
     let surface: SurfaceKind = this.ground.surface;
     let water = this.ground.water;
@@ -2718,9 +3130,12 @@ export class Player {
       const speed = len(this.preV);
       const into = -dot(this.preV, n);
       const incidence = speed > 1e-6 ? Math.asin(clamp(into / speed, -1, 1)) / DEG : 0;
+      const stick = this.stickMode;
       if (this.mode === 'wallrun') {
         this.wallLost = 0;
-      } else if (this.mode !== 'stumbling' && !this.supported && speed >= T.wallRunMinSpeed && into > 0.5) {
+      } else if (stick && this.mode !== 'stumbling' && speed >= T.wallRunMinSpeed && (this.supported ? into > T.wallTake : into > (anyLine ? 2.5 : 0.5))) {
+        this.takeWall(into);
+      } else if (!stick && this.mode !== 'stumbling' && !this.supported && speed >= T.wallRunMinSpeed && into > 0.5) {
         if (incidence < T.wallRunAngle) {
           // A slingshot that meets a wall becomes a wall-run: its lines let go (no launch), or they
           // would put the mode straight back, a wall-run that starts and ends in the same step.
@@ -2742,6 +3157,7 @@ export class Player {
       this.wallRunTime += dt;
       if (this.supported) this.endWallRun(false);
       else if (this.wallRunTime >= T.wallRunTime) this.endWallRun(true);
+      else if (this.stickMode && this.stickAmount > 0.3 && this.stickAlong() && dot(this.stickHere, this.wallNormal) > 0.7) this.endWallRun(true);
     }
 
     // Slingshot: let go on passing through the gap (DESIGN §3.6).
@@ -2779,10 +3195,39 @@ export class Player {
     this.setMode('stumbling');
   }
 
+  /**
+   * The stick's car meets a wall: its wheels are on it, and what speed it had into the wall takes it up
+   * the wall as a ramp would, so there is no way to hit a wall that ends a run. (As a ramp would: turned
+   * upward, not added to a climb it already has, or touching walls would be a way to fly.) A line it hung
+   * from lets go.
+   */
+  private takeWall(into: number): void {
+    const d = this.t0;
+    if (this.mode === 'slingshot') this.endSlingshot(false);
+    for (const rope of this.ropes()) {
+      if (!rope.active || rope.elastic) continue;
+      if (rope.attached) {
+        this.letGo(rope);
+        this.tellLetGo();
+      } else this.dropLine(rope);
+    }
+    projectOnPlane(d, this.preV, this.wallNormal);
+    const climb = dot(d, this.up);
+    addScaled(this.v, d, this.up, rampUp(climb, into) - climb);
+    this.supported = false;
+    this.startWallRun(false);
+    // Right under a ledge, perhaps.
+    this.feelAhead(this.wallNormal, 0);
+  }
+
   private startWallRun(climb: boolean): void {
     this.wallClimb = climb;
     this.wallRunTime = 0;
     this.wallLost = 0;
+    this.wallGap = 0;
+    this.wallRise = 0;
+    this.lifting = false;
+    this.ledgeLeft = 0;
     this.setMode('wallrun');
   }
 
@@ -2860,7 +3305,9 @@ export class Player {
     const both = this.left.attached && this.right.attached && !this.left.elastic && !this.right.elastic && this.left.taut && this.right.taut;
     const doubleTheta = both ? this.swingAngle() : 0;
     for (const rope of this.ropes()) {
-      if (rope.attached) rope.recordTheta(tNext, both ? doubleTheta : this.swingAngleOf(rope));
+      if (!rope.attached) continue;
+      rope.recordTheta(tNext, both ? doubleTheta : this.swingAngleOf(rope));
+      if (rope === this.left || !both) this.tellSwing(rope, tNext);
     }
     // Contact normal for the snapshot: the surface stood on or run along.
     if (this.mode === 'wallrun') copy(this.contactNormal, this.wallNormal);
@@ -2868,6 +3315,27 @@ export class Player {
     else set(this.contactNormal, 0, 0, 0);
     this.time = tNext;
     this.modeTime += dt;
+  }
+
+  /** The two moments of a swing worth telling: through the bottom of the arc, and round to the best place to let go. */
+  private tellSwing(rope: Rope, now: number): void {
+    const T = this.tuning;
+    if (rope.elastic || !rope.taut || this.supported) return;
+    const theta = rope.theta / DEG;
+    const age = now - rope.attachedAt;
+    const lead = (LOW_LEAD * this.groundSpeed) / Math.max(4, rope.length) / DEG;
+    if (!rope.wasLow && theta >= -lead && theta < 60) {
+      rope.wasLow = true;
+      // (One that was caught on its way up has no bottom.)
+      if (age > 0.15) this.emit({ type: 'swingLow', hand: rope.hand, speed: this.groundSpeed, altitude: this.altitude });
+    }
+    if (rope.wasSweet || age < T.minSwingTime) return;
+    const stick = this.stickMode;
+    const from = stick ? T.holdEnd - T.holdSweet : T.perfectMin;
+    const to = stick ? T.holdEnd + 3 : T.perfectMax;
+    if (theta < from || theta > to) return;
+    rope.wasSweet = true;
+    this.emit({ type: 'swingSweet', hand: rope.hand });
   }
 
   private updateHeading(dt: number): void {
@@ -3117,6 +3585,12 @@ export class Player {
     return this.ropePair;
   }
   private readonly ropePair: readonly [Rope, Rope] = [this.left, this.right];
+}
+
+/** What a climb (m/s) becomes when this much speed meets a wall: it turns upward, as on a ramp, and is not added to a climb there was. */
+function rampUp(climb: number, into: number): number {
+  const ramp = Math.min(WALL_UP, 0.85 * into);
+  return climb > 0 ? Math.hypot(climb, ramp) : climb + ramp;
 }
 
 const HANDS: readonly Hand[] = ['left', 'right'];

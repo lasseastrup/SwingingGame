@@ -102,6 +102,8 @@ their ids (`thwip`, `stepGround`, …; `tools/audio/check.mjs` balances by them)
 | --- | --- |
 | `lineFired` | the arm shooting out, "byoing": a rubbery note leaping up with a flutter, a push of air, a pop; panned to its window |
 | `lineAttached` | the glove slapping the wall, its squeak as it grips, the arm going taut (a twang); a woody knock on trees and props |
+| `swingLow` | the bottom of a swing: a rush of air, more with the speed and close to the road, and the arm leaning on a low rubber note with a creak |
+| `swingSweet` | "now": one quiet note of the music's chord as HAND lights up (DESIGN §3.4), the question a perfect release's chime answers |
 | `lineReleased` | the arm snapping back (a quick rubbery zip down and a pop), scaled by quality; `perfect` adds a bell chime on the music's current chord, one step of its scale higher per `streak` |
 | `lineFizzled` | a floppy miss: a rubbery note drooping with a wobble, a flump |
 | `zip` | the arm hauling the car in: a rubber band stretching up, creaking, then a "pwip" |

@@ -21,7 +21,7 @@ export interface Tuning {
   /** Centre of mass above the feet when standing (m); the legs are a ray this long. */
   standHeight: number;
 
-  // --- The line (§3.2) ------------------------------------------------------------------------
+  // --- The line (§3.3) ------------------------------------------------------------------------
   /** How fast a fired line travels (m/s): about 0.1 s to a typical anchor. */
   lineSpeed: number;
   /** Duration of the soft catch after a line goes taut (s). */
@@ -129,6 +129,60 @@ export interface Tuning {
   streetSnap: number;
   streetCentre: number;
 
+  // --- The stick's swing (§3.2) ----------------------------------------------------------------
+  /** The hardest a line pulls (m/s²): past it the arm gives; and the hardest once the road is coming. */
+  pullMax: number;
+  pullHard: number;
+  /** Winding in speeds the car up to this and no further (m/s). */
+  reelCap: number;
+  /** Taking hold draws the car in along the line, this hard when fast and when slow (m/s²), for this long (s). */
+  tug: number;
+  tugSlow: number;
+  tugTime: number;
+  /** An arm has all its strength for that again this long after it last did it (s). */
+  tugRest: number;
+  /** How hard the car works itself up on the line, slow and fast (m/s²), and up to what speed (m/s). */
+  pumpSlow: number;
+  pumpFast: number;
+  swingCap: number;
+  /** The air is as thick as makes a free fall end at this speed (m/s); with two hands it is `terminalSpeed`. */
+  flySpeed: number;
+  /** The share of the anchor's sideways offset taken out of the pull while the player goes straight. */
+  swingOver: number;
+  /** Leaning: the most of it (m/s²), how much per angle off the way wanted (1/s), and how quickly it comes (s). */
+  lean: number;
+  leanGain: number;
+  leanEase: number;
+  /** A stick this near a street's direction means the street, more and more the nearer (°). */
+  stickSnap: number;
+  /** In the air: how hard the car can push itself about (m/s²), and up to what speed that way (m/s). */
+  airPush: number;
+  airSpeed: number;
+  /** A swing should sweep down to about this far above the road (m): the anchor is chosen for it. */
+  swingLow: number;
+  /** How much the stick's aim cares for a deep sweep, next to getting along the way wanted. */
+  aimSweep: number;
+  /**
+   * The button held: the arm lets go by itself at this swing angle (°), or slower than this with nothing
+   * more to gain (m/s), and the other one reaches out once the car falls this fast (m/s).
+   */
+  holdEnd: number;
+  /** The last stretch of the arc before that (°): letting go oneself in it is what pays best. */
+  holdSweet: number;
+  holdSlow: number;
+  holdFall: number;
+  /** The same high above the road, where there is a good fall to be had first (m/s). */
+  holdDrop: number;
+  /** Come down on the road with the button held, it stays there this long before it hops up and reaches out again (s). */
+  holdRest: number;
+  /** On a wall: the share of its weight the car feels, how hard it drives up or along it, and to what speed; how fast into one the road takes it up. */
+  wallGravity: number;
+  wallAccel: number;
+  wallSpeed: number;
+  wallTake: number;
+  /** Letting go of a line that does not throw the car up yet: the arm pulls it up this much (m/s). */
+  hop: number;
+
   // --- Release (§3.4) -------------------------------------------------------------------------
   /** Largest release boost (m/s) along the velocity, at the window's centre. */
   releaseBoost: number;
@@ -159,7 +213,18 @@ export interface Tuning {
   zipRepeatWindow: number;
   /** Strength of a repeated zip. */
   zipRepeatFactor: number;
-  /** A zip to an anchor this close below a roof edge lands perched on it (m). */
+  /** The stick's zip (§3.5): one pull of the arm, this long (s). */
+  zipTime: number;
+  /** What it adds to the speed the way the thumb points, and up to what speed (m/s). */
+  zipAdd: number;
+  zipTop: number;
+  /** The climb it leaves the car with (m/s): a fall is taken out. */
+  zipLift: number;
+  /** The most it changes the car's velocity by (m/s). */
+  zipMost: number;
+  /** How far beside the line it can go (°). */
+  zipAim: number;
+  /** Two hands: a zip to an anchor this close below a roof edge lands perched on it (m). */
   perchRange: number;
   /** Speed of the guided zip up to a perch (m/s). */
   perchZipSpeed: number;
@@ -239,27 +304,13 @@ export interface Tuning {
   // --- The stick and the action button (§2.4) ---------------------------------------------------
   /** A tap of the action button on the ground jumps this fast (m/s up). */
   stickJump: number;
-  /** On the ground the hero turns to face the stick this fast (deg/s). */
-  stickGroundTurn: number;
-  /**
-   * In the air with no line, the travel turns toward the stick at up to `stickAirTurn` at full
-   * stick (deg/s), and never pulls sideways harder than `stickAirAccel` (m/s²): fast, it turns
-   * slower, as a flying car would.
-   */
-  stickAirTurn: number;
-  stickAirAccel: number;
+  /** The climb the button held from the road gives as the arm goes out (m/s). */
+  stickLeap: number;
   /**
    * The stick this far off the travel (deg) gives the next line to that side's hand; nearer it,
    * the hands take turns, as a swing down a street does.
    */
   stickSide: number;
-  /**
-   * Swinging, a stick within `stickStreet` of the travel (deg) leaves the swing to the street
-   * (street steering); past it the swing turns toward the stick, and past `stickCorner` the turn
-   * takes the next street that way, round its corner, when there is one within reach.
-   */
-  stickStreet: number;
-  stickCorner: number;
 
   // --- Driving: the car on the ground with the stick (§3.10) -----------------------------------
   /** Top speed with the stick pushed all the way (m/s), how fast it is reached and lost (m/s²). */
@@ -400,6 +451,38 @@ const STANDARD: Tuning = {
   streetSnap: 45,
   streetCentre: 0.5,
 
+  pullMax: 62,
+  pullHard: 120,
+  reelCap: 28,
+  tug: 20,
+  tugSlow: 26,
+  tugTime: 0.5,
+  tugRest: 1,
+  pumpSlow: 7,
+  pumpFast: 2.5,
+  swingCap: 38,
+  flySpeed: 70,
+  swingOver: 0.7,
+  lean: 13,
+  leanGain: 2.5,
+  leanEase: 0.12,
+  stickSnap: 28,
+  airPush: 7,
+  airSpeed: 10,
+  swingLow: 7,
+  aimSweep: 0.9,
+  holdEnd: 40,
+  holdSweet: 13,
+  holdSlow: 8,
+  holdFall: 3,
+  holdDrop: 13,
+  holdRest: 0.25,
+  wallGravity: 0.5,
+  wallAccel: 20,
+  wallSpeed: 13,
+  wallTake: 11,
+  hop: 4,
+
   releaseBoost: 6,
   boostTime: 0.15,
   windowMin: 25,
@@ -414,6 +497,12 @@ const STANDARD: Tuning = {
   zipUp: 4,
   zipRepeatWindow: 0.8,
   zipRepeatFactor: 0.5,
+  zipTime: 0.3,
+  zipAdd: 8,
+  zipTop: 30,
+  zipLift: 7,
+  zipMost: 20,
+  zipAim: 55,
   perchRange: 12,
   perchZipSpeed: 22,
   leapForward: 11,
@@ -459,12 +548,8 @@ const STANDARD: Tuning = {
   airSteer: 3,
 
   stickJump: 8,
-  stickGroundTurn: 720,
-  stickAirTurn: 45,
-  stickAirAccel: 15,
+  stickLeap: 9,
   stickSide: 15,
-  stickStreet: 12,
-  stickCorner: 40,
 
   driveSpeed: 21,
   driveAccel: 18,
@@ -540,6 +625,9 @@ const RELAXED: Tuning = {
   perfectMin: 30,
   perfectMax: 50,
   boostFloor: 0.35,
+  pumpFast: 9,
+  flySpeed: 50,
+  holdSweet: 18,
   clearance: 4,
   aimCone: 50,
   airSteer: 5,
@@ -564,6 +652,11 @@ const PRO: Tuning = {
   windowMax: 48,
   perfectMin: 38,
   perfectMax: 42,
+  pumpFast: 3,
+  swingCap: 52,
+  flySpeed: 80,
+  holdSweet: 8,
+  zipMost: 25,
   clearance: 1,
   aimCone: 30,
   airSteer: 2,
@@ -585,7 +678,8 @@ export function tuningFor(level: AssistLevel): Tuning {
   return { ...TUNING_PROFILES[level] };
 }
 
-/** Quadratic drag coefficient k (1/m) for `a = −k|v|v`, from the terminal speed. */
-export function dragCoefficient(t: Tuning): number {
-  return t.gravity / (t.terminalSpeed * t.terminalSpeed);
+/** Quadratic drag coefficient k (1/m) for `a = −k|v|v`, from the speed a free fall ends at: the stick's, or two hands'. */
+export function dragCoefficient(t: Tuning, stick = false): number {
+  const most = stick ? t.flySpeed : t.terminalSpeed;
+  return t.gravity / (most * most);
 }

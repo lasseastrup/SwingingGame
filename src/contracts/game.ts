@@ -171,6 +171,11 @@ export interface PlayerSnapshot {
   targetLeft: TargetSnapshot;
   targetRight: TargetSnapshot;
   /**
+   * With the stick and its one button (DESIGN §2.4): the hand the next press of HAND throws. Null with two
+   * hands, where each has a button of its own.
+   */
+  nextHand: Hand | null;
+  /**
    * Signed angle (rad) of the main line from straight down, measured in the swing plane (the line and
    * the velocity), positive once past the bottom and rising; 0 when not swinging.
    */
@@ -182,8 +187,9 @@ export interface PlayerSnapshot {
   flowLevel: FlowLevel;
   /** Seconds until a slingshot can fire again. */
   slingshotCooldown: number;
-  /** Metres above the ground or sea straight below. */
+  /** Metres above the ground or sea straight below, and which it is. */
   altitude: number;
+  over: SurfaceKind;
   /** Gait cycle in [0, 1) while running or wall-running (0: left foot down); 0 otherwise. */
   gaitPhase: number;
   /** Perfect releases in a row. */
@@ -237,12 +243,14 @@ export function newPlayerSnapshot(): PlayerSnapshot {
     right: newRope(),
     targetLeft: newTarget(),
     targetRight: newTarget(),
+    nextHand: null,
     swingAngle: 0,
     speed: 0,
     flow: 0,
     flowLevel: 0,
     slingshotCooldown: 0,
     altitude: 0,
+    over: 'ground',
     gaitPhase: 0,
     perfectStreak: 0,
     supported: false,
@@ -271,12 +279,14 @@ export function copyPlayerSnapshot(src: PlayerSnapshot, dst: PlayerSnapshot): Pl
   copyRope(src.right, dst.right);
   copyTarget(src.targetLeft, dst.targetLeft);
   copyTarget(src.targetRight, dst.targetRight);
+  dst.nextHand = src.nextHand;
   dst.swingAngle = src.swingAngle;
   dst.speed = src.speed;
   dst.flow = src.flow;
   dst.flowLevel = src.flowLevel;
   dst.slingshotCooldown = src.slingshotCooldown;
   dst.altitude = src.altitude;
+  dst.over = src.over;
   dst.gaitPhase = src.gaitPhase;
   dst.perfectStreak = src.perfectStreak;
   dst.supported = src.supported;
@@ -326,6 +336,8 @@ export type Medal = 'bronze' | 'silver' | 'gold';
  * - `lineAttached.normal`: the surface's normal where the line landed (for the splat).
  * - `lineReleased.quality`: 0–1, how close to the sweet spot; `streak`: perfect releases in a row
  *   including this one (1 for the first), 0 when this release was not perfect.
+ * - `swingLow`: a moment before the car goes through the bottom of its arc, `altitude` metres above the
+ *   street and about as fast as this swing gets; `swingSweet`: it has come round to where letting go pays best.
  * - `landed.impact`: speed into the surface along its normal (m/s).
  * - `side` on `wallrunStart` and `nearMiss`: which side of the hero the wall is on.
  * - `leap`: a jump off a roof edge or a perch; `respawned`: the hero was put somewhere new (views
@@ -343,6 +355,8 @@ export type GameEvent =
   | { type: 'lineAttached'; hand: Hand; point: Vec3; surface: SurfaceKind; normal?: Vec3 }
   | { type: 'lineFizzled'; hand: Hand }
   | { type: 'lineReleased'; hand: Hand; quality: number; perfect: boolean; boost: number; streak: number }
+  | { type: 'swingLow'; hand: Hand; speed: number; altitude: number }
+  | { type: 'swingSweet'; hand: Hand }
   | { type: 'zip'; hand: Hand }
   | { type: 'perched' }
   | { type: 'slingshotFired' }

@@ -1,11 +1,12 @@
 /**
- * Long fuzz run (PLAN §4 D: "no state is ever stuck"): ten minutes of simulated time of random
+ * Long fuzz runs (PLAN §4 D: "no state is ever stuck"): ten minutes of simulated time of random
  * input — taps, holds of every length, both hands together, long idle gaps — on the stand-in city,
  * checking every step that the hero is finite, sane, outside the buildings, never passed through
- * a face, and never stuck in place while input is coming in.
+ * a face, and never stuck in place while input is coming in. And ten more of one random thumb on the
+ * stick and the other on its button.
  */
 import { describe, expect, it } from 'vitest';
-import type { AssistLevel, Hand } from '../../src/contracts/game';
+import type { AssistLevel, ControlScheme, Hand } from '../../src/contracts/game';
 import { newRayHit, newSphereContact } from '../../src/contracts/world';
 import { Rng } from '../../src/core/rng';
 import { chartSpawn } from '../../src/sim/bots';
@@ -49,16 +50,63 @@ class RandomHands {
   }
 }
 
+/** The stick thrown about, held and let go; the button tapped, tapped fast, held for a swing or for good. */
+class RandomThumbs {
+  private readonly rng: Rng;
+  private readonly dir = { x: 0, y: 0, z: 0 };
+  private turnAt = 0;
+  private amount = 0;
+  private down = false;
+  private changeAt = 0;
+  private fast = 0;
+  constructor(seed: number) {
+    this.rng = new Rng(seed);
+  }
+  act(sim: Simulation): number {
+    const t = sim.time;
+    const { rng, dir } = this;
+    if (t >= this.turnAt) {
+      this.amount = rng.chance(0.2) ? 0 : rng.chance(0.7) ? 1 : rng.next();
+      // Any way at all: the part along the ground is what counts.
+      dir.x = rng.range(-1, 1);
+      dir.y = rng.range(-1, 1);
+      dir.z = rng.range(-1, 1);
+      this.turnAt = t + (rng.chance(0.3) ? rng.range(0.05, 0.3) : rng.range(0.3, 4));
+    }
+    sim.setStick(this.amount > 0 ? dir : null, this.amount);
+    if (t < this.changeAt) return 0;
+    this.down = !this.down;
+    sim.pushAction({ kind: this.down ? 'press' : 'release', time: sim.inputClockNow() });
+    if (this.fast > 0) {
+      this.fast--;
+      this.changeAt = t + rng.range(0.02, 0.09);
+    } else if (this.down) {
+      const kind = rng.next();
+      if (kind < 0.08) this.fast = 12;
+      this.changeAt = t + (kind < 0.3 ? rng.range(0.01, 0.15) : kind < 0.85 ? rng.range(0.2, 1.8) : rng.range(2, 9));
+    } else this.changeAt = t + (rng.chance(0.9) ? rng.range(0.03, 1) : rng.range(1, 5));
+    return 1;
+  }
+}
+
 describe('fuzz', () => {
-  it('ten minutes of random input: no NaN, never inside geometry, no tunnelling, never stuck', () => {
+  const HANDS = ['zip', 'slingshotLaunched', 'wallrunStart', 'stumble', 'landed', 'lineReleased', 'diveStart', 'mode:swinging', 'mode:running', 'mode:wallrun', 'mode:slingshot', 'mode:zipping'];
+  const STICK = ['zip', 'wallrunStart', 'wallJump', 'landed', 'leap', 'lineReleased', 'lineFizzled', 'swingLow', 'swingSweet', 'diveStart', 'mode:swinging', 'mode:running', 'mode:airborne', 'mode:wallrun'];
+  // The random input is to reach the states worth fuzzing.
+  it('ten minutes of random input: no NaN, never inside geometry, no tunnelling, never stuck', () => survives((seed) => new RandomHands(seed), HANDS), 180_000);
+  it('ten minutes of random thumbs on the stick and its button: the same', () => survives((seed) => new RandomThumbs(seed), STICK, 'stick'), 180_000);
+
+  function survives(someone: (seed: number) => { act(sim: Simulation): number }, reaches: readonly string[], controls: ControlScheme = 'hands'): void {
     const world = standIn().query;
     const hit = newRayHit();
     const contacts = [newSphereContact(), newSphereContact(), newSphereContact(), newSphereContact()];
+    // (The stand-in's town ends 650 m out. A random hand wanders far, a random thumb goes round in circles.)
+    const out = controls === 'stick' ? 0.15 : 1;
     const runs: { seed: number; assist: AssistLevel; x: number; z: number }[] = [
-      { seed: 1, assist: 'standard', x: 200, z: 0 },
-      { seed: 2, assist: 'relaxed', x: 900, z: 150 },
-      { seed: 3, assist: 'pro', x: 1600, z: -150 },
-      { seed: 4, assist: 'standard', x: 3300, z: 0 },
+      { seed: 1, assist: 'standard', x: 200 * out, z: 0 },
+      { seed: 2, assist: 'relaxed', x: 900 * out, z: 150 },
+      { seed: 3, assist: 'pro', x: 1600 * out, z: -150 },
+      { seed: 4, assist: 'standard', x: 3300 * out, z: 0 },
     ];
     const seconds = 150;
     let totalSteps = 0;
@@ -74,7 +122,8 @@ describe('fuzz', () => {
     };
     for (const run of runs) {
       const sim = new Simulation(world, { assist: run.assist, spawn: chartSpawn(run.x, run.z) });
-      const hands = new RandomHands(run.seed);
+      sim.setControls(controls);
+      const hands = someone(run.seed);
       const prev = { x: sim.player.p.x, y: sim.player.p.y, z: sim.player.p.z };
       // Stuck: over any 20 s window with input, the hero must cover some ground.
       const windowSteps = Math.round(20 / SIM_DT);
@@ -127,11 +176,8 @@ describe('fuzz', () => {
     }
     expect(totalSteps * SIM_DT).toBeGreaterThanOrEqual(600);
     expect(problems).toEqual([]);
-    // The random input reached the states worth fuzzing.
-    for (const type of ['zip', 'slingshotLaunched', 'wallrunStart', 'stumble', 'landed', 'lineReleased', 'diveStart', 'mode:swinging', 'mode:running', 'mode:wallrun', 'mode:slingshot', 'mode:zipping']) {
-      expect(seen.get(type) ?? 0, type).toBeGreaterThan(0);
-    }
-  }, 180_000);
+    for (const type of reaches) expect(seen.get(type) ?? 0, type).toBeGreaterThan(0);
+  }
 
   /** A point in the middle of the stand-in's spawn building, and a ray down onto it from above. */
   function sim0Inside() {

@@ -39,7 +39,7 @@ export interface Cue {
   /** The effect, for 'foley', and which take of it (−1: any but the last one heard). */
   foley: FoleyId;
   take: number;
-  /** The musical cue, for 'music': a chime, a spark arpeggio, a ring chord. */
+  /** The musical cue, for 'music': a chime, a spark arpeggio, a ring chord, the note that says "now". */
   music: MusicCueId;
   action: MusicAction;
   /** Gain offset on top of the sound's mix level (dB). */
@@ -299,6 +299,18 @@ export function cuesForEvent(e: GameEvent, out: Cue[], few = false): number {
     case 'lineReleased':
       sfx('release', mapClamp(e.quality, 0, 1, -4, 0), handPan(e.hand, 0.3));
       if (e.perfect) music('chime', Math.max(1, e.streak));
+      break;
+    case 'swingLow': {
+      // As much air as there is speed, and more of it near the road, which throws it back.
+      const near = mapClamp(e.altitude, 14, 4, 0, 2.5);
+      sfx('swoop', mapClamp(e.speed, 13, 36, -16, -2) + near, handPan(e.hand, -0.12), mapClamp(e.speed, 14, 38, 0.86, 1.14));
+      sfx('strain', mapClamp(e.speed, 13, 36, -9, 0), handPan(e.hand, 0.35), mapClamp(e.speed, 14, 38, 0.92, 1.1));
+      gust(mapClamp(e.speed, 15, 38, 0.1, 0.6));
+      break;
+    }
+    case 'swingSweet':
+      // The question a perfect release answers.
+      music('sweet', 1);
       break;
     case 'zip':
       sfx('zip', 0, handPan(e.hand, 0.4));

@@ -30,6 +30,30 @@ describe('determinism (DESIGN §15.5)', () => {
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) expect(`step ${i}: ${a[i]}`).toBe(`step ${i}: ${b[i]}`);
   }, 60_000);
 
+  it('and so it does under the stick, whose arms swing every anchor in the head first', () => {
+    const world = standIn().query;
+    const run = () => {
+      const sim = new Simulation(world, { spawn: chartSpawn(-600, 0) });
+      sim.setControls('stick');
+      const out: string[] = [];
+      for (let i = 0; i < 120 * 30; i++) {
+        // Round and round slowly, the button down for two thirds of every 1.5 s.
+        const a = i / 900;
+        sim.setStick({ x: Math.cos(a), y: 0, z: Math.sin(a) }, 1);
+        if (i % 180 === 20) sim.pushAction({ kind: 'press', time: sim.inputClockNow() });
+        if (i % 180 === 140) sim.pushAction({ kind: 'release', time: sim.inputClockNow() });
+        sim.step();
+        out.push(digest(sim.snapshot));
+      }
+      return out;
+    };
+    const a = run();
+    const b = run();
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) expect(`step ${i}: ${a[i]}`).toBe(`step ${i}: ${b[i]}`);
+    // It got somewhere, on its arms.
+    expect(new Set(a.map((s) => s.split(',')[1])).size).toBeGreaterThan(2);
+  }, 60_000);
+
   it('does not depend on frame timing: input lands in the step its timestamp falls in', () => {
     const world = standIn().query;
     const spawn = chartSpawn(CITY_LOOP_START[0], CITY_LOOP_START[1]);

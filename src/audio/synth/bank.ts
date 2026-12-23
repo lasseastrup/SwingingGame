@@ -363,7 +363,7 @@ export class SoundBank {
     const ui = SFX_IDS.filter((id) => id.startsWith('ui'));
     return [
       { name: 'ui', jobs: sfx(ui) },
-      { name: 'lines', jobs: sfx(['thwip', 'attach', 'attachWood', 'release', 'fizzle', 'zip']) },
+      { name: 'lines', jobs: sfx(['thwip', 'attach', 'attachWood', 'release', 'fizzle', 'zip', 'strain', 'swoop']) },
       { name: 'arp', jobs: notes('pluck', (k, m) => pluckNote(k, m), 0.4) },
       { name: 'car', jobs: sfx(['hop', 'driftChirp', 'driftCharge', 'driftRelease', 'boostFire', 'horn']) },
       {

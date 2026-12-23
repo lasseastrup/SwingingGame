@@ -1291,6 +1291,7 @@ export class GameApp {
     else this.input.releaseAction();
     if (r.fingers.slap) this.input.pressSlap();
     else this.input.releaseSlap();
+    this.input.holdStick(0, r.fingers.stick);
   }
 
   /** The hero between the last two steps, with the suit's trim glowing as night falls. */
