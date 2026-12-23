@@ -187,7 +187,9 @@ void main() {
   float nov = clamp(dot(N, V), 0.0, 1.0);
   float f = (0.05 + 0.95 * pow(1.0 - nov, 5.0)) * mix(0.4, 1.25, polish) * (1.0 - 0.6 * smoothstep(0.3, 0.7, rough));
   vec3 seen = roomAt(R, rough);
-  for (int i = 0; i < ${LAMPS}; i++) seen += lampSeen(i, vAt, R, rough * 1.6);
+  // (A softbox in a floor is a glow with soft shoulders. What ripples there are would saw at its edges.)
+  vec3 Rl = reflect(-V, normalize(N + 0.3 * vec3(g.x, 0.0, g.y)));
+  for (int i = 0; i < ${LAMPS}; i++) seen += lampSeen(i, vAt, Rl, rough * 2.6 + 0.05) * 0.55;
   if (uMirrorOn > 0.0) {
     vec2 uv = vMirror.xy / vMirror.w * 0.5 + 0.5 + g * vec2(0.6, 1.6) / max(vMirror.w, 1.0);
     // A few taps, spread up and down, the way a floor smears what stands on it.
