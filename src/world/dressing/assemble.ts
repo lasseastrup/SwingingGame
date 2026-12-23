@@ -16,7 +16,8 @@ import { signStreet } from '../signs/place';
 import { buildMural, buildScreen, placeMurals, placeScreens, type WallPanel } from '../signs/walls';
 import { Dresser, type DressArrays, type V3 } from './builder';
 import { dressWalls } from './facades';
-import { dressGround } from './gardens';
+import { dressGround, dressTerraces } from './gardens';
+import { dressNeedle } from './needle';
 import { Ground } from './ground';
 import { buildRoof, type RoofPlan } from './roofs';
 import { outlinesOf, siteOf, type Site } from './site';
@@ -140,8 +141,10 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
     at(s, i);
     dressWalls(s);
     signStreet(s, decks);
+    dressTerraces(s);
     if (input.streets) dressGround(s, sites);
-    const roof = roofs[i];
+    const mark = plans[i].landmark, roof = roofs[i];
+    if (mark?.kind === 'spire') dressNeedle(s, mark);
     if (roof) {
       let fame = 0;
       buildRoof(plans[i], roof, s.near, s.far, null, (spot) => {
