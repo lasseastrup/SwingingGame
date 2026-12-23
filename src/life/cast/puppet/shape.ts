@@ -81,6 +81,28 @@ const b = new Vector3();
 const c = new Vector3();
 const d = new Vector3();
 
+/** A smooth curve through a few points (Catmull-Rom), `n` steps between each two: paths for `tube`. */
+export function curve(points: readonly V3[], n: number): V3[] {
+  const out: V3[] = [];
+  const at = (i: number) => points[Math.min(points.length - 1, Math.max(0, i))];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    for (let k = 0; k < n; k++) {
+      const t = k / n;
+      const f = (j: 0 | 1 | 2) =>
+        0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t * t * t);
+      out.push([f(0), f(1), f(2)]);
+    }
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+
+/** As many numbers as `curve` makes of points, between the ones given for each point. */
+export function along(values: readonly number[], n: number): number[] {
+  return curve(values.map((v) => [v, 0, 0] as V3), n).map((p) => p[0]);
+}
+
 export class Shape {
   readonly rings: Ring[] = [];
   private style: Style = { node: 0, ink: 0, gloss: 0.25, node2: 0, blend: 0, ao: 1 };

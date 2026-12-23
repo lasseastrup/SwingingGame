@@ -1,26 +1,56 @@
 /**
- * The buildings worker (DESIGN §15.4): builds every lot's massing, colliders and anchors in one go, and then draws
- * the pictures behind the windows (rooms.ts), where the browser can draw off the main thread. The main thread lets
- * it go once it has both.
+ * The buildings worker (DESIGN §15.4): builds every lot's massing, colliders and anchors in one go; then, off the
+ * critical path, everything that stands on them (../dressing), and the pictures behind the windows (rooms.ts) and on
+ * the signs (../signs/paint.ts), where the browser can draw off the main thread. The main thread lets it go once it
+ * has them all.
  */
 import type { Lot } from '../../contracts/city';
+import { dressCityNow, dressTransfers, type DressingData } from '../dressing/assemble';
+import { paintAtlas } from '../signs/paint';
+import { planRoofs, type RoofPlan } from '../dressing/roofs';
+import { planLot, type LotPlan } from './lot';
 import { buildCityData, transferables, type CityData } from './massing';
 import { drawRooms } from './rooms';
 
 export type ToWorker =
-  | { type: 'city'; lots: Lot[]; indices?: number[]; slotBase?: number; slotLimit?: number }
-  | { type: 'rooms' };
+  /** Build the lots `indices` names. `lots` is the whole city's: what goes on whose roof is decided for all of it. */
+  | { type: 'city'; lots: Lot[]; indices: number[]; slotBase?: number; slotLimit?: number }
+  /** Dress the whole city (one worker does it all, whoever built what). */
+  | { type: 'dress' }
+  | { type: 'rooms' }
+  | { type: 'signs'; size: number };
 
 export type FromWorker =
   | { type: 'city'; data: CityData }
   /** Null where this browser has no canvas in a worker: the main thread draws it then. */
   | { type: 'rooms'; image: ReturnType<typeof drawRooms> | null }
+  | { type: 'signs'; image: ImageBitmap | null }
+  | { type: 'dress'; data: DressingData }
   | { type: 'error'; message: string };
 
 const post = (msg: FromWorker, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
 
+/** What the city is built from: its dressing is asked for later. */
+let plans: LotPlan[] = [];
+let roofs: (RoofPlan | null)[] = [];
+
 self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
+  if (m.type === 'signs') {
+    let image: ImageBitmap | null = null;
+    try {
+      const canvas = new OffscreenCanvas(m.size, m.size);
+      const c = canvas.getContext('2d', { alpha: false });
+      if (c) {
+        for (const _ of paintAtlas(c, m.size)) void _;
+        image = canvas.transferToImageBitmap();
+      }
+    } catch {
+      // As below.
+    }
+    post({ type: 'signs', image }, image ? [image] : []);
+    return;
+  }
   if (m.type === 'rooms') {
     let image: ReturnType<typeof drawRooms> | null = null;
     try {
@@ -32,7 +62,15 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
     return;
   }
   try {
-    const { data } = buildCityData({ lots: m.lots }, { indices: m.indices, slotBase: m.slotBase, slotLimit: m.slotLimit });
+    if (m.type === 'dress') {
+      const data = dressCityNow({ plans, roofs });
+      post({ type: 'dress', data }, dressTransfers(data));
+      return;
+    }
+    plans = m.lots.map((lot) => planLot(lot));
+    roofs = planRoofs(plans);
+    const share = <T>(all: readonly T[]) => m.indices.map((i) => all[i]);
+    const { data } = buildCityData({ lots: share(m.lots) }, { plans: share(plans), roofs: share(roofs), indices: m.indices, slotBase: m.slotBase, slotLimit: m.slotLimit });
     post({ type: 'city', data }, transferables(data));
   } catch (err) {
     post({ type: 'error', message: err instanceof Error ? `${err.message}\n${err.stack}` : String(err) });
