@@ -444,7 +444,7 @@ function binBag(t: Toy): void {
   if (t.detail === 0) t.turn([[0.045, 0.45], [0.05, 0.465], [0.045, 0.48]], 8, M.red);
 }
 
-function gnome(t: Toy, arms: boolean): void {
+export function gnome(t: Toy, arms: boolean): void {
   const n = t.seg(14, 6);
   t.turn([[0.15, 0], [0.16, 0.02], [0.155, 0.05], [0, 0.05]], n, M.leaf);
   // Boots, coat, belt.
@@ -471,7 +471,7 @@ function gnome(t: Toy, arms: boolean): void {
   });
 }
 
-function flamingo(t: Toy): void {
+export function flamingo(t: Toy): void {
   const seg = t.detail === 0 ? 5 : 4;
   t.tube([[0.025, 0, 0.01], [0.025, 0.26, 0.0], [0.015, 0.52, -0.02]], 0.011, seg, M.steel);
   if (t.detail < 2) t.tube([[-0.025, 0.5, -0.02], [-0.03, 0.34, 0.075], [-0.03, 0.27, -0.03]], 0.01, seg, M.steel);
