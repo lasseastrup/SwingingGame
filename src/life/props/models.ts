@@ -5,6 +5,7 @@
 import type { BufferGeometry } from 'three';
 import type { PropKind } from '../../contracts/life';
 import { ART, GLOW, MOVE, Toy, stuff, type Rect } from '../kit/toy';
+import { clamp as wheelClamp } from '../../story/sets/models';
 import { PICTURE } from './art';
 
 const CELL: Rect = [0.008, 0.015, 0.992, 0.985];
@@ -579,17 +580,9 @@ function envelope(t: Toy): void {
   t.put(0, 0.0215, 0, () => t.panel(0.164, 0.109, PICTURE.envelope, M.picture), { pitch: -Math.PI / 2 });
 }
 
+/** The very one the story puts on wheels, off its wheel: it stands on its three jaws, like a crab. */
 function clamp(t: Toy): void {
-  // The Department's own beige, with the Department's own disc.
-  const beige = stuff(0xcdbf9f, { gloss: 0.5 });
-  const n = t.seg(18, 8);
-  t.turn([[0, 0], [0.33, 0], [0.345, 0.02], [0.33, 0.05], [0.2, 0.09], [0.1, 0.1]], n, (l) => (l === 1 ? M.red : beige));
-  if (t.detail < 2) t.put(0, 0.1, 0, () => t.put(0, 0, 0, () => disc(t, 0.1, 0.002, PICTURE.tick, M.picture), { pitch: -Math.PI / 2 }));
-  // Three jaws, biting on nothing at present.
-  for (let i = 0; i < 3; i++) t.put(0, 0, 0, () => {
-    t.box(0.3, 0.12, 0, 0.045, 0.1, 0.06, 0.018, beige, { n: t.detail === 0 ? 1 : 0 });
-    t.box(0.24, 0.225, 0, 0.09, 0.03, 0.05, 0.015, M.steel, { n: t.detail === 0 ? 1 : 0 });
-  }, { yaw: (i / 3) * TAU + 0.5 });
+  t.put(0, 0.25, 0, () => wheelClamp(t), { roll: -Math.PI / 2 });
 }
 
 function glove(t: Toy): void {

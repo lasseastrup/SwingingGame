@@ -56,7 +56,7 @@ export const LABELS = [
 export const LABEL = { crate: [0, 12], cardboardBox: [12, 8], bin: [20, 6], bench: [26, 6], barrier: [32, 4], barrel: [36, 4], mailbox: [40, 2], mattress: [42, 1], newsbox: [43, 4] } as const satisfies Record<string, readonly [first: number, count: number]>;
 
 const tile = (i: number): Rect => rect(i * 256, 1280, 256, 256, 3);
-export const PICTURE = { pizza: tile(0), pages: [tile(1), tile(2)], envelope: rect(768, 1280, 256, 170, 3), meter: tile(4), tick: tile(5), drum: tile(6), coin: tile(7) } as const;
+export const PICTURE = { pizza: tile(0), pages: [tile(1), tile(2)], envelope: rect(768, 1280, 256, 170, 3), meter: tile(4), drum: tile(6), coin: tile(7) } as const;
 
 const INK = '#1d2140';
 
@@ -217,21 +217,6 @@ export function* paintPropsAtlas(atlas: Atlas): Generator<void> {
   atlas.paint(768, 1280, 256, 170, envelope);
   yield;
   atlas.paint(1024, 1280, 256, 256, meter);
-  atlas.paint(1280, 1280, 256, 256, (ink, w, h) => {
-    // The Department's mark: a tick, in a box, in a box.
-    ink.fillStyle = '#e9dcb8';
-    ink.fillRect(0, 0, w, h);
-    ink.strokeStyle = '#5b5648';
-    ink.lineWidth = 12;
-    ink.strokeRect(20, 20, w - 40, h - 40);
-    ink.strokeRect(48, 48, w - 96, h - 96);
-    ink.lineWidth = 22;
-    ink.beginPath();
-    ink.moveTo(84, 130);
-    ink.lineTo(116, 166);
-    ink.lineTo(176, 88);
-    ink.stroke();
-  });
   yield;
   for (let i = 0; i < LABELS.length; i++) {
     atlas.paint((i % 8) * 256, 1536 + Math.floor(i / 8) * 64, 256, 64, (ink, w, h) => label(ink, w, h, LABELS[i], i));
