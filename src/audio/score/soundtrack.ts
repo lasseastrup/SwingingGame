@@ -155,6 +155,13 @@ export class Soundtrack {
   private line = '';
   private lineAt = -Infinity;
   private readonly rng: Rng;
+  /**
+   * How far ahead of its time a note has to be written down to be heard on time (s): the audio thread is
+   * always a little further than its clock says. Nothing at all when a film is being rendered.
+   */
+  ahead = 0.03;
+  /** Nobody plays before this (audio time): a film's score begins with the film. */
+  from = -Infinity;
 
   /**
    * @param out the music bus, `send` its hall
@@ -193,11 +200,16 @@ export class Soundtrack {
 
   /** The first sound of all: whatever the scene is by now. */
   begin(now: number): void {
-    if (this.running) return;
+    if (this.running || now < this.from) return;
     this.want(this.scene, now);
   }
 
   setScene(scene: SceneName, now: number): void {
+    if (now < this.from && scene !== 'title') {
+      // `begin` will see what the scene is by then.
+      this.scene = scene;
+      return;
+    }
     if (scene === 'title') {
       if (this.scene !== 'title') this.before = this.scene;
       this.scene = scene;
@@ -247,7 +259,7 @@ export class Soundtrack {
     const t = this.then;
     if (t && now > t.at - 0.25) {
       this.then = null;
-      this.play(t.piece, Math.max(now + 0.02, t.at), t.step);
+      this.play(t.piece, Math.max(now + Math.min(0.02, this.ahead), t.at), t.step);
     }
     if (this.scene === 'title' && !PLAN[this.before].final && now > Math.min(this.titleOver + TITLE_REST, this.titleSince + TITLE_LONGEST)) {
       this.scene = this.before;
@@ -278,7 +290,7 @@ export class Soundtrack {
     this.band.sag(now);
     this.remember(now);
     this.band = null;
-    this.once(pop.spill, now + 0.03, now);
+    this.once(pop.spill, now + this.ahead, now);
     // Whoever is coming back to the same tune has lost the place, and begins the phrase again.
     const step = pop.then === this.bandName ? sectionStart(pieceOf(pop.then), place) : 0;
     this.then = { piece: pop.then as PieceName, at: now + pop.after, step };
@@ -312,7 +324,7 @@ export class Soundtrack {
   /** Something of a title has landed: `strength` is how hard. */
   slam(strength: number, now: number): void {
     if (this.scene !== 'title') return;
-    const at = now + 0.004;
+    const at = now + Math.min(0.004, this.ahead);
     if (strength <= 0.3) {
       // “A car.” Or: “The end.”
       this.once(this.before === 'credits' ? 'titleEnd' : 'titleCar', at, now);
@@ -348,7 +360,7 @@ export class Soundtrack {
 
   /** They have all jumped up from behind the hedge. */
   cheer(now: number): void {
-    if (this.then?.piece === 'finale' && this.then.at - now < HEDGE - HOLD_BREATH) this.then.at = now + 0.02;
+    if (this.then?.piece === 'finale' && this.then.at - now < HEDGE - HOLD_BREATH) this.then.at = now + Math.min(0.02, this.ahead);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -416,8 +428,8 @@ export class Soundtrack {
   /** When a scene may begin: at once, or with the next beat or bar of what is playing. */
   private moment(plan: Entry, since: number, now: number): number {
     const old = this.band && now < this.band.endsAt ? this.band : null;
-    if (!old && !this.funkOn) return Math.max(now + 0.06, since + Math.min(0.3, plan.air ?? 0));
-    const soon = now + 0.03;
+    if (!old && !this.funkOn) return Math.max(now + 2 * this.ahead, since + Math.min(0.3, plan.air ?? 0));
+    const soon = now + this.ahead;
     if (plan.when === 'now') return Math.max(soon, since + (plan.air ?? 0));
     const beat = old ? old.nextTime(soon, 4) : this.funk.transport.nextBeatTime(soon);
     if (plan.when === 'beat') return beat;

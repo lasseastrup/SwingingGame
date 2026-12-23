@@ -61,6 +61,9 @@ export interface AudioSystemOptions {
   offlineContext?: BaseAudioContext;
   /** The clock for `offlineContext` (s). */
   timeSource?: () => number;
+  /** For a film: keep the parts of the mix apart as far as the master (`MixGraph.parts`), and no music before this (audio time). */
+  stems?: boolean;
+  musicFrom?: number;
   /** Use these workshop sounds, these instruments, this cast instead of fetching them (offline renders share them). */
   sprites?: SpriteBank;
   rack?: Rack;
@@ -117,6 +120,8 @@ export interface GameAudio extends AudioSystem {
   info(): AudioInfo;
   /** Close the context and stop listening for gestures. */
   dispose(): void;
+  /** The same, but whoever lent it a bank, packs, a band or a cast wants them back in one piece. */
+  release(): void;
 }
 
 export function createAudioSystem(options: AudioSystemOptions = {}): GameAudio {
@@ -168,6 +173,8 @@ class AudioSystemImpl implements GameAudio {
   private ctx: BaseAudioContext | null = null;
   private readonly offline: boolean;
   private readonly timeSource: (() => number) | null;
+  private readonly stems: boolean;
+  private readonly musicFrom: number;
 
   private readonly ctxClass: AudioContextClass | null;
   private readonly seed: number;
@@ -255,6 +262,8 @@ class AudioSystemImpl implements GameAudio {
     if (!o.sprites) void this.ready.then(() => this.stockUp());
     this.offline = !!o.offlineContext;
     this.timeSource = o.timeSource ?? null;
+    this.stems = o.stems ?? false;
+    this.musicFrom = o.musicFrom ?? -Infinity;
     if (o.offlineContext) {
       this.ctx = o.offlineContext;
       this.build(o.offlineContext);
@@ -489,13 +498,17 @@ class AudioSystemImpl implements GameAudio {
   }
 
   dispose(): void {
+    this.release();
+    this.sprites.dispose();
+    this.rack.dispose();
+  }
+
+  release(): void {
     this.disposed = true;
     this.disarm();
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.context?.close().catch(noop);
-    this.sprites.dispose();
-    this.rack.dispose();
     this.ctx = null;
     this.graph = null;
   }
@@ -539,6 +552,7 @@ class AudioSystemImpl implements GameAudio {
       streetIR: this.bank.impulse('street', ctx.sampleRate),
       musicVolume: volumeToGain(this.musicVolume),
       sfxVolume: volumeToGain(this.sfxVolume),
+      stems: this.stems,
     });
     this.graph = g;
     // The adaptive music has faders of its own: the band takes its place in the story.
@@ -548,12 +562,14 @@ class AudioSystemImpl implements GameAudio {
     send.connect(g.musicSend);
     this.music = new MusicPlayer(ctx, out, send, this.bank, this.seed);
     this.soundtrack = new Soundtrack(ctx, g.music, g.musicSend, g.music.gain, this.music, [out.gain, send.gain], this.rack, this.seed, this.under());
+    if (this.offline) this.soundtrack.ahead = 0;
+    this.soundtrack.from = this.musicFrom;
     this.world = new SfxPlayer(ctx, g.world, g.worldSend, 40, 28);
     this.ui = new SfxPlayer(ctx, g.ui, null, 12, 9);
     this.foley = new FoleyPlayer(ctx, this.world, this.ui, this.sprites, this.seed);
     this.amb = new AmbienceLayers(ctx, g.ambience, this.bank, this.seed);
     // The car is on the effects bus (dry, close): the effects volume and pause apply to it.
-    this.car = new CarLayers(ctx, g.world, this.bank, this.seed);
+    this.car = new CarLayers(ctx, g.car, this.bank, this.seed);
     this.fall = new SmoothParam(g.musicFall.frequency, 0.03, 0.03, 0.03, 5);
     this.lift = new SmoothParam(g.worldLift.frequency, 0.3, 0.05, 0.03, 5);
     for (const name of this.sprites.held) this.onPack(name);
