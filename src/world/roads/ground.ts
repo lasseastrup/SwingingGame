@@ -12,9 +12,11 @@
  * covers), tones that repeat faster than the pixels fade to their mean, and everything irregular comes
  * out of one small tiling texture (`groundNoise`), which the hardware filters.
  *
- * **Lamplight is baked.** A street lamp's pool of light is a few metres across, so the paving's own
- * vertices can hold it (`light.ts`): lamps cost no draw and no light. The shader brings it up as the sun
- * goes down where the fragment is, as the lamps' heads do (`furniture.ts`).
+ * **Lamplight.** Everything near a lamp, a shop or a neon sign is lit by the city's light map
+ * (render/cityGlow.ts), the ground too. On top of it the paving's own vertices hold a little more (`light.ts`):
+ * a brighter middle under each lamp, and light spilt at the foot of shop windows, finer than the map draws
+ * them. The shader brings both up as the sun goes down where the fragment is, as the lamps' heads do
+ * (`furniture.ts`).
  */
 import type { DistrictId } from '../../contracts/city';
 import type { RoadClassId } from '../layout/params';
@@ -334,7 +336,7 @@ export const GROUND_FRAGMENT = {
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.40, 0.66, 0.76), gNight);
       gLamp = vec3(0.16, 0.24, 0.16);
     }
-    totalEmissiveRadiance += diffuseColor.rgb * gLamp * (vShade.x * vShade.x * 1.5 * gNight);
+    totalEmissiveRadiance += diffuseColor.rgb * gLamp * (vShade.x * vShade.x * 0.45 * gNight);
   #endif
 }`,
 };

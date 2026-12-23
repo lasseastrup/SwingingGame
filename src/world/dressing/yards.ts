@@ -270,8 +270,8 @@ export function toSpot(s: YardSpot, x: number, z: number): number {
 }
 
 /** Street lamps beside the pieces that are still in use after dark: just off a corner, the arm over the piece. */
-export function yardLamps(spots: readonly YardSpot[]): { x: number; z: number; dx: number; dz: number }[] {
-  const out: { x: number; z: number; dx: number; dz: number }[] = [];
+export function yardLamps(spots: readonly YardSpot[]): { x: number; z: number; dx: number; dz: number; glow: number }[] {
+  const out: { x: number; z: number; dx: number; dz: number; glow: number }[] = [];
   for (const s of spots) {
     const p: Piece = PIECES[s.kind];
     if (!p.lamps) continue;
@@ -280,7 +280,8 @@ export function yardLamps(spots: readonly YardSpot[]): { x: number; z: number; d
       // Its right is (dz, −dx) as one faces it.
       const u = a * (s.w / 2 + 0.7) * k, v = b * (s.d / 2 + 0.7) * k;
       const x = s.dz * u + s.dx * v, z = -s.dx * u + s.dz * v, l = Math.hypot(x, z);
-      out.push({ x: s.x + x, z: s.z + z, dx: -x / l, dz: -z / l });
+      // They stand closer together than along a street, so each gives less.
+      out.push({ x: s.x + x, z: s.z + z, dx: -x / l, dz: -z / l, glow: p.lamps === 4 ? 0.4 : 0.6 });
     }
   }
   return out;

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { CityLayout, Lot } from '../../contracts/city';
 import type { AnchorFeature } from '../../contracts/world';
+import type { GlowLight } from '../../render/cityGlow';
 import type { QualityTier } from '../../render/quality';
 import { dressCity } from '../dressing/assemble';
 import { CityDressing, type DressingData } from '../dressing/index';
@@ -16,7 +17,7 @@ import { BuildingTextures, createMassingMaterial, setFacadeQuality } from './mat
 import { buildCityData, cellKeyOf, unpackAnchors, type BuildingRecord, type CityData } from './massing';
 import { areaCentroid } from './polygon';
 import type { LotPlan } from './lot';
-import { drawRooms } from './rooms';
+import { paintRooms } from './rooms';
 import type { FromWorker, ToWorker } from './worker';
 
 export interface CityBuildingsOptions {
@@ -35,8 +36,11 @@ export interface CityBuildingsOptions {
   dress?: boolean;
   /** What stands in the squares (../roads/index.ts `furniture.squares`), once it is known: the dressing waits for it. */
   squares?: Promise<readonly YardSpot[]>;
-  /** Puts the dressing into the scene (hidden until its program is compiled, say). Default: into `group`. */
-  place?: (dressing: THREE.Object3D) => void;
+  /**
+   * Puts the dressing into the scene (hidden until its program is compiled, say), and hangs its lights over the streets
+   * (render/cityGlow.ts `addLights`). Default: into `group`, and no lights.
+   */
+  place?: (dressing: THREE.Object3D, lights: readonly GlowLight[]) => void;
 }
 
 export interface CityBuildings {
@@ -61,6 +65,14 @@ export interface CityBuildings {
   setQuality(tier: QualityTier): void;
   dispose(): void;
 }
+
+/** How far off a cell's dressing is drawn, and the small things of it, m, unless `lod` says otherwise. */
+const REACH: Record<QualityTier, { nearRange: number; smallRange: number }> = {
+  low: { nearRange: 130, smallRange: 60 },
+  medium: { nearRange: 180, smallRange: 90 },
+  high: { nearRange: 220, smallRange: 110 },
+  ultra: { nearRange: 300, smallRange: 150 },
+};
 
 /** What the buildings need of the city's layout. Without its streets nothing is laid out before the houses. */
 export type BuiltLayout = Pick<CityLayout, 'lots'> & Partial<Pick<CityLayout, 'streets'>>;
@@ -131,9 +143,10 @@ function dressWith(city: CityBuildings, data: DressingData, opts: CityBuildingsO
   d.setRange(city.lod.opts.nearRange, city.lod.opts.smallRange);
   for (const m of d.near) city.lod.addNear(m);
   for (const m of d.far) city.lod.addFar(m);
+  if (d.beam) city.lod.addFar(d.beam);
   city.dressing = d;
   city.signs = d.signs;
-  if (opts.place) opts.place(d.group);
+  if (opts.place) opts.place(d.group, d.glows);
   else city.group.add(d.group);
 }
 
@@ -173,12 +186,14 @@ function ask(worker: Worker, question: ToWorker): Promise<FromWorker> {
 /** The rooms atlas drawn on this thread, where a worker cannot (and not at all where there is no canvas: Node). */
 async function roomsHere(textures: BuildingTextures): Promise<void> {
   if (typeof document === 'undefined') return;
-  const image = drawRooms((w, h) => {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    return c.getContext('2d', { willReadFrequently: true })!;
-  });
+  const image = await inSlices(
+    paintRooms((w, h) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      return c.getContext('2d', { willReadFrequently: true })!;
+    }),
+  );
   textures.setRooms(image.data, image.width, image.height);
 }
 
@@ -317,7 +332,7 @@ function assemble(data: CityData, opts: CityBuildingsOptions, wallMs: number, in
   const lod = new BuildingLod(
     group,
     data.cells.map((c, i) => ({ mesh: cells[i], sphere: c.sphere, origin: c.origin })),
-    opts.lod,
+    { ...REACH[opts.tier ?? 'high'], ...opts.lod },
   );
   setFacadeQuality(opts.tier ?? 'high');
   return {
@@ -332,7 +347,12 @@ function assemble(data: CityData, opts: CityBuildingsOptions, wallMs: number, in
     dressing: null,
     signs: null,
     dressed: Promise.resolve(),
-    setQuality: setFacadeQuality,
+    setQuality(tier) {
+      setFacadeQuality(tier);
+      Object.assign(lod.opts, REACH[tier], opts.lod);
+      this.dressing?.setRange(lod.opts.nearRange, lod.opts.smallRange);
+      this.signs?.setQuality(tier);
+    },
     dispose() {
       for (const c of cells) c.geometry.dispose();
       material.dispose();

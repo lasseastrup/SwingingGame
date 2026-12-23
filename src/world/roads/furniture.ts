@@ -40,6 +40,8 @@ export interface LampPlacement {
   /** Which way the arm reaches, as a chart direction (x east, z south), unit length. */
   dx: number;
   dz: number;
+  /** Its light, against a street lamp's (1): lamps in squares stand closer together. */
+  glow?: number;
 }
 
 export interface TreePlacement {

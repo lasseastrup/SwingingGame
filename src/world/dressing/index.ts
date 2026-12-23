@@ -4,9 +4,11 @@
  * one material for all, and the signs' API (../signs/index.ts).
  */
 import * as THREE from 'three';
+import type { GlowLight } from '../../render/cityGlow';
 import type { QualityTier } from '../../render/quality';
 import { CitySigns } from '../signs/index';
 import type { DressingData } from './assemble';
+import { lighthouseBeam } from './beam';
 import { createDressingMaterial, dressingMesh, dressingUniforms, type DressingUniforms } from './material';
 
 export type { DressingData } from './assemble';
@@ -22,6 +24,10 @@ export class CityDressing {
   readonly stats: DressingData['stats'];
   /** What is on the statue's plinth: something for the time being, or the statue (shown as the car's fame has it, `signs.fame`). */
   readonly statue: { before: THREE.Mesh; after: THREE.Mesh } | null;
+  /** The lighthouse's two beams, by night. */
+  readonly beam: THREE.Mesh | null;
+  /** What lights the streets besides their lamps: shop windows, neon, screens, strings of bulbs (render/cityGlow.ts `addLights`). */
+  readonly glows: readonly GlowLight[];
   private readonly material: THREE.Material;
 
   constructor(data: DressingData, tier: QualityTier) {
@@ -33,9 +39,16 @@ export class CityDressing {
     this.near = data.near.map((n) => dressingMesh(n.arrays, this.material, `dressing-cell-${n.key}`));
     this.far = data.far.map((a, i) => dressingMesh(a, this.material, `dressing-far-${i}`));
     this.group.add(...this.near, ...this.far);
-    this.statue = data.statue && { before: dressingMesh(data.statue.before, this.material, 'statue-before'), after: dressingMesh(data.statue.after, this.material, 'statue') };
+    const s = data.statue;
+    this.statue = s && { before: dressingMesh(s.before, this.material, 'statue-before'), after: dressingMesh(s.after, this.material, 'statue') };
     if (this.statue) this.group.add(this.statue.before, this.statue.after);
-    this.signs = new CitySigns(data.signs, this.far, this.uniforms, tier, this.statue);
+    this.beam = data.beam && lighthouseBeam(data.beam.at, data.beam.up);
+    if (this.beam) this.group.add(this.beam);
+    const g = data.glows;
+    this.glows = Array.from({ length: g.length / 6 }, (_, i) => ({ x: g[i * 6], z: g[i * 6 + 1], height: g[i * 6 + 2], color: [g[i * 6 + 3], g[i * 6 + 4], g[i * 6 + 5]] as const }));
+    const vec = (v: readonly number[]) => ({ x: v[0], y: v[1], z: v[2] });
+    const plinth = s && this.statue ? { ...this.statue, position: vec(s.at), up: vec(s.up), front: vec(s.front) } : null;
+    this.signs = new CitySigns(data.signs, this.far, this.uniforms, tier, plinth);
   }
 
   /** The signs' atlas, once it is painted. */
@@ -59,6 +72,8 @@ export class CityDressing {
 
   dispose(): void {
     for (const m of [...this.near, ...this.far, ...(this.statue ? [this.statue.before, this.statue.after] : [])]) m.geometry.dispose();
+    this.beam?.geometry.dispose();
+    (this.beam?.material as THREE.Material | undefined)?.dispose();
     this.material.dispose();
     this.uniforms.uSigns.value.dispose();
     this.signs.dispose();

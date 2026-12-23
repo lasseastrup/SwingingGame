@@ -326,7 +326,10 @@ export class GameWorld implements WorldRuntime {
     const buildings = generateCityBuildings(layout, {
       worker: workers ?? typeof Worker !== 'undefined',
       tier: this.quality.tier,
-      place: (dressing) => this.reveal(dressing),
+      place: (dressing, lights) => {
+        this.reveal(dressing);
+        this.planet.cityGlow.addLights(lights);
+      },
       squares: this.city.roads.then((r) => r.roads.furniture.squares),
     });
     // Whichever finishes first is put in place first.
@@ -412,7 +415,7 @@ export class GameWorld implements WorldRuntime {
     this.roads = roads;
     this.furniture = furniture;
     this.lampSun.set(0, 0, 0);
-    this.planet.cityGlow.addLights(data.furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH, height: LAMP_HEIGHT, color: LAMP_GLOW })));
+    this.planet.cityGlow.addLights(data.furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH, height: LAMP_HEIGHT, color: l.glow === undefined ? LAMP_GLOW : ([LAMP_GLOW[0] * l.glow, LAMP_GLOW[1] * l.glow, LAMP_GLOW[2] * l.glow] as const) })));
     for (const group of [roads.group, furniture.group]) {
       for (const child of group.children) {
         const mesh = child as THREE.Mesh;

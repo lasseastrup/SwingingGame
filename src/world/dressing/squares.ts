@@ -1173,15 +1173,19 @@ function containers(k: Kit): void {
     near.paint(CORAL).box(-0.9, -0.3, 0, 0.42, -0.6, 0.6, 0);
     near.box(-0.95, -0.72, 0.42, 0.85, -0.6, 0.6, 0);
     near.paint(0xffd9a0, 1, KIND.bulb).bulb(-0.1, 1.9, 0.6, 0.12);
+    near.light(0.4, 1.9, 0.9, 0xffd9a0, 0.45);
     near.shift(0, 0, 0);
     deckchair(near, x + 7.0, z + 0.4, 1.5, TEAL, CREAM);
     pot(near, x + 6.7, z + 2.0, 0, rng.next());
   }
 }
 
+/** How high the lighthouse's lamp is over the quay, m: where its beams come from (beam.ts). */
+export const LAMP_ROOM = 12.1;
+
 /** A light for ships, and for anybody who has missed the last bus. */
 function lighthouse(k: Kit): void {
-  const { far: d, near, rng } = k, H = 10.6, r0 = 2.05, r1 = 1.32, bands = 5;
+  const { far: d, near, rng } = k, H = LAMP_ROOM - 1.5, r0 = 2.05, r1 = 1.32, bands = 5;
   // Rocks at its foot, since it had some left over.
   for (let i = 0; i < 11; i++) {
     const t = (i / 11) * Math.PI * 2 + rng.range(-0.15, 0.15);

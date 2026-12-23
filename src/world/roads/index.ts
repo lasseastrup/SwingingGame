@@ -48,7 +48,7 @@ export function buildCityRoads(city: CityPlan, options: ChunkBuildOptions = {}):
   const squares = planYards(yards, city.layout, walls, city.seed);
   paveSquare(yards, squares);
   const furniture = placeFurniture(city, park.parks, median.medians, yards, light, squares);
-  light.addLamps(furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH })));
+  light.addLamps(furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH, glow: l.glow })));
   const { chunks, stats } = buildRoadChunks(city.flat.pieces, [...buildYardPieces(yards, YARD_CELL), ...park.pieces, ...median.pieces], {
     groundOf: groundOf(city, city.flat),
     light,

@@ -116,6 +116,8 @@ export class Dresser {
   private little = 0;
   /** Going through the motions: nothing is built (a rooftop's colliders are asked for before its looks). */
   mute = false;
+  /** The lights that hang here, six numbers each: where (planet-local metres), and what they lay on the ground (linear). */
+  readonly glows: number[] = [];
 
   // The place everything is put with, relative to the origin: a building's own metres, or the planet's.
   private readonly M = new Float64Array(12);
@@ -220,6 +222,18 @@ export class Dresser {
   leaves(c: string | number, sway = 0.25, bloom = 0, petal = 0): this {
     const v = (petal + 0.5) / 8;
     return this.picture([bloom, v, bloom, v], c, sway, KIND.leaf);
+  }
+
+  /**
+   * A light at (x, y, z), for whoever lights the streets by night (render/cityGlow.ts): the ground, the walls, cars and
+   * people near it take its colour. `power` 1 is a little over a street lamp's, on the ground right under it.
+   */
+  light(x: number, y: number, z: number, c: string | number, power: number): this {
+    if (this.mute) return this;
+    const F = this.F, o = this.origin, h = hexOf(c);
+    for (let k = 0; k < 3; k++) this.glows.push(o[k] + F[k] * x + F[3 + k] * y + F[6 + k] * z + F[9 + k]);
+    for (const s of [16, 8, 0]) this.glows.push((((h >> s) & 255) / 255) ** 2.2 * power);
+    return this;
   }
 
   private room(): void {

@@ -6,7 +6,8 @@ giant bagel; front gardens, hedges, sheds and dustbins of nobody's; fountains, m
 Signs are built into the same meshes (`../signs/README.md`).
 
 It is one kind of vertex (28 bytes), one material (`material.ts`, on the shared lit material) and one atlas (the
-signs'), so all of it together costs a draw call per 128 m cell close by and nine for the skyline.
+signs'), so all of it together costs a draw call per 128 m cell close by and nine for the skyline (and one for the
+lighthouse's beam).
 
 ## Who makes what, and when
 
@@ -25,8 +26,8 @@ Everything is deterministic from the lots' seeds and the planet's.
 
 ## Near and far
 
-`Kit.near` is drawn within the buildings' `nearRange` (`../buildings/lod.ts`, set per tier), what is marked
-`small()` within `smallRange`, and `Kit.far` always. Nothing pops: over the last third of its range every near piece
+`Kit.near` is drawn within the buildings' `nearRange`, what is marked `small()` within `smallRange` (220 and 110 m on
+High, 130 and 60 on Low, 300 and 150 on Ultra: `REACH` in `../buildings/city.ts`), and `Kit.far` always. Nothing pops: over the last third of its range every near piece
 folds into the wall behind it or the floor under it (`fold('wall' | 'floor')`; each vertex knows its way home). So put
 into `far` what a skyline or a square needs (tanks, billboards, a lighthouse), into `near` the rest.
 
@@ -70,16 +71,27 @@ into, `&night=1`, `&fame=1` the statue.
 
 The biggest square of the old town has a compass in its paving (`../roads/yards.ts` `paveSquare`) and a plinth in the
 middle of it: STATUE TO FOLLOW, a cone and a pigeon. From `signs.fame(0.87)` the car stands on it in bronze, with six
-arms. The plinth is solid and one can stand on it; the statue on it is not. `CityDressing.statue` has the two meshes;
-where it stands is in `furniture.squares` (`kind: 'statue'`, chart metres, its front along `dx, dz`; `PLINTH` is its
-height).
+arms. The plinth is solid and one can stand on it; the statue on it is not. `CityDressing.statue` has the two meshes, and
+`signs.plinth` says where it is.
+
+## Light
+
+Whoever builds a lamp says so: `d.light(x, y, z, colour, power)` hangs a light over the street, `power` 1 a little over
+a street lamp's. Shop windows, neon in the colour of its tubes, video screens, doors and strings of bulbs do (some 3,700
+of them). `assemble.ts` hands them on as `CityDressing.glows`, and the app gives them to the city's light map
+(`render/cityGlow.ts`), so by night the ground, the walls, cars and people near a pink sign are pink. They cost nothing
+per frame. What hangs higher than 14 m lights no street and is left out.
+
+The lighthouse's lamp has two beams (`beam.ts`), one additive draw that turns with the planet's clock and is folded into
+the lamp by day.
 
 ## Files
 
 `builder.ts` the shapes · `material.ts` the shader · `walls.ts` a building's walls, bays and shops as the facade shader
 draws them · `facades.ts` what hangs on them · `site.ts`, `ground.ts` how much room there is before a wall, whose shop
 window one is standing in front of, how far it is to the pavement · `gardens.ts` what lies between house and pavement ·
-`roofs.ts`, `things.ts` rooftops · `yards.ts`, `squares.ts` squares · `assemble.ts` all of it together · `index.ts`.
+`roofs.ts`, `things.ts` rooftops · `yards.ts`, `squares.ts` squares · `beam.ts` the lighthouse's light ·
+`assemble.ts` all of it together · `index.ts`.
 
 ## Measured (the game's city, 319 lots)
 

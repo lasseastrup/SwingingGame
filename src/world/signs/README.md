@@ -23,6 +23,7 @@ world.signs?.screens; world.signs?.murals;     // Panel[] too
 | --- | --- |
 | `photo(image, headline)` | The picture goes on every other slide of the video screens and on about a third of the billboards; the headline under it, and round the news strips first of all. The canvas is copied at once, so it may be reused. Any shape: it is cropped to 2 : 1. Costs one 1024 × 640 canvas and its upload. |
 | `fame(level01)` | Adverts, posters and murals change over to the car one by one (each has its own moment between 0.08 and 0.94), the news has something to talk about from 0.1 and more from 0.35, and from 0.87 (`Legend`) there is a statue on the plinth in the square by the old town. A uniform: call it as often as you like. |
+| `plinth` | Where the statue stands or is to stand: `{position, up, front}`, the middle of the plinth's top, planet-local. The plinth is solid and can be stood on (2.85 m up); the statue on it is not solid. |
 | `Panel` | `{id, position, normal, up, right, width, height, advert, fame}`, planet-local metres and unit vectors; the position is the middle of the face. Billboards are 12 × 5.9 m (`BOARD_W`, `BOARD_H`). `ADVERTS[panel.advert].back` is their paper's colour; from `panel.fame` on it is `FAME_ADVERTS[panel.advert].back`. |
 
 Nothing collides with a billboard's face (its legs do): the car can go through it, which is what `hide` is for

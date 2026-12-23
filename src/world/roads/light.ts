@@ -6,6 +6,8 @@
 export interface LampSpot {
   x: number;
   z: number;
+  /** Its light, against a street lamp's (1). */
+  glow?: number;
 }
 
 /** A stretch of wall, in chart metres; `glow` is how brightly its ground floor lights the street (0…1). */
@@ -76,7 +78,7 @@ export class GroundLight {
       if (d2 > LAMP_REACH * LAMP_REACH) continue;
       // Steeper than a bare bulb's: the heads have shades, and a pool of light needs an edge.
       const f = 1 / (1 + d2 / 34);
-      light += f * f * (1 - d2 / (LAMP_REACH * LAMP_REACH));
+      light += (l.glow ?? 1) * f * f * (1 - d2 / (LAMP_REACH * LAMP_REACH));
     }
     let shut = 0;
     let glow = 0;

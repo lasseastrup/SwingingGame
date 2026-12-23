@@ -132,6 +132,8 @@ const DEEP = ['#1c5a5c', '#7c2430', '#22315f', '#24513a', '#51294f', '#2c3440', 
 const PALE = ['#f7ead0', '#f6dfd2', '#e4ecdc', '#dfe9ee', '#f3e3ea', '#efe4c4'];
 const INKS = ['#22315f', '#8c2733', '#1f5b46', '#5a2c57', '#2f2a2c'];
 const TUBES = ['#ff5f9a', '#4fe3e0', '#7dffb0', '#ff7a5c', '#b48cff', '#fff0d0'];
+/** The tubes of the upright neons, in turn: what they are painted in, and what they throw on the street. */
+export const NEON_TUBES = ['#ff5f9a', '#4fe3e0', '#7dffb0', '#ff6f52', '#b48cff', '#ffe9c4'] as const;
 const CANDY = ['#e86f66', '#3f9f99', '#d77fa1', '#5b8fc4', '#8f74b8', '#79a65b'];
 
 export function paintOf(i: number): SignPaint {

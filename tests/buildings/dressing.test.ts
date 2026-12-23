@@ -1,15 +1,17 @@
 /** What stands on the city's walls and roofs and round its houses: the rules of its plan, and of its geometry. */
 import { describe, expect, it, vi } from 'vitest';
 import type { Vec3 } from '../../src/contracts/world';
-import { GROUND_RADIUS } from '../../src/world/chart';
+import { GROUND_RADIUS, localToChart } from '../../src/world/chart';
 import { planLot } from '../../src/world/buildings/lot';
 import { dressCityNow, dressTransfers, type DressingData } from '../../src/world/dressing/assemble';
 import { Dresser, KIND, SMALL, blend, tone, type DressArrays, type V3 } from '../../src/world/dressing/builder';
 import { Ground, PAVEMENT_REACH } from '../../src/world/dressing/ground';
 import { EDGE, clear, planRoofs, roofSolids, type RoofKind } from '../../src/world/dressing/roofs';
 import { outlinesOf, siteOf } from '../../src/world/dressing/site';
+import { LAMP_ROOM, PLINTH } from '../../src/world/dressing/squares';
 import { GIANTS } from '../../src/world/dressing/things';
 import { shopsOf, storeysOf, wallsOf } from '../../src/world/dressing/walls';
+import { PavingIndex } from '../../src/world/layout/clearance';
 import { generateCityPlan } from '../../src/world/layout/index';
 import { cityOutlineFor } from '../../src/world/planet/config';
 import { buildCityRoads } from '../../src/world/roads/index';
@@ -274,6 +276,54 @@ describe('the city dressed', () => {
     expect(again.signs).toEqual(data.signs);
   });
 
+  it('puts nothing at the height of a car on a road, and hardly anything on a pavement', () => {
+    const asphalt = new PavingIndex(city.flat.pieces, ['asphalt']), footway = new PavingIndex(city.flat.pieces, ['concrete']);
+    const c = { x: 0, y: 0, z: 0 };
+    const onRoad: string[] = [], inTheWay: string[] = [];
+    let low = 0;
+    for (const { arrays: a } of data.near) {
+      for (let v = 0; v < a.position.length / 3; v += 5) {
+        localToChart(a.position[v * 3] + a.origin[0], a.position[v * 3 + 1] + a.origin[1], a.position[v * 3 + 2] + a.origin[2], c);
+        // The footways are fifteen centimetres up; what lies on them (a mat, chalk) is in nobody's way.
+        if (c.y < 0.35 || c.y > 1.9) continue;
+        low++;
+        const at = `${c.x.toFixed(1)},${c.y.toFixed(1)},${c.z.toFixed(1)}`;
+        if (asphalt.pointClearance(c.x, c.z, 0.5) < 0.5) onRoad.push(at);
+        else if (footway.pointClearance(c.x, c.z, 0.05) === 0) inTheWay.push(at);
+      }
+    }
+    expect(low).toBeGreaterThan(20_000);
+    expect(onRoad, onRoad.slice(0, 5).join(' ')).toEqual([]);
+    // Hedges end a little way onto the pavement where it widens round a corner; anything more would be in the way.
+    expect(inTheWay.length / low, inTheWay.slice(0, 8).join(' ')).toBeLessThan(0.008);
+  });
+
+  it('lights its streets: shop windows, neon in its colours, strings of bulbs, and a lamp for ships', () => {
+    const g = data.glows, n = g.length / 6;
+    // One a shop window, door, string of bulbs, neon and screen: the light map takes each once (a hundred texels).
+    expect(n).toBeGreaterThan(1000);
+    expect(n).toBeLessThan(6000);
+    let coloured = 0;
+    for (let i = 0; i < n; i++) {
+      const [x, z, h, r, gr, b] = g.slice(i * 6, i * 6 + 6);
+      expect(Math.hypot(x, z)).toBeLessThan(620);
+      expect(h).toBeGreaterThan(0.5);
+      expect(h).toBeLessThan(14);
+      for (const c of [r, gr, b]) {
+        expect(c).toBeGreaterThanOrEqual(0);
+        expect(c).toBeLessThan(1);
+      }
+      expect(Math.max(r, gr, b)).toBeGreaterThan(0.03);
+      if (b > r || gr > r || r > 6 * gr) coloured++;
+    }
+    // Neon and screens are why a street at night is not all one colour.
+    expect(coloured).toBeGreaterThan(20);
+    const house = furniture.squares.find((q) => q.kind === 'lighthouse')!;
+    const p = localToChart(data.beam!.at[0], data.beam!.at[1], data.beam!.at[2], { x: 0, y: 0, z: 0 });
+    expect(Math.hypot(p.x - house.x, p.z - house.z)).toBeLessThan(0.01);
+    expect(p.y).toBeCloseTo(LAMP_ROOM, 1);
+  });
+
   it('hangs its billboards, screens and murals square, facing out, the right way up', () => {
     const { billboards, screens, murals, spans } = data.signs;
     expect(billboards.length).toBeGreaterThanOrEqual(18);
@@ -313,6 +363,9 @@ describe('the city dressed', () => {
   it('puts the statue on its plinth, and something for the time being before that', () => {
     const { before, after } = data.statue!;
     const s = furniture.squares.find((q) => q.kind === 'statue')!;
+    const top = localToChart(...data.statue!.at, { x: 0, y: 0, z: 0 });
+    expect(Math.hypot(top.x - s.x, top.z - s.z)).toBeLessThan(0.01);
+    expect(top.y).toBeCloseTo(PLINTH, 1);
     expect(s).toBeDefined();
     const lowest = (a: DressArrays) => {
       let r = Infinity;

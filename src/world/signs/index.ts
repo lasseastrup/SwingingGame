@@ -45,6 +45,14 @@ export const ATLAS_SIZE: Record<QualityTier, number> = { low: 1024, medium: 2048
 const LEGEND = 0.87;
 const BOARD_WIDTH: Record<QualityTier, number> = { low: 512, medium: 512, high: 1024, ultra: 1024 };
 
+/** The plinth in the old town's biggest square, planet-local metres. */
+export interface Plinth {
+  /** The middle of its top; up from there; the way whoever stands on it looks. */
+  position: Vec3;
+  up: Vec3;
+  front: Vec3;
+}
+
 export class CitySigns {
   /** Billboards on roofs: paper on a frame. Nothing collides with their faces (their legs do), so they can be flown through. */
   readonly billboards: readonly Panel[];
@@ -52,6 +60,8 @@ export class CitySigns {
   readonly screens: readonly Panel[];
   /** Whole walls painted; four of the six become the car's, one by one. */
   readonly murals: readonly Panel[];
+  /** Where the statue stands, or is to stand: `fame(0.87)` and more unveils it. The plinth is solid, the statue is not. */
+  readonly plinth: Readonly<Plinth> | null;
 
   private readonly spans: readonly PanelSpan[];
   private readonly kept = new Map<number, Float32Array>();
@@ -65,8 +75,9 @@ export class CitySigns {
     private readonly meshes: readonly THREE.Mesh[],
     private readonly uniforms: DressingUniforms,
     private tier: QualityTier,
-    private readonly statue: { before: THREE.Object3D; after: THREE.Object3D } | null = null,
+    private readonly statue: (Plinth & { before: THREE.Object3D; after: THREE.Object3D }) | null = null,
   ) {
+    this.plinth = statue && { position: statue.position, up: statue.up, front: statue.front };
     this.billboards = data.billboards;
     this.screens = data.screens;
     this.murals = data.murals;
