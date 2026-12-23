@@ -349,6 +349,9 @@ export class Workbench {
         if (o.take) press('.ph__shutter');
         return true;
       }
+      case 'calm':
+        this.ui.settings.set('reduceMotion', o.on !== 0);
+        return true;
       case 'finished':
         this.ui.menu.setFinished(o.on !== 0);
         return true;

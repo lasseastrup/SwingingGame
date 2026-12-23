@@ -239,12 +239,13 @@ export default function uiScene(ctx: SandboxContext): void {
         break;
       case 'pause':
         ui.show('play');
-        ui.pause.open({ restart: kind === 'challenge', subtitle: kind === 'challenge' ? 'Midtown Weave' : 'Free Swing · 23 of 150 sparks' });
+        if (kind === 'challenge' || o.restart) ui.pause.open({ restart: true, subtitle: 'Midtown Weave' });
+        else ui.pause.open({ restart: false, subtitle: 'Free Swing · 23 of 150 sparks' });
         paused = true;
         break;
       case 'results':
         ui.show('play');
-        ui.results.open(resultsFor((params.get('medal') as Medal | 'none' | null) ?? 'gold'));
+        ui.results.open(resultsFor(((o.medal ?? params.get('medal')) as Medal | 'none' | null) ?? 'gold'));
         paused = true;
         break;
       default:

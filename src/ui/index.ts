@@ -766,9 +766,10 @@ class UIShell implements UI {
   /** The app is asked for what goes in there and opens it (`ui.meta`); the screen changes when it does. */
   private openMeta(which: 'garage' | 'album' | 'map' | 'photo'): void {
     this.ui('tap');
-    const open = { garage: this.cb.onGarageOpen, album: this.cb.onAlbumOpen, map: this.cb.onMapOpen, photo: this.cb.onPhotoOpen }[which];
-    if (open) open.call(this.cb);
-    else this.toast({ garage: 'The garage door is painted on. For now.', album: 'The album is at the printer’s.', map: 'The map is still being folded.', photo: 'The camera has its cap on.' }[which]);
+    if (which === 'garage') this.cb.onGarageOpen?.();
+    else if (which === 'album') this.cb.onAlbumOpen?.();
+    else if (which === 'map') this.cb.onMapOpen?.();
+    else this.cb.onPhotoOpen?.();
   }
 
   private openResults(d: ResultsData): void {
