@@ -11,6 +11,8 @@
  */
 import type { DynamicBody } from '../../contracts/life';
 import type { GroundSample, SphereContact, WorldQuery } from '../../contracts/world';
+import { GROUND_RADIUS } from '../../world/chart';
+import type { Paving } from '../town';
 import type { CarPose } from './sim';
 import { SPECS, type VehicleSpec } from './specs';
 
@@ -68,6 +70,8 @@ export class Vehicle {
   /** A barrel roll in the air: how far round, and how fast. */
   flip = 0;
   private flipV = 0;
+  /** The radius of what it slides over: the road, a footway, somebody's lawn. */
+  private floor = 0;
   private clock = 0;
   private span = 1;
   /** The way back: from here. */
@@ -209,12 +213,12 @@ export class Vehicle {
    * One frame. `seat` has been written (road, kerb or boat); this decides where the vehicle really is.
    * `dip` and `lean` are what driving does to the springs.
    */
-  move(dt: number, dip: number, lean: number, query: WorldQuery): void {
+  move(dt: number, dip: number, lean: number, query: WorldQuery, paving: Paving): void {
     const a = this.at;
     const ox = a.x, oy = a.y, oz = a.z;
     if (this.state === STATE.seated) copyPose(this.seat, a);
     else if (this.state === STATE.returning) this.goBack(dt);
-    else this.slideOn(dt, query);
+    else this.slideOn(dt, query, paving);
     this.swayBy(dt, dip, lean);
     if (this.settled && dt > 0) {
       this.vx = (a.x - ox) / dt;
@@ -224,7 +228,7 @@ export class Vehicle {
     this.settled = true;
   }
 
-  private slideOn(dt: number, query: WorldQuery): void {
+  private slideOn(dt: number, query: WorldQuery, paving: Paving): void {
     const a = this.at;
     const v = this.slide;
     let left = Math.min(dt, 0.1);
@@ -256,7 +260,7 @@ export class Vehicle {
       a.y += v.y * h;
       a.z += v.z * h;
       this.turnBy(this.turning * h);
-      this.onGround(query);
+      this.onGround(query, paving);
       this.offWalls(query);
     }
     const s = Math.hypot(v.x, v.y, v.z);
@@ -286,14 +290,17 @@ export class Vehicle {
   }
 
   /** Onto the ground under it, standing straight. */
-  private onGround(query: WorldQuery): void {
+  private onGround(query: WorldQuery, paving: Paving): void {
     const a = this.at;
     query.groundAt(a, ground);
+    // Kerbs are taken in one's stride: a toy car's wheels are round enough for them.
+    const floor = ground.water || ground.radius > GROUND_RADIUS + 0.2 ? ground.radius : paving.radius(a);
+    this.floor += (floor - this.floor) * (Math.abs(floor - this.floor) > 0.5 ? 1 : 0.3);
     const l = Math.hypot(a.x, a.y, a.z);
     a.ux = a.x / l;
     a.uy = a.y / l;
     a.uz = a.z / l;
-    const k = ground.radius / l;
+    const k = this.floor / l;
     a.x *= k;
     a.y *= k;
     a.z *= k;

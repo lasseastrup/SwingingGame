@@ -23,12 +23,13 @@ import { Decals, MARK } from '../kit/decals';
 import { Later } from '../kit/slices';
 import { LOOK, ToyBatch } from '../kit/toyBatch';
 import { toyShared } from '../kit/toyMaterial';
+import { townOf, type Paving } from '../town';
 import { BOARDS, BOATS, PLATES, WEAR, paintTrafficAtlas } from './art';
 import { layCourses, sail, type Course } from './boats';
 import { armsGeometry, vehicleGeometry, versionsOf } from './models/index';
 import { layParking, type Slot } from './parking';
 import { Population } from './population';
-import { buildRoads, type Roads } from './roads';
+import type { Roads } from './roads';
 import { TICK, TrafficSim, newPose, type Car, type CarPose } from './sim';
 import { KIND, SPECS } from './specs';
 import { ROLE, STATE, Vehicle, clamp, copyPose } from './vehicle';
@@ -105,6 +106,7 @@ export class CityTraffic implements TrafficSystem {
   readonly later = new Later();
   roads!: Roads;
   sim!: TrafficSim;
+  private paving!: Paving;
   people!: Population;
   readonly slots: Slot[] = [];
   readonly courses: Course[] = [];
@@ -170,7 +172,9 @@ export class CityTraffic implements TrafficSystem {
   /** Everything that takes time, a few milliseconds at a time. */
   private *build(): Generator<void> {
     const { layout, seed, query } = this.ctx;
-    this.roads = yield* buildRoads(layout.streets, seed);
+    const town = yield* townOf(layout, seed);
+    this.roads = town.roads;
+    this.paving = town.ground;
     this.sim = new TrafficSim(this.roads, MOVING_MAX, mixSeed(seed, 0x51b));
     this.sim.onHonk = (c, atHero) => {
       const v = this.vehicles[c.index];
@@ -183,7 +187,7 @@ export class CityTraffic implements TrafficSystem {
     this.people = new Population(this.sim, this.roads, mixSeed(seed, 0x90b));
     this.applyPopulation();
     yield;
-    yield* layParking(this.roads, seed, this.slots);
+    yield* layParking(this.roads, seed, this.slots, town.works);
     this.owner = new Int16Array(this.slots.length).fill(-1);
     yield* layCourses(layout, query, seed, BOATS_MAX, this.courses);
     for (let kind = 0; kind < SPECS.length; kind++) {
@@ -482,7 +486,7 @@ export class CityTraffic implements TrafficSystem {
     const a = v.at;
     const fx = a.fx, fy = a.fy, fz = a.fz;
     const before = v.settled;
-    if (v.role !== ROLE.parked || v.state !== STATE.seated || !before || !v.still || v.awake > 0) v.move(dt, dip, 0, this.ctx.query);
+    if (v.role !== ROLE.parked || v.state !== STATE.seated || !before || !v.still || v.awake > 0) v.move(dt, dip, 0, this.ctx.query, this.paving);
     else v.vx = v.vy = v.vz = 0;
     if (v.state === STATE.loose || v.state === STATE.dazed) v.hazards = Math.max(v.hazards, 0.6);
     if (v.cameBack) {
