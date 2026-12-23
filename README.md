@@ -81,6 +81,7 @@ Screen starts without them.
 | `unlock=all` | opens every course |
 | `insets=notch`, `island`, `none`, or `l,t,r,b` in pixels | pretends that the screen has a notch |
 | `scene=<name>` | one part of the game on its own, for development: `src/sandbox/scenes/` has the names |
+| `record=1` | writes down every sound with its time, for a film made with `tools/film.mjs` |
 
 ## Working on it
 
@@ -128,13 +129,13 @@ Every tool explains itself in its header. Where things are:
 
 ## Documents
 
-Three of them give the ending away.
+Two of them give the ending away.
 
 | | What it is for |
 | --- | --- |
 | [`docs/VISION.md`](docs/VISION.md) | why the game is as it is: tone, promises, story, what each part should feel like (*ending*) |
 | [`docs/DESIGN.md`](docs/DESIGN.md) | the game as built, to look things up in. The code refers to its sections by number (*ending*) |
-| [`docs/PLAN.md`](docs/PLAN.md) | how it was built, how each part is checked, and what nobody has checked yet (*ending*) |
+| [`docs/PLAN.md`](docs/PLAN.md) | how it was built, how each part is checked, and what nobody has checked yet |
 | [`docs/DEVICE-TEST.md`](docs/DEVICE-TEST.md) | twenty minutes with a real phone |
 | [`docs/VENDOR.md`](docs/VENDOR.md) | what was changed in the three generators, and licences |
 | [`CLAUDE.md`](CLAUDE.md) | working notes: commands, units, conventions |
