@@ -1,6 +1,6 @@
 /** B. What one does with arms: the city at every hour of the day, at the end of a line. */
 import type { Point2 } from '../../../src/contracts/city';
-import { above, addScaled, along, beside, copy, cross, empty, fly, frames, hand, hang, hold, hook, Late, len, letGo, lerpV, light, normalize, pan, projectOnPlane, rotateAround, scale, smooth, sub, swing, upAt, v3, type Flow, type Spot, type Stage } from '../kit';
+import { above, addScaled, along, beside, copy, cross, empty, fly, frames, hand, hang, heard, hold, hook, Late, len, letGo, lerpV, light, normalize, pan, projectOnPlane, rotateAround, scale, smooth, sub, swing, upAt, v3, type Flow, type Spot, type Stage } from '../kit';
 import { forever, type FilmShot } from './shot';
 
 /** Up the high street, from the ring road past the Needle to the other end. */
@@ -65,6 +65,7 @@ export const FLYING: Record<string, FilmShot> = {
     lead: 40,
     frames: 62,
     *play(k) {
+      heard(k, 40, [[27, 'gust', 1], [35, 'crowdCheer', 0.7]]);
       const here = west(k, 30);
       light(k, here, 17);
       empty(k, beside(here.point, here.ahead, -26, 0, 0, v3()), 44, { people: true });
@@ -130,7 +131,8 @@ export const FLYING: Record<string, FilmShot> = {
     *play(k) {
       const { blimp } = k.host.sky;
       const [x] = k.places.chart(blimp.position);
-      light(k, { x }, 17.9);
+      // The camera hangs from the same thing as the car: what goes by behind them should not be a smear.
+      light(k, { x }, 17.9, { motionBlur: 0.2 });
       k.own(k.hero.hold());
       const under = beside(blimp.position, blimp.forward, 2.4, -blimp.half.y * 0.96, 0, v3());
       // It looks our way.

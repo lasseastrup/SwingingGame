@@ -6,7 +6,7 @@
 import type { SimAdapter } from '../../src/app/sim';
 import type { Point2 } from '../../src/contracts/city';
 import type { DynamicBody } from '../../src/contracts/life';
-import type { GameEvent } from '../../src/contracts/game';
+import type { CueId, GameEvent } from '../../src/contracts/game';
 import type { ActorOptions, CastId, GloveShape } from '../../src/contracts/story';
 import type { Vec3 } from '../../src/contracts/world';
 import { goalFor, PlannerBot } from '../../src/modes/bot';
@@ -35,6 +35,17 @@ export function clock(k: Stage, from = 0): () => number {
   let f = from;
   k.each(() => void f++);
   return () => f;
+}
+/** What is heard besides, by the frame of the film (the shot having begun `lead` frames before it): how loud (0–1), and where. */
+export function heard(k: Stage, lead: number, list: readonly (readonly [frame: number, cue: CueId, strength?: number, at?: () => Vec3])[]): void {
+  for (const [f, cue, strength, at] of list) {
+    k.fork(
+      (function* (): Flow {
+        yield* frames(lead + f);
+        k.cue(cue, at?.(), strength);
+      })(),
+    );
+  }
 }
 export const beats = (n: number): Flow => frames(n * BEAT);
 export const bars = (n: number): Flow => frames(n * BAR);
