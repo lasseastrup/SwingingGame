@@ -1,7 +1,7 @@
 /** One big word over the action, in the upper third: "PERFECT", "CAUGHT IT", "3". */
 import { h } from '../dom';
 import { PAINTS, STICKER_SHAPE, wordArt, type LetterPaint } from '../lettering/word';
-import { ease, kick, release, ring, sample, span, type Baked } from '../motion';
+import { ease, release, ring, sample, span, type Baked } from '../motion';
 
 export type ShoutTone = 'good' | 'great' | 'bad' | 'count';
 
@@ -77,9 +77,8 @@ export class Shouts {
       if (c.classList.contains('is-old')) c.remove();
       else {
         c.classList.add('is-old');
-        const a = c.animate?.([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-3rem) scale(.8)' }], { duration: 130, fill: 'forwards' });
-        if (a) a.onfinish = () => c.remove();
-        else c.remove();
+        c.animate?.([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-3rem) scale(.8)' }], { duration: 130, fill: 'forwards' });
+        window.setTimeout(() => c.remove(), 130);
       }
     }
     const most = tone === 'count' ? 0.3 : tone === 'great' ? 0.2 : 0.165;
@@ -88,9 +87,15 @@ export class Shouts {
     inner.style.cssText = `width:${((tall * art.width) / art.height).toFixed(1)}px;height:${tall.toFixed(1)}px;font-size:${tall.toFixed(1)}px`;
     inner.innerHTML = art.svg;
     this.el.append(inner);
-    const a = kick(inner, this.reduced ? STILL : PLAY[tone]);
-    if (a) a.onfinish = () => inner.remove();
-    else window.setTimeout(() => inner.remove(), 900);
+    // It ends invisible and stays so: a finished word must not be back until the browser says that it is over.
+    const play = this.reduced ? STILL : PLAY[tone];
+    inner.animate?.(play.frames, { duration: play.duration, easing: 'linear', fill: 'both' });
+    window.setTimeout(() => inner.remove(), play.duration);
+  }
+
+  /** One is being read. */
+  get busy(): boolean {
+    return this.el.childElementCount > 0;
   }
 
   clear(): void {

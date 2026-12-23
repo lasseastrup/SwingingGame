@@ -7,7 +7,7 @@
 .ms__pic > div { position: absolute; inset: 0; }
 .ms__pic svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .ms__art { will-change: transform; }
-.ms__card { max-width: 20rem; margin-right: -2.4rem; padding: 1rem 3.2rem 1.15rem 1.5rem; border-radius: 1.2rem; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 .3rem var(--ink), 0 .4rem 0 .3rem var(--ink); transform-origin: 100% 50%; }
+.ms__card { max-width: 17.5rem; margin-right: -2.4rem; padding: 1rem 3.2rem 1.15rem 1.5rem; border-radius: 1.2rem; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 .3rem var(--ink), 0 .4rem 0 .3rem var(--ink); transform-origin: 100% 50%; }
 .ms__card small { display: block; font: 800 1.15rem/1 var(--font); color: #a5301c; white-space: nowrap; }
 .ms__card b { display: block; margin-top: .4rem; font: 900 1.75rem/1.02 var(--font); text-wrap: balance; }
 .ms__card b.is-long { font-size: 1.45rem; }

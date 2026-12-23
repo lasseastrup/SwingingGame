@@ -74,6 +74,8 @@
   const rolling = new WeakMap();
   const animate = () => {
     for (const a of document.getAnimations()) {
+      // One that keeps its last pose stays in this list after its end: it has been told once, which is enough.
+      if (a.playState === 'finished') continue;
       let from = rolling.get(a);
       if (from === undefined) {
         // It has only just been made (or ran before the camera did): wherever it is, that is now.
@@ -84,7 +86,9 @@
       }
       const at = (t - from) * (a.playbackRate || 1);
       const end = Number(a.effect?.getComputedTiming().endTime ?? 0);
-      if (at >= end && Number.isFinite(end)) {
+      // Thirty frames of a thirtieth are a rounding error short of a second, and the browser takes one that is
+      // so nearly over off its list: nobody would ever tell it that it has finished.
+      if (at >= end - 0.01 && Number.isFinite(end)) {
         rolling.delete(a);
         try {
           a.finish();

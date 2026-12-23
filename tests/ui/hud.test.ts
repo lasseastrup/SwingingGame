@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { chainHeat, chainScale } from '../../src/ui/hud/chain';
 import { needleAngle } from '../../src/ui/hud/cluster';
 import { countdown } from '../../src/ui/hud/objective';
-import { promptParts } from '../../src/ui/hud/prompt';
+import { promptParts, twoLines } from '../../src/ui/hud/prompt';
 
 describe('the speedometer', () => {
   it('runs evenly to its last number and then ever slower into the question mark', () => {
@@ -53,5 +53,11 @@ describe('the card and the hints', () => {
     expect(promptParts('Hold HAND to grab')).toEqual([{ text: 'Hold ' }, { text: 'HAND', control: 'hand' }, { text: ' to grab' }]);
     expect(promptParts('SLAP it')).toEqual([{ text: 'SLAP', control: 'slap' }, { text: ' it' }]);
     expect(promptParts('Handle with care')).toEqual([{ text: 'Handle with care' }]);
+  });
+
+  it('breaks a long hint near its middle, and leaves a short one alone', () => {
+    expect(twoLines('High five')).toBe('High five');
+    expect(twoLines('SLAP to throw it to them')).toBe('SLAP to throw\nit to them');
+    expect(twoLines('Incomprehensibilities')).toBe('Incomprehensibilities');
   });
 });

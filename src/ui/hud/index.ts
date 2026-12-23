@@ -22,7 +22,7 @@ import { controlsLayout, unit, type ControlsLayout } from './layout';
 import { ObjectiveCard } from './objective';
 import { PromptBubble } from './prompt';
 import { Shouts, type ShoutTone } from './shout';
-import { Waypoints } from './waypoints';
+import { Waypoints, type Box } from './waypoints';
 
 export type { HudStick, InputDevice } from './controls';
 
@@ -104,6 +104,7 @@ export class Hud {
     this.el.dataset.device = d;
     this.controls.setDevice(d);
     this.prompt.setDevice(d);
+    this.cover();
   }
 
   get device(): InputDevice {
@@ -138,6 +139,7 @@ export class Hud {
     this.controls.place(this.place, width);
     this.rezone();
     this.shouts.layout(width, height);
+    this.cover();
   }
 
   setTalk(on: boolean): void {
@@ -243,6 +245,20 @@ export class Hud {
     this.prompt.set(p);
     this.controls.hint(p?.button ?? null);
     this.el.classList.toggle('has-prompt', p !== null);
+    this.cover();
+  }
+
+  /** The pins hear where the hint is: measured when it changes, not every frame. */
+  private cover(): void {
+    let box: Box | null = null;
+    if (this.prompt.current) {
+      const r = this.prompt.el.getBoundingClientRect();
+      const o = this.el.getBoundingClientRect();
+      const m = 2.4 * unit(this.size.w, this.size.h);
+      if (r.width > 0) box = { x0: r.left - o.left - m, y0: r.top - o.top - m, x1: r.right - o.left + m, y1: r.bottom - o.top + m };
+    }
+    this.waypoints.setCover(box);
+    this.modePins.setCover(box);
   }
 
   // -------------------------------------------------------------------------------------------

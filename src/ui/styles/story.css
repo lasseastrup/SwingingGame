@@ -10,18 +10,22 @@
 .cu--fade { z-index: 20; visibility: hidden; }
 .cu--fade.is-on { visibility: visible; }
 .cu--flash { z-index: 38; }
+/* While driving it keeps between the thumbs, on a little dark of its own; in a scene it has the lower bar. */
 .cu-fine {
-  position: absolute; z-index: 33; left: 0; right: 0; bottom: 0; padding: 4rem 14% calc(max(var(--sa-b), .5rem) + .5rem); text-align: center; text-wrap: balance;
-  background: linear-gradient(to top, rgba(5, 8, 24, .82), rgba(5, 8, 24, .6) 2.2rem, transparent);
-  font: 700 clamp(11px, 1.1rem, 17px)/1.25 var(--font); color: #c9d0e6; opacity: 0; transition: opacity .5s linear;
+  position: absolute; z-index: 33; left: var(--left, 14%); right: var(--right, 14%); bottom: calc(max(var(--sa-b), .5rem) + .5rem); text-align: center; text-wrap: balance;
+  font: 700 clamp(11px, 1.1rem, 17px)/1.25 var(--font); color: #d5dbee; opacity: 0; transition: opacity .5s linear;
 }
 .cu-fine.is-on { opacity: 1; }
+.cu-fine span { padding: .22em .8em .3em; border-radius: .9em; background: rgba(5, 8, 24, .78); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.ps-ui:is(.is-cinema, .is-title) .cu-fine { left: 14%; right: 14%; }
+.ps-ui:is(.is-cinema, .is-title) .cu-fine span { background: none; }
 
 /* ------------------------------------------------------------------ Cinema */
 .cn { position: absolute; inset: 0; z-index: 24; }
 .cn.can-skip:not(.is-shared) { pointer-events: auto; }
 .cn.can-skip.is-shared .cn__skip { pointer-events: auto; opacity: 1; }
-.cn__bar { position: absolute; left: 0; right: 0; height: 11%; background: #05060d; transition: transform .42s cubic-bezier(.5, 0, .2, 1); }
+/* The same black as a fade, or the bars would show in the dark. */
+.cn__bar { position: absolute; left: 0; right: 0; height: 11%; background: #000; transition: transform .42s cubic-bezier(.5, 0, .2, 1); }
 .cn__bar--t { top: 0; transform: translateY(-102%); }
 .cn__bar--b { bottom: 0; transform: translateY(102%); }
 .cn.is-on .cn__bar { transform: none; transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
@@ -51,8 +55,10 @@
 @keyframes fa-blink { 0%, 95.6%, 100% { opacity: 0; } 96%, 99.2% { opacity: 1; } }
 
 /* ------------------------------------------------------------------ Voices */
-.dl { --tag: var(--gold); position: absolute; z-index: 34; left: 19rem; right: 26rem; bottom: calc(max(var(--sa-b) * .62, .7rem) + .5rem); display: flex; justify-content: center; visibility: hidden; }
+.dl { --tag: var(--gold); position: absolute; z-index: 34; left: 19rem; right: 26rem; bottom: calc(max(var(--sa-b) * .62, .7rem) + .5rem); display: flex; justify-content: center; visibility: hidden; transition: translate .32s cubic-bezier(.3, 1.3, .5, 1); }
 .dl.is-on { visibility: visible; }
+/* Small print and whoever is speaking are usually about the same thing: both can be read. */
+.is-fine .dl { translate: 0 calc(-1 * (max(var(--sa-b), .5rem) - max(var(--sa-b) * .62, .7rem) + var(--fine, 1.4rem) + .7rem)); }
 .is-cinema:not(.is-asked) .dl { left: 12% !important; right: 12% !important; }
 /* The front page is read, not heard. */
 .is-paper .dl { opacity: 0; }
