@@ -97,6 +97,28 @@ describe('the shutter', () => {
     }
   });
 
+  it('is closed for a view that is no view, and has forgotten it a frame later', () => {
+    const spoil: ((c: THREE.PerspectiveCamera) => void)[] = [
+      (c) => c.matrixWorld.elements.fill(Number.NaN),
+      (c) => (c.matrixWorld.elements[8] = Number.NaN),
+      (c) => (c.fov = Number.NaN),
+    ];
+    for (const how of spoil) {
+      const s = new Shutter();
+      fly(s, 1 / 60);
+      s.drawn();
+      how(pose(30.5));
+      s.step(camera, 1 / 60, M, 5);
+      expect(s.open(1)).toBe(0);
+      expect(s.cut).toBe(true);
+      s.step(pose(31), 1 / 60, M, 5);
+      expect(s.open(1)).toBe(0);
+      s.step(pose(31.5), 1 / 60, M, 5);
+      expect(s.open(1)).toBe(1);
+      expect(s.last.elements.every(Number.isFinite)).toBe(true);
+    }
+  });
+
   it('has the streaks of the last step after a run-up that nobody saw', () => {
     const s = new Shutter();
     fly(s, 1 / 60, 30, 1.5);

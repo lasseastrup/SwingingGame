@@ -44,7 +44,7 @@ export interface GameQuality {
   contact: { slices: number; steps: number };
   /** Samples along the view for the sun's beams through the haze (0 = none). */
   beams: number;
-  /** The clouds' picture: its size as a fraction of the screen's, and the most steps a ray takes through the layer. */
+  /** The clouds' picture: its size as a fraction of the screen's (twice as large from space), and the most steps a ray takes through the layer. */
   clouds: { scale: number; steps: number };
   /** Steps of the reflections in wet streets (0: they mirror the sky alone). */
   wetSteps: number;

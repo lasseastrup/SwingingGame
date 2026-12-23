@@ -60,12 +60,15 @@ export class Shutter {
     look.set(-m[8], -m[9], -m[10]);
     const moved = tmp.copy(at).addScaledVector(speed, t).distanceTo(here);
     const turned = tmp.copy(ahead).addScaledVector(turn, t).normalize().distanceTo(look);
-    this.jumped =
-      !this.started ||
-      moved > METRES + 0.01 * Math.max(0, height) + PUSH * t * t + (this.fresh ? FASTEST * t : 0) ||
-      turned > RADIANS + WHIRL * t * t + (this.fresh ? DIZZIEST * t : 0) ||
-      Math.abs(camera.fov - this.fov) > LENS + 60 * t ||
-      camera.aspect !== this.aspect;
+    // Asked this way round, a view that is no view (something in it is not a number) is a jump too, and so
+    // is the way back from it: everything that is carried from frame to frame starts afresh there.
+    const went =
+      this.started &&
+      moved <= METRES + 0.01 * Math.max(0, height) + PUSH * t * t + (this.fresh ? FASTEST * t : 0) &&
+      turned <= RADIANS + WHIRL * t * t + (this.fresh ? DIZZIEST * t : 0) &&
+      Math.abs(camera.fov - this.fov) <= LENS + 60 * t &&
+      camera.aspect === this.aspect;
+    this.jumped = !went;
     if (this.jumped) {
       this.cut = true;
       speed.set(0, 0, 0);
