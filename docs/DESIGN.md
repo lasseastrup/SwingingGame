@@ -38,8 +38,10 @@ the city (§15.3).
    question mark in the title is part of it (§19 to §22).
 3. **A city that answers.** People put their hands up, cars honk, loose things fly, billboards show what you just did.
    The better the car is known, the more it gets (§24, §25).
-4. **Easy to swing, hard to master.** The aim assist picks the anchor and the assists keep a swing off the ground (§3.3,
-   §5). Release timing, dives, tricks and the choice of line are what there is to get better at (§6).
+4. **Easy to swing, hard to master.** The thumb says where to, the game finds something to hold on to (§5), and holding
+   one button is enough to get about. Release timing, dives, tricks and the choice of line are what there is to get
+   better at (§6). What the car does on a line is what a car on a line would do: nothing steers it that cannot be seen
+   (§3.2).
 5. **Kind.** No damage, no death, nothing lost by failing. A crash is a bounce and dizzy headlights; a failed attempt
    starts again.
 6. **A whole world in your pocket.** The planet is 4.4 km round. Streets disappear over the horizon, and from high up
@@ -104,17 +106,27 @@ for it.
 
 | Input | On the ground | In the air |
 | --- | --- | --- |
-| **Stick** (left half; its base appears under the thumb and stays there, 52 px of travel; beyond that only the direction counts) | drives where it points, as the camera sees it (§3.10) | on a line: turns the swing; otherwise bends the flight a little |
-| **HAND** (right half) | tap: hop. Hold: hop, throw an arm at the marked anchor and swing | hold: grab and swing. Tap: zip. On a wall: jump off. From a perch: leap |
+| **Stick** (left half; its base appears under the thumb and stays there, 52 px of travel; beyond that only the direction counts) | drives where it points, as the camera sees it (§3.10) | says where to: which arm goes, what it takes hold of, how the car leans on the line. With no line it is a nudge |
+| **HAND** (right half) | tap: hop. Hold: leap, throw an arm at the marked anchor and swing | hold: swing, hand over hand, for as long as it is held. Tap: one pull of the arm (§3.5). On a wall with the stick at it: climb, hand over hand; with the stick elsewhere: jump off into the next swing (§3.7) |
 | **SLAP** (right half, further in) | tap: slap or high-five the best thing near, or honk. Hold: both arms out | tap or hold: a trick chosen by the stick (§23.3) |
 
 - A touch in the right half means the button whose centre is nearer, so a thumb that misses the drawing still hits. Two
   fingers hold both.
-- **The arm goes where the stick says.** Pushed to one side, that side's arm goes; pushed ahead or left centred, the
-  arms take turns.
-- **The stick steers a swing.** Within 12° of the way, or centred, the swing follows the street (§3.3). Further off, it
-  turns towards the stick; past 40° it takes the next street that way when there is one.
-- In free air the travel turns by at most 45°/s, and less the faster the car flies (15 m/s² at most).
+- **The stick says where to.** Pushed 15° or more to one side of the travel, that side's arm goes next; pushed ahead or
+  left centred, the arms take turns. What the arm takes hold of is the game's business (§5.2), and the marker shows it
+  beforehand, for the arm that is next only.
+- **Holding on is enough** (`handOverHand` in `src/sim/player.ts`). With the stick pushed and HAND held, the arms take
+  turns by themselves: one lets go at the end of its arc, 40° past the bottom, and the other reaches out when the car
+  falls again; high above the road it waits for a good fall first, up to 13 m/s, because that is where the speed is.
+  The stick pushed over to the other side changes arms at once. With the stick let go the car hangs on the one line and
+  swings to and fro.
+- **It goes on whatever happens** (`reachOn`). Nothing in reach yet, a wall, a landing: the held button keeps looking, and
+  from the road the car hops off again after a quarter of a second. Nobody has to let go of HAND to begin again.
+- **A press takes what there is.** The marker shows only what is worth it (§5.2). Somebody who presses without one wants a
+  line now, so the arm takes the best there is, good or not. It misses only where there is nothing at all.
+- **Letting go oneself is better** (§3.4): a player who does is about a fifth faster than one who only holds on.
+- **In free air there is nothing to push against.** The stick nudges the car at 7 m/s² until it drifts that way at
+  10 m/s, and never takes any of its speed. Where the car flies is decided when it lets go.
 
 ## 3. Movement
 
@@ -128,12 +140,36 @@ fixed **120 Hz**; the picture interpolates between two steps.
 
 - **Gravity points at the planet's centre** and is constant: 20 m/s² on Standard. The story scales it (`setGravity`: 0.6
   in CAR WITH COW?, down to 0.33 on the way to the Moon, 0.42 on it).
-- **Air drag** is quadratic, set so that free fall ends at 55 m/s. A dive has 45 % of it.
+- **Air drag** is quadratic, set so that free fall ends at 70 m/s with the stick and at 55 m/s with two hands. A dive has
+  45 % of it.
 - The car is a point mass with a pose: what tumbles in a trick is the picture. The point flies on.
 
-### 3.2 The line
+### 3.2 The stick's swing
 
-A line is a length and an anchor point on something solid, or on something that moves (§25.1).
+`src/sim/swing.ts`: one line, one car, and nothing done to the car that the player cannot see being done.
+
+- **A line only pulls.** Flying towards its anchor the car flies on, and the line comes in with it. It takes the weight
+  when the flight has bent round to the arc by itself, so there is no jolt. From there it is a pendulum: height becomes
+  speed and speed becomes height, and the line eats none of either.
+- **The arm gives.** It pulls at 62 m/s² and no harder, three times the car's weight. A fall caught late, or a corner
+  taken too fast, draws the line out instead of wrenching the car round. Only with the road coming up does it hold as
+  hard as it must, up to 120 m/s².
+- **The anchor turns the car.** The pull comes from the side the anchor is on. Going straight, three tenths of it count,
+  so a street is swung from side to side, hand over hand. With the stick over that way all of it does, and the car goes
+  round the corner it holds on to. With the stick the other way, none.
+- **Leaning** does the small corrections: at most 13 m/s², square to the travel, so it neither speeds the car up nor
+  slows it. A stick within 28° of a street's direction means the street, and the car leans towards its middle.
+- **Taking hold** draws the car in along the line for half a second, 20 to 26 m/s² at the most. That strength takes a
+  second to come back, so snatching at one line after another is slower than swinging.
+- **Working itself up**, as anyone does on a swing: 7 m/s² at the bottom while it is slow, 2.5 when it is fast, nothing
+  from 38 m/s (a tenth more for each level of flow).
+- **Winding in** happens only when the arc would otherwise end in the road, and only as fast as it must. The bottom of
+  the arc stays 2.5 m above it.
+- **A wall beside the swing** is looked for 30 times a second. The pull lets up in time, and the car leans away.
+
+### 3.3 Two hands: the line, and what helps it
+
+The scheme of §2.1 swings by the game's first model, which steers more: with two hands there is no stick to say where to.
 
 - **Inextensible.** Beyond its length the hero is put back on the sphere and the outward part of the velocity is
   removed.
@@ -143,10 +179,8 @@ A line is a length and an anchor point on something solid, or on something that 
 - **The carry.** The speed along a line that lands becomes speed along the arc within a few tenths of a second, the
   total kept.
 - **Reel-in.** A line longer than it should be reels in at up to 20 m/s, built up at 60 m/s². The shortest line is 5 m.
-- **Round corners.** It neither breaks nor wraps when the swing carries it through a building's corner.
-
-### 3.3 Swing assists
-
+- **Round corners.** It neither breaks nor wraps when the swing carries it through a building's corner. (The stick's does
+  not either.)
 - **Straight swings.** The swing hangs from a pivot over your line of travel, not from the facade the anchor is on, and
   keeps the radius of the line drawn. The line is still drawn to the anchor.
 - **Street steering.** Swinging within 45° of the street you are in, the swing turns to run along it (up to 40°/s) and a
@@ -157,23 +191,36 @@ A line is a length and an anchor point on something solid, or on something that 
 - **Ground clearance.** The length is capped so that the bottom of the arc stays 2.5 m above the ground.
 - **Pump.** Below the anchor and moving, the swing gets a push along its travel: 6 m/s² at the bottom, fading out over
   the last 12 m/s below the soft cap of 45 m/s.
-- **Lift-off.** A line fired from the ground jumps (6 m/s with the hands, 8 m/s with the stick) and reels in, so the
-  swing starts in the air.
+- **Lift-off.** A line fired from the ground jumps (6 m/s) and reels in, so the swing starts in the air.
 
 ### 3.4 Release
 
-- The **swing angle** θ is the angle of the line from straight down, positive once past the bottom and rising.
-- Letting go while rising with θ inside the **window** (25° to 55°) adds up to 6 m/s along the travel, pushed in over
-  0.15 s. The **perfect** part is 34° to 46°: a chime, one step higher for each perfect in a row, and a large step on
-  the flow meter.
-- Early is low and turns tighter; late trades speed for height. Neither is punished beyond the missing boost. A swing
-  has to last 0.35 s to earn anything, so mashing does not pay.
+The **swing angle** θ is the angle of the line from straight down, positive once past the bottom and rising. A good
+release adds up to 6 m/s along the travel, pushed in over 0.15 s. A **perfect** one is a chime, one step higher for each in
+a row, a large step on the flow meter, and a flourish of the car's own, another one each time. A swing has to last 0.35 s
+to earn anything, so mashing does not pay.
+
+- **With the stick** the best moment is as late as one dares: the last stretch before the arm would let go by itself, at
+  40° (30° in a slow swing, whose end is only waiting). It is told: the HAND button lights up, and a note sounds. The
+  light is on for the last 13°, or for as many as the car goes through in 0.32 s if that is more, because that is how long
+  an eye and a thumb need: when it was 13° and nothing else, it was on for 0.19 s, and only the quick ever had a perfect
+  one. Now whoever answers it 0.05 to 0.4 s late gets about two in three (`tests/sim/swing.test.ts`).
+- Before the light a release earns up to 60 % of the boost, more the later it comes, and each has its own use: low down is
+  speed, on the way up is height. (Low down the arm gives the car a pull up of 4 m/s as it goes, or it would be on the
+  road before the next line.) Letting the arm go by itself earns nothing, but a thumb up to 0.15 s behind it was in time.
+- **With two hands** the window is 25° to 55°, and its perfect part 34° to 46°. Early is low and turns tighter; late trades
+  speed for height. Neither is punished beyond the missing boost.
 
 ### 3.5 Zip and perch
 
-A tap pulls towards the anchor at 14 m/s, plus 4 m/s up, and lets go. A second zip within 0.8 s has half the strength. A
-zip to an anchor within 12 m of a roof's edge ends **perched** on it; from a perch, a press is a leap (11 m/s forward,
-8 m/s up) with a swing in it.
+**With the stick** a tap is one long pull of the arm, over 0.3 s. It goes where the stick points, as far as the line goes
+that way too (55° to either side of it), makes the car up to 8 m/s faster (to 30 m/s at the most) and turns a fall into a
+climb. It never takes speed that goes the right way, and gives no lift to a car that already climbs. The arm has all its
+strength for it again after a second: five taps a second are no way to fly.
+
+**With two hands** a tap pulls towards the anchor at 14 m/s, plus 4 m/s up, and lets go. A second zip within 0.8 s has half
+the strength. A zip to an anchor within 12 m of a roof's edge ends **perched** on it; from a perch, a press is a leap
+(11 m/s forward, 8 m/s up) with a swing in it.
 
 ### 3.6 Double swing and slingshot
 
@@ -184,8 +231,24 @@ Pressed **together**, both go elastic and fling the car through the gap at up to
 ### 3.7 Ground, roofs, walls, water
 
 - **Ledges** up to 1.1 m high are driven over. Driving off a roof is a leap that keeps the speed.
-- **Walls.** A wall met at less than 60° is a **wall-run** for up to 1.5 s at 30 % of gravity; a press jumps off it
-  (9 m/s out, 7 m/s up). Head-on it is a bounce and a stumble of 0.5 s; on Relaxed the car drives up it instead.
+- **Walls, with the stick,** are roads. However the car meets one, its wheels are on it, and the speed it had into the
+  wall takes it up the wall as a ramp would: turned, not added. It drives where the stick points, up or along, and its
+  wheels turn what speed it has that way. On the wheels alone that lasts 1.5 s at half its weight, and then the car comes
+  off the wall. Nothing on a wall ends a run. From the road it takes 11 m/s into the wall to go up it.
+- **HAND held with the stick at the wall climbs it** (`climbs` in `src/sim/player.ts`), hand over hand and for as long as
+  the button is held: over the ledges, over the edge and onto the roof. Whoever swings into a house and does nothing at
+  all ends up on top of it (from the street straight at 150 houses, HAND held and the stick up: 94 % are climbed, half of
+  them within 7 s). It starts at 13 m/s, and its arms tire: after 5 s it is 6 m/s, and swinging is the quicker way up. A
+  swing or a landing rests them. A press there is one pull up (5 m/s). It keeps away from the ends of a wall
+  (`mindCorners`): house walls stand parallel, up on a small planet does not, and it would be round the corner before it
+  was on the roof.
+- **With the stick along the wall, away from it or let go,** a press jumps off (9 m/s out, 7 m/s up) into the next swing,
+  and so does a held HAND.
+- **Walls are not smooth,** and the wheels know. They feel ahead (`feelAhead`) and roll over whatever stands out as far as
+  2.2 m, balconies and cornices, and back down to the wall behind it. They follow a bend in the wall without losing any
+  speed, and a square corner in the way is a wall to drive up (`rollRound`, `rampUp`).
+- **Walls, with two hands.** Met at less than 60° a wall is a **wall-run** for up to 1.5 s at 30 % of gravity, with the same
+  jump. Head-on it is a bounce and a stumble of 0.5 s; on Relaxed the car drives up it instead.
 - **Landing.** Above 18 m/s downwards it is a roll that keeps 85 % of the speed.
 - **Diving.** No line, faster than 15 m/s and more than 35° down: less drag. A line caught after at least 0.6 s of dive
   starts with a bonus of 5 m/s.
@@ -199,7 +262,9 @@ and the release boost by 10 % and adds a layer to the music (§13.2).
 - **Fills by:** a perfect release 15, a slingshot 12, a near miss 10 (1.5 m from a wall above 25 m/s), a trick landed 9,
   any swing that ends in the air 8, a zip 5.
 - **Drains** at 3 a second in the air and 12 on the ground, faster the fuller it is; standing still for a second empties
-  it (never on Relaxed).
+  it (never on Relaxed). The stick's swing takes its time, a second longer than two hands need for theirs, so there it
+  drains two thirds as fast in the air, and a level lasts until the meter is 12 below it (with two hands 3): flawless
+  swinging gets to level 3 with ten swings, or with six and a trick after each, and keeps it for as long as it goes on.
 - It is not the *chain* (§23.6), which pays fans.
 
 ### 3.9 Tuning
@@ -209,19 +274,23 @@ and the release boost by 10 % and adds a layer to the music (§13.2).
 | | Relaxed | Standard | Pro |
 | --- | --- | --- | --- |
 | Gravity (m/s²) | 18 | 20 | 22 |
-| Pump (m/s²) | 9 | 6 | 4 |
-| Swing soft cap (m/s) | 38 | 45 | 55 |
 | Release boost, most (m/s) | 5 | 6 | 9 |
+| Ground clearance (m) | 4 | 2.5 | 1 |
+| Trick landing, off the wheels by | 115° | 75° | 50° |
+| *The stick:* free fall ends at (m/s) | 50 | 70 | 80 |
+| Works itself up when fast (m/s²), to (m/s) | 9, 38 | 2.5, 38 | 3, 52 |
+| Perfect release: the last | 18°, or 0.42 s | 13°, or 0.32 s | 8°, or 0.18 s |
+| *Two hands:* free fall ends at (m/s) | 50 | 55 | 60 |
+| Pump (m/s²), soft cap (m/s) | 9, 38 | 6, 45 | 4, 55 |
 | Release window (perfect) | 15°–65° (30°–50°) | 25°–55° (34°–46°) | 32°–48° (38°–42°) |
 | Boost for any rising release | 35 % | none | none |
-| Ground clearance (m) | 4 | 2.5 | 1 |
 | Aim cone, half-angle | 50° | 38° | 30° |
 | Street steering | 60°/s within 45° | 40°/s within 45° | 25°/s within 30° |
-| Trick landing, off the wheels by | 115° | 75° | 50° |
 | Head-on wall | drives up it | bounces | bounces |
 
 `?scene=movement&debug` opens a panel on the live table. After changing a number, run the bots
-(`node tools/bots/run.mjs`, `node tools/scripts/realbots.mjs`) and set the medals again (§11.2).
+(`node tools/bots/feel.mjs` for the stick; `node tools/bots/run.mjs`, `node tools/scripts/realbots.mjs` for two hands) and
+set the medals again (§11.2).
 
 ### 3.10 Driving
 
@@ -240,21 +309,28 @@ With the stick the car drives like a kart (`drive*`, `drift*`, `boost*` in the t
 
 ## 4. Turning, in practice
 
-- **Corners.** Hold the inside arm 25 to 40 m before the junction. The swing goes down into the corner and comes out in
-  the middle of the side street, ready for a release on the upswing. Pressed at the corner it comes too late. With the
-  stick, push it past 40° to the side instead of holding longer.
-- **Holding on** takes the next street, and the next. Away from streets the car circles a tree or a plaza.
-- **Straight on.** Alternating arms follow the street round its bends. A turn let go halfway lines up with whichever
-  street is nearer.
+- **Corners with the stick.** Push it down the side street some 30 m before the junction, HAND held or pressed again.
+  The arm on that side takes hold of the building on the near corner, and the car swings round it into the side street.
+  Any line on the other side lets go at once.
+- **Corners with two hands.** Hold the inside arm 25 to 40 m before the junction. The swing goes down into the corner and
+  comes out in the middle of the side street, ready for a release on the upswing. Pressed at the corner it comes too
+  late. Holding on takes the next street, and the next; away from streets the car circles a tree or a plaza.
+- **Straight on.** With the stick up the street, or alternating arms, the car follows the street round its bends.
 - **On wheels** a hard push and a drift take a corner faster than braking does.
 
-`node tools/bots/corners.mjs` measures this on the real city: how well alternating keeps to each radial avenue, and how
-often a held arm comes out cleanly in the side street, from four press points at 24 junctions.
+`node tools/bots/feel.mjs` measures the stick on the real city with thumbs that are no better than a person's: how fast it
+goes, how hard the line pulls and anything else shoves, how low the arcs sweep, how many of 24 corners are taken.
+`--record` keeps the runs, and `tools/scripts/replay.mjs` films them in the game itself. `node tools/bots/corners.mjs`
+measures two hands: how well alternating keeps to each radial avenue, and how often a held arm comes out cleanly in the
+side street, from four press points at 24 junctions.
 
 ## 5. Aim assist: choosing anchors
 
 Nobody aims. Each hand always has a current anchor, recomputed 30 times a second and drawn in the world as a marker.
-What you see is what you get.
+What you see is what you get. Never offered, in either scheme: the ground, the sea and open terrain, and anchors nearer
+than 0.45 s of travel (at least 6 m). Trees in the parks and in the countryside are anchors.
+
+### 5.1 With two hands
 
 **Frame.** Up is away from the planet's centre. Forward is the horizontal velocity, or the heading below 3 m/s. **The
 ideal line** leaves the car to the hand's side of forward (40° when fast, 62° when slow), above the horizon (40° fast,
@@ -277,13 +353,29 @@ the hero: corners of roofs and ledges, tips of spires, cranes, tanks, trees and 
 
 The best four are then checked with a line of sight and a ray along the first part of the arc.
 
-**Never offered:** anchors on the wrong side of the hero, more than 2 m behind it, nearer than 0.45 s of travel (at
-least 6 m), the ground, the sea and open terrain. Trees in the parks and in the countryside are anchors.
+**Never offered:** anchors on the wrong side of the hero or more than 2 m behind it.
+
+### 5.2 With the stick
+
+With one button the player says where to, not what to hold on to, so the game has to find what gets the car there
+(`src/sim/reach.ts`). For the arm that is next it does what an old hand would: it looks at a few places and thinks each
+swing through.
+
+1. **Looking.** 16 rays to that arm's side and up, out to 70 m; in a turn, 12 more further round and 8 at the near corner
+   of the next street that way; and the features near the car.
+2. **A first guess** puts them in order. Going straight on: a line that would sweep down to about 7 m above the road,
+   catches early, and does not pull much to the side. In a turn: near the corner's edge and not far above the car.
+3. **Swinging them in the head.** The best five in sight that are at least 4 m apart are swung with the very model of
+   §3.2, two seconds at a thirtieth of a second a step, with the stick where it is and the gravity there is. What counts
+   is how much the car ends up going the way the stick points, how far it got, how low it swept over the street, whether
+   it came up again on the other side, and what it ran into on the way.
+4. The best is offered, with a little in favour of the one offered before; and none at all if none is worth it, for then
+   it is better to fly on and take what comes next.
 
 ## 6. Skill, and the bots that measure it
 
-What there is to get better at: alternating arms in rhythm, the release window, diving and catching the swing low,
-corners without slowing, a zip that saves a bad line, tricks between two swings, a line round the whole city.
+What there is to get better at: letting go in time, low for speed or late for height, falling far and catching the swing
+low, corners without slowing, a tap that saves a bad line, tricks between two swings, a line round the whole city.
 
 Bots play the simulation without a screen. They are how movement is tuned, and the tests hold them to it:
 
@@ -291,12 +383,14 @@ Bots play the simulation without a screen. They are how movement is tuned, and t
 | --- | --- | --- |
 | *Masher* | `src/sim/bots.ts` | Random sides for random times. It must average at least 15 m/s and spend less than 30 % of its time on the ground, on every assist level. |
 | *Skilled* | `src/sim/bots.ts` | Releases in the window, picks sides towards a waypoint. It must follow the course and be no slower than the masher (5 % of slack). |
+| *Thumbs* | `tools/bots/feel.mjs` | One thumb on the stick, one on HAND, no better than a person's: a blind rhythm, letting go when told, or never. They are how the stick's swing was tuned (§4). |
 | *Planner* | `src/modes/bot/` | Thinks ahead by simulating its moves. It drives every course with both control schemes, sets the medal times and picks the daily courses (§11). |
+| *Thumb* | `src/modes/bot/thumb.ts` | Does what the game says, a little late: it plays the flow trials for their medals (§11.2). |
 | *Robot* | `src/story/robot.ts` | Plays the story when nobody else does (§19.9). |
 
-**One target is not met.** The skilled bot was meant to be 1.8 times as fast as the masher. On the stand-in world it is
-1.0 to 1.3 times as fast. `tests/sim/bots.test.ts` keeps the target as a test that is expected to fail, so that the day
-it is met is noticed.
+The first two play with two hands. **One target is not met.** The skilled bot was meant to be 1.8 times as fast as the
+masher. On the stand-in world it is 1.0 to 1.3 times as fast. `tests/sim/bots.test.ts` keeps the target as a test that is
+expected to fail, so that the day it is met is noticed.
 
 ## 7. Assist levels and accessibility
 
@@ -309,7 +403,7 @@ five must be: perfect within 0.15, 0.10 or 0.065 s (§23.1).
 | Show what a hand would grab | on | the anchor markers |
 | Subtitles | on | every spoken line, with its speaker |
 | Camera shake | on | knocks and landings |
-| Reduce motion | off | the camera keeps 40 % of its roll and half its shake and does not kick; fewer speed lines and particles; the interface fades instead of moving (there the system's own setting counts too) |
+| Reduce motion | off | the camera stays level, hardly follows an arc, keeps half its shake and does not kick; fewer speed lines and particles; the interface fades instead of moving (there the system's own setting counts too) |
 | Music, effects, voices | 80 %, 90 %, 100 % | three volumes |
 
 Nothing is lost by failing, scenes can be skipped, and the two hands' markers differ in shape as well as in colour
@@ -318,18 +412,25 @@ Nothing is lost by failing, scenes can be skipped, and the two hands' markers di
 ## 8. Camera
 
 There is no camera control, so the rig (`src/sim/camera.ts`) has to be right on its own. It frames the hero, never the
-anchors.
+anchors, and it swings along: a good part of what an arc feels like is what the view does. It looks down into the fall,
+sweeps low over the street with the car, and looks up at the sky on the way out.
 
 | | |
 | --- | --- |
 | Place | behind the travel, 6.5 m (9 m at 45 m/s) and 1.5 to 2.5 m up |
-| Field of view | 62° at rest, 80° at 45 m/s; 4° of kick on a perfect release, 7° on a slingshot |
-| Look-ahead | 0.3 s of travel, at most 10 m |
-| Follows | critically damped springs: yaw 4 rad/s, pitch 1.6 (3 in a dive), speed 2 |
-| Looks down | 0.8° for each m/s of fall, at most 35° (8° up) |
-| Banks | up to 6° into a turn |
-| Shakes | at most 0.35 m and 2.5° |
+| Field of view | 62° up to 8 m/s, 80° from 36 m/s, so an arc runs through most of it; 4° of kick on a perfect release, 7° on a slingshot |
+| Look-ahead | 0.3 s of travel, at most 10 m, and where the hero's acceleration will have taken it 0.28 s from now: the view leads into a turn or a fall |
+| Follows | critically damped springs: yaw 4 rad/s, pitch 2.8 (3.4 in a dive), speed 2, and 5 for falling back |
+| Falls back | up to 1.1 m as the hero gathers speed, and closes in again as it slows |
+| Looks down | 0.85° for each m/s of fall, at most 35°; up 13° at the most |
+| Low over the road | comes down with the hero by up to 0.9 m, and lets it move in the picture as it does in the street |
+| Banks | up to 7° into a turn, and up to 8° towards the line the car hangs from |
+| Shakes | at most 0.35 m and 2.5°; trembles a little from 25 m/s |
+| Up a wall | turns to face it, looks 38° up it and stands 40 % further back |
 
+- **A wall is a road folded up.** Going up it counts as going at it, so the view turns to face the wall, and the stick
+  pushed up goes on meaning up the wall. While the car climbs hand over hand it turns there 2.5 times harder: a slanting
+  climb straightens out.
 - **Never inside a wall.** Rays look where the camera is, where a fall will take it in 0.4 s and where a turn will in
   0.12 s. With no room behind, it climbs over the hero (25° or 50°, at most 70° down); otherwise it slides in along the
   line of sight and comes back out more slowly. Trees, lamps and other furniture it passes through.
@@ -386,7 +487,10 @@ its streets run, which building stands on which lot, what it looks like close up
 - **Widths with footways:** boulevard 26.4 m, avenue 21.4 m, street 13.1 m, old-town lane 11.3 m. Traffic drives at most
   13.9 m/s on the first two, 11.1 on streets, 8.3 in lanes.
 - **Street canyons** are 16 to 30 m from facade to facade: wide enough to see down, narrow enough to swing across.
-- The default city has 96 roads, 122 junctions, 321 lots, 561 street lamps and 472 trees.
+- **The same in every browser.** Engines round a sine or a length differently in the last bit, and a city is full of
+  exact ties for such a bit to decide. Nothing may be decided by a hair ([how](../src/world/layout/README.md)): the city
+  that tests, bots and medals know is the one on the phone.
+- The default city has 96 roads, 122 junctions, 321 lots, 561 street lamps and 476 trees.
 
 ### 9.4 Districts
 
@@ -452,7 +556,7 @@ evening.
 
 | Ground radius | City | Buildings | Street canyons | Tallest | The car |
 | --- | --- | --- | --- | --- | --- |
-| 700 m | about 1 km across | 319 | 16–30 m | the Needle, 180 m | 2.62 × 1.48 × 1.40 m |
+| 700 m | about 1 km across | 321 | 16–30 m | the Needle, 180 m | 2.62 × 1.48 × 1.40 m |
 
 Speeds: 21 m/s driving, 29 boosting, 20 to 45 swinging, 55 falling.
 
@@ -512,25 +616,29 @@ the countryside; each is found once per planet.
 
 Each opens when the one before it has been finished once, however slowly. The clock starts with the first move.
 
-**A missed ring is gone:** it costs three seconds, and the next one lights up. Flying through a later ring counts the ones
-before it as missed. Nobody has to turn round, which was the least enjoyable thing one could do in a city like this.
+**A missed ring is gone:** it costs three seconds, and the next one lights up. Going past it is missing it, at any height
+and up to 45 m to the side, and flying through a later ring counts the ones before it as missed. Nobody has to turn round,
+which was the least enjoyable thing one could do in a city like this.
 
 | Course | Kind | Gold / silver / bronze |
 | --- | --- | --- |
-| Avenue Run | rings along a radial, 319 m | 23 / 29 / 39 s |
-| Find the Flow | reach flow level 3 | 14 / 18 / 24 s |
-| Corner Whip | rings round corners, 432 m | 25 / 31 / 43 s |
-| Old Town Hop | rings through the lanes, 325 m | 18 / 23 / 31 s |
-| Perfect Ten | ten perfect releases in a row | 35 / 44 / 60 s |
-| The Ring | rings round downtown, 621 m | 52 / 66 / 91 s |
-| Downtown Slalom | rings, 495 m | 39 / 49 / 67 s |
-| The Summit | from the street to the Needle's tip | 55 / 69 / 95 s |
-| City Circuit | one lap of the Ring, 1,285 m | 58 / 73 / 100 s |
+| Avenue Run | rings along a radial, 319 m | 15 / 19 / 25 s |
+| Find the Flow | reach flow level 3 | 17 / 22 / 30 s |
+| Corner Whip | rings round corners, 432 m | 21 / 27 / 37 s |
+| Old Town Hop | rings through the lanes, 325 m | 24 / 30 / 41 s |
+| Perfect Ten | ten perfect releases in a row | 29 / 37 / 51 s |
+| The Ring | rings round downtown, 621 m | 33 / 42 / 58 s |
+| Downtown Slalom | rings, 495 m | 31 / 39 / 53 s |
+| The Summit | from the street to the Needle's tip | 18 / 22 / 31 s |
+| City Circuit | one lap of the Ring, 1,285 m | 49 / 62 / 86 s |
 
 **Medal times** are measured: the planner bot (§6) drives every course on planet 5150 on Standard with each control
-scheme, and gold, silver and bronze are 1.15, 1.45 and 2 times the slower result (`src/modes/medals.json`). After a
-change to the streets or to movement run `node tools/modes/medals.mjs`. The Summit has no two-hands time: the bot did
-not get up there in 400 s.
+scheme three times, the best run counts, and gold, silver and bronze are 1.15, 1.45 and 2 times the slower scheme's
+(`src/modes/medals.json`). Two courses are measured otherwise. The flow trials count how well one lets go, which the
+planner tries in its head first; with the stick they are played by a thumb that answers the light as late as anybody. And
+the Summit goes by the stick's time alone, because two hands cannot climb a wall; whoever does nothing but climb, from the
+street to the tip, needs 27 s and has a bronze. After a change to the streets or to movement run
+`node tools/modes/medals.mjs`.
 
 ### 11.3 The course of the day
 
@@ -575,7 +683,9 @@ Quiet until something happens; the middle of the screen belongs to the car.
 | Middle, now and then | a prompt for what to press, a word shouted when something went well |
 
 The colours of the hands are the same everywhere: cyan left, magenta right. In the world, anchor markers show where a
-hand would go (a ring left, a diamond right). A frame of play creates no elements and reads no layout.
+hand would go (a ring left, a diamond right); with the stick only the arm that is next has one, faint until it is time to
+let go of the last. When it is, the HAND button lights up under the thumb (§3.4). A frame of play creates no elements and
+reads no layout.
 
 ### 12.3 Feedback
 
@@ -598,8 +708,10 @@ memory.
 
 ### 12.5 Learning to play
 
-With the stick the first mission teaches: driving, HAND, SLAP and letting go, each when it is first needed. Hints name
-the key, button or touch control in use.
+With the stick the first mission teaches: driving, HAND, SLAP and letting go, each when it is first needed. On the way out
+the car swings and is told to let go when HAND lights up; on the way back it learns that the arms take turns while HAND
+is held, and that it goes where the stick points. That is all there is to swinging. Hints name the key, button or touch
+control in use.
 
 With **two hands** a short tutorial runs in Free Swing the first time: hold right → let go → hold left → alternate →
 release on the upswing → tap to zip → hold one side longer to turn. It can be skipped, and *Show me the ropes again*
@@ -628,9 +740,12 @@ level; this section says how it fits together.
 ### 13.1 Effects
 
 - **The car** is an engine whose revs follow speed and throttle, tyres that scrub and squeal in a drift, and a roar
-  while it boosts. Its *footsteps* are the tyres on asphalt, gravel, grass, planks and water.
-- **The arms** shoot out with a "byoing", slap onto the wall and snap back, each panned to the hand's side. **A perfect
-  release** is a bell on the music's current chord, one step of the scale higher for each in a row.
+  while it boosts. Its *footsteps* are the tyres on asphalt, gravel, grass, planks and water; up a wall every one of them
+  is a glove patting on as well.
+- **The arms** shoot out with a "byoing", slap onto the wall and snap back, each panned to the hand's side. **At the
+  bottom of an arc** the arm creaks with the weight and the air rushes past, both louder the faster the car goes, and the
+  rush more so near the road. **The moment to let go** is a soft note of the music's current chord, and **a perfect
+  release** the bell that answers it, one step of the scale higher for each in a row.
 - **The high five** is the most important sound in the game: a clap and a ring in tune, higher with every one in a row.
 - **Everything that can be hit** has its own character, louder with speed. Horns answer in the music's key.
 - **The place:** wind by speed and height, city hum near the streets, birds by day and crickets by night, the pavement's
@@ -694,7 +809,9 @@ processor once, at birth.
 | **Boost flames** | from the exhaust while the mini-turbo lasts |
 | **On the road:** rubber, headlamp light, the shade under the car | drifts and hard braking; by night; always |
 | **Ribbons and trails** | from flow level 2, off the hands on lines, and the trail chosen in the garage |
-| **Speed lines** | from 26 m/s, denser with the flow level; a jolt with a good high five |
+| **Speed lines** | from 24 m/s or so, denser with the flow level, so they come with the bottom of a swing and go with its top; a jolt with a good high five |
+| **The wake** | dust and litter off a dry street the car sweeps low over, more the lower and the faster |
+| **A star at the shoulder** | when it is time to let go |
 | **Anchor markers** | always, unless switched off (§5) |
 | **Sparks and rings** of the modes (`src/modes/view.ts`) | glowing orbs that bob; glowing hoops with an arrow to the next one |
 
@@ -775,6 +892,9 @@ every stage.
 
 `OBJECT_IDS` in `contracts/world.ts` says who owns which range of ids. Budgets: anchor search at most 0.5 ms per hand
 and update, player collision at most 0.3 ms a step (`node tools/bots/bench.mjs`).
+
+A sphere sliding along a wall must not be shoved where one of the wall's triangles ends and the next begins. A contact
+with an edge therefore only counts if no face has a better claim to it, however the wall was cut into triangles.
 
 ### 15.7 Rendering
 

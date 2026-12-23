@@ -36,7 +36,7 @@ come as subtitles only.)
 - **HAND** takes hold. Hold it and you swing, and as long as you do the arms take turns. The stick says where to:
   push it down a side street and the arm on that side takes you round the corner. When the button lights up, let go,
   and you leave faster than you came. A tap in the air is one quick pull; on the road it is a hop. Walls are roads
-  that got up: drive into one.
+  that got up: drive into one, or keep HAND held and climb it to the roof.
 - **SLAP** is for people. Somebody holds a hand up: slap it. It also slaps what can be slapped, throws what
   you are carrying, sounds the horn when there is nothing better to do, and in the air does a trick, which you
   choose with the stick. Held down it puts both arms out, for everybody on the way.

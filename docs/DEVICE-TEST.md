@@ -124,7 +124,8 @@ Without the read-out: the app starts without what was added to the address.
   nothing sticks, nothing gets lost.
 - [ ] **Swinging** (Free Swing, three minutes). Keep HAND held and only steer: does the car go where you meant it to,
   round corners too? Then let go each time the button lights up: can the thumb do it without looking, and does it feel
-  like more? Dive off a roof and catch it low. Drive into a wall. Tap in the air. Is there anything the car does that
+  like more? Dive off a roof and catch it low. Swing into a house and keep HAND held, up the wall and onto the roof:
+  does the stick go on meaning what it says while the view turns? Tap in the air. Is there anything the car does that
   you did not ask for?
 - [ ] The Control Centre and the home bar stay out of the way while you play.
 - [ ] Is a press answered at once? Taps are read as taps, holds as holds?

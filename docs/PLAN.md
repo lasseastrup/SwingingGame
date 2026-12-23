@@ -136,7 +136,7 @@ tested alone can be built alone.
 | road meshes are too heavy for a phone | "the road generator's coarser draft build" for far roads | done: `src/world/roads/far.ts` |
 | the planet is too slow at street level | cheaper passes on Low | done: the tiers (DESIGN §27.4) |
 | the world takes too long to make on a phone | keep the finished default planet; build others behind the menu | not done: every start builds the world again, in workers. Nobody has timed it on a phone |
-| swinging is no fun | no modes until it is | it took several rounds of tuning and a review |
+| swinging is no fun | no modes until it is | it took several rounds of tuning and a review, and then, when somebody had played it, another swing altogether (DESIGN §3.2) |
 
 ## 9. How this game was built
 
@@ -236,7 +236,11 @@ honest rest. [`DEVICE-TEST.md`](DEVICE-TEST.md) is the shortest way to shorten i
 
 - **Sound.** Nobody has listened. Levels, pitch, timing and spectra are measured; whether the voices are funny
   and the music wears well is not a number.
-- **Feel.** The bots say that swinging is fast and corners work. They do not have thumbs.
+- **Feel.** The first person who played it found the swinging forced, the way it answered the thumb hard to
+  guess and its flight unreal, while every bot was content: they had measured speed and corners. Since then the
+  stick's swing is a pendulum (DESIGN §3.2), and `tools/bots/feel.mjs` measures what that player meant: how hard
+  the car is pushed by something nobody sees, how suddenly, how far the travel is from where the thumb points,
+  how late a thumb may be. Those numbers are good now. Whether it is fun is for that player to say.
 - **Difficulty and fun.** The robot proves that a mission can be finished. What takes skill it is granted. How
   long a person needs, where they get lost, and whether they laugh, nobody has seen.
 - **Other people.** English is the only language, and nobody has tried the menus with a screen reader.
@@ -249,7 +253,7 @@ honest rest. [`DEVICE-TEST.md`](DEVICE-TEST.md) is the shortest way to shorten i
 | **The city's place is the same on every planet.** It was chosen for 5150. Elsewhere the coast decides how much city there is | `src/world/chart.ts`, `site.ts` |
 | **Medals are kept by course, not by planet.** The best time of any planet stands for all of them, and all medal times were measured on 5150 | `src/ui/progress.ts` |
 | **Skill pays less than it should.** The skilled bot was to be 1.8 times as fast as the masher and is 1.0 to 1.3 times | `tests/sim/bots.test.ts`, marked as failing |
-| **The Summit with two hands** is beyond the bot, so its medals come from the stick alone | `src/modes/medals.json` |
+| **The Summit with two hands** takes twice as long as with the stick, whose car climbs walls. Its medals are the stick's, so with two hands the bronze is a feat | `src/modes/challenges.ts` |
 | **The first visit is heavy.** Playing needs 1.9 MB of code (compressed) and brings 4 MB of sounds after it; the copy for playing offline adds little to that, waits until the city stands and fetches nothing twice. Measured on 23 December: 9.4 MB in 53 files, 10.5 MB with the copy. Nobody has tried it on a slow line | `src/app/index.ts`, `scripts/sw-template.js` |
 | **Code without a game:** the first hero, a person with a scarf, is still there for its sandbox scenes | `src/character/view.ts` and what it uses |
 

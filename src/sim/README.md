@@ -88,8 +88,9 @@ machine, the collisions and the tricks, and part ways in what a line does:
   is changed in `swing.ts` the aim knows of at once.
 - **What counts as worth it** differs. `refresh` finds the marker's anchor, and only one with `WORTH` is offered;
   a press without a marker (`handNow`) asks again with `WORTH_PRESSED`, and gets whatever there is.
-- **Held**, `handOverHand` changes arms: `holdEnd` is where one lets go by itself, `holdSweet` the
-  stretch before it in which the player does better, `holdFall` and `holdDrop` how fast the car falls
+- **Held**, `handOverHand` changes arms: `holdEnd` is where one lets go by itself (`armEnd`: sooner in a slow
+  swing), `holdSweet` the stretch before it in which the player does better, or `sweetTime` seconds of it if that is
+  more (`sweetFrom`, and the rope remembers what the light said), `holdFall` and `holdDrop` how fast the car falls
   before the next arm goes out. An arm that let go by itself is only told a blink later (`LATE`), in
   case the thumb was about to. `reachOn` begins again after everything that is not a swing: a press that
   found nothing, a wall, a landing (`holdRest` after it, and every landing has its own).
@@ -97,7 +98,10 @@ machine, the collisions and the tricks, and part ways in what a line does:
 - **A wall** is `takeWall`, `rideWall` and `wallSteer` (`wall*`): a ramp that turns the speed and adds
   none. The wheels are held to it at the distance `rideWall` measures, `feelAhead` lifts them over what
   stands out (`LEDGES`, up to 2.2 m) before they get there, `rollRound` takes them round a bend with all
-  their speed, and `rampUp` up a wall that stands across the way.
+  their speed, and `rampUp` up a wall that stands across the way. **Climbing** is `climbs`: HAND held and the
+  thumb at the wall. Then there is no end to it, only `climbPace` getting slower (`climbTire`, `climbSpeed`), a
+  press is a `heave`, and `mindCorners` keeps the car on the wall. The snapshot says so (`climbing`), and the
+  camera, the arms and the sound of the steps go by that.
 - On the ground the car drives (`drive`, DESIGN §3.10).
 
 Its numbers stand together in `tuning.ts` ("The stick's swing"). `tests/sim/swing.test.ts` holds it to
