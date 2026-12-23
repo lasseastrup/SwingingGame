@@ -102,6 +102,11 @@ export interface EyeLook {
   tilt?: number;
   rim?: Stuff;
   lid?: Stuff;
+  /**
+   * For eyes the size of a car: the pupil's share of the eye, and where it looks, turned out and down
+   * (radians). They keep their pupils and their roundness from across the street too.
+   */
+  big?: { pupil: number; out: number; down: number };
 }
 
 /** A pair of headlights: a round lens in a rim, and a lid that hangs over it the way it does. */
@@ -112,24 +117,31 @@ export function eyes(t: Toy, e: EyeLook): void {
         t.turn([[e.r * 1.15, 0.02], [0, 0.08]], 6, S.lens, { axis: 'z' });
         return;
       }
-      const n = t.seg(15, 8);
+      const big = e.big;
+      const n = big ? t.seg(30, 18) : t.seg(15, 8);
       const deep = -e.r * 0.3;
       // The rim sits on the face; the ball of the lens looks out of it.
       t.turn([[e.r * 1.25, -0.05], [e.r * 1.25, 0.025], [e.r * 1.12, 0.05], [e.r * 0.94, 0.04]], n, e.rim ?? S.chrome, { axis: 'z' });
-      const rows = t.detail === 0 ? 4 : 2;
+      const rows = t.detail === 0 ? 4 : big ? 3 : 2;
       const lens: [number, number][] = [];
       for (let i = 0; i <= rows; i++) {
         const a = (Math.PI / 2) * (1 - i / rows);
         lens.push([Math.sin(a) * e.r, Math.cos(a) * e.r + deep]);
       }
       t.turn(lens, n, S.lens, { axis: 'z' });
-      if (t.detail === 0) {
+      if (big) {
+        const q = big.pupil * e.r, up = Math.sqrt(1 - big.pupil * big.pupil) * e.r;
+        t.put(0, 0, deep, () => t.turn([[q, up * 0.985], [q * 0.96, up * 1.02], [q * 0.6, e.r], [0, e.r * 1.035]], t.seg(20, 12), S.pupil, { axis: 'z' }), { yaw: big.out, pitch: big.down });
+      } else if (t.detail === 0) {
         // The bulb, as dark as a pupil, looking a little inwards and down.
         t.put(-0.12 * e.r, -0.08 * e.r, deep, () => t.turn([[e.r * 0.4, e.r * 0.93], [e.r * 0.3, e.r * 0.99], [0, e.r * 1.03]], 11, S.pupil, { axis: 'z' }));
       }
       const R = e.r * 1.09;
+      // The hinge goes across the eye, whichever way that looks.
+      const phase = t.phase;
+      t.phase = (s * (e.out ?? 0.12)) / Math.PI;
       t.moving(MOVE.lid, 0, 0, deep, () => {
-        const nu = t.detail === 0 ? 9 : 5, nv = t.detail === 0 ? 5 : 2;
+        const nu = big ? 13 : t.detail === 0 ? 9 : 5, nv = big ? 9 : t.detail === 0 ? 5 : 2;
         t.grid(
           nu,
           nv + 1,
@@ -144,8 +156,8 @@ export function eyes(t: Toy, e: EyeLook): void {
           (_i, j) => (j === 0 ? S.paintDark : (e.lid ?? S.paintLid)),
         );
       });
-    }, { yaw: (e.out ?? 0.12) * 1, pitch: e.tilt ?? 0 });
-    void s;
+      t.phase = phase;
+    }, { yaw: e.out ?? 0.12, pitch: e.tilt ?? 0 });
   });
 }
 

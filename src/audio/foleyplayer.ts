@@ -31,6 +31,10 @@ const STORY_FLOOR = -10;
 /** Sounds that share the front of the stage: a second one waits for the first to have been heard (s). */
 const JINGLES: ReadonlySet<FoleyId> = new Set(['success', 'fail', 'unlocked', 'fameOne', 'fameTwo', 'fameThree', 'billboardGet', 'gloveGet', 'stickerPeel']);
 const JINGLE_GAP = 1.1;
+/** What bounces again within `CLIMB_GAP` seconds bounces higher: a step up the pentatonic each time (semitones). */
+const CLIMBS: ReadonlySet<FoleyId> = new Set(['boingBig']);
+const CLIMB_GAP = 1.1;
+const CLIMB: readonly number[] = [0, 2, 4, 7, 9, 12, 14, 16, 19];
 /** Voice-pool numbers: after the synthesised effects'. */
 const FIRST_INDEX = 100;
 const INDEX = Object.fromEntries(FOLEY_IDS.map((id, i) => [id, i])) as Record<FoleyId, number>;
@@ -57,6 +61,8 @@ export class FoleyPlayer {
   private readonly lastTake = new Int8Array(FOLEY_IDS.length).fill(-1);
   private readonly lastAt = new Float64Array(FOLEY_IDS.length).fill(-Infinity);
   private lastJingle = -Infinity;
+  /** How many of what climbs there have been in a row. */
+  private row = 0;
   private readonly rng: Rng;
   private hearing = false;
   private readonly at = { x: 0, y: 0, z: 0 };
@@ -91,8 +97,9 @@ export class FoleyPlayer {
    * @param take which variation, −1 for any but the last one heard
    * @param gainDb on top of its level in the mix
    * @param pan −1…1 on top of what its position gives
+   * @param clear past the hush that silences the rest of the world
    */
-  play(id: FoleyId, now: number, gainDb = 0, pan = 0, position: Vec3 | null = null, rate = 1, delay = 0, take = -1): boolean {
+  play(id: FoleyId, now: number, gainDb = 0, pan = 0, position: Vec3 | null = null, rate = 1, delay = 0, take = -1, clear = false): boolean {
     const mix = FOLEY[id];
     const i = INDEX[id];
     let when = now + delay;
@@ -113,13 +120,17 @@ export class FoleyPlayer {
       if (when < this.lastJingle + JINGLE_GAP && this.lastJingle - when < 6) when = this.lastJingle + JINGLE_GAP;
       this.lastJingle = when;
     }
+    let r = this.sprites.inTune(id) ? rate : rate * (1 + (this.rng.next() * 2 - 1) * mix.jitter);
+    if (CLIMBS.has(id)) {
+      this.row = when - this.lastAt[i] < CLIMB_GAP ? Math.min(this.row + 1, CLIMB.length - 1) : 0;
+      r *= Math.pow(2, CLIMB[this.row] / 12);
+    }
     this.lastAt[i] = when;
     this.lastTake[i] = t;
-    const r = this.sprites.inTune(id) ? rate : rate * (1 + (this.rng.next() * 2 - 1) * mix.jitter);
     const level = foleyGainDb(id, this.sprites.loudness(id, t)) + gainDb + spot.gainDb;
     // Far away is mostly echo.
     const verb = Math.min(0.6, mix.verb * (1 - spot.gainDb / 12));
-    const player = mix.group === 'ui' ? this.ui : this.world;
+    const player = clear || mix.group === 'ui' ? this.ui : this.world;
     return player.play(FIRST_INDEX + i, buf, now, when, dbToGain(level), pan * (position && this.hearing ? 0.4 : 1) + spot.pan, r, verb, mix.priority, mix.maxVoices);
   }
 
@@ -149,6 +160,7 @@ export class FoleyPlayer {
   reset(): void {
     this.lastAt.fill(-Infinity);
     this.lastJingle = -Infinity;
+    this.row = 0;
   }
 
   private place(p: Vec3 | null, priority: number): { pan: number; gainDb: number } {

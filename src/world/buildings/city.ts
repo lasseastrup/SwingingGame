@@ -4,10 +4,12 @@
 import * as THREE from 'three';
 import type { CityLayout, Lot } from '../../contracts/city';
 import type { AnchorFeature } from '../../contracts/world';
+import type { GlowLight } from '../../render/cityGlow';
 import type { QualityTier } from '../../render/quality';
 import { dressCity } from '../dressing/assemble';
 import { CityDressing, type DressingData } from '../dressing/index';
 import type { RoofPlan } from '../dressing/roofs';
+import type { YardSpot } from '../dressing/yards';
 import { ATLAS_SIZE, type CitySigns } from '../signs/index';
 import { paintAtlas } from '../signs/paint';
 import { BuildingLod, type BuildingLodOptions } from './lod';
@@ -15,7 +17,7 @@ import { BuildingTextures, createMassingMaterial, setFacadeQuality } from './mat
 import { buildCityData, cellKeyOf, unpackAnchors, type BuildingRecord, type CityData } from './massing';
 import { areaCentroid } from './polygon';
 import type { LotPlan } from './lot';
-import { drawRooms } from './rooms';
+import { paintRooms } from './rooms';
 import type { FromWorker, ToWorker } from './worker';
 
 export interface CityBuildingsOptions {
@@ -32,8 +34,13 @@ export interface CityBuildingsOptions {
   tier?: QualityTier;
   /** Dress the city: signs, awnings, balconies, rooftops (../dressing). Default true, except in the synchronous build. */
   dress?: boolean;
-  /** Puts the dressing into the scene (hidden until its program is compiled, say). Default: into `group`. */
-  place?: (dressing: THREE.Object3D) => void;
+  /** What stands in the squares (../roads/index.ts `furniture.squares`), once it is known: the dressing waits for it. */
+  squares?: Promise<readonly YardSpot[]>;
+  /**
+   * Puts the dressing into the scene (hidden until its program is compiled, say), and hangs its lights over the streets
+   * (render/cityGlow.ts `addLights`). Default: into `group`, and no lights.
+   */
+  place?: (dressing: THREE.Object3D, lights: readonly GlowLight[]) => void;
 }
 
 export interface CityBuildings {
@@ -59,11 +66,22 @@ export interface CityBuildings {
   dispose(): void;
 }
 
+/** How far off a cell's dressing is drawn, and the small things of it, m, unless `lod` says otherwise. */
+const REACH: Record<QualityTier, { nearRange: number; smallRange: number }> = {
+  low: { nearRange: 130, smallRange: 60 },
+  medium: { nearRange: 180, smallRange: 90 },
+  high: { nearRange: 220, smallRange: 110 },
+  ultra: { nearRange: 300, smallRange: 150 },
+};
+
+/** What the buildings need of the city's layout. Without its streets nothing is laid out before the houses. */
+export type BuiltLayout = Pick<CityLayout, 'lots'> & Partial<Pick<CityLayout, 'streets'>>;
+
 /**
  * Generate every lot's building: massings merged per cell, colliders and anchors. Call `lod.update(camera, eye)`
  * every frame.
  */
-export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, opts: CityBuildingsOptions = {}): Promise<CityBuildings> {
+export async function generateCityBuildings(layout: BuiltLayout, opts: CityBuildingsOptions = {}): Promise<CityBuildings> {
   const t0 = performance.now();
   const useWorker = opts.worker ?? typeof Worker !== 'undefined';
   if (!useWorker) {
@@ -71,7 +89,7 @@ export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, op
     const city = assemble(r.data, opts, performance.now() - t0, false, [r.data.stats.ms]);
     city.dressed = (async () => {
       if (opts.dress !== false) {
-        dressWith(city, await dressHere(r.plans, r.roofs), opts);
+        dressWith(city, await dressHere(r.plans, r.roofs, layout.streets, await opts.squares), opts);
         await signsHere(city.dressing!, opts.tier ?? 'high');
       }
       await roomsHere(city.textures);
@@ -101,7 +119,7 @@ export async function generateCityBuildings(layout: Pick<CityLayout, 'lots'>, op
   city.dressed = (async () => {
     try {
       if (opts.dress !== false) {
-        const dressing = await ask(workers[0], { type: 'dress' });
+        const dressing = await ask(workers[0], { type: 'dress', streets: layout.streets ?? [], squares: (await opts.squares) ?? [] });
         if (dressing.type === 'dress') dressWith(city, dressing.data, opts);
       }
       const rooms = await ask(workers[0], { type: 'rooms' });
@@ -125,9 +143,10 @@ function dressWith(city: CityBuildings, data: DressingData, opts: CityBuildingsO
   d.setRange(city.lod.opts.nearRange, city.lod.opts.smallRange);
   for (const m of d.near) city.lod.addNear(m);
   for (const m of d.far) city.lod.addFar(m);
+  if (d.beam) city.lod.addFar(d.beam);
   city.dressing = d;
   city.signs = d.signs;
-  if (opts.place) opts.place(d.group);
+  if (opts.place) opts.place(d.group, d.glows);
   else city.group.add(d.group);
 }
 
@@ -144,7 +163,8 @@ async function inSlices<T>(work: Generator<void, T>, ms = 5): Promise<T> {
 }
 
 /** The same without a worker. */
-const dressHere = (plans: readonly LotPlan[], roofs: readonly (RoofPlan | null)[]): Promise<DressingData> => inSlices(dressCity({ plans, roofs }));
+const dressHere = (plans: readonly LotPlan[], roofs: readonly (RoofPlan | null)[], streets?: CityLayout['streets'], squares?: readonly YardSpot[]): Promise<DressingData> =>
+  inSlices(dressCity({ plans, roofs, streets, squares }));
 
 async function signsHere(dressing: CityDressing, tier: QualityTier): Promise<void> {
   if (typeof document === 'undefined') return;
@@ -166,12 +186,14 @@ function ask(worker: Worker, question: ToWorker): Promise<FromWorker> {
 /** The rooms atlas drawn on this thread, where a worker cannot (and not at all where there is no canvas: Node). */
 async function roomsHere(textures: BuildingTextures): Promise<void> {
   if (typeof document === 'undefined') return;
-  const image = drawRooms((w, h) => {
-    const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
-    return c.getContext('2d', { willReadFrequently: true })!;
-  });
+  const image = await inSlices(
+    paintRooms((w, h) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      return c.getContext('2d', { willReadFrequently: true })!;
+    }),
+  );
   textures.setRooms(image.data, image.width, image.height);
 }
 
@@ -310,7 +332,7 @@ function assemble(data: CityData, opts: CityBuildingsOptions, wallMs: number, in
   const lod = new BuildingLod(
     group,
     data.cells.map((c, i) => ({ mesh: cells[i], sphere: c.sphere, origin: c.origin })),
-    opts.lod,
+    { ...REACH[opts.tier ?? 'high'], ...opts.lod },
   );
   setFacadeQuality(opts.tier ?? 'high');
   return {
@@ -325,7 +347,12 @@ function assemble(data: CityData, opts: CityBuildingsOptions, wallMs: number, in
     dressing: null,
     signs: null,
     dressed: Promise.resolve(),
-    setQuality: setFacadeQuality,
+    setQuality(tier) {
+      setFacadeQuality(tier);
+      Object.assign(lod.opts, REACH[tier], opts.lod);
+      this.dressing?.setRange(lod.opts.nearRange, lod.opts.smallRange);
+      this.signs?.setQuality(tier);
+    },
     dispose() {
       for (const c of cells) c.geometry.dispose();
       material.dispose();

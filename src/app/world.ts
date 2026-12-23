@@ -40,7 +40,7 @@ import type { CitySigns } from '../world/signs/index';
 import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
 import { cityOutlineFor } from '../world/planet/config';
 import { behindHorizon } from '../world/planet/patches';
-import { FurnitureView, RoadsView, chunkGeometry, treeAnchors, treeColliders, type RoadChunkData } from '../world/roads/index';
+import { FurnitureView, RoadsView, chunkGeometry, furnitureColliders, treeAnchors, type RoadChunkData } from '../world/roads/index';
 import { LAMP_HEIGHT, LAMP_REACH } from '../world/roads/furniture';
 import { generateContent } from '../world/content/index';
 import { generateCity, type CityGeneration } from './city';
@@ -331,7 +331,11 @@ export class GameWorld implements WorldRuntime {
     const buildings = generateCityBuildings(layout, {
       worker: workers ?? typeof Worker !== 'undefined',
       tier: this.quality.tier,
-      place: (dressing) => this.reveal(dressing),
+      place: (dressing, lights) => {
+        this.reveal(dressing);
+        this.planet.cityGlow.addLights(lights);
+      },
+      squares: this.city.roads.then((r) => r.roads.furniture.squares),
     });
     // Whichever finishes first is put in place first.
     const roadsDone = this.city.roads.then((r) => this.placeRoads(r.roads, r.ms));
@@ -356,7 +360,7 @@ export class GameWorld implements WorldRuntime {
     // The BVH in a worker: on the main thread it was a few hundred milliseconds under the menu.
     const query = await buildWorldQueryOffThread({
       buildings: { colliders: city.colliders, anchors: city.anchors },
-      cityTrees: { colliders: treeColliders(trees), anchors: treeAnchors(trees) },
+      cityTrees: { colliders: furnitureColliders(roads.furniture), anchors: treeAnchors(trees) },
       planet: {
         ground: this.planet.ground,
         colliders: this.planet.colliders,
@@ -390,6 +394,7 @@ export class GameWorld implements WorldRuntime {
       layout,
       spawn: { position: spawn.position, heading: spawn.heading },
       content,
+      poles: roads.furniture.lamps,
       spawnNear: (x, z) => findSpawn(query, layout, [x, z], true),
     };
   }
@@ -415,7 +420,7 @@ export class GameWorld implements WorldRuntime {
     this.roads = roads;
     this.furniture = furniture;
     this.lampSun.set(0, 0, 0);
-    this.planet.cityGlow.addLights(data.furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH, height: LAMP_HEIGHT, color: LAMP_GLOW })));
+    this.planet.cityGlow.addLights(data.furniture.lamps.map((l) => ({ x: l.x + l.dx * LAMP_REACH, z: l.z + l.dz * LAMP_REACH, height: LAMP_HEIGHT, color: l.glow === undefined ? LAMP_GLOW : ([LAMP_GLOW[0] * l.glow, LAMP_GLOW[1] * l.glow, LAMP_GLOW[2] * l.glow] as const) })));
     for (const group of [roads.group, furniture.group]) {
       for (const child of group.children) {
         const mesh = child as THREE.Mesh;

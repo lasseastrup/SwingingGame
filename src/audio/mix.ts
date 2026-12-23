@@ -247,7 +247,18 @@ export const PAUSE = { musicDb: -10, musicCutoff: 700, worldDb: -9, worldCutoff:
  * dip in the music is where words live, and how that comes and goes (time constants, s). `hold` keeps
  * everything down over the gap between two lines, so a conversation does not pump.
  */
-export const SPEECH_DUCK = { musicDb: -6, wordsDb: -5, ambienceDb: -6, worldDb: -2.5, attack: 0.06, hold: 0.45, release: 0.4 };
+export interface SpeechDuck {
+  musicDb: number;
+  wordsDb: number;
+  ambienceDb: number;
+  worldDb: number;
+  attack: number;
+  hold: number;
+  release: number;
+}
+export const SPEECH_DUCK: SpeechDuck = { musicDb: -6, wordsDb: -5, ambienceDb: -6, worldDb: -2.5, attack: 0.06, hold: 0.45, release: 0.4 };
+/** On a title card the Announcer and the orchestra are one thing: it only leaves his words alone. */
+export const TITLE_DUCK: SpeechDuck = { ...SPEECH_DUCK, musicDb: -2.5, wordsDb: -6, hold: 0.1, release: 0.25 };
 
 // ---------------------------------------------------------------------------------------------
 // Gain maths

@@ -90,6 +90,7 @@ function groundFloor(s: Site, w: Wall, f: Storey, t: Trim, free: number, awnings
   const { near: d, rng } = s;
   const shops = f.window?.kind === 'storefront' ? shopsOf(w, s.index) : [];
   if (shops.length) {
+    for (const u of shops) s.doors.push({ wall: w, x: u.door, half: w.bay / 2, kind: 'shop' });
     if (free < 3.4) return;
     for (const u of shops) if (awnings && rng.chance(0.62)) awning(d, w, u, f, rng.next());
     return;
@@ -98,8 +99,14 @@ function groundFloor(s: Site, w: Wall, f: Storey, t: Trim, free: number, awnings
   if (w.edge === 0) {
     const e = s.b.entrances[0];
     const x = w.length * (w.reversed ? 1 - (e?.t ?? 0.5) : e?.t ?? 0.5);
-    entrance(s, w, Math.max(2.2, Math.min(w.length - 2.2, x)), t);
-  } else if (free > 4 && w.length > 9 && rng.chance(0.55)) backDoor(d, w, w.length * rng.range(0.25, 0.75), t, rng.next());
+    const at = Math.max(2.2, Math.min(w.length - 2.2, x));
+    s.doors.push({ wall: w, x: at, half: s.district === 'downtown' || s.district === 'midtown' ? 1.9 : 1.1, kind: 'front' });
+    entrance(s, w, at, t);
+  } else if (free > 4 && w.length > 9 && rng.chance(0.55)) {
+    const at = w.length * rng.range(0.25, 0.75);
+    s.doors.push({ wall: w, x: at, half: 0.72, kind: 'back' });
+    backDoor(d, w, at, t, rng.next());
+  }
 }
 
 const STRIPES = [
@@ -213,6 +220,7 @@ export function entrance(s: Site, w: Wall, x: number, t: Trim): void {
     d.paint(0xffdca0, 1, KIND.bulb);
     d.box(k - 0.1, k + 0.1, h - 0.82, h - 0.5, 0.1, 0.3, 0);
   }
+  d.light(0, h - 0.6, 1, 0xffdca0, 0.34);
   d.picture(PATTERN.number);
   d.panel(-0.17, 0.17, h + 0.04, h + 0.38, lip + 0.09);
 }
@@ -227,6 +235,7 @@ export function backDoor(d: Dresser, w: Wall, x: number, t: Trim, r: number): vo
   d.box(-0.18, 0.18, 2.6, 2.7, 0, 0.36, 0);
   d.paint(0xffdca0, 0.9, KIND.bulb);
   d.box(-0.1, 0.1, 2.5, 2.6, 0.12, 0.32, FACE.top | FACE.back);
+  d.light(0, 2.4, 0.8, 0xffdca0, 0.2);
 }
 
 // ------------------------------------------------------------------------------------------------ plants

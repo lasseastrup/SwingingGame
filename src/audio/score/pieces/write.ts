@@ -9,6 +9,18 @@ export const up = (semitones: number, text: string): string =>
     return `${NAMES[m % 12]}${Math.floor(m / 12) - 1}`;
   });
 
+/** From one note down (or up) to another in one breath, semitone by semitone, in `steps` sixteenths. */
+export function slide(from: string, to: string, steps: number): string {
+  const [a, b] = [midiOf(from), midiOf(to)];
+  const n = Math.abs(b - a) + 1;
+  const long = Number((steps / n).toFixed(4));
+  return Array.from({ length: n }, (_, i) => {
+    const m = a + Math.sign(b - a) * i;
+    const last = i === n - 1;
+    return `${NAMES[m % 12]}${Math.floor(m / 12) - 1}:${last ? Number((steps - long * (n - 1)).toFixed(4)) : long}${last ? '' : '~'}`;
+  }).join(' ');
+}
+
 /** Bars one after the other. */
 export const bars = (...b: readonly string[]): string => b.join(' | ');
 

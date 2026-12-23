@@ -25,6 +25,7 @@ export const pizza: Mission = {
   title: { lead: 'CAR WITH', word: 'PIZZA?', line: 'title.pizza', colour: 'mustard', finePrint: 'Serving suggestion. Do not serve car.' },
   giver: { who: 'olive' },
   where: (p) => p.kerb(restaurant(p), 24, 'right', 0.5),
+  hour: 14.4,
   place: 'Slice of Life, the old town',
   reward: { fans: 1500, bolts: 150 },
   front: { headline: 'PIZZA ARRIVES HOT; RESIDENTS SUSPICIOUS', subhead: 'Crane operator: “Finally, a restaurant that looks up”' },

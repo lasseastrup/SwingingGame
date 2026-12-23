@@ -30,6 +30,7 @@ type Build = (t: Toy) => void;
 /** Every shape by name; `letter:A` and `wreckage:3` are made to order. */
 const SHAPES: Record<string, Build> = {
   podium: models.podium,
+  lectern: models.lectern,
   deliveryBay: models.deliveryBay,
   hat: (t) => models.hat(t),
   smallHat: (t) => models.hat(t, true),
@@ -476,7 +477,9 @@ class LongArm extends SetPiece {
       PATH[i].addScaledVector(X, sway * w * Math.sin(f * 7 - time * 2.2));
       PATH[i].addScaledVector(REF, sway * 0.5 * w * Math.sin(f * 5 + time * 1.4));
     }
-    this.sets.hoses.tube(PATH, n, 10, () => models.HOSE, () => this.colour, X);
+    // From far enough off to see where it goes, it has to be drawn with a thicker pen.
+    const thick = Math.max(models.HOSE, this.param('thick'));
+    this.sets.hoses.tube(PATH, n, 10, () => thick, () => this.colour, X);
   }
 
   protected override part(i: number, _whole: THREE.Matrix4): void {
@@ -493,7 +496,7 @@ class LongArm extends SetPiece {
     Z.crossVectors(X, Y);
     TIP.makeBasis(X, Y, Z).setPosition(this.end);
     const t = TIP.elements;
-    this.sets.batch.place(slot, t[12], t[13], t[14], t[0], t[1], t[2], t[4], t[5], t[6], t[8], t[9], t[10], 1.5);
+    this.sets.batch.place(slot, t[12], t[13], t[14], t[0], t[1], t[2], t[4], t[5], t[6], t[8], t[9], t[10], Math.max(1.5, 11 * this.param('thick')));
   }
 }
 

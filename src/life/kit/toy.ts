@@ -17,10 +17,10 @@
  */
 import * as THREE from 'three';
 
-/** What moves a part. The body leans on its springs; `still` parts do not. */
-export const MOVE = { body: 0, still: 1, wheel: 2, steer: 3, lid: 4, arm: 5, wing: 6, spin: 7, beacon: 8, sway: 9 } as const;
-/** What lights a part: see the instance data in `toyBatch.ts`. */
-export const GLOW = { none: 0, head: 1, tail: 2, left: 3, right: 4, beacon: 5, window: 6, sign: 7 } as const;
+/** What moves a part. The body leans on its springs; `still` parts do not, and what `dangle`s from them swings on its own. */
+export const MOVE = { body: 0, still: 1, wheel: 2, steer: 3, lid: 4, arm: 5, wing: 6, spin: 7, beacon: 8, sway: 9, dangle: 10 } as const;
+/** What lights a part: see the instance data in `toyBatch.ts`. `skin` is a balloon's: a flame inside, brightest at phase 0. */
+export const GLOW = { none: 0, head: 1, tail: 2, left: 3, right: 4, beacon: 5, window: 6, sign: 7, skin: 8 } as const;
 /** Where a part's picture is: nowhere, at its uv in the atlas, or in the instance's own livery or plate cell. */
 export const ART = { none: 0, atlas: 1, livery: 2, plate: 3 } as const;
 
@@ -112,6 +112,8 @@ export class Toy {
   /** How dark things get towards the ground and underneath: the shade a parked car stands in. */
   shadeTop = 0.7;
   shadeLow = 0.62;
+  /** How much darker still what faces straight down is. Nothing, for things that are looked at from below. */
+  shadeUnder = 0.3;
   move: number = MOVE.body;
   /** What the part turns about, model frame; and its place in a row (how far along an arm it is). */
   private pivot: readonly number[] = [0, 0, 0];
@@ -214,7 +216,7 @@ export class Toy {
     // The shade near the ground and underneath, in the colour itself (gamma of the bytes included).
     const t = Math.max(0, Math.min(1, y / this.shadeTop));
     let shade = this.shadeLow + (1 - this.shadeLow) * t * t * (3 - 2 * t);
-    if (b < 0) shade *= 1 + 0.3 * b;
+    if (b < 0) shade *= 1 + this.shadeUnder * b;
     V.tint[i * 4] = s.r * shade;
     V.tint[i * 4 + 1] = s.g * shade;
     V.tint[i * 4 + 2] = s.b * shade;

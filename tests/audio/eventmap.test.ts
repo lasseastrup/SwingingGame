@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CueId, GameEvent, GameEventType, SlapHit } from '../../src/contracts/game';
 import type { PropKind, VehicleKind } from '../../src/contracts/life';
 import type { CarryId } from '../../src/contracts/story';
-import { CHARGE_RATE, GIANT_SILENCE, HONK, MAX_CUES, SILENT_EVENTS, TITLE_GAP, cuesForEvent, newCue, type Cue } from '../../src/audio/eventmap';
+import { CHARGE_RATE, GIANT_SILENCE, HAND_SILENCE, HONK, MAX_CUES, SILENT_EVENTS, cuesForEvent, newCue, type Cue } from '../../src/audio/eventmap';
 import { FOLEY_IDS, RING_ROOTS, type FoleyId } from '../../src/audio/foley';
 import { SFX_IDS, SFX_MIX } from '../../src/audio/mix';
 import { inKey } from '../../src/audio/theory';
@@ -98,6 +98,7 @@ const NEW: GameEvent[] = [
     { type: 'caught', item, position: p, good: false },
   ]),
   ...CUES.map((cue): GameEvent => ({ type: 'cue', cue, position: p })),
+  { type: 'cue', cue: 'titleSlam', strength: 0.55 },
   ...[0.1, 0.5, 0.95].flatMap((quality) => [1, 5, 10, 23].map((chain): GameEvent => ({ type: 'highFive', hand: 'left', position: p, quality, chain }))),
   ...[1, 5, 12].map((links): GameEvent => ({ type: 'chain', label: 'x', points: 10, links, multiplier: 2 })),
   ...[1, 5, 12].map((links): GameEvent => ({ type: 'chainBanked', fans: 10, links, multiplier: 2 })),
@@ -190,17 +191,43 @@ describe('event → sound map', () => {
     expect(bump(12)).toBe(true);
   });
 
-  it('slams the title twice, and leaves a silence after the giant high five', () => {
-    const slam = cues({ type: 'cue', cue: 'titleSlam' });
-    expect(slam.map((c) => [c.foley, c.delay])).toEqual([
-      ['titleOne', 0],
-      ['titleTwo', TITLE_GAP],
-    ]);
+  it('slams a title as hard as its card asks, and tells the music', () => {
+    const slam = (strength: number): Cue[] => cues({ type: 'cue', cue: 'titleSlam', strength });
+    const sound = (c: Cue[]): Cue => c.find((x) => x.kind === 'foley')!;
+    // CAR WITH; the word; a card with nothing to prove.
+    expect(sound(slam(0.55)).foley).toBe('titleOne');
+    expect(sound(slam(1)).foley).toBe('titleTwo');
+    expect(sound(slam(0.6)).foley).toBe('titleTwo');
+    expect(sound(slam(0.2)).gainDb).toBeLessThan(sound(slam(0.55)).gainDb - 10);
+    for (const s of [0.2, 0.55, 0.6, 1]) expect(slam(s).find((c) => c.action === 'slam')?.value).toBe(s);
+    expect(cues({ type: 'cue', cue: 'questionBounce', strength: 1 }).map((c) => c.action)).toContain('answer');
+    expect(cues({ type: 'cue', cue: 'titleOut', strength: 1 }).map((c) => c.action)).toContain('titleOut');
+  });
+
+  it('leaves a silence after the giant high five', () => {
     const giant = cues({ type: 'cue', cue: 'giantFive' });
     const hush = giant.find((c) => c.kind === 'hush')!;
     expect(hush.value).toBeLessThan(-50);
     expect(hush.hold).toBe(GIANT_SILENCE);
     expect(giant.find((c) => c.foley === 'giantWave')!.delay).toBe(GIANT_SILENCE);
+    expect(giant.some((c) => c.clear)).toBe(false);
+  });
+
+  it('leaves the ring in it when the hand was somebody’s', () => {
+    const giant = cues({ type: 'cue', cue: 'giantFive', strength: 0.8 });
+    const hush = giant.find((c) => c.kind === 'hush')!;
+    const sounds = giant.filter((c) => c.kind === 'foley');
+    expect(hush.value).toBeGreaterThan(-40);
+    expect(hush.value).toBeLessThan(-20);
+    expect(hush.hold).toBe(HAND_SILENCE);
+    expect(sounds.some((c) => c.foley === 'giantWave')).toBe(false);
+    // D and A, past the hush; and the clap is smaller than the Moon's, but no smaller than Pip deserves.
+    const ring = sounds.filter((c) => c.foley === 'fiveRing');
+    expect(ring.map((c) => [Math.round(RING_ROOTS[c.take] + 12 * Math.log2(c.rate)), c.clear])).toEqual([[86, true], [93, true]]);
+    const clap = (strength?: number): number => cues({ type: 'cue', cue: 'giantFive', strength }).find((c) => c.foley === 'giantFive')!.gainDb;
+    expect(clap()).toBe(0);
+    expect(clap(0.8)).toBeGreaterThan(clap(0.5));
+    expect(clap(0.5)).toBeGreaterThan(-8);
   });
 
   it('takes the band down with the arm’s pop and stops it dead with the needle', () => {

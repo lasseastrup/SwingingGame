@@ -22,8 +22,12 @@ import { mapClamp, type MusicCueId, type SfxId } from './mix';
  */
 export type CueKind = 'sfx' | 'foley' | 'music' | 'honk' | 'horn' | 'gust' | 'hush' | 'musicAction';
 
-/** What a cue asks the soundtrack to do. `derail`: the band falls apart. `cut`: the needle is off the record. */
-export type MusicAction = 'none' | 'accent' | 'resolve' | 'duck' | 'derail' | 'cut';
+/**
+ * What a cue asks the soundtrack to do. `derail`: the band falls apart. `cut`: the needle is off the
+ * record. `slam`, `answer`, `titleOut`: a title's words land, its question mark hits the ground, it
+ * leaves. `five`, `cheer`: the finale holds its breath, and everybody jumps up.
+ */
+export type MusicAction = 'none' | 'accent' | 'resolve' | 'duck' | 'derail' | 'cut' | 'slam' | 'answer' | 'titleOut' | 'five' | 'cheer';
 
 /** Whose horn, for `honk`. */
 export const HONK = { car: 0, tiny: 1, big: 2, boat: 3, icecream: 4 } as const;
@@ -50,15 +54,18 @@ export interface Cue {
   delay: number;
   /**
    * Cue-specific: the streak for a chime, 1 or 2 (the last one) for sparks and rings, the flow
-   * level for an accent, the depth of a duck or a hush in dB, a gust's strength 0–1, whose horn.
+   * level for an accent, the depth of a duck or a hush in dB, a gust's or a slam's strength 0–1,
+   * whose horn.
    */
   value: number;
   /** Cue-specific duration (s): how long a duck or a hush holds. */
   hold: number;
+  /** For 'foley': heard through a hush, which is there to make room for it. */
+  clear: boolean;
 }
 
 export function newCue(): Cue {
-  return { kind: 'sfx', sfx: 'uiTap', foley: 'five', take: -1, music: 'chime', action: 'none', gainDb: 0, pan: 0, position: null, rate: 1, delay: 0, value: 0, hold: 0 };
+  return { kind: 'sfx', sfx: 'uiTap', foley: 'five', take: -1, music: 'chime', action: 'none', gainDb: 0, pan: 0, position: null, rate: 1, delay: 0, value: 0, hold: 0, clear: false };
 }
 
 /** The most cues one event produces. */
@@ -140,9 +147,7 @@ const MOMENT: Readonly<Partial<Record<CueId, FoleyId>>> = {
   paperShuffle: 'paperShuffle',
   lightsOn: 'lightsOn',
   curtainFall: 'curtainFall',
-  titleOut: 'titleOut',
   questionFall: 'questionFall',
-  questionBounce: 'questionBounce',
   questionAppear: 'questionAppear',
   moonStir: 'moonStir',
   moonBlink: 'moonBlink',
@@ -177,10 +182,10 @@ const MOMENT: Readonly<Partial<Record<CueId, FoleyId>>> = {
   stamp: 'stampDown',
 };
 
-/** The title's second half lands this long after its first (s): CAR WITH, ARMS? */
-export const TITLE_GAP = 0.35;
 /** After the giant high five: silence, then the wave (s). */
 export const GIANT_SILENCE = 1.15;
+/** After somebody's hand, when the story looks at it from close by: time stands still for about this long (s). */
+export const HAND_SILENCE = 0.7;
 
 // The cue being written: module state rather than closures, so writing cues allocates nothing.
 let target: Cue[] = [];
@@ -198,6 +203,7 @@ function next(): Cue {
   c.delay = 0;
   c.value = 0;
   c.hold = 0;
+  c.clear = false;
   return c;
 }
 
@@ -536,21 +542,40 @@ function moment(id: CueId, position: Vec3 | null, strength: number): void {
       action('duck', -14, 4);
       break;
     case 'titleSlam':
-      foley('titleOne', null, gain);
-      foley('titleTwo', null, gain, 1, TITLE_GAP);
+      // The card calls each of its landings: CAR WITH at a little over half, the word at full
+      // strength. A card with nothing to prove only sets its word down.
+      if (strength <= 0.3) foley('titleOne', null, -15);
+      else if (strength < 0.59) foley('titleOne', null, -1);
+      else foley('titleTwo', null, mapClamp(strength, 0.6, 1, -2, 0));
+      action('slam', strength);
+      break;
+    case 'titleOut':
+      foley('titleOut', null, gain);
+      action('titleOut', 0);
+      break;
+    case 'questionBounce':
+      foley('questionBounce', null, gain);
+      action('answer', 0);
       break;
     case 'moonWake':
       foley('moonWake', null, gain);
       action('duck', -12, 4.5);
       break;
     case 'giantFive': {
-      // The biggest sound in the game; then nothing at all; then what it did to the air.
-      foley('giantFive', null, gain);
+      // The Moon's: the biggest sound in the game; then nothing at all; then what it did to the air.
+      // Anybody else's is as big as a hand can be, and leaves only its own ring, while time stands still.
+      const moon = strength >= 0.95;
+      foley('giantFive', null, moon ? 0 : mapClamp(strength, 0.4, 0.9, -7, -3));
       const h = next();
       h.kind = 'hush';
-      h.value = -70;
-      h.hold = GIANT_SILENCE;
-      foley('giantWave', null, gain, 1, GIANT_SILENCE);
+      h.value = moon ? -70 : -30;
+      h.hold = moon ? GIANT_SILENCE : HAND_SILENCE;
+      if (moon) foley('giantWave', null, 0, 1, GIANT_SILENCE);
+      else {
+        tuned('fiveRing', 86, null, -1, 0.03).clear = true;
+        tuned('fiveRing', 93, null, -4, 0.12).clear = true;
+      }
+      action('five', 0);
       break;
     }
     case 'gust':
@@ -560,6 +585,7 @@ function moment(id: CueId, position: Vec3 | null, strength: number): void {
     case 'crowdCheer':
       foley('cheer', position, gain);
       foley('clap', position, gain, 1, 0.25);
+      action('cheer', 0);
       break;
     case 'honk':
       honk(HONK.car, position, gain);

@@ -4,7 +4,7 @@ import type { PieceKind } from '../../src/story/pieces';
 import { SetPieces } from '../../src/story/sets';
 
 const KINDS: readonly PieceKind[] = [
-  'podium', 'deliveryBay', 'hat', 'smallHat', 'clamp', 'clampomatic', 'wreckage', 'pen', 'pram', 'questionMark',
+  'podium', 'lectern', 'deliveryBay', 'hat', 'smallHat', 'clamp', 'clampomatic', 'wreckage', 'pen', 'pram', 'questionMark',
   'finish', 'beacon', 'nanasHouse', 'arm', 'longArm', 'balloon', 'iceCream', 'letters', 'sunglasses', 'lostGlove', 'tornBoard',
 ];
 

@@ -23,6 +23,8 @@ export interface Part {
   readonly tall: number;
   /** The palm it would hold up, likewise. */
   readonly reach: number;
+  /** Metres of hat over what `head` calls the top of the head: marks float over that. */
+  readonly over?: number;
   /** Radius of the shade under it (m), 0 for none. */
   readonly shade: number;
   /** Work out and write the pose for this frame, then say where the palm and the crown are (`p.palmAt`, `p.headAt`, world space). */
@@ -293,7 +295,6 @@ export class Player implements Actor {
       // Relative to the heading it was placed with.
       const { at, up, ahead } = this;
       this.lift();
-      const s = this.stand;
       const eye = this.part.tall * 0.86;
       const x = to.x - at.x - up.x * eye, y = to.y - at.y - up.y * eye, z = to.z - at.z - up.z * eye;
       const u = x * up.x + y * up.y + z * up.z;
@@ -312,7 +313,6 @@ export class Player implements Actor {
       this.pitch = -atan2(u, max(0.3, hypot(a, b)));
       if (this.target && this.part.turns !== false && !this.going) want = angle;
       this.yaw = wrap(angle - this.turn);
-      void s;
     }
     this.heed += (care - this.heed) * min(1, dt * 7);
     if (cut) this.heed = care;

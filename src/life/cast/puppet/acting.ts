@@ -38,6 +38,19 @@ export function newCue(): Cue {
 
 export type Gesture = (p: Float32Array, a: number, c: Cue) => void;
 
+const lent: Cue = newCue();
+/** The same cue for a moment, as if by somebody else or at another time (one at a time: it is always the same object). */
+export function borrow(c: Cue, seed = c.seed, clock = c.clock): Cue {
+  lent.t = c.t;
+  lent.clock = clock;
+  lent.seed = seed;
+  lent.k = c.k;
+  lent.right = c.right;
+  lent.yaw = c.yaw;
+  lent.pitch = c.pitch;
+  return lent;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Small words
 
@@ -212,8 +225,9 @@ export function lookAt(p: Float32Array, a: number, yaw: number, pitch: number, k
   p[a + P.lookY] += (max(-1, min(1, -q * 0.5)) - p[a + P.lookY]) * k;
 }
 
-/** Blinks: a quick close every few seconds, now and then a double. */
+/** Blinks: a quick close every few seconds, now and then a double. Not while the eyes are popping out. */
 export function blink(p: Float32Array, a: number, clock: number, seed: number): void {
+  if (p[a + P.pop] > 0.7) return;
   const period = 2.7 + seed * 2.6;
   const u = clock / period + seed * 7;
   const n = Math.floor(u);
@@ -252,7 +266,7 @@ function idle(p: Float32Array, a: number, c: Cue): void {
 }
 
 function talk(p: Float32Array, a: number, c: Cue): void {
-  idle(p, a, { ...c, seed: 0 });
+  idle(p, a, borrow(c, 0));
   gab(p, a, c);
 }
 
@@ -696,16 +710,17 @@ function faint(p: Float32Array, a: number, c: Cue): void {
   }
 }
 
+/** As wide as they go: it is usually a big parcel. */
 function hug(p: Float32Array, a: number, c: Cue): void {
-  const s = sin(c.clock * 2.2);
+  const s = sin(c.clock * 2.1 + c.seed * 6);
   for (const right of [false, true]) {
-    hand(p, a, right, right ? 0.02 : 0.05, right ? 0.86 : 0.75, 0.37, 1.35, 1.9, -1.15);
-    fingers(p, a, right, 0.4, 0.25, 0.3, 0.1);
-    elbow(p, a, right, 0.16, 0.3);
+    hand(p, a, right, 0.3 - 0.03 * s, 0.88 + (right ? 0.05 : -0.03), 0.4 + 0.02 * s, 1.05, 1.35, 0.1, 0.25);
+    fingers(p, a, right, 0.45, 0.1, 0.16, 0.15);
+    elbow(p, a, right, 0.03, 0.3);
   }
-  p[a + P.hipRoll] += 0.06 * s;
-  p[a + P.headRoll] += 0.24;
-  p[a + P.hipPitch] += 0.08;
+  p[a + P.hipRoll] += 0.05 * s;
+  p[a + P.hipPitch] += 0.16;
+  p[a + P.headRoll] += 0.28 * (c.seed > 0.5 ? -1 : 1);
   mood(p, a, 'love');
   p[a + P.lidU] = 1;
 }

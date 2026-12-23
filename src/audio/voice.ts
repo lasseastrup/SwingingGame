@@ -12,7 +12,7 @@
 import type { VoiceChannel, VoiceHandle, VoicePlayer } from '../contracts/story';
 import { findLine } from '../story/script';
 import type { MixGraph } from './graph';
-import { volumeToGain } from './mix';
+import { SPEECH_DUCK, volumeToGain, type SpeechDuck } from './mix';
 import { SmoothParam, glide } from './params';
 import { offlineContextClass, type OfflineContextClass } from './synth/render';
 import { buildVoiceBus, type VoiceBus } from './voicebus';
@@ -34,6 +34,11 @@ const FETCHES = 3;
 /** Barks at once; one more pushes the oldest out. */
 const MOST_BARKS = 4;
 const FADE = 0.02;
+/**
+ * A compressor looks 6 ms ahead by holding everything back that long. The recordings begin with 30 ms of
+ * nothing: starting that much further in puts the first consonant where it belongs again.
+ */
+const HELD_BACK: Readonly<Record<VoiceChannel, number>> = { announcer: 0.006, radio: 0.006, world: 0, off: 0 };
 
 /** A comfortable reading speed: what a line takes when nothing can be heard. */
 export function readingTime(text: string): number {
@@ -50,6 +55,8 @@ export interface VoiceOptions {
   offlineClass?: OfflineContextClass | null;
   /** The wall clock, in seconds (tests). */
   wall?: () => number;
+  /** Decoded speech to keep, in seconds of sound (a film keeps all of its lines). */
+  keep?: number;
 }
 
 interface Loaded {
@@ -98,8 +105,9 @@ class Line implements VoiceHandle {
     return this.player.levelOf(this);
   }
 
-  stop(): void {
-    this.player.end(this);
+  /** Cut it off, or have it leave within `fade` seconds. */
+  stop(fade?: number): void {
+    this.player.end(this, fade);
   }
 }
 
@@ -114,6 +122,7 @@ export class SpeechPlayer implements VoicePlayer {
   private readonly fetcher: ((url: string) => Promise<Response>) | null;
   private readonly offlineClass: OfflineContextClass | null;
   private readonly base: string;
+  private readonly keepSeconds: number;
   private decoder: OfflineAudioContext | null = null;
 
   // The clock: whichever source is running, joined without jumps, stopped while held.
@@ -122,6 +131,11 @@ export class SpeechPlayer implements VoicePlayer {
   private audible = false;
   private paused = false;
   private asleep = false;
+
+  /** For the audio system: a line has begun; everybody who was held may go on. */
+  onLine: ((id: string) => void) | null = null;
+  onRelease: (() => void) | null = null;
+  private duck: SpeechDuck = SPEECH_DUCK;
 
   private readonly live: Line[] = [];
   /** Decoded recordings, least recently used first (a Map keeps insertion order). */
@@ -138,6 +152,7 @@ export class SpeechPlayer implements VoicePlayer {
     this.fetcher = o.fetch === undefined ? (typeof fetch === 'function' && typeof window !== 'undefined' ? (url) => fetch(url) : null) : o.fetch;
     this.offlineClass = o.offlineClass === undefined ? offlineContextClass() : o.offlineClass;
     this.base = o.base ?? `${import.meta.env?.BASE_URL ?? './'}voice/`;
+    this.keepSeconds = o.keep ?? KEEP_SECONDS;
     this.raw = this.wall();
   }
 
@@ -198,6 +213,7 @@ export class SpeechPlayer implements VoicePlayer {
     const line = new Line(this, id, this.duration(id), channel, o.volume ?? 1, o.rate && o.rate > 0 ? o.rate : 1, bark);
     line.since = this.clock;
     this.live.push(line);
+    this.onLine?.(id);
     if (bark) this.thinBarks();
     this.wanted.delete(id);
     const have = this.touch(id);
@@ -234,10 +250,19 @@ export class SpeechPlayer implements VoicePlayer {
     this.tick();
     this.paused = on;
     this.holdSources(this.paused || this.asleep);
+    if (!on) this.onRelease?.();
   }
 
   // -------------------------------------------------------------------------------------------
   // For the audio system
+
+  /** How far everything else steps back for a voice from now on, for one that is speaking too. */
+  makeRoom(duck: SpeechDuck): void {
+    if (duck === this.duck) return;
+    this.duck = duck;
+    this.tick();
+    this.room();
+  }
 
   /** The whole system goes to sleep with the page. The context stops by itself: only the clock needs telling. */
   sleep(on: boolean): void {
@@ -271,6 +296,11 @@ export class SpeechPlayer implements VoicePlayer {
     return { lines: this.loaded.size, seconds: this.keeping, bytes };
   }
 
+  /** Whether a line is decoded and ready to be said. */
+  has(id: string): boolean {
+    return this.loaded.has(id);
+  }
+
   /** Resolves when everything asked for so far is decoded or has failed (bench, tests). */
   async settled(): Promise<void> {
     this.pump();
@@ -300,9 +330,9 @@ export class SpeechPlayer implements VoicePlayer {
     return (a + (digit(e, i + 1) - a) * (x - i)) / 35;
   }
 
-  end(l: Line): void {
+  end(l: Line, fade?: number): void {
     const i = this.live.indexOf(l);
-    if (i >= 0) this.retire(i);
+    if (i >= 0) this.retire(i, fade);
     l.over = true;
   }
 
@@ -394,7 +424,7 @@ export class SpeechPlayer implements VoicePlayer {
         src.disconnect();
         g.disconnect();
       };
-      src.start(now, r.skip + t);
+      src.start(now, r.skip + t + HELD_BACK[l.channel] * l.rate);
       l.source = src;
     } catch {
       // The words are on the screen; the clock runs all the same.
@@ -403,7 +433,7 @@ export class SpeechPlayer implements VoicePlayer {
   }
 
   /** Fade the sound of a line out (the line itself may go on). */
-  private hush(l: Line): void {
+  private hush(l: Line, fade = 0): void {
     const { source, gain } = l;
     l.source = null;
     l.gain = null;
@@ -412,8 +442,9 @@ export class SpeechPlayer implements VoicePlayer {
     try {
       const now = this.audioNow();
       gain.gain.cancelScheduledValues(now);
-      gain.gain.setTargetAtTime(0, now, FADE);
-      source.stop(now + FADE * 6);
+      const tc = Math.max(FADE, fade / 4);
+      gain.gain.setTargetAtTime(0, now, tc);
+      source.stop(now + tc * 6);
     } catch {
       // It had not started, or has ended.
     }
@@ -457,20 +488,20 @@ export class SpeechPlayer implements VoicePlayer {
         if (l.channel === 'radio') radio = Math.max(radio, left);
       }
     }
-    if (until > 0) bus.speaking(now, now + until);
+    if (until > 0) bus.speaking(now, now + until, this.duck);
     else bus.silent(now);
     if (radio > 0) bus.radio(now, now + radio);
     else bus.radioOff(now);
   }
 
-  private retire(i: number): void {
+  private retire(i: number, fade?: number): void {
     const l = this.live[i];
     this.live.splice(i, 1);
     const cut = this.timeOf(l) < l.length;
     l.over = true;
     // A line that has run its course keeps ringing (the Moon has a room of her own).
     if (cut) {
-      this.hush(l);
+      this.hush(l, fade);
       this.room();
     }
     this.pump();
@@ -515,7 +546,7 @@ export class SpeechPlayer implements VoicePlayer {
       // What is waiting to be spoken already fills the memory set aside: the rest comes as lines are used up.
       let ahead = 0;
       for (const id of this.wanted) if (this.loaded.has(id) || this.loading.has(id)) ahead += LINES[id]?.[0] ?? 0;
-      if (ahead >= KEEP_SECONDS) return;
+      if (ahead >= this.keepSeconds) return;
       const id = this.queue.shift()!;
       if (!this.loaded.has(id)) void this.load(id).then(() => this.pump());
     }
@@ -567,7 +598,7 @@ export class SpeechPlayer implements VoicePlayer {
     this.loaded.set(id, r);
     this.keeping += r.buffer.duration;
     for (const [old, v] of this.loaded) {
-      if (this.keeping <= KEEP_SECONDS) break;
+      if (this.keeping <= this.keepSeconds) break;
       if (old === id || this.live.some((l) => l.id === old)) continue;
       if (this.wanted.has(old)) continue;
       this.loaded.delete(old);

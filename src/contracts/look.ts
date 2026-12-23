@@ -22,6 +22,8 @@ export interface LookState {
   moonSize: number;
   /** Where it stands: a unit direction from the planet's centre, or null for astronomy's. */
   moonToward: Vec3 | null;
+  /** It keeps to that however far out the camera goes; otherwise, seen from space, it stands beside the planet. */
+  moonStays: boolean;
   /** Its face: 0 only craters … 1 plainly a face, and whether the eyes are open, 0…1. */
   moonFace: number;
   moonEyes: number;
@@ -60,6 +62,7 @@ export function newLook(): LookState {
     wind: 0.2,
     moonSize: 1,
     moonToward: null,
+    moonStays: false,
     moonFace: 0,
     moonEyes: 0,
     moonArms: false,

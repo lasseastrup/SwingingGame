@@ -1,0 +1,111 @@
+/* Photo mode: the finder of a camera. What is inside the dark edges is the picture; the rest can go away. */
+.ph { --x: calc(max(var(--sa-l), 1.2rem) + 1.2rem); --y: calc(max(var(--sa-b) * .5, .5rem) + 1.1rem); }
+.ph__pad { position: absolute; inset: 0; touch-action: none; cursor: grab; }
+.ph__pad:active { cursor: grabbing; }
+.ph__matte { position: absolute; background: #080b1e; opacity: .74; pointer-events: none; transition: opacity .25s linear; }
+.ph.is-bare .ph__matte { opacity: 1; }
+.ph__frame, .ph__finder { position: absolute; pointer-events: none; }
+.ph__frame { transform-origin: 50% 50%; transition: opacity .2s linear; }
+.ph.is-taking .ph__frame { opacity: 0; transition-delay: .35s; }
+/* Four corners, as in any finder. */
+.ph__finder i { position: absolute; width: 2.6rem; height: 2.6rem; border: solid #fff; border-width: .26rem 0 0 .26rem; border-top-left-radius: .9rem; filter: drop-shadow(0 0 .16rem rgba(8, 11, 30, .9)); transition: opacity .2s linear; }
+.ph__finder i:nth-child(1) { left: 1.1rem; top: 1.1rem; }
+.ph__finder i:nth-child(2) { right: 1.1rem; top: 1.1rem; rotate: 90deg; }
+.ph__finder i:nth-child(3) { right: 1.1rem; bottom: 1.1rem; rotate: 180deg; }
+.ph__finder i:nth-child(4) { left: 1.1rem; bottom: 1.1rem; rotate: 270deg; }
+.ph.is-bare .ph__finder i, .ph.is-taking .ph__finder i { opacity: 0; }
+/* A horizon, for whoever is turning the camera. */
+.ph__level { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; pointer-events: none; transition: opacity .2s linear; }
+.ph__level::before, .ph__level::after { content: ''; position: absolute; top: -.13rem; width: 9rem; height: .26rem; border-radius: .2rem; background: #fff; box-shadow: 0 0 0 .16rem rgba(8, 11, 30, .7); }
+.ph__level::before { right: 5rem; }
+.ph__level::after { left: 5rem; }
+.ph__level.is-level::before, .ph__level.is-level::after { background: var(--gold); }
+.ph[data-tool='lens'][data-dial='roll']:not(.is-bare, .is-taking) .ph__level { opacity: 1; }
+
+/* ---------------------------------------------------------------- What can go away */
+.ph__chrome { position: absolute; inset: 0; pointer-events: none; }
+.ph .pg__back { position: absolute; left: calc(var(--x) + .3rem); top: calc(var(--sa-t) + 1.5rem); margin: 0; }
+.ph :is(.pg__back, .ph__tools, .ph__tray, .ph__shutter, .ph__small) { transition: opacity .16s linear, transform .3s var(--spring); }
+.ph:is(.is-bare, .is-taking) :is(.pg__back, .ph__tools, .ph__tray, .ph__shutter, .ph__small) { opacity: 0; pointer-events: none; transition: opacity .14s linear, transform .2s ease-in, visibility 0s .2s; visibility: hidden; }
+.ph:is(.is-bare, .is-taking) :is(.pg__back, .ph__tools) { transform: translateX(-4rem); }
+.ph:is(.is-bare, .is-taking) .ph__tray { transform: translateY(4rem); }
+.ph:is(.is-bare, .is-taking) .ph__shutter { transform: translateX(4rem); }
+
+.ph__tools { position: absolute; left: var(--x); bottom: var(--y); display: flex; flex-direction: column; gap: .75rem; }
+.ph__tool { display: flex; flex-direction: column; align-items: center; width: 5.4rem; height: 4.95rem; padding-top: .3rem; border-radius: 1.4rem; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 .28rem var(--ink), 0 .32rem 0 .28rem var(--ink); pointer-events: auto; transition: transform .16s var(--spring); }
+.ph__tool[aria-selected='true'] { background: var(--gold); transform: translateX(.5rem); }
+.ph__tool.is-pressed { transform: scale(.93); }
+.ph__pic { width: 3.1rem; height: 3.1rem; }
+.ph__pic svg { width: 100%; height: 100%; overflow: visible; }
+.ph__tool > span:last-child { font: 900 1.08rem/1 var(--font); }
+
+.ph__shutter { position: absolute; right: calc(max(var(--sa-r), 1.2rem) + 1.5rem); top: calc(50% - 4.7rem); width: 9.4rem; height: 9.4rem; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .3rem var(--ink), 0 .45rem 0 .3rem var(--ink), inset 0 -.5rem 0 #ccd4ee; pointer-events: auto; }
+.ph__shutter i { position: absolute; inset: 1.15rem 1.15rem 1.4rem; border-radius: 50%; background: radial-gradient(circle at 36% 26%, #ffb3a4 0 9%, transparent 10%), linear-gradient(#ff8571, #f0503b); box-shadow: 0 0 0 .28rem var(--ink), inset 0 -.5rem 0 rgba(140, 20, 0, .34); transition: transform .12s var(--spring); }
+.ph__shutter.is-pressed i { transform: scale(.88) translateY(.2rem); }
+
+.ph__small { position: absolute; left: 50%; translate: -50% 0; top: calc(var(--sa-t) + 1.3rem); white-space: nowrap; padding: .4rem .9rem .5rem; border-radius: .7rem; background: var(--ink); color: #dfe6ff; font: 700 1.1rem/1 var(--font); }
+.ph__hint { position: absolute; left: 50%; top: calc(var(--sa-t) + 4.6rem); padding: .7rem 1.4rem .8rem; border-radius: 1.6rem; background: var(--ink); color: #fff; font: 800 1.4rem/1.1 var(--font); white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, -1rem); transition: opacity .2s linear, transform .3s var(--spring); }
+.ph__hint.is-on { opacity: 1; transform: translate(-50%, 0); transition-delay: .5s; }
+
+/* ---------------------------------------------------------------- Trays */
+.ph__tray { position: absolute; left: calc(var(--x) + 6.9rem); right: calc(max(var(--sa-r), 1.2rem) + 11.5rem); bottom: calc(var(--y) - .4rem); display: flex; justify-content: center; }
+.ph__strip { display: flex; gap: .85rem; max-width: 100%; padding: 1.3rem .9rem .9rem; overflow: auto hidden; pointer-events: auto; touch-action: pan-x; overscroll-behavior: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 .8rem calc(100% - .8rem), transparent); mask-image: linear-gradient(90deg, transparent, #000 .8rem calc(100% - .8rem), transparent); }
+.ph__strip::-webkit-scrollbar { display: none; }
+/* Each sample a small print, with its name where names go on those. */
+.ph__card { flex: none; display: flex; flex-direction: column; align-items: center; padding: .45rem .45rem 0; border-radius: .6rem; background: #fff; color: var(--ink); box-shadow: 0 0 0 .24rem var(--ink), 0 .34rem 0 .24rem var(--ink); transition: transform .18s var(--spring), background-color .12s linear; scroll-margin: 0 2rem; }
+.ph__card:nth-child(3n) { rotate: 1.1deg; }
+.ph__card:nth-child(3n + 1) { rotate: -.9deg; }
+.ph__card > span { height: 2rem; display: grid; place-items: center; font: 900 1.2rem/1 var(--font); white-space: nowrap; }
+.ph__card canvas { display: block; width: 8.8rem; height: 4.95rem; border-radius: .2rem; background: #cfd6ea; }
+.ph__card[aria-pressed='true'] { background: var(--gold); transform: translateY(-.7rem) scale(1.06); }
+.ph__card.is-pressed { transform: scale(.94); }
+.ph__pose { display: block; width: 6.6rem; height: 5.9rem; }
+.ph__pose svg { width: 100%; height: 100%; overflow: visible; }
+.ph__strip--pose .ph__card { min-width: 8rem; border-radius: 1.3rem; background: var(--paper); padding-inline: .7rem; }
+.ph__strip--pose .ph__card[aria-pressed='true'] { background: var(--gold); }
+
+/* The lens. */
+.ph__lens { width: min(100%, 52rem); display: flex; flex-direction: column; align-items: center; gap: 1.3rem; padding-bottom: 1.1rem; }
+.ph__dials { display: flex; gap: 1rem; }
+.ph__dial { display: flex; align-items: baseline; gap: .7rem; height: 3.6rem; padding: 0 1.3rem; border-radius: 1.8rem; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 .26rem var(--ink), 0 .32rem 0 .26rem var(--ink); font: 800 1.35rem/3.5rem var(--font); white-space: nowrap; pointer-events: auto; transition: transform .16s var(--spring); }
+.ph__dial b { font-weight: 900; font-variant-numeric: tabular-nums; }
+.ph__dial span { color: #4a5178; }
+.ph__dial[aria-pressed='true'] { background: var(--gold); transform: translateY(-.2rem); }
+.ph__dial[aria-pressed='true'] span { color: #6b3d00; }
+.ph__dial.is-pressed { transform: scale(.95); }
+.rl { position: relative; width: 100%; height: 5.4rem; pointer-events: auto; touch-action: none; cursor: ew-resize; }
+/* Barrel: lit along the top, gone round the corner at both ends. */
+.rl__glass { position: absolute; inset: 0; overflow: hidden; border-radius: 1.5rem; background: linear-gradient(#39447f, #1c2552 18%, #11183c 74%, #090d26); box-shadow: 0 0 0 .28rem var(--ink), 0 0 0 .6rem #fff, 0 .4rem 0 .6rem #fff; }
+.rl__glass::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, #0a0e28, transparent 24% 76%, #0a0e28); }
+.rl__tape { position: absolute; left: 50%; top: 0; height: 100%; will-change: transform; }
+.rl__tape svg { position: absolute; left: 0; top: .75rem; width: 100%; height: 5.6rem; overflow: visible; }
+.rl__tape b { position: absolute; top: 2.9rem; width: 6rem; margin-left: -3rem; text-align: center; font: 900 1.55rem/1 var(--font); color: #fff; }
+.rl__tape b.is-home { color: var(--gold); }
+.rl__needle { position: absolute; left: 50%; top: -.75rem; width: 1.9rem; height: 1.7rem; margin-left: -.95rem; background: var(--ink); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.rl__needle::after { content: ''; position: absolute; left: .42rem; right: .42rem; top: .26rem; bottom: .62rem; background: var(--coral); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.rl.is-home .rl__needle::after { background: var(--gold); }
+
+/* ---------------------------------------------------------------- The flash, and the print */
+.ph__flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 3; }
+.ph__result { position: absolute; inset: 0; z-index: 2; visibility: hidden; pointer-events: none; }
+.ph__result.is-on { visibility: visible; pointer-events: auto; }
+.ph__result:not(.is-on) { transition: visibility 0s .3s; }
+.ph__dark { position: absolute; inset: 0; background: #080b1e; opacity: 0; transition: opacity .25s linear; }
+.ph__result.is-on .ph__dark { opacity: .8; transition: opacity .4s linear .2s; }
+/* As large as there is room for, beside the buttons. */
+.ph__print { --w: min(100vw - max(var(--sa-l), 1.2rem) - max(var(--sa-r), 1.2rem) - 28.4rem, (100vh - var(--sa-t) - 11.2rem) * 1.7778); position: absolute; left: calc(max(var(--sa-l), 1.2rem) + 6.2rem); top: 50%; width: calc(var(--w) + 2.4rem); margin-top: calc((var(--w) / 1.7778 + 5.6rem) / -2 + var(--w) * .018); padding: 1.2rem 1.2rem 0; border-radius: .5rem; background: #fffdf6; box-shadow: 0 0 0 .3rem var(--ink), .3rem .8rem 0 .3rem rgba(5, 7, 22, .5); transform-origin: 0 62%; will-change: transform; }
+.ph__print p { height: 4.4rem; display: grid; place-items: center; font: 800 1.7rem/1 var(--font); color: #2a3a7c; }
+.ph__film { position: relative; height: calc(var(--w) / 1.7778); overflow: hidden; background: #d9d3c4; }
+.ph__film img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: auto; -webkit-touch-callout: default; }
+.ph__film img:not([src]) { visibility: hidden; }
+.ph__milk, .ph__fog { position: absolute; inset: 0; pointer-events: none; }
+.ph__milk { background: linear-gradient(160deg, #d8c79c, #c9b48b); }
+.ph__fog { background: linear-gradient(160deg, #2b3c44, #1a272c 60%, #24343a); }
+.ph__hand { position: absolute; left: -7.4rem; top: 56%; width: 11.4rem; height: 11.4rem; }
+.ph__hand > div { position: absolute; inset: 0; transform: rotate(84deg); }
+.ph__hand svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ph__hand i { position: absolute; left: 50%; top: 86%; width: 2rem; height: 90rem; margin-left: -1rem; background: linear-gradient(90deg, #1b1f38 22%, #59628f 26% 40%, #1b1f38 44%); box-shadow: 0 0 0 .5rem var(--ink), 0 0 0 .68rem #3a478f; }
+.ph__acts { position: absolute; right: calc(max(var(--sa-r), 1.2rem) + 1.6rem); top: 0; bottom: 0; width: 17rem; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 1.9rem; opacity: 0; transform: translateX(6rem); pointer-events: none; }
+.ph__acts .ps-btn { font-size: 2.1rem; min-height: 5.4rem; padding-inline: .6em; }
+.ph__result.is-ready .ph__acts { opacity: 1; transform: none; pointer-events: auto; transition: opacity .16s linear, transform .4s var(--spring); }
+.is-reduced .ph :is(.ph__acts, .ph__tools, .ph__tray, .ph__shutter, .pg__back) { transform: none !important; }
