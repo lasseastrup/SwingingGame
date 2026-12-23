@@ -196,7 +196,7 @@ void main() {
   // Distance thins them into the sky's own colour.
   if (weight > 0.0) {
     float far = where / weight / uMetre;
-    float veil = (1.0 - exp(-max(far - 120.0, 0.0) * 0.00105)) * uAirOver.x;
+    float veil = (1.0 - exp(-max(far - 160.0, 0.0) * (0.0016 + 0.0012 * uWeather.x))) * uAirOver.x;
     vec3 up = q / r0;
     float horizon = airHorizon(r0);
     float mu0 = dot(up, uSunDir);

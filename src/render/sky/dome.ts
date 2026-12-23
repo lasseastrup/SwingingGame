@@ -169,7 +169,15 @@ void main() {
     col = mix(col, lightUp * (1.0 - 0.6 * uOvercast) + uNightLow, thick * 0.42);
   }
 
+  float open = 1.0;
+  if (uCloudsOn > 0.5) {
+    vec4 cloud = evenly(uClouds, vScreen, uCloudTexel);
+    col = col * cloud.a + cloud.rgb;
+    open = cloud.a;
+  }
+
   if (uRainbow > 0.002) {
+    // The rain it stands in falls before the clouds as well as between them.
     // 40.5° (violet) to 42.4° (red) round the point opposite the sun, and paler inside.
     float a = degrees(acos(clamp(-dot(dir, uSunDir), -1.0, 1.0)));
     float x = (a - 40.3) / 2.4;
@@ -177,12 +185,7 @@ void main() {
     float y = (54.0 - a) / 3.2;
     vec3 second = vec3(exp(-pow((y - 0.9) * 4.0, 2.0)), exp(-pow((y - 0.5) * 4.0, 2.0)), exp(-pow((y - 0.12) * 4.0, 2.0)));
     float inside = (1.0 - smoothstep(38.0, 41.0, a)) * 0.05;
-    col += uSunColor * airTransmittance(max(s, 0.0)) * (bow * 0.2 + second * 0.045 + inside) * uRainbow;
-  }
-
-  if (uCloudsOn > 0.5) {
-    vec4 cloud = evenly(uClouds, vScreen, uCloudTexel);
-    col = col * cloud.a + cloud.rgb;
+    col += uSunColor * airTransmittance(max(s, 0.0)) * (bow * 0.24 + second * 0.05 + inside * open) * (uRainbow * mix(0.6, 1.0, open));
   }
   // Nothing here for ambient occlusion to darken (alpha: the share of the light that is fill).
   gl_FragColor = vec4(min(col, vec3(60.0)), 0.0);
