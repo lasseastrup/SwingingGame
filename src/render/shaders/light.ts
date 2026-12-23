@@ -351,13 +351,14 @@ float cloudField(vec3 d, float level) {
 }
 // Broad, soft shadows of the clouds drifting over: how much light they leave.
 float cloudShade(vec3 p, vec3 up) {
+  if (uCloudShade.y <= 0.001) return 1.0;
   vec3 q = p - uPlanetCenter;
-  // (Above them, nothing.)
-  if (uCloudShade.y <= 0.001 || dot(q, q) > uCloudShade.x * uCloudShade.x) return 1.0;
   // Where the ray to the light meets the layer (from below there is only one place).
   float b = dot(q, uKeyDir);
   float t = -b + sqrt(max(b * b - dot(q, q) + uCloudShade.x * uCloudShade.x, 0.0));
-  return 1.0 - uCloudShade.y * smoothstep(0.0, 1.0, cloudField(normalize(q + uKeyDir * t)));
+  float left = 1.0 - uCloudShade.y * smoothstep(0.0, 1.0, cloudField(normalize(q + uKeyDir * t)));
+  // (Above them, nothing. Said last: whoever left before the noise is asked for would leave the pixel next door guessing.)
+  return dot(q, q) > uCloudShade.x * uCloudShade.x ? 1.0 : left;
 }
 
 // ---- The city about the point -----------------------------------------------------------------

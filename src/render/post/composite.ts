@@ -225,7 +225,7 @@ void main() {
     if (uHaze.z > 0.0) {
       // Fog drifts in banks; what light it has is the whole sky's, and the sun's where it gets in.
       vec3 at = (q + dir * min(far, 70.0 * uMetre)) * 2.6 + uCloudDrift * 6.0;
-      float bank = 0.55 + 0.9 * texture(uNoise, at).a;
+      float bank = 0.55 + 0.9 * textureLod(uNoise, at, 0.0).a;
       vec3 grey = skyShade(up, up, mu, s);
       vec3 sunlit = uSunColor * airTransmittance(s) * ((0.12 + 0.5 * max(mu, 0.0)) * (1.0 - 0.94 * uOvercast));
       vec3 fog = grey * 0.85 + (toward * 1.2 + sunlit) * (0.25 + 0.75 * beam) + lamps * 1.6;

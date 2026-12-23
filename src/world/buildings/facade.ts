@@ -714,6 +714,8 @@ vec3 facadeShade(vec3 N, vec3 V) {
 
 /** What the glass shows of the world: the sky, the street across the way, the sun. sun: its light here. */
 vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
+  // How far the view turns from one pixel to the next: asked while every pixel is still here.
+  float turn = max(length(dFdx(V)), length(dFdy(V)));
   if (fcGlass <= 0.002) return vec3(0.0);
   vec3 N = fcGlassN;
   float m = 1.0 - clamp(-dot(V, N), 0.0, 1.0), m2 = m * m;
@@ -744,9 +746,12 @@ vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
     // The clouds that are up there: they slide across a tower as the car goes by. Lit on the side the sun is.
     if (y > 0.0 && uCloudShade.y > 0.001) {
       vec3 q = vLitWorldPos - uPlanetCenter;
-      float b = dot(q, d);
-      vec3 at = normalize(q + d * (sqrt(max(b * b - dot(q, q) + uCloudShade.x * uCloudShade.x, 0.0)) - b));
-      float cloud = smoothstep(0.0, 0.55, cloudField(at)) * smoothstep(0.0, 0.12, y);
+      float b = dot(q, d), far = sqrt(max(b * b - dot(q, q) + uCloudShade.x * uCloudShade.x, 0.0)) - b;
+      vec3 at = normalize(q + d * far);
+      // As coarse as a pixel is wide up there (96 texels of the field to a radian). Left to the GPU, which goes by the
+      // pixels next door, every pane had an edge of its own making: beside it there is wall, or another sky.
+      float level = log2(max(turn * (length(vLitWorldPos - cameraPosition) + far) / uCloudShade.x * 96.0, 1e-3));
+      float cloud = smoothstep(0.0, 0.55, cloudField(at, level)) * smoothstep(0.0, 0.12, y);
       vec3 white = shade * 1.15 + sun * (0.16 + 0.30 * max(dot(d, FC_SUN), 0.0));
       sky = mix(sky, white, cloud * 0.85);
     }

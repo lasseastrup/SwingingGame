@@ -87,12 +87,14 @@ vec3 starrySky(vec3 dir) {
   vec3 col = starField(dir, 31.0, 0.3, 0.0022);
   // The milky band: a river of light, and along its middle banks of dust with frayed edges.
   vec3 pole = normalize(vec3(0.42, 0.62, -0.66));
-  vec3 bend = texture(uNoise, dir * 0.31 + 0.6).rga - 0.5;
+  // (A pixel is always smaller than the finest of this noise. Said here, because the GPU goes by the pixels next door,
+  // and round the Moon they have no stars to look for.)
+  vec3 bend = textureLod(uNoise, dir * 0.31 + 0.6, 0.0).rga - 0.5;
   float across = dot(dir, pole) + bend.x * 0.1;
-  float soft = texture(uNoise, dir * 0.47 + 0.13).a, cloud = texture(uNoise, dir * 1.1 + bend * 0.2 + 0.4).a;
-  float grain = texture(uNoise, dir * 2.9 + bend * 0.3).a;
+  float soft = textureLod(uNoise, dir * 0.47 + 0.13, 0.0).a, cloud = textureLod(uNoise, dir * 1.1 + bend * 0.2 + 0.4, 0.0).a;
+  float grain = textureLod(uNoise, dir * 2.9 + bend * 0.3, 0.0).a;
   float band = bell(across / 0.2);
-  float bank = texture(uNoise, dir * 0.66 + bend * 0.35 + 0.2).a;
+  float bank = textureLod(uNoise, dir * 0.66 + bend * 0.35 + 0.2, 0.0).a;
   float lane = smoothstep(0.5, 1.12, bank * 0.6 + (cloud - 0.5) * 0.24 + (grain - 0.5) * 0.3 + 0.55 * bell(across / 0.085));
   float river = band * (0.3 + 0.42 * soft + 0.3 * cloud + 0.36 * (grain - 0.5)) * (1.0 - 0.85 * lane);
   // Blue at its edges, old gold and rose in its heart.

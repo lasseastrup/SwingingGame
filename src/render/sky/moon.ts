@@ -136,7 +136,9 @@ vec4 moonAt(vec3 dir, float night) {
     float fine = 1.0 - smoothstep(0.0012, 0.0035, px);
     cr += moonCraters(n.yzx + 9.0, 11.0, 0.75) * vec4(vec3(0.24), 0.65) * (1.0 - smoothstep(0.012, 0.03, px));
     if (fine > 0.0) cr += moonCraters(n.zyx + 2.0, 27.0, 0.8) * vec4(vec3(0.2), 0.5) * fine;
-    float broad = texture(uNoise, n * 0.24 + 0.31).a, ragged = texture(uNoise, n * 0.62 + 0.7).a;
+    // (As coarse as a pixel is wide here, wider toward the limb: beyond it the pixel next door is sky.)
+    float level = log2(max(px * 64.0 / max(n.z, 0.05), 1e-3));
+    float broad = textureLod(uNoise, n * 0.24 + 0.31, level - 2.06).a, ragged = textureLod(uNoise, n * 0.62 + 0.7, level - 0.69).a;
     float shore = (broad - 0.5) * 0.5 + (ragged - 0.5) * 0.35;
     // The ordinary seas, and the two that are where eyes would be.
     float sea = smoothstep(0.1, 0.34, shore + 0.16 * n.x - 0.1 * n.y);

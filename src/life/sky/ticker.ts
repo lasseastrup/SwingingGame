@@ -45,7 +45,8 @@ const GLOW = /* glsl */ `#include <emissivemap_fragment>
   float bulb = 1.0 - smoothstep(0.4 - w, 0.4 + w, d);
   // From far away the bulbs run together, and the letters are the picture itself, softened.
   float at = (cell.x + floor(uRun.x)) / ${WIDTH.toFixed(1)};
-  float soft = at > 0.0 && at < 1.0 ? texture2D(uText, vec2(at, vBulb.y)).r : 0.0;
+  // (Looked up for every bulb, and then not used beyond its ends: how coarse it is goes by the pixels next door.)
+  float soft = texture2D(uText, vec2(at, vBulb.y)).r * step(0.0, at) * step(at, 1.0);
   float away = smoothstep(0.3, 0.75, w);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.085, 0.16), bulb * (1.0 - away) * 0.8);
   float near = on * (bulb * (1.15 - 0.5 * d) + 0.3 * exp(-9.0 * d * d));
