@@ -86,7 +86,7 @@ const GLOVES: Record<string, () => Part[]> = {
   mittens: () => [
     part(area(MITT, T.coral)),
     inside(MITT, area(box(20, 26, 80, 9), T.cream), area(box(20, 44, 56, 9), T.cream), ...[34, 44, 54, 64].map((x) => area(poly(x, 34, x + 5, 39.5, x, 45, x - 5, 39.5), T.mustard))),
-    ...cuff(T.teal, T.tealD),
+    ...cuff(T.cream, '#dcc79d'),
   ],
   dish: () => [
     ...gloveParts('open', '#ffe14d', '#e9a91e').slice(0, 2),
@@ -103,16 +103,16 @@ const GLOVES: Record<string, () => Part[]> = {
     marks(tube('M42 79L58 89M58 79L42 89', 3.4, T.cherry)),
   ],
   oven: () => [
-    fine(tube('M36 92Q36 101 44 99', 4, T.coral)),
-    part(area(MITT, T.teal)),
-    inside(MITT, ...[-30, -12, 6, 24, 42, 60, 78].flatMap((o) => [tube(`M${o} 0L${o + 90} 90`, 2.4, '#8df5ea'), tube(`M${o + 60} 0L${o - 30} 90`, 2.4, '#8df5ea')])),
-    part(area(box(25, 77, 50, 17, 5), T.coral)),
-    marks(tube('M32 85H68', 3, '#ffa596')),
+    fine(tube('M36 92Q36 101 44 99', 4, T.white)),
+    part(area(MITT, '#3f7df0')),
+    inside(MITT, ...[14, 26, 38, 50, 62, 74].flatMap((y, i) => [30, 46, 62, 78, 94].map((x) => area(disc(x + (i % 2) * 8, y, 2.7), T.white))), area('M36 60Q44 50 54 56Q66 54 62 66Q54 74 44 70Q34 70 36 60Z', T.cherry)),
+    part(area(box(25, 77, 50, 17, 5), T.white)),
+    marks(tube('M32 85H68', 3, '#c9d3ee')),
   ],
   surgeon: () => [...gloveParts('peace', '#9fe6ea', '#58b9c4'), marks(tube('M26 24L30 38', 4, '#dffbfc'), tube('M67 24L62 38', 4, '#dffbfc')), waves(74, 84, 1, T.white, 2)],
   foam: () => [
-    part(area('M33 50V16Q33 5 44 5Q55 5 55 16V43H72Q86 44 86 58V78Q86 94 70 94H36Q21 94 21 79V63Q21 52 33 50Z', T.coral)),
-    marks(tube('M55 43Q54 50 48 54', 3.4, T.coralD), tube('M70 44V54', 3.4, T.coralD), tube('M41 14V30', 4, '#ffa596')),
+    part(area('M33 50V16Q33 5 44 5Q55 5 55 16V43H72Q86 44 86 58V78Q86 94 70 94H36Q21 94 21 79V63Q21 52 33 50Z', '#3f7df0')),
+    marks(tube('M55 43Q54 50 48 54', 3.4, '#2257c4'), tube('M70 44V54', 3.4, '#2257c4'), tube('M41 14V30', 4, '#9cc0ff')),
     marks(tube('M47 66L55 60V84M46 84H64', 6, T.white)),
   ],
   lobster: () => [
@@ -121,17 +121,26 @@ const GLOVES: Record<string, () => Part[]> = {
     ...eyes(50, 58, 20, 6.4),
   ],
   socks: () => [
-    part(area('M40 95V70Q20 72 11 61Q7 52 14 46H46L14 44Q4 38 10 25Q20 8 48 9Q82 11 82 46V95Z', T.teal)),
-    marks(area('M15 46H48Q40 58 18 57Q9 53 15 46Z', T.cherry), area('M18 53Q8 58 8 66Q14 70 20 62Q26 58 30 55Z', T.pink)),
+    part(area('M40 95V70Q20 72 11 61Q7 52 14 46H46L14 44Q4 38 10 25Q20 8 48 9Q82 11 82 46V95Z', T.pink)),
+    marks(area('M15 46H48Q40 58 18 57Q9 53 15 46Z', T.cherry), area('M18 53Q8 58 8 66Q14 70 20 62Q26 58 30 55Z', '#ffd0e2')),
     inside('M40 95V70Q20 72 11 61Q7 52 14 46H46L14 44Q4 38 10 25Q20 8 48 9Q82 11 82 46V95Z', area(box(36, 66, 50, 8), T.cream), area(box(36, 82, 50, 8), T.cream)),
     ...eyes(38, 24, 22, 9.4, -0.6, 0.5),
   ],
   paws: () => [
-    part(area('M29 95V58Q8 48 14 28Q20 13 33 19Q37 5 50 7Q63 5 67 19Q80 13 86 28Q92 48 71 58V95Z', '#7d8ac0')),
+    part(area('M29 95V58Q8 48 14 28Q20 13 33 19Q37 5 50 7Q63 5 67 19Q80 13 86 28Q92 48 71 58V95Z', '#f0963f')),
     marks(area(oval(28, 31, 5.6, 7.4), T.pink), area(oval(42, 20, 5.6, 7.6), T.pink), area(oval(58, 20, 5.6, 7.6), T.pink), area(oval(72, 31, 5.6, 7.4), T.pink), area('M50 36Q67 38 68 53Q64 64 50 60Q36 64 32 53Q33 38 50 36Z', T.pink), tube('M40 44Q44 40 49 40', 3.6, '#ffd0e2')),
-    marks(tube('M38 76H62', 4, '#97a4d6'), tube('M38 86H62', 4, '#97a4d6')),
+    marks(tube('M34 74Q50 80 66 74', 4, '#c96f1c'), tube('M34 85Q50 91 66 85', 4, '#c96f1c')),
   ],
   gold: () => [...gloveParts('open', T.mustard, T.mustardD), marks(tube('M27 26L31 38', 4, '#fff0ac'), tube('M50 16V28', 4, '#fff0ac'), sparkle(88, 30, 13), sparkle(12, 60, 9), sparkle(88, 86, 7))],
+  // Nana's: knitted, darned at the thumb, and with the wool still on.
+  wool: () => [
+    ...gloveParts('open', '#fff1d6', '#e6cfa2'),
+    marks(...[[40, 54], [50, 54], [60, 54], [45, 62], [55, 62], [50, 70], [31, 40], [29, 30], [46, 34], [45, 23], [62, 36], [64, 25]].map(([x, y]) => tube(`M${x - 3.6} ${y - 3}L${x} ${y + 2}L${x + 3.6} ${y - 3}`, 2.7, '#d9b981'))),
+    part(area(box(29, 76, 42, 19, 6), '#fff1d6')),
+    marks(area(box(29, 76, 42, 6, 3), T.coral), ...[37, 45.5, 54, 62.5].map((x) => tube(`M${x} 86V92`, 3, '#d9b981'))),
+    fine(tube('M69 90Q84 96 88 84T78 66', 3.4, T.coral)),
+    fine(tube('M78 66L94 40', 3.2, '#c9d3ee')),
+  ],
   moon: () => [marks(area(disc(50, 50, 49), 'rgba(200,214,255,.34)')), ...gloveParts('open', '#e8ecff', '#a9b7ec'), marks(area('M58 52A12 12 0 1 0 58 74A9.6 9.6 0 0 1 58 52Z', '#ffe795'), area(star(14, 24, 5, 2), '#ffe795'), area(star(88, 74, 4, 1.6), '#ffe795'))],
 };
 
