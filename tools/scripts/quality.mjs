@@ -172,6 +172,9 @@ export async function run(h) {
         app.stateTime = 2.8;
         app.step(1 / 60, performance.now());
       }
+      // Down among the buildings: over the clouds a frame is put together in another order.
+      sb.teleportNear(40, 60);
+      for (let i = 0; i < 40; i++) app.step(1 / 60, performance.now());
       const round = ['low', 'medium', 'high', 'ultra'];
       for (const tier of [...round, ...round, ...round]) {
         gl.finish();

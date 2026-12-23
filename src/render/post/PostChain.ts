@@ -272,6 +272,7 @@ export class PostChain {
 
     // --- The air, and the exposure ----------------------------------------------------------------
     cm.uCloudsOver.value.x = over ? 1 : 0;
+    cm.uCloudsOver.value.w = cu.uShell.value.x;
     cm.uExposure.value = f.grade.exposure * look.exposure;
     this.pass(renderer, 'composite', this.composite.material, this.pictureRT);
 

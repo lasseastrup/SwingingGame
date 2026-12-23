@@ -35,7 +35,7 @@ uniform vec2 uLitOn; // x: contact, y: beams
 uniform sampler2D uWet; // reflections (half size)
 uniform float uWetOn;
 uniform sampler2D uClouds;
-uniform vec4 uCloudsOver; // x: 1 = lay them over the scene; yz: a texel of them
+uniform vec4 uCloudsOver; // x: 1 = lay them over the scene; yz: a texel of them; w: their underside's radius
 uniform vec4 uHaze; // x: haze per metre at the ground, y: its scale height (m), z: fog per metre, w: its scale height
 uniform vec3 uHazeSun; // x: the glow toward the sun, y: how dark haze in the shade is, z: city light in the haze
 uniform float uExposure;
@@ -126,6 +126,40 @@ vec3 cityHalo(vec3 q, vec3 dir, float far) {
   return g * vec3(1.0, 0.82, 0.58) * (on * 0.02 * exp(-(rm - uAirGround) / uMetre * 0.02));
 }
 
+// The clouds in front of this pixel, from their small picture. Where all of it round here looked equally
+// far through them, that is the box that evens out their noise. Round the car, a line or a tower's top,
+// only what looked about as far as this pixel does counts: no cloud from behind it lies on it, and none is
+// missing beside it.
+float cloudReach(vec2 at, float len, float cap) {
+  return min(viewDepth(textureLod(uDepth, at, 0.0).r) * len, cap);
+}
+vec4 cloudsBefore(vec3 q, float r, vec3 dir, float len, float far) {
+  vec2 texel = uCloudsOver.yz;
+  vec4 cloud = evenly(uClouds, vUv, texel);
+  // What lies under them is seen through all of them, however far under: looking down, they end here.
+  float b = dot(q, dir), under = b * b - r * r + uCloudsOver.w * uCloudsOver.w;
+  float cap = r > uCloudsOver.w && b < 0.0 && under > 0.0 ? -b - sqrt(under) : 3.0;
+  float here = min(far, cap), much = 1.0 / (8.0 * uMetre + 0.04 * here);
+  vec4 o = texel.xyxy * vec4(-1.5, -1.5, 1.5, 1.5);
+  vec4 corners = vec4(cloudReach(vUv + o.xy, len, cap), cloudReach(vUv + o.zy, len, cap), cloudReach(vUv + o.xw, len, cap), cloudReach(vUv + o.zw, len, cap));
+  vec4 off = abs(corners - here) * much;
+  if (max(max(off.x, off.y), max(off.z, off.w)) < 1.0) return cloud;
+  vec2 p = vUv / texel - 2.0, first = floor(p), f = p - first;
+  // If nobody looked as far: there is nothing in front of what is near.
+  vec4 sum = (here < 40.0 * uMetre ? vec4(0.0, 0.0, 0.0, 1.0) : cloud) * 0.05;
+  float total = 0.05;
+  for (int j = 0; j < 5; j++) {
+    for (int i = 0; i < 5; i++) {
+      vec2 at = (first + vec2(float(i), float(j)) + 0.5) * texel;
+      float d = (cloudReach(at, len, cap) - here) * much;
+      float w = (i == 0 ? 1.0 - f.x : i == 4 ? f.x : 1.0) * (j == 0 ? 1.0 - f.y : j == 4 ? f.y : 1.0) / (1.0 + d * d * d * d);
+      sum += textureLod(uClouds, at, 0.0) * w;
+      total += w;
+    }
+  }
+  return sum / total;
+}
+
 void main() {
   vec4 scene = textureLod(uScene, vUv, 0.0);
   float d = textureLod(uDepth, vUv, 0.0).r;
@@ -205,21 +239,7 @@ void main() {
   }
 
   if (uCloudsOver.x > 0.5) {
-    vec4 cloud = evenly(uClouds, vUv, uCloudsOver.yz);
-    if (uAirOver.x > 0.01 && !sky) {
-      // Among them, near a tower: only what looked about as far as this pixel does.
-      vec2 base = floor(vUv / uCloudsOver.yz - 0.5);
-      vec4 sum = cloud * 0.02;
-      float total = 0.02;
-      for (int i = 0; i < 4; i++) {
-        vec2 at = (base + vec2(float(i & 1), float(i >> 1)) + 0.5) * uCloudsOver.yz;
-        float other = min(viewDepth(textureLod(uDepth, at, 0.0).r) * len, 3.0);
-        float w = 0.001 / (0.001 + abs(other - min(far, 3.0)));
-        sum += textureLod(uClouds, at, 0.0) * w;
-        total += w;
-      }
-      cloud = sum / total;
-    }
+    vec4 cloud = cloudsBefore(q, r, dir, len, sky ? 3.0 : far);
     col = col * cloud.a + cloud.rgb;
   }
   gl_FragColor = vec4(min(col * uExposure, vec3(200.0)), 1.0);

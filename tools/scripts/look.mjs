@@ -16,6 +16,8 @@
  * { dist, yaw, up }` stands about the hero (yaw from the way it faces; `hero: [x, z]` on the shot puts
  * it on a roof near there first), and `fly` (m/s) moves the camera ahead, for motion blur. `sunrise: h`
  * is the last shot of the credits: straight at the sun from over a meadow, at h o'clock there.
+ * `play: s` is no fixed view: the game goes on for s seconds (`stick: [x, y]` held) and its own camera
+ * shows where the car is by then. It starts with a fall from the sky.
  * `photo: "HEADLINE"` on a shot also photographs it as the story does, saves that as <name>-photo.png
  * and puts it on the city's screens for the shots after it; `at: { screen: n }` stands before one.
  * `passes: true` (or PASSES=1 for all) logs what each pass of the frame took and how many pixels it drew:
@@ -66,6 +68,23 @@ export async function run(h) {
     if (s.hero) {
       await sb('teleportNear', s.hero[0], s.hero[1]);
       await sb('ff', s.heroTime ?? 1.2, 60, false);
+    }
+    if (s.play !== undefined) {
+      if (s.stick) await sb('stick', s.stick[0], s.stick[1]);
+      if (s.play > 0) await sb('ff', s.play, 60, false);
+      const up = await h.page.evaluate((look) => {
+        const { app } = window.__sandbox;
+        app.renderer.setAnimationLoop(null);
+        Object.assign(app.world.look, look, { snap: true });
+        app.showPlayViews?.(true);
+        app.world.planet.heroSize = 0.95;
+        app.world.planet.cityGlow?.finish();
+        for (let i = 0; i < 2; i++) app.step(1 / 60, performance.now());
+        return app.camera.position.length() / app.world.planet.view.uniforms.uMetre.value - 700;
+      }, { ...defaults.look, ...(s.look ?? {}) });
+      await h.shot(s.name);
+      h.log(s.name, `the camera ${Math.round(up)} m up`);
+      continue;
     }
     const at = { ...(s.view || !s.at ? (VIEWS[s.view] ?? VIEWS.street) : {}), ...(s.at ?? {}) };
     const { ms, passes } = await h.page.evaluate(draw, { at, look: { ...defaults.look, ...(s.look ?? {}) }, settle: s.settle ?? 0, keep: !!s.keep, passes: s.passes ?? !!process.env.PASSES });
