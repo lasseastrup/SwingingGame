@@ -116,6 +116,13 @@ export class Nav {
     if (layer) this.poll();
   }
 
+  /** The same screen has other things on it: point at what has the focus, or give it to something if that is gone. */
+  renew(): void {
+    const layer = this.hooks.layer();
+    if (layer && this.on && !layer.contains(document.activeElement)) this.focus(this.home(layer));
+    else this.point();
+  }
+
   /** A finger or a mouse: the hand goes away. */
   pointer(): void {
     this.turnOn(false);

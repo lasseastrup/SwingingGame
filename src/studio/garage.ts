@@ -23,6 +23,7 @@ import { flightCase, ladder } from './props';
 import type { Backlot, StageSet } from './set';
 import type { Shot } from './shots';
 import { Dust } from './sky';
+import { StudioTrail } from './trail';
 
 const lamp = (o: Partial<Lamp> & Pick<Lamp, 'at' | 'aim' | 'w' | 'h'>): Lamp => ({ color: 0xfff1dc, power: 1, ...o });
 
@@ -106,6 +107,7 @@ export class GarageSet implements StageSet {
   private readonly mesh: THREE.SkinnedMesh;
   private readonly rig = new CarRig();
   private readonly dust: Dust;
+  private readonly trail = new StudioTrail();
   private framing = 'home';
   private yaw = 0.42;
   private turning = 0;
@@ -147,7 +149,8 @@ export class GarageSet implements StageSet {
     lot.light.beam(from.set(-6.6, 3.15, 1.0), to.set(-2.2, 0, 0.35), 0.62);
     lot.light.uBeamLight.value.setRGB(2.4, 1.45, 0.72);
     lot.light.uDawnLight.value.setRGB(0, 0, 0);
-    lot.world.add(this.dust.points);
+    lot.world.add(this.dust.points, this.trail.root);
+    this.trail.clear();
     this.dust.points.visible = true;
     this.dust.uMuch.value = 0.6;
     this.after(0.5, () => this.perform(['wave', 1.8, 'happy', 2.6]));
@@ -158,6 +161,7 @@ export class GarageSet implements StageSet {
     lot.onSet.y = 0;
     lot.light.uBeamLight.value.setRGB(0, 0, 0);
     this.dust.points.removeFromParent();
+    this.trail.root.removeFromParent();
   }
 
   onShot(name: string): void {
@@ -189,6 +193,8 @@ export class GarageSet implements StageSet {
     this.turning += pull * dt;
     this.yaw += this.turning * dt;
     lot.stance.yaw = this.yaw;
+    this.trail.much = this.framing === 'trail' ? 1 : 0;
+    this.trail.update(dt, lot.hero, this.worn.trail);
     this.pose(dt);
   }
 
@@ -253,6 +259,7 @@ export class GarageSet implements StageSet {
     this.mesh.geometry.dispose();
     this.rig.dispose();
     this.dust.dispose();
+    this.trail.dispose();
   }
 }
 

@@ -52,6 +52,8 @@ export interface TreePlacement {
   rotation: number;
   /** 0…1: which green the crown is; 1…2: which blossom. */
   tint: number;
+  /** Strung with little lamps, for the night. */
+  lit?: boolean;
 }
 
 export interface FurnitureData {
@@ -81,12 +83,12 @@ const TREE_SINK = 0.05;
 /** Trees' object ids start here, clear of the lots' (building) ids. */
 export const TREE_ID_BASE = 1_000_000;
 
-/** Trees in a yard: how many metres of ground each wants, how big it grows, and how often it blossoms. */
-const YARD_TREES: Partial<Record<DistrictId, { spacing: number; scale: [number, number]; blossom: number; most: number }>> = {
-  downtown: { spacing: 11, scale: [0.62, 0.8], blossom: 0.15, most: 8 },
-  midtown: { spacing: 11, scale: [0.58, 0.78], blossom: 0.1, most: 4 },
-  oldtown: { spacing: 10, scale: [0.55, 0.8], blossom: 0.7, most: 4 },
-  residential: { spacing: 11, scale: [0.55, 0.85], blossom: 0.4, most: 6 },
+/** Trees in a yard: how many metres of ground each wants, how big it grows, how often it blossoms, and how often somebody has hung lamps in it. */
+const YARD_TREES: Partial<Record<DistrictId, { spacing: number; scale: [number, number]; blossom: number; most: number; lit: number }>> = {
+  downtown: { spacing: 11, scale: [0.62, 0.8], blossom: 0.15, most: 8, lit: 0.5 },
+  midtown: { spacing: 11, scale: [0.58, 0.78], blossom: 0.1, most: 4, lit: 0.3 },
+  oldtown: { spacing: 10, scale: [0.55, 0.8], blossom: 0.7, most: 4, lit: 0.6 },
+  residential: { spacing: 11, scale: [0.55, 0.85], blossom: 0.4, most: 6, lit: 0.15 },
 };
 
 /** Trees stand back from the squares' pieces: their crowns may lean over an edge, not over a stage. */
@@ -172,7 +174,7 @@ export function placeFurniture(
     }
   }
   // The yards: wherever a crown has room between the walls, a stream of their own so nothing else moves.
-  const yardRng = new Rng(mixSeed(city.seed, 0x7a4d));
+  const yardRng = new Rng(mixSeed(city.seed, 0x7a4d)), lampRng = new Rng(mixSeed(city.seed, 0x7a4e));
   for (const y of yards) {
     const style = YARD_TREES[y.district];
     if (!style || y.quay || !walls) continue;
@@ -198,7 +200,7 @@ export function placeFurniture(
       const [lo, hi] = style.scale;
       // No wider than its room.
       const scale = Math.min(yardRng.range(lo, hi), (s.room - 0.3) / TREE_CROWN_R);
-      trees.push({ x: s.x, z: s.z, scale, rotation: yardRng.next() * Math.PI * 2, tint: yardRng.next() * 0.999 + (yardRng.chance(style.blossom) ? 1 : 0) });
+      trees.push({ x: s.x, z: s.z, scale, rotation: yardRng.next() * Math.PI * 2, tint: yardRng.next() * 0.999 + (yardRng.chance(style.blossom) ? 1 : 0), lit: lampRng.chance(style.lit) });
     }
   }
   return { lamps, trees, squares, solids: squares.length ? squareSolids(squares) : null };
@@ -382,7 +384,10 @@ export class FurnitureView {
       };
       list.forEach(({ t }, i) => {
         mesh.setMatrixAt(i, treeMatrix(t, m));
-        mesh.setColorAt(i, color.setHex(crownColour(t.tint)));
+        color.setHex(crownColour(t.tint));
+        // More blue than there is says that the tree is lit (`treeCompile`).
+        if (t.lit) color.b += 2;
+        mesh.setColorAt(i, color);
       });
       mesh.name = `trees:${chunk}`;
       mesh.computeBoundingSphere();

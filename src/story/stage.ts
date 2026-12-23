@@ -561,6 +561,7 @@ export class Stage {
     a.place(at.point, at.ahead);
     // Nobody with something to say stands behind a parked car.
     if (who !== 'cow') this.sweep(at.point);
+    if (o?.as) this.cast(o.as, a);
     return this.adopt(a);
   }
 

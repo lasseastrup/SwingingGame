@@ -79,8 +79,29 @@ export interface StickerView {
   colour: string;
   rare: boolean;
 }
+/** A front page about the car, cut out and kept. */
+export interface ClippingView {
+  id: string;
+  /** Which mission it is about, from 1. */
+  chapter: number;
+  headline: string;
+  subhead: string;
+  /** The picture it was printed with, as a URL; null when there is none (any more). */
+  picture: string | null;
+}
+/** A photograph the player took in photo mode. */
+export interface PhotoView {
+  id: string;
+  picture: string;
+  /** When (ms). */
+  at: number;
+}
 export interface AlbumView {
   stickers: readonly StickerView[];
+  /** The front pages printed so far, in the order of the story. */
+  clippings: readonly ClippingView[];
+  /** The player's own photographs, newest first. */
+  photos: readonly PhotoView[];
   /** Numbers people like: high fives, metres swung, things sent flying, longest chain… */
   stats: readonly { label: string; value: string }[];
 }

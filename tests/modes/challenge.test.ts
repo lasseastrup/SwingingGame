@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { newProgress, type GameEvent, type PlayerSnapshot, type Progress } from '../../src/contracts/game';
 import { ChallengeMode } from '../../src/modes/challenge';
-import { CHALLENGES, medalFor, medalTimesFrom } from '../../src/modes/challenges';
+import { CHALLENGES, MEDAL_BASIS, medalFor, medalTimesFrom } from '../../src/modes/challenges';
 import { challengesFor, createChallenge, createFreeSwing } from '../../src/modes/index';
 import { medalFor as uiMedalFor } from '../../src/ui/progress';
 import type { CityContent, FlowCourse, LapCourse, Ring, RingCourse, SummitCourse } from '../../src/world/content/types';
@@ -168,11 +168,13 @@ describe('medals and best times', () => {
     }
   });
 
-  it('sets silver and bronze from the gold reference by the documented factors', () => {
-    expect(medalTimesFrom(28.4)).toEqual({ gold: 29, silver: 36, bronze: 46 });
+  it('gives people a little longer than the bot, by the documented factors', () => {
+    expect(medalTimesFrom(28.4)).toEqual({ gold: 33, silver: 42, bronze: 57 });
     for (const c of CHALLENGES) {
       expect(c.medalTimes.gold).toBeLessThan(c.medalTimes.silver);
       expect(c.medalTimes.silver).toBeLessThan(c.medalTimes.bronze);
+      // Whichever way it is driven, it has been driven.
+      expect(MEDAL_BASIS[c.id]).toBeGreaterThan(5);
     }
   });
 

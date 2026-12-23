@@ -44,6 +44,8 @@ export class StoryView implements StoryUI {
   /** The strip stands between the thumbs: `left` and `right` are what they need (px). */
   layout(width: number, left: number, right: number, rem: number): void {
     this.voices.layout(width, left, right, rem);
+    this.el.style.setProperty('--left', `${left.toFixed(0)}px`);
+    this.el.style.setProperty('--right', `${right.toFixed(0)}px`);
     this.paper.layout();
   }
 
@@ -68,8 +70,10 @@ export class StoryView implements StoryUI {
     this.hud.setTalk(this.voices.speaking);
   }
   finePrint(line: string | null): void {
-    this.curtain.finePrint(line);
-    this.hooks.mark('is-fine', line !== null);
+    // Marked first: how much room it has depends on it.
+    this.hooks.mark('is-fine', !!line);
+    const height = this.curtain.finePrint(line);
+    if (height) this.el.style.setProperty('--fine', `${height}px`);
   }
   cinema(on: boolean, skip?: () => void): void {
     this.bars.set(on, skip);

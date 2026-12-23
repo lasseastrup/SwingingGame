@@ -76,6 +76,15 @@ describe('scripted runs', () => {
     }, 120000);
   }
 
+  it('drives one with the stick and one button as well', () => {
+    const course = content.courses['rings-corners'];
+    const descriptor = challengeById('rings-corners')!;
+    const planner = new PlannerBot({ goal: goalFor(course), scheme: 'stick' });
+    const run = runCourse(city.query, descriptor, course, planner, { seconds: 60, controls: 'stick' });
+    expect(run.finished).toBe(true);
+    expect(run.time).toBeLessThan(descriptor.medalTimes.silver);
+  }, 120000);
+
   it('replays a run exactly from its recorded input (a ghost)', () => {
     const id = 'flow-perfect10';
     const run = runs[id];

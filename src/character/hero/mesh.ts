@@ -494,6 +494,9 @@ export function rounded(profile: Profile, r: number, n = 3): [number, number][] 
   return out;
 }
 
+/** The size of a clay's cells: in the game, where triangles are counted, and in a closeup (`S` over 1). */
+export const grain = (play: number, close: number, S: number): number => (S > 1 ? close : play);
+
 /** Place a part: position, then Euler turns (radians, XYZ), then scale. */
 export function placed(x: number, y: number, z: number, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx): THREE.Matrix4 {
   return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));

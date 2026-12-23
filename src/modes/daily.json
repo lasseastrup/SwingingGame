@@ -1,0 +1,16 @@
+{
+ "note": "Written by `node tools/modes/daily.mjs --write`: numbers that make a good course of the day on the city of the default planet, and what the planner bot needed for each with the stick (s).",
+ "days": [
+  { "seed": 2, "seconds": 53.46 },
+  { "seed": 3, "seconds": 23.18 },
+  { "seed": 4, "seconds": 34.44 },
+  { "seed": 5, "seconds": 19.36 },
+  { "seed": 6, "seconds": 22.95 },
+  { "seed": 8, "seconds": 34.07 },
+  { "seed": 9, "seconds": 21.36 },
+  { "seed": 10, "seconds": 22.87 },
+  { "seed": 11, "seconds": 29.9 },
+  { "seed": 12, "seconds": 23.85 },
+  { "seed": 13, "seconds": 26.72 }
+ ]
+}

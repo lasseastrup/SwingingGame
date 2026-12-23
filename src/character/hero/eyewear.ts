@@ -76,7 +76,7 @@ function lashes(m: HeroMesh, S: number): void {
 function brows(m: HeroMesh, S: number): void {
   // Tufts, overlapping like shingles: standing up at the nose, lying down towards the wing.
   const wool: Look = { kind: KIND.cloth, param: 2, color: 0x4a2c1b, gloss: 0.06 };
-  const n = 9;
+  const n = S > 1 ? 9 : 7;
   for (const s of [1, -1]) {
     const bone = s > 0 ? BONE.browL : BONE.browR;
     for (let i = 0; i < n; i++) {
@@ -89,7 +89,7 @@ function brows(m: HeroMesh, S: number): void {
       const z = 0.104 + 0.02 * Math.sin(Math.PI * t) + (i % 2) * 0.007;
       const fat = 0.036 - 0.013 * t;
       const at = (d: number, up: number): THREE.Vector3 => v3(s * (x + dx * d - dy * up), y + dy * d + dx * up, z);
-      m.tube([at(-0.045, -0.006), at(-0.012, 0), at(0.03, 0.002), at(0.07, 0.01), at(0.102, 0.026)], [fat * 0.35, fat * 0.92, fat, fat * 0.62, 0.002], 7 * S, bone, wool, { flatten: 1 });
+      m.tube([at(-0.045, -0.006), at(-0.012, 0), at(0.03, 0.002), at(0.07, 0.01), at(0.102, 0.026)], [fat * 0.35, fat * 0.92, fat, fat * 0.62, 0.002], S > 1 ? 14 : 6, bone, wool, { flatten: 1 });
     }
   }
 }
@@ -181,7 +181,7 @@ function cinema(m: HeroMesh): void {
 }
 
 function reading(m: HeroMesh, S: number): void {
-  const n = 24 * S;
+  const n = S > 1 ? 48 : 17;
   const frame = plain(0xb65fc9, 0.75);
   // Upswept at the corners, as was the fashion, and is.
   const shape = outline([[-0.2, 0.1], [-0.06, 0.17], [0.12, 0.185], [0.285, 0.245], [0.235, 0.06], [0.16, -0.14], [0, -0.2], [-0.15, -0.15], [-0.215, -0.02]], n);
@@ -194,7 +194,7 @@ function reading(m: HeroMesh, S: number): void {
     // Pearls, so they cannot be lost. They were on her head.
     for (let i = 1; i < 12; i++) {
       const t = i / 12;
-      m.stock(new THREE.SphereGeometry(0.0165, 7, 5), BONE.specs, plain(0xfff6ea, 0.85), at.clone().multiply(placed(0.25 + 0.075 * Math.sin(Math.PI * t), 0.12 - 0.09 * t - 0.92 * t * (1 - t), -0.36 - 0.5 * t)));
+      m.stock(new THREE.SphereGeometry(0.0165, 3 + 3 * S, 2 + 2 * S), BONE.specs, plain(0xfff6ea, 0.85), at.clone().multiply(placed(0.25 + 0.075 * Math.sin(Math.PI * t), 0.12 - 0.09 * t - 0.92 * t * (1 - t), -0.36 - 0.5 * t)));
     }
   });
   m.tube([v3(-0.25, 0.02, 0.15), v3(-0.12, 0.075, 0.185), v3(0.12, 0.075, 0.185), v3(0.25, 0.02, 0.15)], 0.016, 6 * S, BONE.specs, frame);

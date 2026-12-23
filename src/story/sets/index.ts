@@ -450,6 +450,8 @@ const TIP = new THREE.Matrix4();
 class LongArm extends SetPiece {
   private readonly from = new THREE.Vector3();
   private readonly colour = new THREE.Color(0x2b2a33);
+  /** What black rubber looks like against a black sky with the sun on it. */
+  private readonly sunlit = new THREE.Color(0xc9d6ff);
 
   constructor(sets: SetPieces) {
     super(sets, ['glove', 'gloveGrip']);
@@ -468,7 +470,11 @@ class LongArm extends SetPiece {
     X.normalize();
     // A rope's worth of slack: more the longer it is, none at either end.
     const n = Math.min(PATH.length, 12 + Math.floor(Math.sqrt(long) * 2.4));
-    const sway = Math.min(long * 0.02, 5);
+    // From far enough off to see where it goes, it has to be drawn with a thicker pen, in a colour that shows.
+    const far = this.param('thick') > 1;
+    const thick = Math.max(models.HOSE, this.param('thick'));
+    const colour = far ? this.sunlit : this.colour;
+    const sway = far ? long * 0.016 : Math.min(long * 0.02, 5);
     for (let i = 0; i < n; i++) {
       // Closer together near the ends, which is where anybody ever looks at it from.
       const f = 0.5 - 0.5 * Math.cos((i / (n - 1)) * Math.PI);
@@ -477,9 +483,7 @@ class LongArm extends SetPiece {
       PATH[i].addScaledVector(X, sway * w * Math.sin(f * 7 - time * 2.2));
       PATH[i].addScaledVector(REF, sway * 0.5 * w * Math.sin(f * 5 + time * 1.4));
     }
-    // From far enough off to see where it goes, it has to be drawn with a thicker pen.
-    const thick = Math.max(models.HOSE, this.param('thick'));
-    this.sets.hoses.tube(PATH, n, 10, () => thick, () => this.colour, X);
+    this.sets.hoses.tube(PATH, n, 10, () => thick, () => colour, X);
   }
 
   protected override part(i: number, _whole: THREE.Matrix4): void {

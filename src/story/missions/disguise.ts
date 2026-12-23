@@ -204,14 +204,12 @@ function tempters(k: Stage, s: Stretch): { hand: CrowdGroup | null } {
       k.crowd({ center: at.point, count: 7, radius: 4, focus: k.places.on(s, t.at).point, mood: 'shy' });
     } else if (t.what === 'dog') {
       // She is quite sure it is a dog.
-      const owner = k.actor('person', at, { seed: 71 });
-      k.cast('crowd3', owner);
+      const owner = k.actor('person', at, { as: 'crowd3' });
       owner.play('wave');
       const dog = k.actor('cat', k.places.floor(beside(at.point, at.ahead, 0.7, 0, 0.8, v3()), at.ahead));
       dog.play('highFive');
     } else if (t.what === 'jar') {
-      const who = k.actor('person', at, { seed: 88 });
-      k.cast('crowd6', who);
+      const who = k.actor('person', at, { as: 'crowd6' });
       who.play('panic');
       k.host.props.spawn('barrel', above(beside(at.point, at.ahead, 0.8, 0, 0.6, v3()), 0.4), v3());
     } else if (t.what === 'ice') {
@@ -280,8 +278,7 @@ function* melons(k: Stage, s: Stretch, norm: Actor, pip: Actor): Flow {
       norm.play('write');
       yield* k.wait(0.5);
       yield* k.say('disguise.mostNormal');
-      const owner = k.actor('person', k.places.kerb(back, along + 1, 'right', 0.3), { seed: 41 });
-      k.cast('crowd4', owner);
+      const owner = k.actor('person', k.places.kerb(back, along + 1, 'right', 0.3), { as: 'crowd4' });
       owner.play('panic');
       speed = 3.4;
       k.camera.cut(around(() => at, () => where.ahead, { distance: 6.4, yaw: 24, yawTo: 40, pitch: 8, fov: 44, seconds: 2 }));

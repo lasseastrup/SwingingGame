@@ -128,7 +128,8 @@ const VERTEX_MOVE = /* glsl */ `#include <batching_vertex>
   vec3 toyOwn = toyLinear(aTint.rgb);
   vToyBase = mix(toyOwn, toyOwn * toyPaint.rgb, aTint.a);
   int toyGlow = int(aPart.y + 0.5);
-  // Positive: light of its own colour. Negative: whatever is painted there, lit from behind.
+  // Positive: light of its own colour. Negative: whatever is painted there, lit from behind. Red
+  // alone negative: a skin with a lamp inside, which the fragment shader gives its roundness.
   // By night the eye (and the exposure) is open: a lamp needs a fraction of what it needs against
   // the sun, or it drowns the face it is in.
   vToyGlow = vec3(0.0);
@@ -140,7 +141,7 @@ const VERTEX_MOVE = /* glsl */ `#include <batching_vertex>
   else if (toyGlow == 5) vToyGlow = vec3(1.0, 0.33, 0.02) * toyLean.w * 5.0 * toyNeed;
   else if (toyGlow == 6) vToyGlow = vec3(1.0, 0.6, 0.27) * toyLimb.w * uToyNight * 0.26;
   else if (toyGlow == 7) vToyGlow = -vec3(0.75) * uToyNight * max(toyLimb.w, 0.0);
-  else if (toyGlow == 8) vToyGlow = -vec3(1.0, 0.8, 0.56) * uToyNight * max(toyLean.w, 0.001) * mix(0.9, 0.22, aPivot.w);
+  else if (toyGlow == 8) vToyGlow = vec3(-1.0, 1.0, 1.0) * uToyNight * max(toyLean.w, 0.001) * mix(0.95, 0.1, toyMove == 4 ? 0.6 : aPivot.w);
   int toyArt = int(aPart.w + 0.5);
   vToyArt = vec4(aUv, 0.0, aPart.z / 255.0);
   if (toyArt == 1) vToyArt.z = 1.0;
@@ -171,7 +172,13 @@ const FRAGMENT_COLOR = /* glsl */ `#include <color_fragment>
   diffuseColor.rgb = mix(vToyBase, toyLinear(toyArt.rgb / max(toyArt.a, 0.004)), toyArt.a);`;
 
 const FRAGMENT_GLOW = /* glsl */ `#include <emissivemap_fragment>
-  totalEmissiveRadiance += vToyGlow.r < 0.0 ? -vToyGlow * diffuseColor.rgb : vToyGlow * (1.0 - 0.9 * toyArt.a);`;
+  if (vToyGlow.r < 0.0 && vToyGlow.g > 0.0) {
+    // A paper lantern: yellow where it is thin and near the flame, redder and darker round the edge,
+    // where one looks through more of it.
+    float through = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+    float level = vToyGlow.g * (0.22 + 0.78 * through * sqrt(through));
+    totalEmissiveRadiance += level * mix(vec3(1.0, 0.56, 0.3), vec3(1.0, 0.84, 0.58), min(1.0, level * 2.2)) * diffuseColor.rgb;
+  } else totalEmissiveRadiance += vToyGlow.r < 0.0 ? -vToyGlow * diffuseColor.rgb : vToyGlow * (1.0 - 0.9 * toyArt.a);`;
 
 /** With the planet's light: the varnish. Runs after the lighting, inside main(). */
 const FRAGMENT_GLOSS = /* glsl */ `#include <aomap_fragment>
