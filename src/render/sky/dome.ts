@@ -103,22 +103,28 @@ vec3 starrySky(vec3 dir) {
 }
 
 vec3 aurora(vec3 dir, vec3 up, float e) {
-  // Curtains: the same folds at every height, so that the heights one looks up through run together into
-  // rays; bright and green at the hem, thinning out into violet. Far off they hang too close to tell apart.
-  float over = dot(dir, up);
-  vec3 at = dir / (over + 0.2);
-  vec3 drift = vec3(uTime * 0.0022, 0.0, uTime * -0.0013);
-  float stripes = 0.35 + 0.65 * smoothstep(0.3, 0.75, texture(uNoise, at * 0.9 + drift * 4.0).b);
-  float patchy = smoothstep(0.35, 0.7, texture(uNoise, at * 0.07 - drift).r);
-  float near = smoothstep(0.02, 0.45, over);
+  // Sheets of light that hang in folds across the land from west to east. They are followed upward in steps,
+  // each as wide as the way to the next: a curtain has no seams. Bright and green at the hem, thinning out
+  // into violet; what runs up them are rays, because they belong to the sheet and not to the sky.
+  vec3 east = normalize(cross(vec3(0.0, 1.0, 0.0), up));
+  vec2 way = vec2(dot(dir, east), dot(dir, cross(up, east)));
+  // (The horizon of a small planet lies well below level: heights count from there.)
+  vec2 p = way / (e + 0.14);
+  // (Far off the rays are too narrow to draw.)
+  float t = uTime * 0.05, wide = 0.05 + 0.045 * length(p), ray = 0.38 / (1.0 + 0.4 * dot(p, p));
+  float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec3 col = vec3(0.0);
-  for (int i = 0; i < 10; i++) {
-    float h = (float(i) + 0.5) / 10.0;
-    float fold = 1.0 - abs(texture(uNoise, at * (0.15 + 0.05 * h) + drift).a * 2.0 - 1.0);
-    float hem = smoothstep(0.0, 0.12, h) * exp(-h * 2.6);
-    col += mix(vec3(0.06, 0.95, 0.46), vec3(0.46, 0.16, 0.9), smoothstep(0.15, 0.95, h)) * (pow(fold, mix(5.0, 13.0, near)) * hem);
+  for (int i = 0; i < 14; i++) {
+    float h = (float(i) + j) / 14.0;
+    vec2 q = p * (0.75 + 0.6 * h);
+    float fold = q.y + 0.5 * sin(q.x * 0.9 + t) + 0.21 * sin(q.x * 2.3 - 1.7 * t + 1.0) + 0.07 * sin(q.x * 6.1 + 2.3 * t);
+    float off = (fract(fold * 0.45) - 0.5) / (0.45 * wide);
+    float rays = 0.62 + ray * sin(q.x * 23.0 + 2.5 * sin(q.x * 5.7 + t)) * sin(q.x * 41.0 - 2.0 * t);
+    col += mix(vec3(0.05, 0.95, 0.5), vec3(0.5, 0.14, 0.9), smoothstep(0.1, 0.8, h)) * (exp(-off * off - 2.8 * h) * smoothstep(0.0, 0.1, h) * rays);
   }
-  return col * (0.16 * stripes * patchy * mix(0.35, 1.0, near) * smoothstep(0.02, 0.2, e) * (1.0 - smoothstep(0.7, 0.98, e)));
+  // Brighter here, gone there, and lower down behind more air.
+  float patchy = smoothstep(0.25, 0.7, texture(uNoise, vec3(p.x * 0.09, 0.3, uTime * 0.002)).r);
+  return col * (0.12 * patchy * smoothstep(0.02, 0.22, e) * (1.0 - smoothstep(0.75, 1.0, e)));
 }
 
 void main() {
