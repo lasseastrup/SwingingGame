@@ -1,30 +1,34 @@
 /**
  * The challenges (DESIGN §11), in unlock order: each opens once the one before it has been finished
  * with any medal. Medal times come from `medals.json`, which `tools/modes/medals.mjs` writes from the
- * bots' runs on the default planet: gold is the planner bot's time rounded up to the second, silver
- * 1.25× and bronze 1.6× that (seconds; lower is better). For the flow trials the time is how long
- * reaching the goal took.
+ * bot's runs on the default planet, one with the stick and one with two hands; the slower counts. The
+ * bot thinks three seconds ahead and never blinks, so people get a little longer: gold is 1.15 times
+ * what it needed, silver 1.45 times and bronze twice that (seconds, rounded up; lower is better). For
+ * the flow trials the time is how long reaching the goal took.
  */
 import type { Medal } from '../contracts/game';
 import type { ChallengeDescriptor } from '../contracts/modes';
 import { FLOW_LEVEL_ID, FLOW_PERFECT_ID, LAP_ID, SUMMIT_ID } from '../world/content/courses';
 import basis from './medals.json';
 
-/** Silver and bronze as multiples of the gold time. */
-export const SILVER_FACTOR = 1.25;
-export const BRONZE_FACTOR = 1.6;
+/** The medals as multiples of the bot's time. */
+export const GOLD_FACTOR = 1.15;
+export const SILVER_FACTOR = 1.45;
+export const BRONZE_FACTOR = 2;
 
 /** Medal times from a reference time (the skilled bot's): gold, silver and bronze, rounded up to the second. */
 export function medalTimesFrom(seconds: number): Record<Medal, number> {
   return {
-    gold: Math.ceil(seconds),
+    gold: Math.ceil(seconds * GOLD_FACTOR),
     silver: Math.ceil(seconds * SILVER_FACTOR),
     bronze: Math.ceil(seconds * BRONZE_FACTOR),
   };
 }
 
-/** The reference time per challenge, and whether it is an estimate rather than a bot's run. */
-export const MEDAL_BASIS: Readonly<Record<string, { seconds: number; estimate: boolean }>> = basis.courses;
+/** What the bot needed for each challenge with the controls that suited it least (s). */
+export const MEDAL_BASIS: Readonly<Record<string, number>> = Object.fromEntries(
+  Object.entries(basis.courses as Record<string, { stick?: number; hands?: number }>).map(([id, c]) => [id, Math.max(c.stick ?? 0, c.hands ?? 0)]),
+);
 
 const LIST: Omit<ChallengeDescriptor, 'medalTimes' | 'unlockedBy'>[] = [
   { id: 'rings-avenue', name: 'Avenue Run', description: 'Rings out along the longest avenue, from the Ring to the edge of town.', kind: 'rings' },
@@ -41,7 +45,7 @@ const LIST: Omit<ChallengeDescriptor, 'medalTimes' | 'unlockedBy'>[] = [
 export const CHALLENGES: readonly ChallengeDescriptor[] = Object.freeze(
   LIST.map((c, i) => ({
     ...c,
-    medalTimes: medalTimesFrom(MEDAL_BASIS[c.id]?.seconds ?? 60),
+    medalTimes: medalTimesFrom(MEDAL_BASIS[c.id] || 60),
     ...(i > 0 ? { unlockedBy: LIST[i - 1].id } : {}),
   })),
 );

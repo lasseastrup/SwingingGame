@@ -169,7 +169,7 @@ export class GameApp {
   private content: CityContent | null = null;
   private freeSwing: FreeSwingMode | null = null;
   mode: Mode | null = null;
-  /** The controls in play: Free Swing's setting, two hands in a challenge (`updateControls`). */
+  /** The controls in play (`updateControls`). */
   private controls: ControlScheme = 'hands';
   private modesView: ModesView | null = null;
   private readonly modeEvents: GameEvent[] = [];
@@ -827,12 +827,12 @@ export class GameApp {
   }
 
   /**
-   * The controls in play (DESIGN §2.4): Free Swing takes the setting, the stick or two hands; a
-   * challenge, whose courses, medal times and tutorial are made for them, always two hands. The
-   * input, the simulation and the HUD all switch together.
+   * The controls in play (DESIGN §2.4): the setting, the stick or two hands, in a challenge as on the
+   * street; the story may have its say in between. The input, the simulation and the HUD all switch
+   * together.
    */
   private updateControls(): void {
-    const c: ControlScheme = this.mode !== null && this.mode === this.freeSwing ? (this.storyControls ?? this.settings.controls) : 'hands';
+    const c: ControlScheme = (this.mode === this.freeSwing ? this.storyControls : null) ?? this.settings.controls;
     this.controls = c;
     this.playing?.applySettings(this.settings, c);
     this.input.setScheme(c);
