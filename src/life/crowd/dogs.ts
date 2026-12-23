@@ -11,8 +11,9 @@ import { DOGS, styleId } from '../cast/puppet/wardrobe';
 import { standAt, wrap, stand, DO, type Citizen } from './citizen';
 import type { Crowd } from './Crowd';
 import type { CrowdRenderer } from './render';
+import { hypot } from '../cast/puppet/hypot';
 
-const { sin, cos, min, max, hypot, abs, exp, PI } = Math;
+const { sin, cos, min, max, abs, exp, PI } = Math;
 
 const COATS: [number, number][] = [
   [0xc98f56, 0xf3e6cf], [0x4b3630, 0xc98a55], [0xf2ede2, 0x5d463c], [0xa9a39b, 0xece7dd], [0x3a3336, 0xf2ede2], [0xb5613f, 0xf3e6cf], [0xe8d3ac, 0xb98a5c],

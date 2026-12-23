@@ -9,8 +9,9 @@ import { GROUND_RADIUS, chartToLocal, localToChart, frameAt, newFrame } from '..
 import type { GestureName } from '../cast/puppet/acting';
 import { DO, type Citizen } from './citizen';
 import type { Crowd } from './Crowd';
+import { hypot } from '../cast/puppet/hypot';
 
-const { min, max, sqrt, sin, cos, hypot, PI, floor, ceil } = Math;
+const { min, max, sqrt, sin, cos, PI, floor, ceil } = Math;
 
 interface Place {
   x: number;

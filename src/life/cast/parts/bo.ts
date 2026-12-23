@@ -16,8 +16,9 @@ import { P, nodePoint, writeNode, type Point } from '../puppet/rig';
 import { Shape, curve, type V3 } from '../puppet/shape';
 import { cap, front } from '../puppet/wardrobe';
 import { attach, body, hold, onHead } from './kit';
+import { hypot } from '../puppet/hypot';
 
-const { sin, cos, max, min, abs, hypot } = Math;
+const { sin, cos, max, min, abs } = Math;
 const HY = REST.headUp;
 const HAT_Y = HY + 0.125;
 /** His head, against everybody else's: width, height, depth. */

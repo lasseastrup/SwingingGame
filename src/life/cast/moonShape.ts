@@ -12,7 +12,9 @@
  * It is made to be driven on: nothing is steeper than 25°.
  */
 
-const { sqrt, floor, hypot, abs, min, sin } = Math;
+import { hypot } from './puppet/hypot';
+
+const { sqrt, floor, abs, min, sin } = Math;
 
 /** Where the face is, as the picture on the dome has it: x and y of the direction, x to the right of whoever looks at it. */
 export const FACE = {
@@ -36,6 +38,8 @@ export interface Crater {
   /** Radius of the rim, and depth of the floor. */
   r: number;
   deep: number;
+  /** How deep it looks: what light and shade are worked out for. */
+  seen: number;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -65,6 +69,8 @@ const KEEP: readonly (readonly [number, number, number])[] = [
   [0.335, 0.2, 0.17],
   [-0.335, 0.2, 0.17],
   [0, -0.33, 0.15],
+  [0.56, -0.155, 0.17],
+  [-0.56, -0.155, 0.17],
 ];
 
 /** The craters of the sky's `moonCraters(n, 2.3, 0.62)`: the largest of any that overlap. */
@@ -84,7 +90,7 @@ function craters(): Crater[] {
         const near = (v: number, cell: number) => cell - floor(v * s - 0.5) >>> 0 <= 1;
         if (!near(x, i) || !near(y, j) || !near(z, k)) continue;
         const r = (0.16 + 0.3 * h[0] * h[0]) / d;
-        all.push({ x: x / d, y: y / d, z: z / d, r, deep: 0 });
+        all.push({ x: x / d, y: y / d, z: z / d, r, deep: 0, seen: 0 });
       }
     }
   }
@@ -97,9 +103,13 @@ function craters(): Crater[] {
     if (c.r < 0.045) continue;
     // (Those before it are larger. On the outer slope of another it would be too steep.)
     if (out.some((o) => hypot(c.x - o.x, c.y - o.y, c.z - o.z) < 1.25 * o.r + 0.9 * c.r)) continue;
-    c.deep = min(0.115 * c.r, 0.025);
+    c.seen = min(0.115 * c.r, 0.025);
     // On the face they are as faint as on the dome.
-    if (c.z > 0.4) c.deep *= 0.7;
+    if (c.z > 0) c.seen *= c.z > 0.4 ? 0.7 : 0.55;
+    // What can come to lie on its outline is hardly a dish: seen from the side, a crater as deep as the arc
+    // over it is high cuts a straight line out of a circle, and a Moon with a few of those is a polygon.
+    // The light makes up for it. (Down over the chin is where one drives: there the wheels get a little more.)
+    c.deep = c.z < -0.35 ? c.seen : min(c.seen, c.y < -0.8 ? 0.0045 : min(0.0035, 0.17 * c.r * c.r));
     out.push(c);
   }
   return out;
@@ -107,11 +117,12 @@ function craters(): Crater[] {
 
 export const CRATERS: readonly Crater[] = craters();
 
-/** Packed for the hot path: direction, the cosine beyond which it is not felt, 1/r², depth. */
-const PACKED = new Float64Array(CRATERS.length * 6);
+/** Packed for the hot path: direction, the cosine beyond which it is not felt, 1/r², depth, and how deep it looks. */
+const EACH = 7;
+const PACKED = new Float64Array(CRATERS.length * EACH);
 /** Where the outer slope of a rim ends, in radii of the crater. */
 const SKIRT = 1.42;
-CRATERS.forEach((c, i) => PACKED.set([c.x, c.y, c.z, 1 - (SKIRT * c.r) ** 2 / 2, 1 / (c.r * c.r), c.deep], i * 6));
+CRATERS.forEach((c, i) => PACKED.set([c.x, c.y, c.z, 1 - (SKIRT * c.r) ** 2 / 2, 1 / (c.r * c.r), c.deep, c.seen], i * EACH));
 
 /** Which craters are felt where: the sphere as a cube of 6 × GRID² tiles, for each the ones that reach into it. */
 const GRID = 9;
@@ -173,14 +184,21 @@ const rise = (q: number) => (q < 1 ? (1 - q) * (1 - q) : 0);
 
 /** The relief in the picture's frame: x to the right of whoever looks at the face. */
 export function relief(x: number, y: number, z: number): number {
-  // Hills as broad as a street is long, away from the face.
+  return raise(x, y, z, 5);
+}
+/** The same as it looks: for light and shade. */
+export function reliefSeen(x: number, y: number, z: number): number {
+  return raise(x, y, z, 6);
+}
+function raise(x: number, y: number, z: number, deep: number): number {
+  // Hills as broad as a street is long, away from the face; so gentle that its outline stays round.
   const calm = 1 - 0.75 * smooth((z - 0.35) / 0.4);
-  let h = 0.0085 * calm * (sin(4.1 * x + 1.1) * sin(3.7 * y + 0.4) + sin(4.6 * z + 2.2) * sin(3.9 * x + 2.9));
+  let h = 0.0062 * calm * (sin(3.3 * x + 1.1) * sin(3.1 * y + 0.4) + sin(3.5 * z + 2.2) * sin(3.2 * x + 2.9));
   const near = tileAt(x, y, z);
   for (let n = 0; n < near.length; n++) {
-    const i = near[n] * 6;
+    const i = near[n] * EACH;
     const c = x * PACKED[i] + y * PACKED[i + 1] + z * PACKED[i + 2];
-    if (c > PACKED[i + 3]) h += PACKED[i + 5] * profile(2 * (1 - c) * PACKED[i + 4]);
+    if (c > PACKED[i + 3]) h += PACKED[i + deep] * profile(2 * (1 - c) * PACKED[i + 4]);
   }
   if (z > 0.2) {
     const a = abs(x);
@@ -218,11 +236,11 @@ export function moonHeight(x: number, y: number, z: number): number {
 /** How much lighter (rims) or darker (floors) than the rest the ground is there. */
 export function reliefShade(x: number, y: number, z: number): number {
   let k = 0;
-  for (let i = 0; i < PACKED.length; i += 6) {
+  for (let i = 0; i < PACKED.length; i += EACH) {
     const c = x * PACKED[i] + y * PACKED[i + 1] + z * PACKED[i + 2];
     if (c <= PACKED[i + 3]) continue;
     const t = sqrt(max0(2 * (1 - c) * PACKED[i + 4]));
-    k += t < 1 ? -0.13 + 0.25 * smooth((t - 0.72) / 0.3) : 0.12 * (1 - smooth((t - 1) / (SKIRT - 1)));
+    k += (t < 1 ? -0.13 + 0.25 * smooth((t - 0.72) / 0.3) : 0.12 * (1 - smooth((t - 1) / (SKIRT - 1)))) * (PACKED[i + 2] > 0 ? 0.75 : 1);
   }
   return k;
 }

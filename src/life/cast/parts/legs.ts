@@ -21,8 +21,9 @@ import { LEGS_PLATE, signCell } from '../../crowd/signs';
 import { P, POSE_SIZE, bodyPoint, hangNode, nodePoint, setNode, stretchNode, writeFace, writeHose, writeMisc, writeNode, writeStance, type Point } from '../puppet/rig';
 import { Shape, curve, type V3 } from '../puppet/shape';
 import { attach } from './kit';
+import { hypot } from '../puppet/hypot';
 
-const { sin, cos, max, min, abs, hypot, sqrt, PI, floor } = Math;
+const { sin, cos, max, min, abs, sqrt, PI, floor } = Math;
 
 /** The belly over the ground, standing; each half of a leg; the ankle over the sole. */
 const BELLY = 2.02;

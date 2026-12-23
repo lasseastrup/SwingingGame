@@ -11,6 +11,7 @@
  * pose. A hand at rest hangs with pitch π; at pitch 0 its fingers point up and its palm forward.
  */
 import { LIMB, NODE, NODE_COUNT, POSE_TEXELS, REST, T_FACE, T_HANDS, T_LIMBS, T_MISC, T_NODES, T_ROOT, T_SKIRT } from './layout';
+import { hypot } from './hypot';
 
 /** Channels of a pose. */
 export const P = {
@@ -266,7 +267,7 @@ function arm(out: Float32Array, l: number, p: Float32Array, h: number, b: Build,
   const hx = nodes[H + 1] * k, hy = nodes[H + 5] * k, hz = nodes[H + 9] * k;
   const wx = nodes[H + 3], wy = nodes[H + 7], wz = nodes[H + 11];
   const dx = wx - ax, dy = wy - ay, dz = wz - az;
-  const len = Math.hypot(dx, dy, dz);
+  const len = hypot(dx, dy, dz);
   const slack = Math.max(0, ARM_LENGTH * b.arms - len);
   // The elbow goes out to the side, and drops as asked.
   const drop = p[h + 13];
@@ -307,7 +308,7 @@ function leg(out: Float32Array, l: number, b: Build, side: number, F: number): v
   const wy = nodes[F + 5] * 0.062 + nodes[F + 6] * -0.022 + nodes[F + 7];
   const wz = nodes[F + 9] * 0.062 + nodes[F + 10] * -0.022 + nodes[F + 11];
   const dx = wx - ax, dy = wy - ay, dz = wz - az;
-  const len = Math.hypot(dx, dy, dz);
+  const len = hypot(dx, dy, dz);
   const slack = Math.max(0, REST.hipY + b.legs - 0.045 - len);
   const bow = 0.012 + slack * 1.15;
   const thin = Math.min(1, Math.max(0.6, Math.sqrt((REST.hipY + b.legs) / Math.max(0.05, len))));
