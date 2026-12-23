@@ -17,6 +17,8 @@ interface Sign {
   c: number;
   /** Paint of the last line. */
   c2?: number;
+  /** Paint of the last letter: the first pen ran out. */
+  c3?: number;
   doodle?: Doodle;
   /** The brush ran out of card, or the card is upside down. */
   odd?: 'cramped' | 'upsideDown';
@@ -77,6 +79,11 @@ export const SIGNS: readonly Sign[] = [
   { t: 'AGAIN!|AGAIN!', c: RED, doodle: 'hand' },
 ];
 
+/** Signs that belong to somebody in particular; nobody else holds these up. */
+const OWN: readonly Sign[] = [{ t: 'CAR WITH|ARMS?', c: BLUE, c2: BLUE, c3: 0xf0503c }];
+/** Pip's: the question mark is in a different pen. */
+export const PIP_SIGN = SIGNS.length;
+
 /** Card colours, sRGB. */
 export const CARDS = [0xf7f1e1, 0xfbf8f0, 0xc99f6e, 0xf3dfa6, 0xd6e8ee, 0xf4d3d6] as const;
 
@@ -115,7 +122,7 @@ export function signAtlas(): Texture {
   const g = canvas.getContext('2d')!;
   g.lineCap = 'round';
   g.lineJoin = 'round';
-  SIGNS.forEach((sign, i) => {
+  [...SIGNS, ...OWN].forEach((sign, i) => {
     g.save();
     // Rows are counted from the bottom, as texture coordinates are.
     g.translate((i % SIGN_COLUMNS) * CELL, (SIGN_COLUMNS - 1 - Math.floor(i / SIGN_COLUMNS)) * CELL);
@@ -158,9 +165,13 @@ function paint(g: CanvasRenderingContext2D, sign: Sign, r: Rng): void {
     let size = u;
     let x = (room - textWidth(line) * size) / 2;
     if (sign.odd === 'cramped' && k === lines.length - 1) x = margin;
-    for (const ch of line) {
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
       const y = top + k * 7.6 * u + r.range(-0.25, 0.25) * u;
-      if (ch !== ' ') letter(g, ch, x, y, size, r);
+      if (sign.c3 !== undefined && k === lines.length - 1 && i === line.length - 1) {
+        g.strokeStyle = css(sign.c3);
+        letter(g, ch, x + 0.6 * size, y - 0.5 * size, size * 1.22, r);
+      } else if (ch !== ' ') letter(g, ch, x, y, size, r);
       x += advance(ch) * size;
       // Oh no.
       if (sign.odd === 'cramped' && k === lines.length - 1) size *= 0.93;

@@ -1,7 +1,8 @@
 /**
  * What stands out of the walls: doors, awnings, balconies, fire escapes, pipes, window boxes, air conditioners,
  * cornices, flags (VISION §7: what makes a district's silhouette). All of it is near dressing: it folds into the wall
- * at a distance. Sizes are a toy's, a little chunkier than life. The shop signs are in ../signs/place.ts.
+ * at a distance, and what is `small` at half of it. Sizes are a toy's, a little chunkier than life. The shop signs are
+ * in ../signs/place.ts.
  */
 import { escapesAt, styleAt } from '../../vendor/storey/storey.js';
 import { SIGN_ATLAS, rectOf } from '../signs/atlas';
@@ -114,23 +115,24 @@ export function awning(d: Dresser, w: Wall, u: ShopUnit, f: Storey, r: number): 
   const n = Math.max(6, Math.round(width / 0.5)), k = width / n;
   for (let i = 0; i < n; i++) {
     const p = i * k, q = p + k, c = i % 2 ? b : a;
-    d.paint(c);
+    // By night the shop's light comes through the cloth.
+    d.paint(c, 0.06);
     d.quad([p, -drop, out], [q, -drop, out], [q, 0, 0.02], [p, 0, 0.02], 1, 0.9);
-    d.paint(tone(c, 0.94));
+    d.paint(tone(c, 0.94), 0.1);
     d.quad([p, -drop - 0.2, out], [q, -drop - 0.2, out], [q, -drop, out], [p, -drop, out]);
   }
   // Its shade side, seen from the pavement: one cloth, the stripes showing through as their mean.
-  d.paint(tone(blend(a, b, 0.5), 0.55));
+  d.paint(tone(blend(a, b, 0.5), 0.55), 0.6);
   d.quad([width, -drop, out], [0, -drop, out], [0, 0, 0.02], [width, 0, 0.02]);
   d.quad([width, -drop - 0.2, out - 0.01], [0, -drop - 0.2, out - 0.01], [0, -drop, out - 0.01], [width, -drop, out - 0.01]);
-  d.paint(tone(a, 0.9));
+  d.paint(tone(a, 0.9), 0.08);
   for (const x of [0, width]) {
     const s = x ? 1 : -1;
     const p0: [number, number, number] = [x, -drop - 0.02, out], p1: [number, number, number] = [x, 0, 0.02], p2: [number, number, number] = [x, -drop - 0.02, 0.02];
     if (s > 0) d.quad(p0, p2, p1, p1);
     else d.quad(p2, p0, p1, p1);
   }
-  d.paint(0xd8d2c4);
+  d.small().paint(0xd8d2c4);
   d.rod([0, -drop - 0.02, out], [0, -drop - 0.02, 0], 0.025, 3);
   d.rod([width, -drop - 0.02, out], [width, -drop - 0.02, 0], 0.025, 3);
 }
@@ -140,7 +142,7 @@ export function entrance(s: Site, w: Wall, x: number, t: Trim): void {
   const { near: d, rng } = s;
   const grand = s.district === 'downtown' || s.district === 'midtown';
   const half = grand ? 1.5 : 0.78, h = grand ? 2.9 : 2.35, lip = 0.2;
-  onWall(d, w, x, 0);
+  onWall(d, w, x, 0).small();
   const stone = tone(t.trim, 1);
   // The surround: two posts and a lintel, proud of the wall.
   d.paint(stone);
@@ -216,7 +218,7 @@ export function entrance(s: Site, w: Wall, x: number, t: Trim): void {
 }
 
 export function backDoor(d: Dresser, w: Wall, x: number, t: Trim, r: number): void {
-  onWall(d, w, x, 0);
+  onWall(d, w, x, 0).small();
   d.paint(tone(t.trim, 0.9));
   d.box(-0.72, 0.72, -0.4, 2.45, 0, 0.1);
   d.picture(PATTERN.doorShed, tone(r < 0.5 ? t.accent : '#5e6a63', 1));
@@ -251,7 +253,7 @@ export function topiary(d: Dresser, x: number, z: number, r: number): void {
 function windowBox(d: Dresser, w: Wall, x: number, f: Storey, t: Trim, r: number): void {
   const win = f.window!;
   const half = win.w / 2 + 0.05;
-  onWall(d, w, x, f.y + win.y0 - 0.3);
+  onWall(d, w, x, f.y + win.y0 - 0.3).small();
   d.paint(r < 0.5 ? tone(t.accent, 0.95) : 0x9c5a44);
   d.box(-half, half, 0, 0.24, 0.02, 0.3, FACE.back | FACE.top);
   // One long bush, fuller on one side than the other.
@@ -261,7 +263,7 @@ function windowBox(d: Dresser, w: Wall, x: number, f: Storey, t: Trim, r: number
 
 function cooler(d: Dresser, w: Wall, x: number, f: Storey): void {
   const win = f.window!;
-  onWall(d, w, x, f.y + win.y0);
+  onWall(d, w, x, f.y + win.y0).small();
   d.paint(0xd9d6cc);
   d.box(-0.36, 0.36, -0.04, 0.46, 0, 0.46);
   d.picture(PATTERN.grille, 0xb9b6ac);
@@ -290,6 +292,7 @@ function balcony(d: Dresser, w: Wall, x: number, f: Storey, t: Trim, rail: numbe
   for (const s of [-1, 1]) d.sheet([s * (half - e), 0.04, 0], [s * (half - e), 0.04, out - e], [s * (half - e), top, out - e], [s * (half - e), top, 0]);
   d.paint(tone(colour, 1.12));
   d.box(-half, half, top, top + 0.06, out - 0.1, out, FACE.back | FACE.bottom | FACE.left | FACE.right);
+  d.small();
   if (!plants) {
     // Something of whoever lives there.
     if (r < 0.3) {
@@ -358,7 +361,7 @@ function pipes(s: Site, w: Wall, t: Trim, free: number): void {
   const f = storeysOf(s.b, w).at(-1)!;
   const top = f.y + f.h - 0.35;
   const c = s.district === 'harbour' ? 0x9a5a42 : tone(blend(t.trim, '#8a8274', 0.35), 0.92);
-  onWall(d, w, s.rng.chance(0.5) ? 0.42 : w.length - 0.42, 0);
+  onWall(d, w, s.rng.chance(0.5) ? 0.42 : w.length - 0.42, 0).small();
   d.paint(c);
   d.rod([0, -0.3, 0.12], [0, top, 0.12], 0.075, 5);
   d.box(-0.2, 0.2, top - 0.05, top + 0.32, 0, 0.3);

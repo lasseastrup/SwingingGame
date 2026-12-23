@@ -38,16 +38,16 @@ export const CAR = {
   /** An arm's thickness (radius) at rest. */
   armRadius: 0.062,
   /** The eyes' centres (±x): the headlights' lenses, their radius, and how far they bulge out. */
-  eye: new THREE.Vector3(0.452, 0.668, 1.178),
+  eye: new THREE.Vector3(0.452, 0.668, 1.194),
   eyeRadius: 0.178,
   eyeDepth: 0.075,
   /** The mouth's centre, and the badge over it. */
   mouth: { x: 0, y: 0.468, z: 1.24 },
   badge: { y: 0.652, r: 0.056 },
   /** The tail lamps' centres (±x). */
-  tail: { x: 0.485, y: 0.662, r: 0.122 },
+  tail: { x: 0.485, y: 0.668, z: -1.214, r: 0.122 },
   /** The number plate: where its top edge hangs, and its half-size. */
   plate: { y: 0.585, z: -1.2, half: { x: 0.18, y: 0.078 } },
   /** The exhaust's mouth (x is the car's left). */
-  exhaust: new THREE.Vector3(-0.38, 0.22, -1.33),
+  exhaust: new THREE.Vector3(-0.38, 0.17, -1.37),
 } as const;

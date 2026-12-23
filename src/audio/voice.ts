@@ -110,7 +110,7 @@ export class SpeechPlayer implements VoicePlayer {
   private isRunning: () => boolean = () => false;
   private volume = 1;
 
-  private readonly wall: () => number;
+  private wall: () => number;
   private readonly fetcher: ((url: string) => Promise<Response>) | null;
   private readonly offlineClass: OfflineContextClass | null;
   private readonly base: string;
@@ -149,6 +149,16 @@ export class SpeechPlayer implements VoicePlayer {
     this.audioNow = now;
     this.isRunning = isRunning;
     this.pump();
+  }
+
+  /**
+   * While nothing is audible, go by this clock (s) instead of the wall's: a harness that plays a minute
+   * of the game in a second, or a film of it a frame at a time, still hears every line out.
+   */
+  follow(clock: () => number): void {
+    this.tick();
+    this.wall = clock;
+    this.raw = clock();
   }
 
   /** The voice setting, 0–1. */

@@ -7,13 +7,13 @@ import * as THREE from 'three';
 
 const DEG = Math.PI / 180;
 
-/** The Moon's angular radius (radians) at a `moonSize` of 1 … 12, from the ground: 3° … 41°. */
+/** The Moon's angular radius (radians) at a `moonSize` of 1 … 12, from the ground: 3° … 41°. At 0 there is none. */
 export function moonRadius(size: number): number {
-  return 3 * DEG * Math.pow(Math.max(size, 0.1), 1.05);
+  return 3 * DEG * Math.pow(Math.max(size, 0), 1.05);
 }
 /** Seen from space it is not so near: 2.6° … 10°, half as wide as the planet. */
 export function moonRadiusFromSpace(size: number): number {
-  return 2.6 * DEG * Math.pow(Math.max(size, 0.1), 0.55);
+  return 2.6 * DEG * Math.pow(Math.max(size, 0), 0.55);
 }
 
 export class MoonRig {

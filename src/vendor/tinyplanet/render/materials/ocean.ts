@@ -105,13 +105,14 @@ void main() {
   // The body of the water: turquoise over sand, blue over depth, lit from inside where a crest
   // stands between the eye and the sun.
   // (The planet's own paint is a toy's, for a picture from space: from the beach the sea is darker.)
-  float toy = smoothstep(350.0, 1700.0, dist);
+  // (By night it is dark from anywhere.)
+  float toy = smoothstep(350.0, 1700.0, dist) * smoothstep(-0.14, 0.05, s);
   float body = 1.0 - exp(-deep * 0.19);
   vec3 deepest = mix(mix(vec3(dot(uDeep, vec3(0.3, 0.55, 0.15))), uDeep, 0.7) * vec3(0.4, 0.62, 0.46), uDeep, toy);
   vec3 water = mix(uShallow * mix(0.72, 1.0, toy), deepest, body);
   float face = max(dot(normalize(mix(N, up, 0.35 * toy)), uKeyDir), 0.0);
   float through = pow(max(dot(-V, uKeyDir), 0.0), 3.0) * smoothstep(0.02, 0.4, crest) * 0.7;
-  vec3 col = water * (light.key * (0.1 + 0.9 * face) * 0.8 + light.sun * max(mu, 0.0) + light.fill * (0.75 + 0.5 * dot(N - up, toEye) * uMetre));
+  vec3 col = water * (light.key * (0.1 + 0.9 * face) * 0.8 + light.other * max(dot(up, light.toOther), 0.0) + light.fill * (0.75 + 0.5 * dot(N - up, toEye) * uMetre));
   col += uShallow * light.key * through * (1.0 - 0.6 * body);
 
   // What the surface mirrors: the sky as it is in that direction, and the light on the clouds.
@@ -136,7 +137,7 @@ void main() {
   // And the glitter: here and there a ripple too small to draw stands just right for a moment. Its
   // points keep their size on the screen: they come from ever larger noise with distance.
   float tilt = dot(H, up);
-  float likely = exp(-(1.0 / max(tilt * tilt, 0.05) - 1.0) / (0.05 + 0.07 * wind));
+  float likely = exp(-(1.0 / max(tilt * tilt, 0.05) - 1.0) / (0.05 + 0.07 * wind)) * (1.0 - smoothstep(450.0, 1000.0, dist));
   if (likely > 0.002) {
     float size = exp2(floor(log2(max(dist, 9.0) / 9.0) + ditherNoise(gl_FragCoord.xy)));
     vec3 at = m / size;

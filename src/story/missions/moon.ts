@@ -43,6 +43,7 @@ export const moon: Mission = {
   reward: { fans: 250_000, bolts: 500 },
   front: { headline: 'MOON HAS ARMS', subhead: 'Car has not' },
   scenes: ['climb', 'moon', 'moonRadio'],
+  furniture: ['wreckage', 'longArm', 'arm'],
   leadsOn: true,
   *play(k, giver) {
     const { a: perigee, at } = meet(k, moon, giver, 5);

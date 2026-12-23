@@ -1,7 +1,7 @@
 /**
  * The signs' atlas (src/world/signs/) as a picture, drawn by the page as the game draws it:
  *
- *   SIZE=2048 node tools/shoot.mjs hello --no-shot --script tools/scripts/signs.mjs --out shots/signs
+ *   SIZE=2048 node tools/shoot.mjs placeholder --no-shot --script tools/scripts/signs.mjs --out shots/signs
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

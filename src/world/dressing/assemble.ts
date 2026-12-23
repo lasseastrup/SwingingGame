@@ -18,14 +18,15 @@ import { dressWalls } from './facades';
 import { buildRoof, type RoofPlan } from './roofs';
 import { outlinesOf, siteOf, type Site } from './site';
 
-/** Sectors of the skyline pieces, chart metres. */
-const SECTOR = 300;
+/** Sectors of the skyline pieces, chart metres: they hold few triangles, so few draws matter more than culling. */
+const SECTOR = 480;
 
 export interface DressingData {
   near: { key: string; arrays: DressArrays }[];
   far: DressArrays[];
   signs: SignsData;
-  stats: { nearTris: number; farTris: number; bytes: number; ms: number };
+  /** Triangles drawn close by, how many of them are of small things, and those always drawn. */
+  stats: { nearTris: number; smallTris: number; farTris: number; bytes: number; ms: number };
 }
 
 export interface DressingInput {
@@ -129,12 +130,13 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
     yield;
   }
 
-  const out: DressingData = { near: [], far: [], signs: { billboards, spans: [], screens }, stats: { nearTris: 0, farTris: 0, bytes: 0, ms: 0 } };
+  const out: DressingData = { near: [], far: [], signs: { billboards, spans: [], screens }, stats: { nearTris: 0, smallTris: 0, farTris: 0, bytes: 0, ms: 0 } };
   for (const [key, d] of near) {
     const arrays = d.finish();
     if (!arrays) continue;
     out.near.push({ key, arrays });
     out.stats.nearTris += arrays.index.length / 3;
+    out.stats.smallTris += (arrays.index.length - arrays.big) / 3;
     yield;
   }
   const meshes = new Map<Dresser, number>();

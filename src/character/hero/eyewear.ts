@@ -8,8 +8,7 @@
 import * as THREE from 'three';
 import type { EyesId } from '../../contracts/cosmetics';
 import { CAR } from '../carModel';
-import { type Clay, capsule, smin } from '../clay';
-import { HeroMesh, KIND, type Look, placed } from './mesh';
+import { HeroMesh, KIND, type Look, mixHex, placed } from './mesh';
 import { BONE } from './rig';
 
 export interface EyesForm {
@@ -52,29 +51,46 @@ function outline(points: readonly [number, number][], n: number): [number, numbe
 const scaled = (o: readonly [number, number][], k: number, cx = 0, cy = 0): [number, number][] => o.map(([x, y]) => [cx + (x - cx) * k, cy + (y - cy) * k]);
 
 function lashes(m: HeroMesh, S: number): void {
+  const steps = 5 * S;
   for (const s of [1, -1]) {
     const bone = s > 0 ? BONE.browL : BONE.browR;
-    for (let i = 0; i < 6; i++) {
-      // Fanning out over the outer side, longest at the corner.
-      const a = 0.3 + i * 0.36;
-      const l = 0.15 - 0.012 * i;
-      const c = Math.cos(a);
-      const h = Math.sin(a);
-      const at = (r: number, z: number, up: number): THREE.Vector3 => v3(s * c * r, h * r + up, z);
-      m.tube([at(0.178, 0.062, 0), at(0.178 + l * 0.42, 0.125, 0.004), at(0.178 + l * 0.8, 0.15, 0.03), at(0.178 + l, 0.15, 0.07)], [0.0135, 0.012, 0.008, 0.0015], 5 * S, bone, plain(0x15131a, 0.7), { caps: false });
+    for (let i = 0; i < 8; i++) {
+      // Out of the peak's front edge, fanned over the outer half, longest at the corner, all of them
+      // curling up at the tips.
+      const t = i / 7;
+      const a = 0.16 + 1.5 * t;
+      const l = 0.155 - 0.062 * t ** 1.4 - 0.035 * (1 - t) ** 6;
+      const path: THREE.Vector3[] = [];
+      const r: number[] = [];
+      for (let k = 0; k <= steps; k++) {
+        const u = k / steps;
+        const out = 0.232 + l * (u - 0.18 * u * u);
+        path.push(v3(s * Math.cos(a) * out, Math.sin(a) * out + l * 0.62 * u * u, 0.075 + 0.075 * Math.sin(u * 2.1)));
+        r.push(0.0115 * (1 - u) ** 0.75 + 0.0008);
+      }
+      m.tube(path, r, 5 * S, bone, plain(0x14121a, 0.75), { caps: false });
     }
   }
 }
 
 function brows(m: HeroMesh, S: number): void {
-  const f: Clay = (x, y, z) => {
-    let d = smin(capsule(x, y, z, -0.14, 0.215, 0.095, 0.01, 0.262, 0.12, 0.034, 0.047), capsule(x, y, z, 0.01, 0.262, 0.12, 0.17, 0.2, 0.075, 0.047, 0.026), 0.03);
-    // Tufty.
-    d += 0.007 * Math.sin(x * 74 + y * 31) * Math.sin(y * 58 + z * 40);
-    return d;
-  };
+  // Tufts, overlapping like shingles: standing up at the nose, lying down towards the wing.
+  const wool: Look = { kind: KIND.cloth, param: 2, color: 0x4a2c1b, gloss: 0.06 };
+  const n = 9;
   for (const s of [1, -1]) {
-    m.clay(f, { min: [-0.21, 0.14, 0.02], max: [0.22, 0.34, 0.2], cell: 0.021 / Math.sqrt(S), aoReach: 0.05 }, s > 0 ? BONE.browL : BONE.browR, { kind: KIND.cloth, param: 2, color: 0x3a2216, gloss: 0.05 }, s > 0 ? undefined : new THREE.Matrix4().makeScale(-1, 1, 1));
+    const bone = s > 0 ? BONE.browL : BONE.browR;
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      const lie = 1.15 - 1.32 * t;
+      const dx = Math.cos(lie);
+      const dy = Math.sin(lie);
+      const x = -0.165 + 0.3 * t;
+      const y = 0.235 + 0.05 * Math.sin(Math.PI * (0.12 + 0.76 * t));
+      const z = 0.104 + 0.02 * Math.sin(Math.PI * t) + (i % 2) * 0.007;
+      const fat = 0.036 - 0.013 * t;
+      const at = (d: number, up: number): THREE.Vector3 => v3(s * (x + dx * d - dy * up), y + dy * d + dx * up, z);
+      m.tube([at(-0.045, -0.006), at(-0.012, 0), at(0.03, 0.002), at(0.07, 0.01), at(0.102, 0.026)], [fat * 0.35, fat * 0.92, fat, fat * 0.62, 0.002], 7 * S, bone, wool, { flatten: 1 });
+    }
   }
 }
 
@@ -103,10 +119,10 @@ function sunglasses(m: HeroMesh, S: number): void {
       const y = (a[1] + (b[1] - a[1]) * t) * 0.85 * (1 - v);
       o.set(x, y, 0.118 + 0.03 * (1 - (x * x + y * y) / 0.06));
     }, n, 3, BONE.specs, (_x, y, _z, _nx, _ny, _nz, out) => {
-      out.color = y < -0.02 ? 0x5a3550 : 0x23202e;
+      out.color = mixHex(0x7a3d58, 0x1b1a26, (y + 0.13) / 0.2);
       out.gloss = 0.96;
       out.metal = 0.72;
-    }, { matrix: at.clone().multiply(placed(0, 0, 0)).scale(v3(1, 1, 1)), both: false });
+    }, { matrix: at, flip: true });
     // An arm, back along the wing.
     m.tube([v3(0.24, 0.12, 0.1), v3(0.285, 0.125, 0.06), v3(0.275, 0.12, -0.1), v3(0.25, 0.1, -0.36)], [0.022, 0.024, 0.02, 0.014], 6 * S, BONE.specs, black, { flatten: 1.6, matrix: at });
   });

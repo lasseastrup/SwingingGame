@@ -7,9 +7,9 @@
  *   (`aSlot`) and window seed (`aWin`), and its building's up and front, from a small per-building texture;
  * - before the lighting, `facadeShade` ray-casts the window, the room and the wall, and sets the colour and the
  *   normal the lighting gets, and what shines by itself (rooms, lamps at night: windows.ts);
- * - the lighting's two sun functions pass through the facade's own (`fcKeepShadow`, `fcKeepFilter`), which keep
- *   what they say; so the reveals of the windows cast shadows, and
- * - after it, `facadeGlass` adds what the panes reflect and the sun's glint, in the light the lighting found.
+ * - the lighting's question whether the sun reaches this point passes through the facade's own function
+ *   (`fcKeepShadow`), which keeps the answer; so the reveals of the windows cast shadows, and
+ * - after it, `facadeGlass` adds what the panes reflect of the planet's sky, and the sun's glint.
  *
  * The patches chain onto whatever `onBeforeCompile` the factory's material already has, and find their way into
  * the shader through three.js's standard chunks; if a chunk is missing they warn once and leave the material as it
@@ -134,7 +134,7 @@ flat varying float vWinSeed; flat varying vec3 vFacUp; flat varying vec3 vFacFro
         `{
     vec3 fcUp = normalize(vFacUp);
 #ifdef WINDOW_SUN
-    vec3 fcSun = uSunColor * fcSunFilter * smoothstep(-0.07, 0.12, dot(normalize(vLitWorldPos - uPlanetCenter), uSunDir));
+    vec3 fcSun = uSunColor * sunTransmittance(vLitWorldPos) * (1.0 - 0.94 * uOvercast);
 #else
     vec3 fcSun = vec3(2.4, 2.26, 2.0);
 #endif
@@ -149,12 +149,11 @@ flat varying float vWinSeed; flat varying vec3 vFacUp; flat varying vec3 vFacFro
 }
 
 /**
- * The planet lighting's calls for the sun go through the facade's own functions from here on. (A macro that names
- * itself is not expanded again: the original is what runs inside.)
+ * The planet lighting's call for the sun's shadow goes through the facade's own function from here on. (A macro that
+ * names itself is not expanded again: the original is what runs inside.)
  */
 const KEEP_SUN = /* glsl */ `
 #ifdef WINDOW_SUN
   #define sunShadowMap(p, n) fcKeepShadow(sunShadowMap(p, n))
-  #define sunTransmittance(p) fcKeepFilter(sunTransmittance(p))
 #endif
 `;

@@ -19,8 +19,11 @@ interface Manifest {
   rate: number;
   /** Hash of the file, seconds, channels, where the click should be (samples). */
   packs: Record<string, readonly [hash: string, seconds: number, channels: number, click: number]>;
-  /** Pack, takes, and 1 for a sound that is in tune and must stay so. */
-  sounds: Record<string, readonly [pack: string, takes: readonly Take[], inTune: number]>;
+  /**
+   * Pack, takes, and 1 for a sound that is in tune and must stay so. An instrument of the band's has a
+   * take for each of its `roots` (MIDI), and where a held note goes round (samples from its start).
+   */
+  sounds: Record<string, readonly [pack: string, takes: readonly Take[], inTune: number, roots?: readonly number[], rounds?: readonly (readonly [number, number])[]]>;
 }
 
 export const SPRITES = manifestJson as unknown as Manifest;
@@ -199,11 +202,15 @@ export class SpriteBank {
   }
 }
 
-/** Where the click at the head of a pack turns over: the zero crossing after its first, positive half. */
+/**
+ * Where the click at the head of a pack turns over: the zero crossing after its first, positive half.
+ * It is written at 1600 and may arrive up to two frames late; the first sound starts at 6400 at the
+ * earliest, and may well be louder.
+ */
 export function findClick(x: Float32Array): number {
   let top = 0;
   let k = 0;
-  const n = Math.min(x.length, 9000);
+  const n = Math.min(x.length, 6000);
   for (let i = 0; i < n; i++) if (x[i] > top) (top = x[i]), (k = i);
   while (k < n && x[k] > 0) k++;
   return k;

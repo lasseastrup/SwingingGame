@@ -32,23 +32,25 @@ ${RAYS_GLSL}
 ${TILE_GLSL}
 varying vec2 vUv;
 varying vec3 vRay;
-// x, y: the shell's inner and outer radius (world units), z: extinction (per world unit), w: steps.
+// x, y: the shell's inner and outer radius (world units), z: extinction (per world unit), w: the most steps.
 uniform vec4 uShell;
 uniform sampler2D uDepth;
 uniform float uUseDepth;
-uniform float uAirOver;
+uniform vec2 uAirOver; // x: what is left of the air overhead
 
 // The lumps the last look at the clouds came upon: light pools between them.
 float lumpAt = 0.5;
 
-// How much cloud there is at q (relative to the planet's centre): 0…1. Coarse skips the frayed edges.
-float cloudAt(vec3 q, float r, bool coarse) {
-  float h = (r - uShell.x) / (uShell.y - uShell.x);
-  if (h <= 0.0 || h >= 1.0) return 0.0;
-  // The same field their shadows are made from (cloudShade): the higher it is, the taller the cloud.
-  float where = min(cloudField(q / r), 1.0);
-  // Flat below, heaped above.
-  float d = where - pow(h, 1.6) * 0.95;
+// The clouds before their edges are eaten into: positive inside. h: how far up the layer q is (relative
+// to the planet's centre, r from it). The higher the field their shadows are made from, the taller the
+// cloud: flat below, heaped above.
+float heapAt(vec3 q, float r, out float h) {
+  h = (r - uShell.x) / (uShell.y - uShell.x);
+  if (h <= 0.0 || h >= 1.0) return -0.3;
+  return min(cloudField(q / r), 1.0) - pow(h, 1.6) * 0.95;
+}
+// How much cloud there is at q: 0…1. Coarse skips the frayed edges.
+float cloudIn(float d, vec3 q, float h, bool coarse) {
   if (d <= 0.0) return 0.0;
   d *= smoothstep(0.0, 0.14, h);
   vec3 at = q * 5.2 + uCloudDrift * 2.6;
@@ -59,6 +61,11 @@ float cloudAt(vec3 q, float r, bool coarse) {
   float wisps = textureLod(uNoise, at * 2.6 + uTime * 0.002, 0.0).b;
   d -= (1.0 - wisps) * 0.16 * (1.0 - d) * (0.4 + 0.6 * h);
   return smoothstep(0.0, 0.5, d);
+}
+float cloudAt(vec3 q) {
+  float h;
+  float d = heapAt(q, length(q), h);
+  return cloudIn(d, q, h, true);
 }
 
 void main() {
@@ -93,11 +100,11 @@ void main() {
   }
   if (t1 <= t0) return;
   if (t1 > dip) t1 = max(t1 - jump, dip);
-  // Along the layer the way is long: far clouds are small, let the steps grow.
   float span = min(t1 - t0, 1.3);
-  int steps = int(uShell.w);
-  float dt = span / float(steps);
-  // The starts of neighbouring rays are spread over a step; reading the picture back through a box evens them out.
+  // Through a cloud, short steps. The starts of neighbouring rays are spread over one; reading the picture
+  // back through a box evens them out.
+  float least = (3.5 + 110.0 / uShell.w) * uMetre;
+  float dt = clamp(t0 * 0.006, least, 1.8 * least);
   float jitter = tileNoise(gl_FragCoord.xy);
 
   // The key light and the sky as the clouds there have them (once: they change slowly along a ray).
@@ -106,12 +113,31 @@ void main() {
   vec3 um = mid / rm;
   float mu = dot(um, uSunDir);
   float s = airSunSine(mu, airHorizon(rm));
-  vec3 key;
+  vec3 key, light0 = uKeyDir;
   if (uKeyMoon > 0.5) key = uMoonlight * (1.0 - smoothstep(-0.16, -0.02, s));
-  else key = uSunColor * airTransmittance(s + 0.015);
+  else {
+    key = uSunColor * airTransmittance(s + 0.015);
+    if (uAway.w > 0.0 && s < -0.035) {
+      // Seen from the Moon: it lights what lies in the night.
+      key = uMoonlight * (0.7 * (1.0 - smoothstep(-0.16, -0.035, s)));
+      light0 = normalize(uAway.xyz);
+    }
+  }
   key *= 1.0 - 0.85 * uOvercast;
   vec3 above = skyShade(um, um, mu, s), below = skyShade(-um, um, mu, s);
-  float toKey = dot(dir, uKeyDir);
+  // By night the city lights them from below.
+  float on = uCityOn.x > 0.0 ? lampsOn(um) : 0.0;
+  if (on > 0.0) {
+    vec2 c = cityUv(um);
+    vec3 g = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+      vec3 a = textureLod(uCityMap, c + (vec2(float(i & 1), float(i >> 1)) - 0.5) * 0.045, 0.0).rgb;
+      g += a * a;
+    }
+    below += g * (on * 0.07);
+    above += g * (on * 0.02);
+  }
+  float toKey = dot(dir, light0);
   // Forward: silver linings, twice as bright as the cloud right by the sun. Backward: a soft glow.
   float phase = 0.72 + 0.28 * toKey * toKey + 0.036 / pow(1.4225 - 1.3 * toKey, 1.5);
 
@@ -123,29 +149,46 @@ void main() {
   vec3 sum = vec3(0.0);
   float where = 0.0, weight = 0.0;
   float reach = (uShell.y - uShell.x) * 0.17;
-  for (int i = 0; i < steps; i++) {
-    float t = t0 + (float(i) + jitter) * dt;
-    if (t > dip) t += jump;
-    vec3 p = q + dir * t;
-    float r = length(p);
-    float d = cloudAt(p, r, false);
+  // Along the layer the way is long, and mostly clear. The field changes by no more than so much a
+  // metre, so a stride can go as far as there can be no cloud: every ray comes upon the same surface,
+  // and none steps over it.
+  int most = int(uShell.w);
+  float t = t0, end = t0 + span, outside = -1.0, stride = 0.0;
+  for (int i = 0; i < most; i++) {
+    if (t > end) break;
+    float way = t > dip ? t + jump : t;
+    vec3 p = q + dir * way;
+    float r = length(p), h;
+    float d = heapAt(p, r, h);
+    if (d <= 0.0) {
+      outside = d;
+      stride = max(max(-d * 26.0 * uMetre, dt), 0.6 * (end - t) / float(most - i));
+      t += stride;
+      continue;
+    }
+    if (outside < 0.0) {
+      // Just gone in: back to where the edge was.
+      t += jitter * dt - stride * d / (d - outside);
+      outside = 0.0;
+      continue;
+    }
+    t += dt;
+    d = cloudIn(d, p, h, false);
     if (d <= 0.004) continue;
     float lump = lumpAt;
     // Toward the light: how much cloud is in the way.
     float shade = 0.0;
     for (int k = 0; k < 3; k++) {
       float far = reach * (0.6 + 1.5 * float(k));
-      vec3 l = p + uKeyDir * far;
-      shade += cloudAt(l, length(l), true) * (k == 0 ? 0.9 : 1.5);
+      shade += cloudAt(p + light0 * far) * (k == 0 ? 0.9 : 1.5);
     }
     shade *= reach * uShell.z;
     // Light gets deep into a cloud by many small turns: a second, gentler fall-off stands in for it.
     float lit = exp(-shade) * 0.7 + 0.3 * exp(-shade * 0.16);
-    float h = (r - uShell.x) / (uShell.y - uShell.x);
     vec3 c = key * (phase * lit * (0.4 + 0.18 * h)) + mix(below, above, 0.25 + 0.75 * h) * ((0.62 + 0.36 * h) * mix(0.72 + 0.56 * lump, 1.4, 0.8 * uOvercast));
     float pass = exp(-d * uShell.z * dt);
     sum += c * light * (1.0 - pass);
-    where += t * light * (1.0 - pass);
+    where += way * light * (1.0 - pass);
     weight += light * (1.0 - pass);
     light *= pass;
     if (light < 0.02) { light = 0.0; break; }
@@ -153,7 +196,7 @@ void main() {
   // Distance thins them into the sky's own colour.
   if (weight > 0.0) {
     float far = where / weight / uMetre;
-    float veil = (1.0 - exp(-max(far - 120.0, 0.0) * 0.00105)) * uAirOver;
+    float veil = (1.0 - exp(-max(far - 120.0, 0.0) * 0.00105)) * uAirOver.x;
     vec3 up = q / r0;
     float horizon = airHorizon(r0);
     float mu0 = dot(up, uSunDir);
@@ -162,7 +205,9 @@ void main() {
     vec3 air = skyAt(dir, up, e, mu0, s0) + sunGlow(dir, e, s0) * 0.6;
     sum = mix(sum, air * weight, veil);
   }
-  gl_FragColor = vec4(sum, light);
+  // A star is so bright that it would shine through a cloud's last wisps: what little is let through is not.
+  float open = max(light - 0.12, 0.0) / 0.88;
+  gl_FragColor = vec4(sum * ((1.0 - open) / max(1.0 - light, 1e-3)), open);
 }
 `;
 
@@ -170,10 +215,10 @@ export interface CloudUniforms {
   uShell: THREE.IUniform<THREE.Vector4>;
   uDepth: THREE.IUniform<THREE.Texture | null>;
   uUseDepth: THREE.IUniform<number>;
-  uAirOver: THREE.IUniform<number>;
+  uAirOver: THREE.IUniform<THREE.Vector2>;
 }
 
-export function cloudMaterial(light: LightUniforms, rays: RayUniforms, airOver: THREE.IUniform<number>, defines: Record<string, number>): { material: THREE.ShaderMaterial; uniforms: CloudUniforms } {
+export function cloudMaterial(light: LightUniforms, rays: RayUniforms, airOver: THREE.IUniform<THREE.Vector2>, defines: Record<string, number>): { material: THREE.ShaderMaterial; uniforms: CloudUniforms } {
   const uniforms: CloudUniforms = {
     uShell: { value: new THREE.Vector4(1.35, 1.48, 60, 16) },
     uDepth: { value: null },

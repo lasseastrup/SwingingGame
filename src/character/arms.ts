@@ -31,6 +31,7 @@ import type { CarPose } from './carPose';
 import { type FrameState, type RopeFrame, smoothstep } from './frame';
 import { COIL, type HandStyle, SOCKET } from './hero/gloves';
 import { type HandShape, JOINTS, PALM, SHAPES, hideHand, writeHand } from './hero/hands';
+import { heroMounts } from './hero/mounts';
 import { ARM_RINGS, BONE, type CarRig, HAND, armBone, handBone } from './hero/rig';
 import type { HeroUniforms } from './hero/shader';
 import { type SpringCoefficients, Spring, VecSpring, hz, springCoefficients } from './spring';
@@ -181,6 +182,8 @@ export class CarArms {
   readonly popped = { left: false, right: false };
   /** Where the end of the yarn has got to. */
   private readonly trail = new VecSpring(hz(1.7), 0.2);
+  /** The middles of the door mirrors (body frame), left and right. */
+  private readonly mirrors = heroMounts().mirror.map((m, k) => new THREE.Vector3(k === 0 ? 0.115 : -0.115, 0.062, 0).applyMatrix4(m));
 
   constructor(
     private readonly rig: CarRig,
@@ -694,6 +697,14 @@ export class CarArms {
     const spare = Math.max(0, L0 + wish.slack - L);
     P1.copy(S).addScaledVector(T0, Math.min(0.42, 0.42 * L) + 0.5 * spare);
     P2.copy(a.wrist).addScaledVector(T3, -(Math.min(0.42, 0.4 * L) + 0.46 * spare));
+    // A hand in front of the face is reached round the outside of the headlight, elbow out.
+    const round = pulled ? 0 : smoothstep(0.95, 1.3, a.wrist.z) * smoothstep(0.95, 0.6, a.side * a.wrist.x) * smoothstep(1.5, 1.15, a.wrist.y) * (1 - long);
+    if (round > 0) {
+      P1.x += a.side * 0.42 * round;
+      P1.z += 0.34 * round;
+      P2.x += a.side * 0.5 * round;
+      P2.z += 0.1 * round;
+    }
     // Sag down the planet's up, a wobble across.
     sag.copy(f.up).negate().applyQuaternion(qInv);
     sag.addScaledVector(D, -sag.dot(D));
@@ -744,6 +755,7 @@ export class CarArms {
       const muscle = (u - 0.6) / 0.13;
       a.radii[i] = r * (1 - pinch * env) * (i === SEG ? 0.9 : 1) * (1 + 1.9 * wish.bulge * Math.exp(-muscle * muscle));
     }
+    if (!pulled) this.roundMirror(a, pose);
     // An arm that has come off ends in a rounded stub, not an open pipe.
     if (pulled && wishes.loose) {
       a.radii[0] = 0.0001;
@@ -756,6 +768,48 @@ export class CarArms {
     if (nrm.lengthSq() < 1e-8) nrm.set(0, 0, 1).addScaledVector(tan, -tan.z);
     if (nrm.lengthSq() < 1e-8) nrm.copy(sag);
     nrm.normalize();
+  }
+
+  /** An arm going forward has the door mirror in its way: it bulges round it. */
+  private roundMirror(a: Arm, pose: CarPose): void {
+    const at = tmp.copy(this.mirrors[a.side > 0 ? 0 : 1]).applyMatrix4(pose.bodyLocal);
+    const c = a.centres;
+    let near = Infinity;
+    let j = 0;
+    for (let i = 2; i < RINGS - 2; i++) {
+      const k = i * 3;
+      const d = (c[k] - at.x) ** 2 + (c[k + 1] - at.y) ** 2 + (c[k + 2] - at.z) ** 2;
+      if (d < near) {
+        near = d;
+        j = i;
+      }
+    }
+    const clear = 0.088 + a.radii[j];
+    near = Math.sqrt(near);
+    if (!(near < clear)) return;
+    const k = j * 3;
+    // Away from it, outward rather than through the car when it is dead on.
+    tmp2.set(c[k] - at.x, c[k + 1] - at.y, c[k + 2] - at.z);
+    tmp2.x += a.side * 0.05;
+    tmp2.y += 0.03;
+    tan.set(tangents[k], tangents[k + 1], tangents[k + 2]);
+    tmp2.addScaledVector(tan, -tmp2.dot(tan));
+    if (tmp2.lengthSq() < 1e-8) return;
+    tmp2.normalize().multiplyScalar(clear - near);
+    for (let i = 1; i < RINGS - 1; i++) {
+      const q = (i - j) / 3.4;
+      const w = Math.exp(-q * q) * Math.min(1, i / 3) * Math.min(1, (RINGS - 1 - i) / 3);
+      c[i * 3] += tmp2.x * w;
+      c[i * 3 + 1] += tmp2.y * w;
+      c[i * 3 + 2] += tmp2.z * w;
+    }
+    for (let i = 1; i < RINGS - 1; i++) {
+      const p = (i - 1) * 3;
+      const n = (i + 1) * 3;
+      tan.set(c[n] - c[p], c[n + 1] - c[p + 1], c[n + 2] - c[p + 2]);
+      if (tan.lengthSq() < 1e-12) continue;
+      tan.normalize().toArray(tangents, i * 3);
+    }
   }
 
   /** The rings' bones, framed by parallel transport. */

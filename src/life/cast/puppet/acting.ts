@@ -398,7 +398,8 @@ function shrug(p: Float32Array, a: number, c: Cue): void {
 
 function facepalm(p: Float32Array, a: number, c: Cue): void {
   const u = ease(c.t / 0.25);
-  hand(p, a, c.right, 0.02, 1.13, 0.33, 0.12, PI, 0.42);
+  // The head goes down to meet the hand, so the hand has to be further out than one would think.
+  hand(p, a, c.right, 0.03, 1.1, 0.35 + 0.1 * u, 0.32, PI, 0.42);
   fingers(p, a, c.right, 0.55, 0.12, 0.16, 0.1, 1.1);
   elbow(p, a, c.right, 0.06, 0.9);
   hand(p, a, !c.right, 0.24, 0.55, 0.05, 2.4, 0.7, 0.55);
@@ -726,7 +727,7 @@ function knit(p: Float32Array, a: number, c: Cue): void {
 function hang(p: Float32Array, a: number, c: Cue): void {
   const t = c.clock * 3.1 + c.seed * 11;
   for (const right of [false, true]) {
-    hand(p, a, right, 0.075, 1.53, 0.03, 0.02, right ? 0.5 : 0.5, -0.22);
+    hand(p, a, right, 0.085, 1.74, 0.03, 0.02, 0.5, -0.16);
     fingers(p, a, right, 0.1, 0.75, 0.8, 0.5, 1.12);
     elbow(p, a, right, 0.0, 0.3);
   }
@@ -1085,11 +1086,17 @@ tune(P.swayX, 4, 11, 0.32);
 tune(P.extraA, 2, 0, 0);
 
 /**
+ * The longest step the springs take (s). The quickest of them, the eyes and the mouth, fly apart
+ * beyond 26 ms, which is less than one frame of a game that runs at thirty.
+ */
+const STEP = 0.02;
+
+/**
  * Move a pose towards its target. Substeps keep the springs stable when a far puppet is only updated
  * every few frames.
  */
 export function relax(pose: Float32Array, vel: Float32Array, target: Float32Array, at: number, t: number, dt: number): void {
-  const n = dt > 0.034 ? Math.ceil(dt / 0.034) : 1;
+  const n = dt > STEP ? Math.ceil(dt / STEP) : 1;
   const h = dt / n;
   for (let i = 0; i < POSE_SIZE; i++) {
     const w2 = W2[i];

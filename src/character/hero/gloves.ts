@@ -558,7 +558,7 @@ export const COIL = { at: 0.03, length: 0.3 } as const;
 function buildSockets(m: HeroMesh, id: GlovesId, fine: boolean): void {
   const finish = GLOVE_FINISH[id];
   const rubber: Look = { color: finish.sleeve ? 0x2c2a33 : mixHex(finish.arm, 0x101014, 0.45), gloss: 0.45 };
-  const S = fine ? 28 : 14;
+  const S = fine ? 36 : 18;
   const neck = CAR.armRadius * (finish.girth ?? 1) + 0.013;
   const oval = placed(0, 0, 0, Math.PI / 2, 0, 0, 1.06, 1, 0.86);
   for (const left of [true, false]) {
@@ -571,14 +571,14 @@ function buildSockets(m: HeroMesh, id: GlovesId, fine: boolean): void {
     // What it was held on by.
     const coil: THREE.Vector3[] = [];
     const turns = 6;
-    const n = turns * (fine ? 18 : 9);
+    const n = turns * (fine ? 18 : 8);
     for (let i = 0; i <= n; i++) {
       const u = i / n;
       const w = u * turns * 2 * Math.PI;
       const r = 0.037 * (1 - 0.12 * u);
       coil.push(new THREE.Vector3(Math.cos(w) * r, Math.sin(w) * r, u * COIL.length));
     }
-    m.tube(coil, 0.0085, fine ? 8 : 4, left ? BONE.coilL : BONE.coilR, { color: 0xd6dbe2, gloss: 0.85, metal: 1 }, { caps: false });
+    m.tube(coil, 0.0085, fine ? 8 : 3, left ? BONE.coilL : BONE.coilR, { color: 0xd6dbe2, gloss: 0.85, metal: 1 }, { caps: false });
   }
 }
 

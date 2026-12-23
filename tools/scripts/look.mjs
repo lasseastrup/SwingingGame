@@ -131,6 +131,8 @@ async function draw({ at, look, settle, keep }) {
   world.planet.heroSize = at.round ? 0.95 : 0;
   // Markers and sparks keep their size on the screen: from space the game hides them, and so do we.
   app.showPlayViews?.(!at.orbit && !at.bare);
+  // Nor the hero's: speed lines are drawn over the whole picture, wherever it falls just now.
+  if (app.views.effects) app.views.effects.root.visible = !!at.round;
   if (at.orbit) {
     const c = app.renderer.domElement;
     world.orbitPose(at.time ?? 0, { width: c.clientWidth, height: c.clientHeight, left: at.left ?? c.clientWidth * 0.3 }, pose);

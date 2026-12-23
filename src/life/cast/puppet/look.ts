@@ -36,6 +36,8 @@ export interface Look {
   cuffs: [number, number];
   /** Sign atlas cell and the scale from the board to the cell. */
   sign: [number, number, number, number];
+  /** Gap between the front teeth, slit pupils (0–1); brows: thickness, and how far to the line's ink from the hair's. */
+  odd: [number, number, number, number];
   build: Build;
 }
 
@@ -76,6 +78,7 @@ export function baseLook(): Look {
     ears: 0.9,
     cuffs: [0.08, 0.06],
     sign: [0, 0, 1, 1],
+    odd: [0, 0, 1, 0.35],
     build: { ...DEFAULT_BUILD },
   };
 }
@@ -106,6 +109,7 @@ export function writeLook(out: Float32Array, row: number, look: Look): void {
   put(LOOK.sizes, b.handSize, b.shoeSize, look.nose, look.ears);
   put(LOOK.cuts, look.cuffs[0], look.cuffs[1], look.belly, 0);
   put(LOOK.sign, ...look.sign);
+  put(LOOK.odd, ...look.odd);
 }
 
 /** Keep the CPU's build in step with the look (shoulders, hips, head). */

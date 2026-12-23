@@ -5,6 +5,7 @@
 import type { BufferGeometry } from 'three';
 import type { PropKind } from '../../contracts/life';
 import { ART, GLOW, MOVE, Toy, stuff, type Rect } from '../kit/toy';
+import { clamp as wheelClamp } from '../../story/sets/models';
 import { PICTURE } from './art';
 
 const CELL: Rect = [0.008, 0.015, 0.992, 0.985];
@@ -48,8 +49,9 @@ const M = {
   labelPaint: stuff(0xffffff, { paint: 1, gloss: 0.5, art: ART.plate }),
   glow: stuff(0xffe9c4, { gloss: 0.3, glow: GLOW.window }),
   beacon: stuff(0xe8933a, { gloss: 0.7, glow: GLOW.beacon }),
-  water: stuff(0xd9f1f6, { gloss: 0.82 }),
-  waterPale: stuff(0xf4fbfc, { gloss: 0.6 }),
+  water: stuff(0xc4e8f4, { gloss: 0.8 }),
+  waterPale: stuff(0xf6fcfd, { gloss: 0.5 }),
+  waterDeep: stuff(0x7cc4e4, { gloss: 0.85 }),
 };
 
 /** A slot or a round thing's face: two eyes that have seen this street before. */
@@ -578,17 +580,9 @@ function envelope(t: Toy): void {
   t.put(0, 0.0215, 0, () => t.panel(0.164, 0.109, PICTURE.envelope, M.picture), { pitch: -Math.PI / 2 });
 }
 
+/** The very one the story puts on wheels, off its wheel: it stands on its three jaws, like a crab. */
 function clamp(t: Toy): void {
-  // The Department's own beige, with the Department's own disc.
-  const beige = stuff(0xcdbf9f, { gloss: 0.5 });
-  const n = t.seg(18, 8);
-  t.turn([[0, 0], [0.33, 0], [0.345, 0.02], [0.33, 0.05], [0.2, 0.09], [0.1, 0.1]], n, (l) => (l === 1 ? M.red : beige));
-  if (t.detail < 2) t.put(0, 0.1, 0, () => t.put(0, 0, 0, () => disc(t, 0.1, 0.002, PICTURE.tick, M.picture), { pitch: -Math.PI / 2 }));
-  // Three jaws, biting on nothing at present.
-  for (let i = 0; i < 3; i++) t.put(0, 0, 0, () => {
-    t.box(0.3, 0.12, 0, 0.045, 0.1, 0.06, 0.018, beige, { n: t.detail === 0 ? 1 : 0 });
-    t.box(0.24, 0.225, 0, 0.09, 0.03, 0.05, 0.015, M.steel, { n: t.detail === 0 ? 1 : 0 });
-  }, { yaw: (i / 3) * TAU + 0.5 });
+  t.put(0, 0.25, 0, () => wheelClamp(t), { roll: -Math.PI / 2 });
 }
 
 function glove(t: Toy): void {
@@ -642,7 +636,7 @@ function teddy(t: Toy): void {
 // ---------------------------------------------------------------------------------------------
 // Bits: what comes out of things
 
-export const BITS = ['lid', 'newspaper', 'letter', 'petal', 'coin', 'drop', 'peel', 'scrap', 'seed'] as const;
+export const BITS = ['lid', 'newspaper', 'letter', 'petal', 'coin', 'drop', 'peel', 'scrap', 'seed', 'clod', 'slat'] as const;
 export type BitKind = (typeof BITS)[number];
 
 function bit(t: Toy, kind: BitKind): void {
@@ -667,9 +661,31 @@ function bit(t: Toy, kind: BitKind): void {
   } else if (kind === 'letter') {
     t.box(0, 0, 0, 0.13, 0.006, 0.085, 0, M.white, { n: 0 });
     t.put(0, 0.0065, 0, () => t.panel(0.13, 0.085, PICTURE.envelope, M.picture), { pitch: -Math.PI / 2 });
-  } else if (kind === 'petal') t.ball(0, 0, 0, 0.05, 0.012, 0.036, stuff(0xffffff, { paint: 1, gloss: 0.3 }), { segments: 6, rings: 3 });
+  } else if (kind === 'petal') {
+    // Whole blossoms: single petals only look like confetti that has gone wrong.
+    const n = t.detail === 0 ? 20 : 10;
+    const white = stuff(0xffffff, { paint: 1, gloss: 0.25 });
+    const edge = (i: number, k: number): number => k * (0.047 + 0.017 * Math.cos((i / n) * 5 * TAU));
+    for (const side of [1, -1]) {
+      t.grid(n, 3, (i, j, o) => {
+        const a = (i / n) * TAU, r = edge(i, j / 2);
+        o[0] = Math.cos(a) * r;
+        o[1] = side * 0.003 + (j / 2) ** 2 * 0.014;
+        o[2] = Math.sin(a) * r;
+      }, white, { ring: true, out: [0, side, 0] });
+    }
+    t.ball(0, 0.006, 0, 0.017, 0.012, 0.017, stuff(0xe3b04b, { gloss: 0.2 }), { segments: 6, rings: 3, from: 0 });
+  } else if (kind === 'clod') {
+    t.grid(6, 4, (i, j, o) => {
+      const a = (i / 6) * TAU + j * 0.4, e = (j / 3 - 0.5) * Math.PI;
+      const r = 1 + 0.22 * Math.sin(i * 2.4 + j * 1.7);
+      o[0] = Math.cos(a) * Math.cos(e) * 0.06 * r;
+      o[1] = Math.sin(e) * 0.045;
+      o[2] = Math.sin(a) * Math.cos(e) * 0.055 * r;
+    }, stuff(0xffffff, { paint: 1, gloss: 0.05 }), { ring: true });
+  } else if (kind === 'slat') t.box(0, 0, 0, 0.17, 0.011, 0.036, 0.006, stuff(0xffffff, { paint: 1, gloss: 0.15 }), { n: 0 });
   else if (kind === 'coin') t.turn([[0, -0.009], [0.045, -0.009], [0.05, 0], [0.045, 0.009], [0, 0.009]], t.seg(10, 6), stuff(0xe6d9a8, { gloss: 1 }));
-  else if (kind === 'drop') t.ball(0, 0, 0, 0.1, 0.1, 0.1, M.water, { segments: t.seg(8, 5), rings: t.detail === 0 ? 5 : 3 });
+  else if (kind === 'drop') t.ball(0, 0, 0, 0.1, 0.1, 0.1, M.waterPale, { segments: t.seg(8, 5), rings: t.detail === 0 ? 5 : 3 });
   else if (kind === 'peel') {
     // A banana's. There has to be one.
     const skin = stuff(0xf0d978, { gloss: 0.4 });
@@ -679,10 +695,55 @@ function bit(t: Toy, kind: BitKind): void {
   else t.ball(0, 0, 0, 0.026, 0.018, 0.036, flesh, { segments: 6, rings: 3 });
 }
 
-/** A round of stirred-up white water, where a fountain comes down or something falls in. */
+/** Stirred-up white water, where a fountain comes out and comes down again. */
 function foam(t: Toy): void {
-  const n = t.seg(16, 8);
-  t.turn([[0.2, 0], [0.55, 0.05], [0.8, 0.06], [1, 0]], n, (l, i) => ((l + i) % 3 === 0 ? M.water : M.waterPale));
+  const n = t.seg(18, 8);
+  // A sheet that runs off to all sides, in waves.
+  t.grid(n, 4, (i, j, o) => {
+    const a = (i / n) * TAU, k = j / 3;
+    const r = 0.25 + k * (0.95 + 0.14 * Math.cos(5 * a) + 0.06 * Math.sin(3 * a));
+    o[0] = Math.cos(a) * r;
+    o[1] = 0.09 * (1 - k) + (j === 2 ? 0.035 : 0);
+    o[2] = Math.sin(a) * r;
+  }, (_, j) => (j === 1 ? M.water : M.waterPale), { ring: true, out: [0, 1, 0] });
+  if (t.detail > 1) return;
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU + 0.12 * Math.sin(i * 2.1);
+    const r = 0.17 + 0.085 * (0.5 + 0.5 * Math.sin(i * 4.7)), d = 0.42 + 0.05 * Math.sin(i * 3.3);
+    t.ball(Math.cos(a) * d, r * 0.55, Math.sin(a) * d, r, r * 0.95, r, i % 3 === 1 ? M.water : M.waterPale, { segments: 8, rings: 5, from: -0.6 });
+  }
+}
+
+/** How high the jet is made (m); it is stretched and squeezed from there. */
+export const JET = 7.6;
+
+/**
+ * A burst main: a rope of water that leans about on its way up and curls over at the top. Its stripes
+ * wind round it, so that turning it makes the water climb.
+ */
+function jet(t: Toy): void {
+  const n = t.detail === 0 ? 24 : t.detail === 1 ? 12 : 6;
+  const all: [number, number][] = [
+    [0.5, 0], [0.33, 0.3], [0.26, 0.8], [0.24, 1.5], [0.25, 2.2], [0.27, 2.9], [0.29, 3.6], [0.32, 4.3], [0.36, 5], [0.43, 5.7], [0.56, 6.3],
+    [0.85, 6.72], [1.16, 6.72], [1.36, 6.42], [1.5, 6.32], [1.58, 6.6], [1.46, 6.98], [1.14, 7.3], [0.7, 7.5], [0.3, JET], [0, JET],
+  ];
+  const rows = t.detail === 0 ? all : all.filter((_, i) => (t.detail === 1 ? [0, 2, 4, 6, 8, 10, 12, 14, 15, 17, 20] : [0, 2, 8, 11, 14, 16, 20]).includes(i));
+  t.grid(n, rows.length, (i, j, o) => {
+    let [r, h] = rows[j];
+    const rim = h > 6 ? Math.max(0, 1 - Math.abs(r - 1.5) / 0.38) : 0;
+    const wave = Math.cos((i / n) * TAU * 6) * 0.7 + Math.cos((i / n) * TAU * 4 + 1) * 0.3;
+    r *= 1 + 0.08 * rim * wave;
+    // The falling edge comes down in tongues.
+    if (j < rows.length - 3) h -= 0.55 * rim * Math.max(0, wave);
+    const a = (i / n) * TAU + rows[j][1] * 0.62 + (r > 0.9 ? (r - 0.9) * 0.3 : 0);
+    const lean = h < 6.3 ? 0.1 * Math.sin((h / 6.3) * Math.PI) : 0;
+    o[0] = Math.cos(a) * r + lean * Math.cos(h * 1.9);
+    o[1] = h;
+    o[2] = Math.sin(a) * r + lean * Math.sin(h * 1.9);
+  }, (i) => {
+    const k = ((i + 0.5) / n) * 3 % 1;
+    return k < 0.4 ? M.waterPale : k < 0.75 ? M.water : M.waterDeep;
+  }, { ring: true });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -738,10 +799,11 @@ export function propGeometry(kind: PropKind, detail: number, version = 0): Buffe
   return t.finish();
 }
 
-export function bitGeometry(kind: BitKind | 'foam', detail: number): BufferGeometry {
+export function bitGeometry(kind: BitKind | 'foam' | 'jet', detail: number): BufferGeometry {
   const t = new Toy(detail);
   t.shadeLow = 1;
   if (kind === 'foam') foam(t);
+  else if (kind === 'jet') jet(t);
   else bit(t, kind);
   return t.finish();
 }

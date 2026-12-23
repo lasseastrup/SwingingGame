@@ -1,7 +1,7 @@
 /** The location scout, sent into the real city. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/contracts/world';
-import { newGroundSample } from '../../src/contracts/world';
+import { newGroundSample, newSphereContact } from '../../src/contracts/world';
 import { Places } from '../../src/story/places';
 import { buildHeadlessCity } from '../../src/modes/bot/world';
 import { DEFAULT_PLANET_SEED } from '../../src/world/planet/config';
@@ -55,7 +55,9 @@ describe('places', () => {
 
   it('knows the Needle, the crane, the square, the meadow and the sea', () => {
     const needle = places.landmark('needle')!;
-    expect(needle.height).toBeGreaterThan(120);
+    // Its very tip, not the roof under it.
+    expect(needle.height).toBeGreaterThan(170);
+    expect(places.query.collideSphere(needle.top, 0.2, [newSphereContact()])).toBe(1);
     expect(places.landmark('crane')).toBeTruthy();
     const sq = places.square();
     expect(sq.room).toBeGreaterThan(8);
