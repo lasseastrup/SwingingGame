@@ -782,207 +782,205 @@ Reduce motion halves the particles and thins the speed lines. The effects are at
 
 ## 15. Technical design
 
-### 15.1 Stack: TypeScript, Three.js and the web
+### 15.1 Stack
 
-The game is TypeScript and Three.js, built with Vite, shipped as a home-screen web app (PWA) on
-GitHub Pages, with an optional native iOS wrapper later. Why not Unity:
+TypeScript (strict, ES modules), Three.js 0.186 and WebGL 2, built with Vite, shipped as static files. Two more
+libraries: `three-mesh-bvh` for ray casts and `polygon-clipping` for the road generator. The game runs in the browser
+because all three generators already did, and because a browser game can be run, photographed and played by bots in
+the container it is written in. The simulation imports nothing of the renderer (§15.5), so another engine could take it
+over whole.
 
-- **All three generators already run in the browser.** Tiny Planet exists only in TypeScript.
-  BuildingInterior and Spline-road-mesh each have a browser version as well as their Unity ports.
-- **It ships the way the three generators already do**: each is a GitHub Pages site you can add to
-  an iPhone's home screen.
-- **It can be built and checked where it is being built.** A browser game can be run, screenshotted
-  and playtested by bots inside a headless container. A Unity project cannot be run there at all.
+### 15.2 The three generators
 
-To keep a Unity port realistic, the simulation has no rendering imports (§15.5): a port would
-re-implement the world queries and the rendering, not the movement.
+Each is **vendored**: copied under `src/vendor/`, pinned to the commit it came from, changed only by patches marked
+`// SWING:`. [`VENDOR.md`](VENDOR.md) lists every patch with its reason.
 
-### 15.2 Reusing the three generators
-
-Each generator is **vendored**: copied under `src/vendor/`, keeping its own file layout, pinned to
-the upstream commit it came from, and changed only by small patches. The patches are marked in the
-code and listed with their reasons in `docs/VENDOR.md`, so a newer upstream version can be copied
-in and patched again.
-
-| Vendored | From | What is used | Patches |
+| Copy | From | The game uses | The game replaced or changed |
 | --- | --- | --- | --- |
-| `vendor/tinyplanet` | Tinyplanet `src/` (core, planet, render) @ `ca47de3` | terrain generator and worker, props, the planet renderer (terrain, ocean, clouds, atmosphere, post-processing, shadows, sky) | flatten mask under the city's outline and a height query; prop exclusion zone and prop scale; ground-level rendering (sky objects that follow the camera, stars that fade in daylight, clouds above the towers, a cheaper game quality preset, a shadow cascade round the hero); sun control |
-| `vendor/roads` | Spline-road-mesh `src/` (core, model, graph, mesh; later lanenet, walknet, traffic) @ `49f60e7` | splines → junctions → road, kerb, sidewalk, crossing and marking meshes, per material | shorter maximum station spacing, so geometry bends smoothly; the editor and its renderer are not copied |
-| `vendor/storey` | BuildingInterior `prototype/index.html` @ `b4210b9` | the generation part of the prototype: data model, facades, roofs and their straight skeleton, details, the three LODs | lifted out of the page into modules, with the page's globals passed in; locked by golden tests against BuildingInterior's own fixtures |
-
-All three run on one Three.js version (0.186).
+| `vendor/tinyplanet` | Tinyplanet @ `ca47de3` | terrain and its worker, props, terrain and sea renderer | flat ground under the city, height queries, props of human size kept out of it, its own light; post chain, sky, clouds and Moon are now in `src/render/` |
+| `vendor/roads` | Spline-road-mesh @ `49f60e7` | splines to junctions to paving, kerbs and markings | shorter pieces so that roads bend onto the sphere, level footways, a coarser far build |
+| `vendor/storey` | BuildingInterior @ `b4210b9` | data model, facades, roofs, the massing | lifted out of its page into modules, held to the original by golden tests |
 
 ### 15.3 Coordinates and units
 
-- **Rendering.** Tiny Planet's renderer measures everything in planet radii, so the planet stays
-  at radius 1. The game world (city, hero, lines, effects) is built in metres in one group scaled
-  by 1/M under the planet, where M (about 690) is metres per planet radius.
-- **Simulation.** Planet-local metres, with the origin at the planet's centre and +Y through the
-  north pole, in double precision.
-- **City layout.** Laid out in flat chart metres (x east, y up, z south) and mapped onto the sphere
-  through the stereographic city map (§9.2), the one function every system shares.
-  - **Roads** are subdivided to 2.5 m or less while flat, then bent vertex by vertex. A 50 m chord
-    would otherwise sag 45 cm below the curved ground.
-  - **Buildings** are generated in their own local frame and placed whole at their lot's centre,
-    standing along the local up. Each gets a foundation skirt deep enough to meet the curved ground
-    at its corners. Rigid buildings keep their render mesh, their collision mesh and their anchors
-    exactly as the generator made them.
-- **No seam.** The chart is one flat map of the city's side of the planet: nothing wraps, and the
-  layout never needs a second copy of anything.
+- **Planet-local metres:** the origin at the planet's centre, +Y through the north pole. The simulation, the world
+  queries and everything the game builds use this frame.
+- **Chart metres:** the flat city, the origin at its centre, x east, z south, y up; a stereographic map of the city's
+  side of the planet. `src/world/chart.ts` is the only mapping between the two.
+- **Planet radii:** the vendored renderer's unit. The game's group is scaled by 1/M under the planet, M about 689 m.
+- **Roads** are cut to pieces of 2.5 m while flat and bent vertex by vertex. **Buildings** are made in their own frame
+  and placed whole, standing on the local up, with a skirt that reaches below the curved ground.
 
-### 15.4 Runtime pipeline
+### 15.4 Loading
 
-1. **Boot.** Pick a device tier, create the renderer, show the loader.
-2. **Generate**, in workers, from one world seed:
-   1. planet terrain (flattened under the city);
-   2. city layout and road meshes;
-   3. building massings, collision geometry and anchor features;
-   4. countryside props;
-   5. the collision BVH.
-3. **Menu.** It appears as soon as the planet exists (about a second). The city fills in behind it.
-4. **Play.** The camera dives to the hero. Near-building shells stream in around the hero in a
-   worker, nearest first, within a per-frame upload budget.
+1. **Boot.** `index.html` paints a waiting picture before any script. The renderer and the loader follow.
+2. **Generate in workers**, all from one seed:
+   1. the planet's worker: terrain (flattened under the city) and countryside props;
+   2. the city's worker: the layout first, then roads and street furniture, last the roads for views from high up.
+3. **Buildings**, in a worker of their own as soon as the layout arrives: massings, colliders and anchors; when these
+   are out, the dressing, the rooms' pictures and the signs.
+4. **Colliders** are merged and their BVH is built in a worker; then the spawn and the sparks and courses are found.
 
-Targets: menu interactive in under 3 s, playable in under 8 s on an iPhone 12.
+The menu shows as soon as the planet can be drawn; *Play* works when step 4 is done. The studio's stage and a mission's
+furniture are built between frames, a few milliseconds at a time. `LoadTimings` (`src/app/world.ts`) has the time of
+every stage.
+
+**Targets:** menu in under 3 s, playable in under 8 s on an iPhone 12. Measured only on desktops and in software so far
+(PLAN §11).
 
 ### 15.5 Simulation
 
-- **No rendering imports** in `src/sim`. It runs the same in the browser, in Node tests and in the
-  bots.
-- **Fixed 120 Hz steps**, interpolated for rendering. Deterministic for a given seed and input
-  stream, so a ghost is just a recording of the input.
-- **Order per step:** input → player state → ropes → assists → collision → flow and scoring →
-  camera rig.
-- **It sees the world only through `WorldQuery`:** raycast, sphere collision, ground at a point,
-  water at a point, anchor features near a point, and the street near a point (its direction, how
-  far off its middle, its width), for street steering and turns.
-- **What it outputs:** a snapshot every step, for the character, camera and HUD, and a list of
-  events (line fired, attached, released with its quality, landed, collected and so on) for audio,
-  effects and UI.
-- Tuning profiles are data (§3.9).
+- **No rendering imports, no DOM** in `src/sim`: the same code runs in the browser, in Node tests and in bots.
+- **Fixed steps of 1/120 s**, at most 0.25 s caught up in one frame. Deterministic for a seed and an input stream: a
+  replay is a recording of the input.
+- **Order of a step:** input due in this step → timers and buffered presses → lines in flight → hold to turn, street
+  steering, release boost → forces → integrate → line constraints → collision → contacts become modes → heading → flow
+  and near misses → aim → snapshot.
+- **It sees the world only through `WorldQuery`** (`contracts/world.ts`): ray, sphere, ground at a point, anchor features
+  near a point, the street near a point, how fast a thing moves.
+- **What it outputs:** a `PlayerSnapshot` every step, and a list of `GameEvent`s for everybody else.
+- **What others may ask of it** (`SimRuntime`, `src/app/runtime.ts`): `setGravity`, `setArms`, `setTricks`,
+  `setSpeedLimit`, `push`, `tow`, `addFlow`, `teleport`, and of its camera `look`, `zoom` and `punch`. Nothing else
+  changes how the hero moves.
 
 ### 15.6 Collision and queries
 
-- **Static colliders:** a three-mesh-bvh BVH over building massings and their skirts, landmark
-  colliders, and the terrain outside the city.
-- **Analytic surfaces:** the city ground (a sphere) and the sea (the ocean shell).
-- **Anchor features** live in a spatial hash; the **street lines** (the layout's centrelines and
-  widths) in a grid of segments (src/world/streets.ts).
-- **Budgets:**
-  - anchor search: at most 0.5 ms per hand per update;
-  - player collision: at most 0.3 ms per step.
+| Layer | File | Adds |
+| --- | --- | --- |
+| Static world | `src/world/physics/staticWorld.ts` | one BVH over buildings, landmarks, trees, what is solid on roofs and in squares, the terrain beyond the city; the city's ground and the sea as spheres |
+| Streets | `src/world/streets.ts` | centre lines and widths in a grid |
+| Bodies | `src/world/bodies.ts` | up to 512 moving boxes (§25.1), kept by whoever moves them |
+| Another ground | `src/world/roundWorld.ts` | a ball with a relief to drive on: the Moon. Everybody keeps asking the same object |
+
+`OBJECT_IDS` in `contracts/world.ts` says who owns which range of ids. Budgets: anchor search at most 0.5 ms per hand
+and update, player collision at most 0.3 ms a step (`node tools/bots/bench.mjs`).
 
 ### 15.7 Rendering
 
-- **Tiny Planet's renderer** draws the planet, ocean, clouds and sky: `PlanetView`, plus `PostFX`
-  for the atmosphere, bloom and tone mapping.
-- **City materials** come from one factory that gives them the planet's lighting: sunlight filtered
-  through the atmosphere, sky light, and the shadow maps. City and planet are lit as one world.
-- **Levels of detail** are chosen by size on screen in device pixels (§9.5): massings merged per
-  128 m cell, shells per building, full detail only up close on High. Road paint is hidden beyond
-  about 250 m.
-- **Culling.**
-  - The horizon does most of it: from 30 m up, everything more than about 650 m away is behind the
-    planet.
-  - Each cell and chunk is horizon- and frustum-culled.
-- **Shadows.**
-  - The city and the planet are static and the sun is fixed, so the planet-wide shadow map is drawn
-    once.
-  - A small cascade round the hero is redrawn each frame, for the hero and the buildings next to
-    them.
-- **Quality tiers:** Low, Medium and High, plus Auto with dynamic resolution. The lessons measured
-  on iPhones in the BuildingInterior work are applied from the start:
-  - no `discard` in opaque shaders;
-  - closed shells with back faces culled;
-  - diffuse-only lighting on Low;
-  - compact vertex formats with 16-bit indices;
-  - no mesh building on the main thread.
+- **One light for everything.** City, planet, car, people and Moon take their light from one chunk of shader code
+  (`src/render/shaders/light.ts`) through the material factory (`litMaterial.ts`): sun or Moon through the shadow maps, sky,
+  lamps, weather. §27 describes it, [`src/render/README.md`](../src/render/README.md) explains it.
+- **Culling.** The horizon hides everything beyond about 650 m from 30 m up. Each cell and chunk is horizon- and
+  frustum-culled; road paint is hidden beyond 250 m; countryside props beyond a distance use a mesh with a fifth to a tenth of
+  the triangles.
+- **From high up**, the buildings' cells are drawn merged by sector and the roads from a coarser build.
+- **Repeated things are instanced**, one draw per system. A tier changes uniforms and counts, never a program.
+- **No mesh building on the main thread**: workers, or a few milliseconds a frame.
+- **Shaders** are compiled before their first draw, in the background where the browser can.
+- **For phones:** closed meshes with back faces culled, compact vertex formats, no `discard` in opaque shaders, a pixel
+  ratio well below the screen's.
 
-### 15.8 iOS
+### 15.8 Phones, offline, lost context
 
-- **Distribution.** Home-screen web app from GitHub Pages: full screen, works offline after the
-  first visit.
-- **Landscape.** Safari and home-screen web apps cannot lock orientation, so portrait shows a
-  "turn your phone" card and pauses. The manifest asks for landscape where that is honoured. A
-  native wrapper (Capacitor) locks landscape properly and adds haptics. It is planned as a later
-  milestone and needs a Mac to build.
-- **Lifecycle.**
-  - Audio unlocks on the first touch.
-  - Everything pauses and audio suspends when the app goes to the background.
-  - A lost WebGL context is rebuilt.
-- **Safe areas.** The HUD stays clear of the notch or Dynamic Island, which sits at the side in
-  landscape.
-- **Any screen.** The canvas fills the game's box by CSS, and the picture follows that box's size
-  as observed after layout (and checked twice a second), never the window's resize event alone:
-  iOS can report a rotation before the rotated layout is in, which left the picture portrait-shaped
-  with the car below the screen. Views narrower than 3:2 (a 4:3 tablet, a window stood on end)
-  widen the field of view to keep what a 3:2 screen shows across. `?stats=1` shows the sizes the
-  browser reports, for a screen that still looks wrong.
-- **Memory.** iOS drops the WebGL context under memory pressure, so GPU memory stays at or below
-  250 MB.
+- **Installed from the browser** (Add to Home Screen): full screen, its own icon, starts without the network. There is no
+  native build.
+- **Offline.** A service worker (`scripts/sw-template.js`, production builds only) keeps every file of the build except the
+  voices; a line is kept when it is first heard. A new version waits until the player accepts it.
+- **Landscape.** A web app cannot lock the orientation on iOS: held upright, the game pauses behind a card that says to turn
+  the phone.
+- **Safe areas** come from `env(safe-area-inset-*)`; `?insets=` pretends to have them. The HUD keeps clear of the notch, the
+  picture goes under it.
+- **The picture follows the box it is in**, as observed after layout and checked every half second, because iOS can
+  report a rotation before the new layout exists.
+- **Hidden page:** pause, and the sound is suspended. **Lost WebGL context** (iOS does it when memory is short): pause, and
+  everything is uploaded again when it returns.
 
-### 15.9 Testing and verification
+### 15.9 Testing
 
-- **Unit tests** (Node):
-  - chart round trips and scale;
-  - simulation invariants: a line never exceeds its length plus stretch, energy never rises with
-    the assists off, runs are deterministic;
-  - aim assist on synthetic scenes;
-  - layout invariants: no lot overlaps a road, every lot is a valid outline;
-  - building golden tests;
-  - the road generator's own regression tests.
-- **Bot playtests.** A masher and a skilled bot on fixed courses, with the targets in §6.
-- **Browser harness.** Playwright drives headless Chromium with software WebGL at iPhone landscape
-  sizes, with touch input. It screenshots every sandbox scene and the game flow, fails on any
-  console error, and records CPU timings.
-- **On a real iPhone.** GPU performance, audio and how the touch controls feel can only be judged on
-  the device, so each milestone ends with a build to try there.
+| What | Where | Checks |
+| --- | --- | --- |
+| Unit and property tests | `tests/`, one folder per part, in Node | chart round trips; energy never rises with the assists off; a line never exceeds its length and stretch; the same input gives the same run; no input leaves the car stuck; no lot on a road; the building generator's golden files |
+| The story without a screen | `tests/story/` | every mission played to its end by the robot, skipped through, and left in the middle, with nothing left behind, on more than one planet; every street moment met, passed by and interrupted; every line's length and spelling |
+| City life | `tests/life/` | ten minutes of traffic without a crash or a jam, no garbage made |
+| Sound | `tests/audio/` | levels, keys, timing; every line recorded as it is written |
+| Bots | `tools/bots/`, `tools/scripts/realbots.mjs`, `tools/modes/play.mjs` | speed, time on the ground, corners, every course |
+| The real game in a browser | `tools/shoot.mjs` with `tools/scripts/*.mjs` | headless Chromium with software WebGL: screenshots, console errors, a mission at a time (`story.mjs`), the flow through the menus (`flow.mjs`) |
+| The interface with real touches | `tests/ui/harness/` | multi-touch, rotation, keyboard, contrast, cost of a frame |
+
+A test that is expected to fail (`it.fails`) records a target that is not met. What none of this can tell is in PLAN §11.
+
+### 15.10 One frame, and how to drive the game from outside
+
+`src/app/GameApp.ts` is one loop and one state machine: loading → menu → dive → play ⇄ pause, and results after a course. A
+frame of play runs in this order; every event on the way goes through one queue to everybody:
+
+> input, or the story's while it holds the reins → clock (slow motion, hit-stops) → city life → simulation, then the
+> camera rig → mode → play layer → story → hero, posed between the last two steps → camera, the chase's or the story's →
+> effects → world (shadows, culling) → sound → HUD → draw
+
+`FramePacer` gives each frame a whole number of the display's refresh intervals, so motion is even at 30, 60, 120 and
+144 Hz; one frame never plays more than 0.1 s.
+
+For tools the game hangs its hooks on `window.__sandbox` (see `installHooks`). The ones used most:
+
+| Hook | Does |
+| --- | --- |
+| `ready`, `playable`, `state()` | how far loading is, which state the app is in |
+| `play()`, `pause()`, `resume()`, `quit()` | the buttons |
+| `stick(x, y)`, `action(down)`, `slap(down)` | the controls |
+| `mission(id, done)`, `moment(id, done)`, `challenge(id)` | start something, with the missions before it counted as done |
+| `robot(on, options)` | the story plays itself (§19.9) |
+| `ff(seconds, fps, draw)` | runs the game ahead without waiting for the clock |
+| `teleport(position, heading)`, `teleportNear(x, z)` | puts the car somewhere |
+| `snapshot()`, `events()`, `stats()`, `timing()`, `measure(frames)` | what is going on, what it costs |
+
+`tools/film.mjs` films the game frame by frame with a stopped clock, so that it is smooth however slow the machine is;
+`tools/trailer/` holds the shots of the trailer. Both use the same hooks.
 
 ---
 
 ## 16. Performance budgets
 
-For an iPhone 12-class device at 60 fps, degrading to 30–60 fps on an iPhone XR or 11:
+| | Phone (Low to High) | Desktop (Ultra) |
+| --- | --- | --- |
+| Draw calls, main pass | 200 | 450 |
+| Triangles, main pass | 900,000 | 3 million |
+| Main thread per frame | 9 ms on an iPhone 14, of which at most 1.5 ms of simulation | 6 ms |
+| GPU memory | 300 MB | 900 MB |
+| Allocation in hot paths | none | none |
+| Work on the main thread at once | 8 ms | 8 ms |
+| Download before play | 4 MB; voices are loaded as they are needed | |
 
-| | Budget |
+The first game was planned for at most 150 draws and 800,000 triangles on an iPhone 12. Several comments quote that number,
+and parts of the city still keep to it.
+
+**How they are measured.** Tests hold single parts to their costs (the aim, the hero's pose, the garbage a crowd makes). The
+whole game is measured by hand, before and after a change:
+
+| Command | Tells |
 | --- | --- |
-| Main thread per frame | ≤ 8 ms, including ≤ 1.5 ms of simulation |
-| Draw calls | ≤ 150 |
-| Triangles on screen | ≤ 800k, of which buildings ≤ 500k |
-| GPU memory | ≤ 250 MB |
-| Loading to playable | ≤ 8 s |
-| Download | ≤ 3 MB gzipped: there are no audio or texture files |
+| `node tools/shoot.mjs game --touch --no-shot --script tools/scripts/perf.mjs` | draws and triangles by pass and by kind, main-thread time, in eight views on each tier |
+| the same with `tools/scripts/load.mjs`, on a production build | every stage of loading, long tasks on the main thread |
+| `node tools/bots/bench.mjs` | the cost of a simulation step |
+| `?stats=1` in the game | frame rate, main-thread time, draws, tier, pixel ratio, load times, on any device |
+
+Counts are exact everywhere. Times in the container come from software rendering and do not say what a phone takes.
 
 ---
 
-## 17. Risks
+## 17. Risks when changing something
 
-| Risk | Mitigation |
-| --- | --- |
-| Fill rate on phones: an atmosphere ray-march and a city on every pixel | game quality preset, dynamic resolution, cheaper sky at street level, per-tier shader variants |
-| World generation too slow on a phone | workers; the planet first, then massings, then shells streamed in; measure early |
-| Lifting the building generator out of its page changes what it makes | golden tests against BuildingInterior's fixtures before any refactor |
-| Cracks between road pieces, or paint z-fighting after bending | subdivision before bending, tests that every piece meets its neighbours, paint hidden at distance |
-| Swinging that is easy but shallow, or deep but hard | bot metrics (§6), a live tuning panel, playtests on a phone |
-| iOS web limits: no orientation lock, audio unlock, memory | rotate card, unlock on first touch, memory budget; the native wrapper as a fallback |
-| Source visibility | Resolved: SwingingGame is private like Spline-road-mesh, so its vendored source can live here. BuildingInterior's Unity packages are marked Triband-internal; this is a Triband project. |
+| If you change … | … then | Guarded by |
+| --- | --- | --- |
+| the seed 5150's planet, streets or buildings | medal times, the 60 daily courses and every mission's places move | `tools/modes/medals.mjs`, `daily.mjs`; `tests/story/missions.test.ts` |
+| a movement number | courses, chases and the race with Car With Legs change | the bots (§6), the same tools |
+| the building generator | lifting the building generator out of its page must not change what it makes | golden tests against BuildingInterior's own files (`tests/buildings/golden.test.ts`) |
+| a spoken line | its recording no longer says it | `tests/audio/recordings.test.ts`; `tools/voice/record.mjs` |
+| the id of a line, mission, sticker, item or course | saves and recordings no longer find it | nothing: do not rename ids |
+| the shape of `Progress` or `Settings` | old saves must still open | `tests/meta/`, `tests/ui/`; `src/ui/progress.ts` |
+| a shader's defines per tier | switching tiers starts to compile, a hitch of seconds | the tier tests ("compiles nothing new") |
+| something that builds geometry in play | a dropped frame on a phone | `perf.mjs`, long tasks in `load.mjs` |
+| what a mission puts on the street | it is still there afterwards | the mission tests leave each one in the middle |
+
+Fill rate on phones is the largest unknown: a sky, an atmosphere and a city on every pixel. The tiers and Auto (§27.4) are the
+answer; on a phone nobody has measured them yet.
 
 ---
 
-## 18. Out of scope for the first version, and later
+## 18. Not in the game
 
-**Out of scope:** combat, enemies and characters to talk to; multiplayer; a story; walk-in
-interiors (the building generator can make them, but this game is about the outside); traffic you
-can collide with.
+Multiplayer, leaderboards, combat, damage, anything that costs money, analytics, accounts, walk-in houses, a native app.
 
-**Later, roughly in order:**
-
-1. Ghost replays of your best challenge runs. The simulation is deterministic within one browser
-   engine, but `Math.sin`, `Math.cos` and `Math.exp` may round differently in Safari's
-   JavaScriptCore and in Chrome's V8. Ghosts shared between browsers (and a leaderboard that replays
-   runs to check them) need the simulation's maths made engine-independent first.
-2. Ambient traffic and pedestrians from the road generator's simulations.
-3. The native iOS wrapper with haptics.
-4. A daily planet.
-5. More presets from the planet generator (Isle, Snowglobe).
-6. Bridges across the harbour.
+Ideas that were set aside: ghosts of your best run (the simulation is deterministic within one browser engine, but
+`Math.sin` and its relatives may round differently in another, so runs could not be compared between browsers), other
+kinds of planet from the generator, bridges across the harbour.
