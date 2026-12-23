@@ -90,6 +90,8 @@ export const BAND_DB = 5;
 const LONGEST_WAIT = 2.3;
 /** Instruments later than this (s) are not coming in time: the adaptive music stands in. */
 const PATIENCE = 6;
+/** However long the game stands still while a level loads, no more than this of it counts (s): nor could anything be unpacked. */
+const BREATH = 0.25;
 /** A piece left longer ago than this (s) begins again from the top. */
 const REMEMBERED = 150;
 /** The advert goes on with its tune if it was cut off less than this long ago (s). */
@@ -146,8 +148,9 @@ export class Soundtrack {
   private funkUntil = -Infinity;
   /** Everything of the band's that still sounds: the foreground, what is leaving, one-shots. */
   private readonly live: Performance[] = [];
-  /** A scene that has been asked for and has not begun. `back`: it was interrupted by a title. */
-  private wish: { scene: SceneName; since: number; asked: boolean; back: boolean } | null = null;
+  /** A scene that has been asked for and has not begun. `back`: it was interrupted by a title; `waited`: seconds in which it could have come. */
+  private wish: { scene: SceneName; since: number; asked: boolean; back: boolean; waited: number } | null = null;
+  private pumped = -Infinity;
   /** The show goes on with this piece, at this time. */
   private then: { piece: PieceName; at: number; step: number } | null = null;
   private readonly left = new Map<PieceName, { step: number; at: number }>();
@@ -268,7 +271,11 @@ export class Soundtrack {
 
   /** Schedule what is due; make the changes that are due. */
   pump(now: number): void {
-    if (this.wish) this.settle(now);
+    if (this.wish) {
+      this.wish.waited += Math.min(BREATH, Math.max(0, now - Math.max(this.pumped, this.wish.since)));
+      this.settle(now);
+    }
+    this.pumped = now;
     const t = this.then;
     if (t && now > t.at - 0.25) {
       this.then = null;
@@ -403,7 +410,7 @@ export class Soundtrack {
   }
 
   private want(scene: SceneName, now: number, back = false): void {
-    this.wish = { scene, since: now, asked: false, back };
+    this.wish = { scene, since: now, asked: false, back, waited: 0 };
     this.settle(now);
   }
 
@@ -421,7 +428,7 @@ export class Soundtrack {
         // The picture has cut: what was playing does not wait for what is not there yet.
         if (plan.when === 'now') this.clear(now, plan.out);
       }
-      if (now - wish.since < PATIENCE && !this.hopeless.has(name)) return;
+      if (wish.waited < PATIENCE && !this.hopeless.has(name)) return;
       name = undefined;
     }
     if (!name && this.funkOn) {

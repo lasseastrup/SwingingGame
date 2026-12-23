@@ -28,7 +28,7 @@ import { MusicPlayer } from './music';
 import { SmoothParam, duck, glide } from './params';
 import { pieceOf } from './score/pieces';
 import { Rack } from './score/rack';
-import { STOCK, Soundtrack, prepareScene, type NowPlaying, type SceneName } from './score/soundtrack';
+import { STOCK, Soundtrack, piecesOf, prepareScene, type NowPlaying, type SceneName } from './score/soundtrack';
 import { SfxPlayer } from './sfxplayer';
 import { SPRITES, SpriteBank } from './sprites';
 import { SoundBank, type BankStats } from './synth/bank';
@@ -587,12 +587,14 @@ class AudioSystemImpl implements GameAudio {
 
   /**
    * Fetch everything the game plays, in the order it is likely to be missed: the titles' slams, which
-   * come unannounced; what the player does; the rest of the band; and then the first scenes there are.
-   * All of it before anybody has touched the screen: the story begins with the touch.
+   * come unannounced; the commercial the story opens with; what the player does; the rest of the band;
+   * and then the first scenes there are. All of it before anybody has touched the screen, if they give
+   * us the time: the story begins with the touch.
    */
   private async stockUp(): Promise<void> {
     if (this.disposed) return;
     for (const name of STOCK) await this.rack.prepare(pieceOf(name), true);
+    await this.rack.fetchAll([...new Set(piecesOf('advert').flatMap((name) => pieceOf(name).packs))]);
     await this.sprites.loadAll([...FOLEY_PACKS, `horn-${this.hornId}`]);
     // Whoever of the band sits in with the music that is always there.
     await this.rack.prepare(ROLL_CALL, true);

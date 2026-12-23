@@ -233,6 +233,19 @@ describe('the soundtrack', () => {
     expect(Math.abs(secondsAt(p, step) - (d.now - t))).toBeLessThan(secondsAt(p, 16) + 0.5);
   });
 
+  it('does not lose patience while the game stands still, when nothing could have been unpacked', async () => {
+    const d = await desk({ stocked: false });
+    d.run(1);
+    d.audio.setScene('advert');
+    // The level is being built: the audio clock runs on, and nobody gets a turn.
+    d.ctx.currentTime += 14;
+    d.run(1);
+    expect(d.playing).toBe('');
+    await d.arrive();
+    d.run(0.5);
+    expect(d.playing).toBe('advert');
+  });
+
   it('has the adaptive music stand in when the band cannot come', async () => {
     const d = await desk({ up: { ok: false }, stocked: false });
     d.audio.setScene('play');
