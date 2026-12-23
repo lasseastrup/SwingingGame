@@ -131,6 +131,8 @@ export class CarPose {
   private readonly steerS = new Spring(0, hz(7), 1);
   private readonly yawS = new Spring(0, hz(4.5), 0.42);
   private readonly hopS = new Spring(0, hz(5), 0.6);
+  /** Which way its nose points while it hangs, when the story has a wish (`HeroActing.facing`). */
+  facing: Readonly<{ x: number; y: number; z: number }> | null = null;
   /** How far past the end of a trick the car swings (rad), about the trick's axis. */
   private readonly settle = new Spring(0, hz(1.9), 0.42);
   private settleAxis = 2;
@@ -284,7 +286,8 @@ export class CarPose {
     } else if (lines > 0) {
       // Swinging: nose along the velocity, the arm's window rolled up toward its anchor (one
       // line), or the roof toward the anchors (two).
-      fwdT.copy(f.velDir);
+      if (this.facing) fwdT.set(this.facing.x, this.facing.y, this.facing.z);
+      else fwdT.copy(f.velDir);
       upT.copy(f.up);
       if (Math.abs(upT.dot(fwdT)) > 0.97) upT.copy(f.heading);
       orthonormalTo(upT, fwdT);
