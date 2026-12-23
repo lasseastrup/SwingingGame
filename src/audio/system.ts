@@ -158,6 +158,12 @@ const BUSY = [0.3, 0.3, 0.6, 0.85, 1] as const;
 /** The band's packs, most wanted first. */
 const BAND_PACKS = Object.keys(SPRITES.packs).filter((p) => p.startsWith('band-'));
 const OPEN = 20000;
+/** A crowd weaker than this is whoever happened to be standing there. */
+const CROWD = 0.6;
+/** … and so is one this soon after a high five (s): it is the one whose hand it was, and who was next to them. */
+const THAT_HAND = 0.4;
+/** Progress this soon after the last (s) goes without its bell. */
+const COUNTING = 4;
 
 class AudioSystemImpl implements GameAudio {
   readonly bank: SoundBank;
@@ -192,6 +198,8 @@ class AudioSystemImpl implements GameAudio {
   private hornId: HornId = DEFAULT_LOADOUT.horn;
   private engineId: EngineId = DEFAULT_LOADOUT.engine;
   private lastMiss = -Infinity;
+  private lastFive = -Infinity;
+  private lastObjective = -Infinity;
   private readonly intensity = new Intensity();
   private scene: AudioScene = 'menu';
   private beforePause: SceneName = 'menu';
@@ -386,7 +394,16 @@ class AudioSystemImpl implements GameAudio {
       if (!this.graph || !this.isRunning()) return;
       // On the way home the car has no arms: there is nothing to miss with.
       if (e.type === 'lineFizzled' && this.soundtrack?.current === 'sad') return;
-      const n = cuesForEvent(e, this.cues);
+      const now = this.now();
+      let few = false;
+      if (e.type === 'highFive') this.lastFive = now;
+      else if (e.type === 'objective') {
+        // A count that goes up with every hand: the hands are the sound of it.
+        const counting = now - this.lastObjective < COUNTING;
+        this.lastObjective = now;
+        if (counting) return;
+      } else if (e.type === 'cue' && e.position && e.strength !== undefined) few = e.strength < CROWD || now - this.lastFive < THAT_HAND;
+      const n = cuesForEvent(e, this.cues, few);
       for (let i = 0; i < n; i++) this.cue(this.cues[i]);
     } catch (err) {
       this.warn(err);
