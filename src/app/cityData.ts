@@ -22,9 +22,11 @@ export type CityWorkerReply =
   | { type: 'far'; chunks: RoadChunkData[]; ms: number }
   | { type: 'error'; message: string };
 
-/** Every buffer behind the road chunks' typed arrays, once each, to hand over without copying. */
-export function roadTransfers(roads: { chunks: RoadChunkData[] }): Transferable[] {
+/** Every buffer behind the road chunks' typed arrays (and the squares' colliders), once each, to hand over without copying. */
+export function roadTransfers(roads: { chunks: RoadChunkData[]; furniture?: FurnitureData }): Transferable[] {
   const out = new Set<ArrayBuffer>();
+  const solids = roads.furniture?.solids;
+  if (solids) for (const a of [solids.position, solids.index, solids.objectId]) out.add(a.buffer as ArrayBuffer);
   for (const c of roads.chunks) {
     for (const m of [c.surface, c.paint]) {
       if (!m) continue;
