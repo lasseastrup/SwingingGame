@@ -280,7 +280,7 @@ node tools/audio/bounce.mjs film/x/shot.json shot.wav [--stems] [--no-master] [-
 node tools/audio/bounce.mjs --scene chase --seconds 20 chase.wav     # without a log; also --cue, --say
 node tools/audio/bounce.mjs --check                                  # is it in time?
 
-# Music to a cut: a cue is a description of parts (tools/audio/score/cues/trailer.ts).
+# Music to a cut: a cue is a description of parts (tools/audio/score/cues: trailer.ts, and its last note, button.ts).
 node tools/audio/score/render.mjs --cue <cue.ts> --wav out.wav [--stems] [--only drums,hits]
 node tools/audio/score/render.mjs --cue <cue.ts> --grid [grid.json]  # just its bar lines, to cut to
 

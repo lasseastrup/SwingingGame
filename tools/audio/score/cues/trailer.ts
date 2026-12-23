@@ -7,9 +7,10 @@
  * `--grid tools/trailer/music/grid.json` instead of `--wav …` only says where the bar lines are.
  *
  * A commercial that cannot get to the end of its tune: it goes “car —”, and an arm comes out of the car.
- * Nobody says anything for a while. The title says the rest. From there on it is the game's own tune, by a band that has been out all
- * night; then only hands, and what they ring is the tune again; the Moon hums it to herself; and then two
- * hands meet, a bar late.
+ * Nobody says anything for a while. The title says the rest. From there on it is the game's own tune, by
+ * a band that has been out all night; then only hands, and what they ring is the tune again; the Moon
+ * hums it to herself; and then two hands meet, a bar late. At the end somebody rings up about the car. The
+ * last note of the film is a cue of its own, `button.ts`: it goes wherever the car turns beige.
  *
  * Everything the picture decides is in EDIT. Film: 30 frames a second, a beat is 14 of them, a bar 56,
  * and every section begins on a bar line. Bars are counted from 0, beats from 1, as in the edit.
@@ -50,7 +51,7 @@ const EDIT = {
   hit: 1,
   /** G. The last chorus (3 to 9 bars), a tone up; the title again on beats 1, 2 and 3 of its last bar. */
   last: 6,
-  /** H. The phone, the ukulele, the kazoo. 2 bars; more of them begin with more ukulele. */
+  /** H. The phone, and nobody plays. The film goes on for longer than this; its last note, the wrong one, is button.ts. */
   tag: 2,
   /** What may still be ringing at the end (s). */
   tail: 2,
@@ -502,25 +503,6 @@ const pickup: Music = {
   },
 };
 
-// ---------------------------------------------------------------------------------------- H. the kazoo
-
-/** In C, because that is what the telephone is in, and the only chord anybody knows on a ukulele. */
-const tag: Music = {
-  bars: 3,
-  harmony: 'C C C',
-  parts: {
-    uke: '[G4 C4 E4 C5]:3 .:1 [G4 C4 E4 C5]?:3 .:1 [G4 C4 E4 C5]:2 [C5 E4 C4 G4]? .:2 [C5 E4 C4 G4]? | [G4 C4 E4 C5]?:3 .:1 [G4 C4 E4 C5]?:3 .:1 [G4 C4 E4 C5]:2 [C5 E4 C4 G4]? .:2 [C5 E4 C4 G4]? | [G4 C4 E4 C5]:2 .:2 [G4 C4 E4 C5]?:2 [G4 D4 F4 B4] [G4 C4 E4 C5]!:3 .:5',
-    kazoo: `${REST} | .:8 C4:4 A3 | E4:6 .:10`,
-    // Nobody told him it was over.
-    last: `${REST} | ${REST} | .:11 C#4:5`,
-  },
-};
-const TAG: Cast = {
-  uke: player('band', 'uke', -24, { hall: 0.05, strum: 13, loose: 5 }),
-  kazoo: player('melody', 'kazoo', -19.5, { hall: 0.05 }),
-  last: player('melody', 'kazooSad', -19.5, { hall: 0.05 }),
-};
-
 // ------------------------------------------------------------------------------------- putting it together
 
 const TONES: Readonly<Record<string, readonly number[]>> = { '': [0, 4, 7], m: [0, 3, 7], '7': [0, 4, 7, 10], m7: [0, 3, 7, 10] };
@@ -704,10 +686,8 @@ const E = EDIT;
 }
 // H
 {
-  const music = deal(tag, [...Array.from({ length: Math.max(0, E.tag - 2) }, () => 1), 2, 3], DRUMS);
-  const at = lay('H  the kazoo', Math.max(2, E.tag), 'C', 'the phone on beats 1 and 2 of its first bar');
-  for (const beat of [0, 1]) parts.push({ name: 'the phone', group: 'extras', at: at + beat * BEAT, sound: (r) => phone(0.31, r), lufs: -22 });
-  play('the kazoo', at, [music], TAG);
+  const at = lay('H  the phone', E.tag, 'C', 'it rings on beats 1 and 2 of its first bar; no music');
+  for (const beat of [0, 1]) parts.push({ name: 'the phone', group: 'extras', at: at + beat * BEAT, sound: (r) => phone(0.31, r), lufs: -19 });
 }
 // The cuts
 {
