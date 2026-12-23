@@ -1610,6 +1610,8 @@ export class Crowd implements CrowdSystem {
       const busy = c.do === DO.offer || c.do === DO.five || c.do === DO.dodge;
       const every = looks < 24 || (busy && looks < 60) ? 0 : looks < 55 ? 0.03 : 0.048;
       if (wait < 0 || c.stale > every) {
+        const lamp = c.do === DO.offer ? h.night : 0;
+        c.lamp = wait < 0 ? lamp : c.lamp + (lamp - c.lamp) * min(1, c.stale * (lamp > c.lamp ? 5 : 1.6));
         perform(c, wait < 0 ? 0 : min(0.12, c.stale), this.rows, wait < 0);
         c.stale = 0;
       }

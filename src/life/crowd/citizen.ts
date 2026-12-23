@@ -10,7 +10,7 @@ import { chartToLocal, frameAt, newFrame } from '../../world/chart';
 import { GESTURES, blink, lookAt, newCue, relax, snap, walk, type Cue, type GestureName } from '../cast/puppet/acting';
 import { carryPose, heldBy, placeHeld } from '../cast/puppet/held';
 import { INK, LOOK, LOOK_TEXELS, NODE } from '../cast/puppet/layout';
-import { P, POSE_SIZE, newStand, palmPoint, restPose, setNode, toBody, writeNode, writePuppet, writeRoot, type Build } from '../cast/puppet/rig';
+import { P, POSE_SIZE, newStand, palmPoint, restPose, setNode, toBody, writeMisc, writeNode, writePuppet, writeRoot, type Build } from '../cast/puppet/rig';
 import { styleId } from '../cast/puppet/wardrobe';
 import type { Person } from './people';
 import { signCell } from './signs';
@@ -160,6 +160,8 @@ export class Citizen {
   /** A palm to be met: where it is (planet-local), and whether it is up. */
   readonly palm: Vec3 = { x: 0, y: 0, z: 0 };
   raised = false;
+  /** How much of a light of their own they have: by night, while they hold a hand out (0…1). */
+  lamp = 0;
   /** Slot of the hand director, −1 none. */
   slot = -1;
   // Bookkeeping for the renderer.
@@ -277,6 +279,9 @@ export function standAt(x: number, y: number, z: number, heading: number, k: num
   return out;
 }
 
+/** By night whoever holds a hand out can be seen between two lamps too, as the car can: this much of their own colours, as if its headlights had found them. */
+const LAMP = 0.24;
+
 /** Work out somebody's pose after `dt` seconds and write their row. `cut` jumps there (just placed). */
 export function perform(c: Citizen, dt: number, r: Rows, cut = false): void {
   const b = c.build;
@@ -342,6 +347,7 @@ export function perform(c: Citizen, dt: number, r: Rows, cut = false): void {
 
   standAt(c.x, c.y, c.z, c.heading + c.spin, Math.max(0.02, c.pop));
   writePuppet(r.data, c.row, r.pose, a, b, stand);
+  writeMisc(r.data, c.row, 0, LAMP * c.lamp, 0, 0);
   // From the moment the hand starts up: once it counts as raised, its palm must be known.
   if (c.gesture === 'highFive') palmPoint(cue.right, c.palm);
   if (c.carry) placeHeld(c.carry, r.data, c.row, r.pose, a, cue);
