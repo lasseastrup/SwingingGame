@@ -3,9 +3,10 @@
  * so does everybody else. Also a cat. Teaches driving, the two buttons and letting go.
  */
 import { around, beside } from '../camera';
+import type { BystanderId } from '../../contracts/story';
 import type { Mission } from '../mission';
 import type { Stage } from '../stage';
-import { v3 } from '../../sim/vec';
+import { lerpV, sub, v3 } from '../../sim/vec';
 import type { Stretch } from '../places';
 import type { Places } from '../places';
 
@@ -83,18 +84,33 @@ function* firstLook(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) 
     const mark = k.places.on(street, 34);
     k.hero.place(mark);
     k.hero.feel('worried');
-    const watching = k.crowd({ center: mark.point, count: 14, radius: 9, inner: 6.5, focus: k.hero.at, mood: 'watch' });
+    const watching = k.crowd({ center: mark.point, count: 14, radius: 9.6, inner: 7.8, focus: k.hero.at, mood: 'watch' });
+    // The three who see it first are in the front row.
+    const first = (as: BystanderId, yaw: number) => {
+      const p = beside(k.hero.at, k.hero.ahead, Math.cos(yaw) * 5.6, 0, Math.sin(yaw) * 5.6, v3());
+      const a = k.actor('person', k.places.floor(p, sub(v3(), k.hero.at, p)), { as });
+      a.face(k.hero.at);
+      return a;
+    };
+    first('crowd1', -0.44);
+    const hat = first('crowd3', -0.7);
+    const hair = first('crowd2', -0.98);
     k.music('dialogue');
     k.camera.cut(around(k.hero.at, k.hero.ahead, { distance: 11, yaw: 168, yawTo: 150, pitch: 7, pitchTo: 5, fov: 40, seconds: 6 }));
     yield* k.wait(1.4);
-    const near = (yaw: number) => beside(k.hero.at, k.hero.ahead, Math.cos(yaw) * 7, 0.6, Math.sin(yaw) * 7, v3());
-    yield* k.say('arms.isThat', { at: near(0.5) });
+    yield* k.say('arms.isThat');
     k.camera.cut(k.portrait({ yaw: -30, yawTo: -22, distance: 5 }));
-    yield* k.say('arms.itsGot', { at: near(1.2) });
+    yield* k.say('arms.itsGot');
     k.hero.gesture('inspect', 1.8);
-    yield* k.say('arms.dontSay', { at: near(-0.8) });
+    yield* k.wait(0.6);
+    // Nobody says it. Then somebody says it.
+    k.camera.cut(k.closeUp(hat, -1, { distance: 3.7, distanceTo: 3.3, fov: 36 }));
+    // Half round to her: he would rather not look at either.
+    hat.face(lerpV(v3(), hair.head(v3()), k.hero.at, 0.4));
+    yield* k.say('arms.dontSay');
     yield* k.wait(0.5);
-    yield* k.say('arms.armsThen', { at: near(1.2) });
+    yield* k.say('arms.armsThen');
+    yield* k.wait(0.4);
     k.camera.cut(around(k.hero.at, k.hero.ahead, { distance: 7.5, yaw: 0, pitch: 4, fov: 38, distanceTo: 7 }));
     k.hero.gesture('wave', 1.6);
     yield* k.wait(0.6);
