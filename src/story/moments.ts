@@ -361,7 +361,7 @@ const cleaner: Moment = {
     yield* k.until(() => held);
     // He rides on the roof, with his eyes shut.
     const seat = v3();
-    const ride = k.each(() => man.place(beside(k.hero.at, k.hero.ahead, -0.35, 0.62, 0, seat), k.hero.ahead, k.hero.up));
+    const ride = k.each(() => man.place(beside(k.hero.at, k.hero.ahead, -0.35, 0.39, 0, seat), k.hero.ahead, k.hero.up));
     man.play('panic');
     k.cue('crowdGasp', foot, 0.6);
     k.hero.feel('focus', 2);

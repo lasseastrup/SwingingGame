@@ -332,9 +332,11 @@ export const JOY: Record<string, FilmShot> = {
         a.face(eye);
         a.play(doing);
       }
+      // On its roof, where a cat would.
       const cat = k.actor('cat', mark);
       cat.play('sit');
-      k.each(() => cat.place(above(stand, 0.98), gate.ahead));
+      cat.face(eye);
+      k.each(() => cat.place(beside(stand, gate.ahead, -0.3, 0.385, 0, v3()), gate.ahead));
       k.crowd({ center: place(-2.4, 0).point, count: 12, radius: 6.5, inner: 0, along: cross(v3(), upAt(gate.point), gate.ahead), focus: eye, mood: 'cheer' });
       handsUp(k, 0.2);
       k.camera.handheld = 0;
