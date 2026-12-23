@@ -549,7 +549,7 @@ export class GameWorld implements WorldRuntime {
         const useFar = !hidden && !!twin && d > ROAD_FAR;
         if (twin) twin.visible = useFar;
         if (useFar) hidden = true;
-      } else if (!hidden && c.kind !== 'paint') hidden = d > FURNITURE_FAR[c.kind];
+      } else if (!hidden && c.kind !== 'paint') hidden = d > FURNITURE_FAR[c.kind] * this.quality.reach;
       if (hidden !== c.hidden) {
         c.hidden = hidden;
         if (hidden) c.object.layers.disable(0);

@@ -78,6 +78,7 @@ describe('Auto and Ultra', () => {
     expect(ultra.clouds.steps).toBeGreaterThan(high.clouds.steps);
     expect(ultra.beams).toBeGreaterThan(high.beams);
     expect(ultra.propNear).toBeGreaterThan(high.propNear);
+    expect(ultra.reach).toBeGreaterThan(high.reach);
     expect(ultra.planet.defines).toEqual(high.planet.defines);
   });
 });

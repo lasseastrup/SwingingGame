@@ -54,7 +54,7 @@ export const VIEWS = {
 
 export async function run(h) {
   const sb = (fn, ...a) => h.sandbox(fn, ...a);
-  await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 90000 });
+  await h.page.waitForFunction(() => window.__sandbox.playable === true, null, { timeout: 600000 });
   const defaults = { tod: process.env.TOD || 'golden', look: process.env.LOOK ? JSON.parse(process.env.LOOK) : {}, quality: process.env.QUALITY };
   await sb('settings', { tutorialDone: true, timeOfDay: defaults.tod });
   await sb('play');
