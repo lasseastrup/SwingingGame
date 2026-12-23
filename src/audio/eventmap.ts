@@ -173,6 +173,7 @@ const MOMENT: Readonly<Partial<Record<CueId, FoleyId>>> = {
   boing: 'boingBig',
   bell: 'bellDing',
   doorbell: 'dingDong',
+  firework: 'firework',
   timerTick: 'timerTick',
   timerWarn: 'timerWarn',
   countdown: 'countBeep',

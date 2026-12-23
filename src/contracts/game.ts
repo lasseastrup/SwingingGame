@@ -416,7 +416,7 @@ export type CueId =
   | 'questionFall' | 'questionBounce' | 'questionAppear' | 'moonStir' | 'moonBlink' | 'moonWake' | 'giantFive' | 'hug' | 'gust' | 'float'
   | 'crowdGasp' | 'crowdCheer' | 'crowdAww' | 'crowdLaugh' | 'crowdClap' | 'crowdChant'
   | 'phoneRing' | 'phonePickUp' | 'phoneHangUp' | 'camera' | 'ticketPrint' | 'clampFly' | 'clampLock' | 'clampBreak'
-  | 'moo' | 'meow' | 'purr' | 'honk' | 'splat' | 'boing' | 'bell' | 'doorbell' | 'timerTick' | 'timerWarn' | 'countdown' | 'go'
+  | 'moo' | 'meow' | 'purr' | 'honk' | 'splat' | 'boing' | 'bell' | 'doorbell' | 'firework' | 'timerTick' | 'timerWarn' | 'countdown' | 'go'
   | 'success' | 'fail' | 'cash' | 'equip' | 'stamp';
 
 // ---------------------------------------------------------------------------------------------
