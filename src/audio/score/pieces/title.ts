@@ -18,7 +18,7 @@ const TIMPANI: Player = { i: 'timpani', lufs: -19, hall: 0.34 };
 
 export const titleLead: Piece = {
   bpm: 93.75,
-  gain: 0,
+  gain: -2,
   players: {
     brass: BRASS,
     low: LOW,
@@ -50,7 +50,7 @@ export const titleLead: Piece = {
 
 export const titleWord: Piece = {
   bpm: 110,
-  gain: 0,
+  gain: -2,
   players: {
     brass: { ...BRASS, lufs: -17 },
     // The orchestra has its eyebrows up.
@@ -85,7 +85,7 @@ export const titleWord: Piece = {
 
 /** The last word: `at` sixteenths after the chord, over whatever is left of it. */
 function lastWord(players: Piece['players'], parts: Readonly<Record<string, string>>): Piece {
-  return { bpm: 110, gain: 5, players, sections: [{ bars: 1, chords: 'V', parts }], loop: -1 };
+  return { bpm: 110, gain: 3, players, sections: [{ bars: 1, chords: 'V', parts }], loop: -1 };
 }
 const SOLO: Pick<Player, 'hall' | 'pan'> = { hall: 0.3, pan: 0.15 };
 
@@ -119,7 +119,7 @@ export const LAST_WORDS: Readonly<Record<string, Piece>> = {
 /** “Car with arms.” The question mark has landed somewhere below, and the title stands up straight. */
 export const titleResolve: Piece = {
   bpm: 100,
-  gain: 0,
+  gain: -2,
   players: {
     toy: { i: 'toyPiano', lufs: -19, hall: 0.35 },
     celesta: { i: 'celesta', lufs: -24, pan: 0.35, hall: 0.5 },
@@ -158,7 +158,7 @@ export const titleResolve: Piece = {
 /** “A car.” That is all it says here. */
 export const titleCar: Piece = {
   bpm: 63,
-  gain: 6,
+  gain: 4,
   players: { toy: { i: 'toyPiano', lufs: -25, hall: 0.45 } },
   sections: [{ bars: 1, chords: 'I', parts: { toy: 'D5:5 D4??:11' } }],
   loop: -1,
@@ -167,7 +167,7 @@ export const titleCar: Piece = {
 /** “The end.” The answer once more, quietly, for whoever is still there. */
 export const titleEnd: Piece = {
   bpm: 92,
-  gain: 3,
+  gain: 1,
   players: {
     celesta: { i: 'celesta', lufs: -23, pan: 0.2, hall: 0.5 },
     strings: { i: 'strings', lufs: -26, pan: -0.2, hall: 0.5, tone: 5000 },

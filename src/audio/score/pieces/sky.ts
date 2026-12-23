@@ -9,7 +9,7 @@ const wave = (...n: string[]): string => `${n[0]}?:2 ` + n.slice(1).map((x) => `
 
 export const float: Piece = {
   bpm: 110,
-  gain: 4,
+  gain: 4.5,
   players: {
     pads: { i: 'glass', lufs: -30.5, hall: 0.5 },
     left: { i: 'flautando', lufs: -31, pan: -0.6, hall: 0.6 },

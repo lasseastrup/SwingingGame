@@ -99,7 +99,8 @@ describe('composer', () => {
         for (const n of b.notes) {
           if (n.stem !== 'lead') continue;
           const chord = b.plan.chordAt(n.step);
-          if (n.step % 8 === 0) expect(isChordTone(chord, n.midi), `lead ${n.midi} on beat over ${chord.name}`).toBe(true);
+          // The song is written, and may lean on a sixth.
+          if (n.step % 8 === 0 && b.section !== 'hook') expect(isChordTone(chord, n.midi), `lead ${n.midi} on beat over ${chord.name}`).toBe(true);
           if (n.dur >= 3) expect(isAvoid(chord, n.midi), `long lead ${n.midi} over ${chord.name}`).toBe(false);
         }
       }
@@ -131,6 +132,10 @@ describe('composer', () => {
       for (let s = 0; s + 8 <= bars.length; s += 8) {
         const section = bars.slice(s, s + 8);
         expect(section.map((b) => b.barInSection)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+        if (section[0].section === 'break') {
+          expect(section.flatMap((b) => b.notes.filter((n) => n.stem === 'lead'))).toEqual([]);
+          continue;
+        }
         const onsets = (from: number, to: number) =>
           section.slice(from, to).flatMap((b, i) => b.notes.filter((n) => n.stem === 'lead').map((n) => (i * 16 + n.step) % 32));
         // The call (bars 1–2) comes back in bars 5–6 with the same rhythm.
@@ -152,8 +157,12 @@ describe('composer', () => {
     expect(a).not.toBe(c);
   });
 
-  it('plays only pads and the soft arpeggio in the menu', () => {
-    for (const b of render(4, 'menu', 16)) for (const n of b.notes) expect(['pads', 'arp']).toContain(n.stem);
+  it('plays only pads and the soft arpeggio in the menu, and lets somebody whistle', () => {
+    for (const b of render(4, 'menu', 16))
+      for (const n of b.notes) {
+        if (n.who) expect(['whistle', 'hands']).toContain(n.who);
+        else expect(['pads', 'arp']).toContain(n.stem);
+      }
   });
 
   it('calms the bass when nothing is happening', () => {
