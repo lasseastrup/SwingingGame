@@ -3,8 +3,8 @@
 //   node tools/shoot.mjs game --touch --no-shot --script tools/scripts/perf.mjs [-- options]
 //
 // Options (read from the command line after the harness's own):
-//   --tiers low,medium,high     tiers to measure, switched live through Settings (default all three)
-//   --views menu,dive,...       views to measure (default all: menu dive street roof swing night edge)
+//   --tiers low,medium,high,ultra  tiers to measure, switched live through Settings (default all four)
+//   --views menu,dive,...       views to measure (default all: menu dive street roof swing night edge rain)
 //   --frames 24                 frames measured per view and tier
 //   --gap 30                    ms between measured frames
 //   --label base                results go to shots/perf/<label>.json (default "perf")
@@ -19,6 +19,7 @@
 //   swing   a swing off the start roof among the towers (one hand held for the whole measurement)
 //   night   the start roof at night (the time of day set to night, and back after)
 //   edge    the city's edge: on the Edge Road where it lies furthest out, looking at the countryside
+//   rain    the street again, by night and in the rain: every pass a frame can have in play
 //
 // **How draws and triangles are counted.** The app keeps `renderer.info.autoReset` off, so a frame's
 // totals cover every pass. On top of that this script wraps `renderer.renderBufferDirect` (every
@@ -27,7 +28,7 @@
 //            also split by what was drawn (buildings, roads, terrain, props, ...);
 //   cascade  the near shadow cascade round the hero (every frame in play);
 //   map      the planet-wide shadow map (only when the sun or the static world changed);
-//   post     the full-screen passes: atmosphere, bloom, final (their 1–2 triangles each);
+//   post     the full-screen passes: clouds, screen light, composite, bloom, film (a triangle each);
 //   upload   the buildings' pre-uploads of streamed shells (empty draws into a 1×1 target).
 // "calls" in the summary is every draw of the frame (all passes), the number the CPU and driver pay
 // for; "tris" is the main pass only, the triangles on screen.
@@ -40,8 +41,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const VIEWS = ['menu', 'dive', 'street', 'roof', 'swing', 'night', 'edge'];
-const TIERS = ['low', 'medium', 'high'];
+const VIEWS = ['menu', 'dive', 'street', 'roof', 'swing', 'night', 'edge', 'rain'];
+const TIERS = ['low', 'medium', 'high', 'ultra'];
 
 function opt(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -247,7 +248,7 @@ function install() {
 
   /**
    * Each view's set-up: `before(i, n)` runs before every frame (settling and measured), `start()`
-   * once after settling, right before the measured frames.
+   * once after settling, right before the measured frames, `after()` once they are done.
    */
   const views = {
     async menu() {
@@ -312,10 +313,20 @@ function install() {
       sb.teleport([p.x, p.y, p.z], out);
       return {};
     },
+    async rain() {
+      await toPlay();
+      place(app.playable.content.courses['flow-level3'].start);
+      const look = app.world.look;
+      const { rain, wet, hour } = look;
+      Object.assign(look, { rain: 0.8, wet: 1, hour: 22.5, snap: true });
+      return { after: () => Object.assign(look, { rain, wet, hour, snap: true }) };
+    },
   };
   // No tutorial: its last step would cut the hero away to its turning spot mid-measurement.
   sb.settings({ tutorialDone: true });
   app.ui.tutorial.stop();
+  // Nor the commercial a new game opens with: the world is what is measured.
+  if (app.story) app.story.host.progress.opened = true;
 
   window.__perf = {
     /**
@@ -355,10 +366,13 @@ function install() {
     },
     async view(name, frames, gapMs) {
       stopLoop();
+      let after;
       try {
         sb.release('left');
         sb.release('right');
-        const { before, start } = await views[name]();
+        const set = await views[name]();
+        const { before, start } = set;
+        after = set.after;
         await settle(name === 'menu' ? 6 : 90, before ? () => before(0, frames) : undefined);
         start?.();
         const rows = [];
@@ -407,6 +421,7 @@ function install() {
           gpuMB: app.world.stats().gpuMB,
         });
       } finally {
+        after?.();
         startLoop();
       }
     },

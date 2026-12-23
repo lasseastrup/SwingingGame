@@ -15,6 +15,8 @@ import * as THREE from 'three';
 import { LIGHT_GLSL, type LightUniforms } from '../shaders/light';
 import { RAYS_GLSL, type RayUniforms } from '../post/rays';
 import { TILE_GLSL, passMaterial } from '../post/pass';
+import type { DomeUniforms } from './dome';
+import { MOON_WAY_GLSL } from './moon';
 
 /** The layer over the city's ground, metres: its underside, and how thick it is. */
 export const CLOUD_BASE = 232;
@@ -30,6 +32,7 @@ const FRAG = /* glsl */ `
 ${LIGHT_GLSL}
 ${RAYS_GLSL}
 ${TILE_GLSL}
+${MOON_WAY_GLSL}
 varying vec2 vUv;
 varying vec3 vRay;
 // x, y: the shell's inner and outer radius (world units), z: extinction (per world unit), w: the most steps.
@@ -40,6 +43,9 @@ uniform vec2 uAirOver; // x: what is left of the air overhead
 
 // The lumps the last look at the clouds came upon: light pools between them.
 float lumpAt = 0.5;
+// How far the tide of clouds is out along this ray: before the Moon's face only what stands highest is left,
+// and there the hole has the clouds' own shapes for an edge.
+float ebb = 0.0;
 
 // The clouds before their edges are eaten into: positive inside. h: how far up the layer q is (relative
 // to the planet's centre, r from it). The higher the field their shadows are made from, the taller the
@@ -47,7 +53,7 @@ float lumpAt = 0.5;
 float heapAt(vec3 q, float r, out float h) {
   h = (r - uShell.x) / (uShell.y - uShell.x);
   if (h <= 0.0 || h >= 1.0) return -0.3;
-  return min(cloudField(q / r), 1.0) - pow(h, 1.6) * 0.95;
+  return min(cloudField(q / r) - ebb, 1.0) - pow(h, 1.6) * 0.95;
 }
 // How much cloud there is at q: 0…1. Coarse skips the frayed edges.
 float cloudIn(float d, vec3 q, float h, bool coarse) {
@@ -106,6 +112,7 @@ void main() {
   float least = (3.5 + 110.0 / uShell.w) * uMetre;
   float dt = clamp(t0 * 0.006, least, 1.8 * least);
   float jitter = tileNoise(gl_FragCoord.xy);
+  ebb = moonWay(dir) * (1.5 + 1.6 * uOvercast);
 
   // The key light and the sky as the clouds there have them (once: they change slowly along a ray).
   vec3 mid = q + dir * (t0 + 0.35 * span);
@@ -196,7 +203,7 @@ void main() {
   // Distance thins them into the sky's own colour.
   if (weight > 0.0) {
     float far = where / weight / uMetre;
-    float veil = (1.0 - exp(-max(far - 120.0, 0.0) * 0.00105)) * uAirOver.x;
+    float veil = (1.0 - exp(-max(far - 160.0, 0.0) * (0.0016 + 0.0012 * uWeather.x))) * uAirOver.x;
     vec3 up = q / r0;
     float horizon = airHorizon(r0);
     float mu0 = dot(up, uSunDir);
@@ -216,14 +223,23 @@ export interface CloudUniforms {
   uDepth: THREE.IUniform<THREE.Texture | null>;
   uUseDepth: THREE.IUniform<number>;
   uAirOver: THREE.IUniform<THREE.Vector2>;
+  uMoonDir: THREE.IUniform<THREE.Vector3>;
+  uMoonRight: THREE.IUniform<THREE.Vector3>;
+  uMoonUp: THREE.IUniform<THREE.Vector3>;
+  uMoonWay: THREE.IUniform<THREE.Vector4>;
 }
 
-export function cloudMaterial(light: LightUniforms, rays: RayUniforms, airOver: THREE.IUniform<THREE.Vector2>, defines: Record<string, number>): { material: THREE.ShaderMaterial; uniforms: CloudUniforms } {
+/** @param dome the sky's uniforms: what is left of the air, and the Moon the clouds make way for. */
+export function cloudMaterial(light: LightUniforms, rays: RayUniforms, dome: DomeUniforms, defines: Record<string, number>): { material: THREE.ShaderMaterial; uniforms: CloudUniforms } {
   const uniforms: CloudUniforms = {
     uShell: { value: new THREE.Vector4(1.35, 1.48, 60, 16) },
     uDepth: { value: null },
     uUseDepth: { value: 0 },
-    uAirOver: airOver,
+    uAirOver: dome.uAirOver,
+    uMoonDir: dome.uMoonDir,
+    uMoonRight: dome.uMoonRight,
+    uMoonUp: dome.uMoonUp,
+    uMoonWay: dome.uMoonWay,
   };
   const material = passMaterial('Clouds', FRAG, { ...light, ...rays, ...uniforms }, defines);
   return { material, uniforms };

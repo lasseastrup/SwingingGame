@@ -148,6 +148,8 @@ export async function run(h) {
     const app = sb.app;
     const r = app.renderer;
     const gl = r.getContext();
+    // (A new game opens with the commercial; this one has seen it.)
+    if (app.story) app.story.host.progress.opened = true;
     if (app.state === 'menu') sb.play();
     const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
     const snapshot = () => ({ programs: r.info.programs?.length ?? 0, geometries: r.info.memory.geometries, textures: r.info.memory.textures, heapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null });
