@@ -35,6 +35,19 @@ const MIN_DISTANCE = 6;
 const BEHIND = -3;
 /** For a turn a line may be as short as the way the car goes in this time (s; along a street: `aimMinTime`). */
 const TURN_MIN_TIME = 0.15;
+/**
+ * A car slower than the first of these along the ground (m/s) is only starting, one faster than the second swings. A
+ * start is the arm's pull and nothing else, as there is no arc yet: the more of the line goes ahead the better the first
+ * guess, and the further it gets the car the better the swing.
+ */
+const STARTING = 6;
+const SWINGING = 14;
+const START_AHEAD = 6;
+const START_FAR = 1.5;
+/** That takes this much room ahead (m), and half of it is none: in front of a house the way is up. */
+const START_ROOM = 40;
+/** Slower than this it goes where the thumb points, and not where a leap or the last pull happened to take it (m/s). */
+const STANDING = 8;
 /** The features near the car (see aim.ts), and how long one query of them is good for. */
 const MAX_FEATURES = 256;
 const FEATURE_REUSE = 3;
@@ -118,6 +131,8 @@ export class StickAim {
   private gravity = 0;
   private speed = 0;
   private minDistance = 0;
+  /** How much of this is a start from a standstill (0..1). */
+  private start = 0;
   /** How much of a turn to this side is asked for (0..1), and the corner to take it round. */
   private asks = 0;
   private worth = WORTH;
@@ -173,6 +188,9 @@ export class StickAim {
     this.lastRayCount = 0;
     this.count = 0;
     projectOnPlane(f, s.velocity, up);
+    const along = len(f);
+    this.start = 1 - smoothstep(STARTING, SWINGING, along);
+    if (wish.amount > 0 && along < STANDING) addScaled(f, f, wish.dir, STANDING - along);
     if (normalize(f, f) < 3) {
       projectOnPlane(f, s.heading, up);
       normalize(f, f);
@@ -184,6 +202,10 @@ export class StickAim {
     copy(this.want, wish.amount > 0 ? wish.dir : f);
     this.speed = len(s.velocity);
     addScaled(o, s.position, up, SHOULDER);
+    if (this.start > 0) {
+      this.lastRayCount++;
+      if (this.world.raycast(o, f, START_ROOM, this.hit) && this.hit.surface !== 'ground') this.start *= smoothstep(0.5 * START_ROOM, START_ROOM, this.hit.distance);
+    }
     const toward = Math.atan2(dot(this.want, side), dot(this.want, f));
     this.asks = smoothstep(18 * DEG, 62 * DEG, toward);
     // Round a corner it holds on to what is right there, as one does to a lamp post; the arm gives.
@@ -328,7 +350,7 @@ export class StickAim {
       const sweep = low > floor ? 1 - (low - floor) / 26 : 1 - (floor - low) / 14;
       const lead = Math.atan2(ahead, Math.max(1, h));
       const caught = smoothstep(8 * DEG, 40 * DEG, lead) * (1 - 0.8 * smoothstep(60 * DEG, 78 * DEG, lead));
-      guess += (1 - k) * (0.9 * Math.max(-1, sweep) + 0.9 * caught - 1.4 * Math.max(0, aside / d - 0.35));
+      guess += (1 - k) * (0.9 * Math.max(-1, sweep) + 0.9 * caught - 1.4 * Math.max(0, aside / d - 0.35) + this.start * START_AHEAD * (ahead / d - 0.6));
     }
     if (k > 0) {
       let turn: number;
@@ -505,6 +527,6 @@ export class StickAim {
     const sweep = low > floor ? 1 - (low - floor) / 18 : 1 - (floor - low) / 5;
     const rose = clamp(theta / ARC_END, 0, 1);
     const long = smoothstep(0.5, 1, t);
-    return 1.3 * facing + 0.6 * got + T.aimSweep * (1 - 0.6 * this.asks) * clamp(sweep, -1, 1) + 0.3 * rose + 0.3 * long + T.aimThrough * thread - struck - next - 0.04 * wound;
+    return 1.3 * facing + (0.6 + START_FAR * this.start) * got + T.aimSweep * (1 - 0.6 * this.asks) * clamp(sweep, -1, 1) + 0.3 * rose + 0.3 * long + T.aimThrough * thread - struck - next - 0.04 * wound;
   }
 }

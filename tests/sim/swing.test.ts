@@ -228,6 +228,23 @@ describe('holding on is enough (DESIGN §2.4)', () => {
     }
   });
 
+  it('gets going from a standstill, wherever that is: the arm reaches down the street, and a second later it swings', () => {
+    for (const x of [-640, -560, -480, -330, -120, 20, 220, 420]) {
+      const sim = inTheCity(x, 1, 0, 0, 0);
+      run(sim, 0.5);
+      press(sim);
+      const from = sim.time;
+      let ahead = 0;
+      run(sim, 1.5, [], (s, now) => {
+        for (const e of now) if (e.type === 'lineAttached') ahead = new THREE.Vector3().subVectors(e.point as THREE.Vector3, s.player.p as THREE.Vector3).dot(axes(x, 0).east);
+        return s.snapshot.speed > 18;
+      });
+      expect(sim.snapshot.speed, `from ${x}: the first line went ${ahead.toFixed(0)} m ahead`).toBeGreaterThan(18);
+      run(sim, 3 - (sim.time - from));
+      expect(localToChart(sim.player.p.x, sim.player.p.y, sim.player.p.z, new THREE.Vector3()).x - x, `from ${x}, after 3 s`).toBeGreaterThan(55);
+    }
+  });
+
   it('starts from the road as well: hold, and it is off', () => {
     const sim = inTheCity(-640, 1, 0, 0, 0);
     run(sim, 0.5);
