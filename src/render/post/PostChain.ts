@@ -16,8 +16,7 @@
  * compiled when either changes: every program is made once, in `precompile`.
  *
  * On the tile-based GPUs of phones every change of target costs its memory traffic. So: the scene in one
- * go with its multisamples thrown away as soon as they are resolved, the half-size work in 8-bit
- * targets where it can be, and small pictures for everything soft.
+ * go, the half-size work in 8-bit targets where it can be, and small pictures for everything soft.
  */
 import * as THREE from 'three';
 import type { Grade } from '../grade';
@@ -120,7 +119,7 @@ export class PostChain {
     this.haze = this.composite.uniforms.uHaze.value;
     this.bokeh = bokehMaterial(this.rays, this.focus);
     this.film = filmMaterials(this.rays, this.focus);
-    // 11-bit floats are half the traffic, and bloom needs no more; iOS cannot draw into them.
+    // 11-bit floats are half the traffic, and bloom needs no more; not every phone can draw into them.
     const packed = renderer.extensions.has('EXT_color_buffer_float');
     this.bloom = new Bloom(this.rays, packed ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : { type: THREE.HalfFloatType, format: THREE.RGBAFormat });
 
@@ -257,7 +256,9 @@ export class PostChain {
     renderer.setRenderTarget(this.scene);
     renderer.clear(true, true, false);
     renderer.render(scene, camera);
-    this.discardSamples(renderer);
+    // (The multisamples are left as they are once resolved. Telling the GPU to forget them would save a
+    // tile-based one some memory traffic, and has made pages flash in Safari 18: WebKit bug 280799, mended in
+    // November 2024. Three.js does it in one browser only, and that is enough.)
     this.note('scene', w * h);
 
     // --- Clouds round us or below ---------------------------------------------------------------
@@ -356,18 +357,6 @@ export class PostChain {
     this.onPass?.(name);
   }
 
-  /** The scene's multisamples are resolved: tell a tile-based GPU not to write them out to memory. */
-  private discardSamples(renderer: THREE.WebGLRenderer): void {
-    if (this.scene.samples === 0) return;
-    const fb = (renderer.properties.get(this.scene) as { __webglMultisampledFramebuffer?: WebGLFramebuffer }).__webglMultisampledFramebuffer;
-    if (!fb) return;
-    const gl = renderer.getContext() as WebGL2RenderingContext;
-    const state = renderer.state as unknown as { bindFramebuffer(target: number, fb: WebGLFramebuffer | null): boolean };
-    state.bindFramebuffer(gl.FRAMEBUFFER, fb);
-    gl.invalidateFramebuffer(gl.FRAMEBUFFER, DISCARD(gl));
-    state.bindFramebuffer(gl.FRAMEBUFFER, null);
-  }
-
   /** Compile every pass (whether this tier draws it or not); returns their programs, to wait for. */
   precompile(renderer: THREE.WebGLRenderer): unknown[] {
     const before = renderer.getRenderTarget();
@@ -411,11 +400,6 @@ export class PostChain {
     this.dome.dispose();
     this.screen.dispose();
   }
-}
-
-let discard: number[] | null = null;
-function DISCARD(gl: WebGL2RenderingContext): number[] {
-  return (discard ??= [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
 }
 
 /** Two bytes of depth do not mix: read such a target texel by texel. */
