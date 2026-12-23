@@ -108,10 +108,11 @@ vec3 heroEnv(vec3 d, float rough) {
 }
 
 // The sun's mark on a surface this rough (a normalised lobe, so a sharp one is bright and small), and no
-// sharper than the pixel can tell: a gutter two pixels wide would wear it as a row of dots.
+// sharper than the pixel can tell: a gutter two pixels wide would wear it as a row of dots. So would one
+// thinner than a pixel, on whose edge a quarter of a pixel is white already if the mark is that bright.
 vec3 heroSun(vec3 r, float rough) {
   float p = max(min(mix(1500.0, 7.0, sqrt(rough)), 3.0 / (gSpread * gSpread + 1e-6)), 4.0);
-  return W.sun * min(pow(max(dot(r, W.toSun), 0.0), p) * (p + 2.0) * 0.5, 60.0);
+  return W.sun * min(pow(max(dot(r, W.toSun), 0.0), p) * (p + 2.0) * 0.5, mix(60.0, 2.2, smoothstep(0.03, 0.3, gSpread)));
 }
 
 // n: the surface's normal in view space; sunE, skyE: the light a white card there would show.

@@ -753,7 +753,9 @@ void shell(vec3 p, vec3 n) {
     return;
   }
   // Inside the arches.
-  if (ax > 0.33 && (hub < ${f(ARCH - 0.012)} || (hub < ${f(ARCH + 0.008)} && (ax < 0.5 || abs(n.x) < 0.7)))) {
+  // (Nose and tail tuck under far enough to be as near to the axles there: but they look away from them.)
+  bool tucked = ax < 0.45 && dot(n.yz, vec2(p.y - ${f(WHEEL_Y)}, p.z - sign(p.z) * ${f(CAR.wheelZ)})) > 0.5 * hub;
+  if (ax > 0.33 && !tucked && (hub < ${f(ARCH - 0.012)} || (hub < ${f(ARCH + 0.008)} && (ax < 0.5 || abs(n.x) < 0.7)))) {
     S.color = vec3(0.012);
     S.gloss = 0.12;
     return;
