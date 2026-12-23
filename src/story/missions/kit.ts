@@ -104,8 +104,18 @@ export function upAt(p: Vec3, out: Vec3 = v3()): Vec3 {
  * The city's hour at which it is `hour` by the sun at a place: on a planet this size it gets late a
  * good deal sooner at the eastern end of town.
  */
-export function hourAt(s: Spot, hour: number): number {
+export function hourAt(s: Pick<Spot, 'x'>, hour: number): number {
   return hour - (2 * Math.atan(s.x / (2 * GROUND_RADIUS)) * 12) / Math.PI;
+}
+
+/** A direction in the sky: `degrees` above the horizon of `p`, over whatever lies `toward` there. */
+export function skyward(p: Vec3, toward: Vec3, degrees: number): Vec3 {
+  const up = upAt(p);
+  const out = projectOnPlane(v3(), toward, up);
+  normalize(out, out);
+  const a = (degrees * Math.PI) / 180;
+  scale(out, out, Math.cos(a));
+  return addScaled(out, out, up, Math.sin(a));
 }
 
 /** A point `height` metres above another. */

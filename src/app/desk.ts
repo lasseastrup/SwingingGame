@@ -25,6 +25,8 @@ export interface DeskApp {
   dress(trying: Partial<Loadout> | null): void;
   /** The car on its stand behind the garage's shelves, or back where it was. */
   showroom(on: boolean): void;
+  /** The car turns the side to us that is being talked about, or has an opinion (`bought`, `poor`). */
+  pose(side: CosmeticSlot | null, opinion?: string): void;
   readonly missions: readonly Mission[];
   readonly nextMission: Mission | null;
   readonly places: Places | null;
@@ -112,6 +114,10 @@ export class Desk {
     this.app.showroom(false);
   }
 
+  shelf(slot: CosmeticSlot): void {
+    this.app.pose(slot);
+  }
+
   preview(slot: CosmeticSlot, id: string): void {
     this.trying = { [slot]: id } as Partial<Loadout>;
     this.app.dress(this.trying);
@@ -126,7 +132,11 @@ export class Desk {
   }
 
   buy(slot: CosmeticSlot, id: string): boolean {
-    if (!this.app.career.buy(slot, id)) return false;
+    if (!this.app.career.buy(slot, id)) {
+      this.app.pose(null, 'poor');
+      return false;
+    }
+    this.app.pose(null, 'bought');
     this.stock();
     this.app.save();
     return true;

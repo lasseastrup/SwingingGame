@@ -20,6 +20,8 @@ import { backButton, heading } from '../screens/parts';
 import { pager } from '../screens/settings';
 
 export interface GarageHooks {
+  /** Another shelf is on show: the car turns its best side to it. */
+  shelf(slot: CosmeticSlot): void;
   preview(slot: CosmeticSlot, id: string): void;
   equip(slot: CosmeticSlot, id: string): void;
   buy(slot: CosmeticSlot, id: string): boolean;
@@ -220,6 +222,7 @@ export class GarageScreen {
     this.slot = i;
     const { slot, colour } = SLOTS[i];
     this.el.style.setProperty('--face', colour);
+    if (!first) this.hooks.shelf(slot);
     this.tabs.forEach((t, k) => {
       t.el.setAttribute('aria-selected', String(k === i));
       if (k === i && !first) kick(t.art, JUMP);
