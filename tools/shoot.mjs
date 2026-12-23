@@ -14,6 +14,9 @@
  *   --out shots/<scene>          where screenshots go (default shots/<scene>)
  *   --name <base>                base name for the default screenshot (default: the scene name)
  *   --script <file.mjs>          a module exporting `async function run(h)`; see below
+ *   --init <file.js>             a plain script that is in the page before anything of its own runs.
+ *                                `tools/device/phoneGl.js` is one: a phone's WebGL, which reports what
+ *                                a phone would refuse (its findings are the report's `phone`, and errors)
  *   --url http://host:port/      use a running dev server instead of starting one
  *   --timeout 120000             ms to wait for the scene to be ready
  *   --no-shot                    skip the default screenshot (when the script takes its own)
@@ -92,6 +95,7 @@ try {
   });
   page.on('pageerror', (e) => report.errors.push(`pageerror: ${e.message}`));
 
+  if (args.init) await page.addInitScript({ path: resolve(String(args.init)) });
   const query = new URLSearchParams(String(args.query ?? ''));
   query.set('scene', scene);
   report.url = `${baseUrl.replace(/\/$/, '')}/?${query}`;
@@ -159,6 +163,11 @@ try {
   }
   report.info = await page.evaluate(() => window.__sandbox?.info ?? {});
   report.timing = await page.evaluate(() => (typeof window.__sandbox?.timing === 'function' ? window.__sandbox.timing() : null));
+  const phone = await page.evaluate(() => window.__phoneGl?.report() ?? null);
+  if (phone) {
+    report.phone = phone;
+    for (const t of phone.troubles) report.errors.push(`a phone: ${t}`);
+  }
 } catch (e) {
   report.errors.push(`harness: ${e instanceof Error ? e.message : String(e)}`);
 } finally {

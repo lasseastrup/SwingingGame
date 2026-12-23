@@ -33,6 +33,9 @@
 // "calls" in the summary is every draw of the frame (all passes), the number the CPU and driver pay
 // for; "tris" is the main pass only, the triangles on screen.
 //
+// With `--init tools/device/phoneGl.js` the harness keeps the GPU's books as well: every row then says how
+// much was sent to it per frame, and every tier what lies in its memory (the times mean nothing then).
+//
 // Frame CPU is `GameApp.step`'s own time (input, simulation, views, world, audio, HUD and render
 // submission), as the app's `measure` hook takes it. Before each measured frame the GPU is drained
 // (`gl.finish()`, not timed): a software renderer takes seconds over a heavy frame, and its
@@ -79,6 +82,7 @@ export async function run(h) {
       row.tier = tier;
       results.rows.push(row);
       h.log(line(row));
+      if (row.sent) h.log(`       sent per frame: buffers ${row.sent.bufferKB} KB (most ${row.sent.most.bufferKB}), textures ${row.sent.textureKB} KB (most ${row.sent.most.textureKB}), read back ${row.sent.reads}×`);
       // Saved as it goes: a run cut short keeps what it measured.
       writeFileSync(join(dir, `${label}.json`), JSON.stringify(results, null, 1));
       if (shots) {
@@ -89,6 +93,8 @@ export async function run(h) {
         h.log(`shot ${path}`);
       }
     }
+    const books = await h.page.evaluate(() => window.__phoneGl?.report() ?? null);
+    if (books) h.log(`       on the GPU in ${tier}: ${JSON.stringify(books.megabytes)} MB; largest: ${books.largest.slice(0, 10).join(', ')}`);
   }
   results.memory = await h.page.evaluate(() => window.__perf.memory());
   h.log(`memory after: ${JSON.stringify(results.memory)}`);
@@ -173,7 +179,7 @@ function install() {
     const target = r.getRenderTarget();
     if (camera === app.camera) pass = target === app.world.planet.chain?.scene ? 'main' : 'upload';
     else if (camera.isOrthographicCamera && (camera.layers.mask === 1 << 4 || camera.layers.mask === 1 << 2)) pass = 'map';
-    else if (camera.isOrthographicCamera && camera.layers.mask === 1 << 3) pass = 'cascade';
+    else if (camera.isOrthographicCamera && camera.layers.isEnabled(3)) pass = 'cascade';
     bump(acc.passes, pass, dc, dt);
     if (pass === 'main') bump(acc.cats, category(object), dc, dt);
     else if (pass === 'cascade') bump(acc.cascadeCats, category(object), dc, dt);
@@ -377,6 +383,7 @@ function install() {
         start?.();
         const rows = [];
         longTasks.length = 0;
+        window.__phoneGl?.fresh();
         for (let i = 0; i < frames; i++) {
           await sleep(gapMs);
           gl.finish();
@@ -392,6 +399,7 @@ function install() {
           rows.push({ ms, total: p.total, render: p.render, sim: p.sim, world: p.world, calls: info.calls, passes: acc.passes, cats: acc.cats, cascadeCats: acc.cascadeCats });
         }
         sb.release('right');
+        const sent = window.__phoneGl?.report().perFrame;
         const pass = (k) => ({ calls: stat(rows.map((x) => x.passes[k]?.calls ?? 0)), tris: stat(rows.map((x) => x.passes[k]?.tris ?? 0)) });
         const cats = {};
         const cascadeCats = {};
@@ -416,6 +424,7 @@ function install() {
           upload: pass('upload'),
           cats,
           cascadeCats,
+          ...(sent ? { sent } : {}),
           longTasks: longTasks.map((x) => x.ms).sort((a, b) => b - a).slice(0, 3),
           lod: lod ? { ...lod } : null,
           gpuMB: app.world.stats().gpuMB,
