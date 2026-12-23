@@ -871,6 +871,8 @@ The whole game is measured by hand, before and after a change:
 | `node tools/shoot.mjs game --touch --no-shot --script tools/scripts/perf.mjs` | draws and triangles by pass and by kind, main-thread time, in eight views on each tier |
 | the same with `--init tools/device/phoneGl.js` | what lies in GPU memory on each tier, what is sent to it per frame, and everything that asks more of WebGL 2 than its smallest device must give |
 | the same with `tools/scripts/load.mjs`, on a production build | every stage of loading, long tasks on the main thread |
+| `--init tools/device/shown.js --script tools/scripts/flash.mjs` | every frame that is darker or lighter than those round it |
+| `--init tools/device/strictGl.js --script tools/scripts/invalid.mjs` | pixels that are no colour, and corners that are nowhere, on a graphics card that forgives nothing |
 | `node tools/bots/bench.mjs` | the cost of a simulation step |
 | `?stats=1` in the game | frame rate, main-thread time, draws, tier, pixel ratio, load times, on any device |
 
@@ -887,6 +889,8 @@ Counts are exact everywhere. Times in the container come from software rendering
 | the id of a line, mission, sticker, item or course | saves and recordings no longer find it | nothing: do not rename ids |
 | the shape of `Progress` or `Settings` | old saves must still open | `tests/meta/`, `tests/ui/`; `src/ui/progress.ts` |
 | a shader's defines per tier | switching tiers starts to compile, a hitch of seconds | the tier tests ("compiles nothing new") |
+| what a shader draws into the scene | one pixel that is not a number is a black square over the whole screen for a frame, on graphics cards only | `tests/render/sane.test.ts`; `invalid.mjs` (`src/render/README.md`) |
+| the size of the canvas, anywhere but in `ViewSize` | a black frame each time | `tests/app/viewSize.test.ts`; `flash.mjs` |
 | something that builds geometry in play | a dropped frame on a phone | `perf.mjs`, long tasks in `load.mjs` |
 | what a mission puts on the street | it is still there afterwards | the mission tests leave each one in the middle |
 
@@ -1246,9 +1250,12 @@ curve, grade, grain, lens).
 size for contact shadows and beams and nine to eleven ever smaller ones for the bloom; rain adds one, focus another.
 What costs a phone most is pixels, so the pixel ratio is the first thing to go.
 
-**Auto** starts on Medium on phones and tablets and on High elsewhere, moves the pixel ratio with the frame time, and
-drops a tier when that is not enough. A step that did not help is taken back (a display held at 30 Hz). A desktop with
-time to spare climbs to Ultra. Switching compiles nothing.
+**Auto** starts on Medium on phones and tablets and on High elsewhere, looks for the pixel ratio that fits the frame
+time, and then leaves it alone: it remembers what was too much, stops short of it on the way back up, and tries it again
+after 15 s, and after twice as long each time it still is. When a step down makes nothing faster the smallest picture is
+tried, and if that does not help either it is not the pixels (a display held at 30 Hz): everything back, and still for a
+while. When the smallest is too slow it drops a tier. A desktop with time to spare climbs to Ultra. Switching compiles
+nothing, and the canvas gets its new size right before a frame is drawn, because giving it one wipes it.
 
 ## 28. The studio
 

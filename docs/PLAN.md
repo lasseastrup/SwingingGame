@@ -204,7 +204,7 @@ those marked °.
 | **Planet, streets, buildings** `tests/planet`, `roads`, `buildings`, `world`, `chart`, `streets` | plan and city are the same for a seed; no dead ends, no lot on a road or on another lot; the building generator against its golden files; colliders closed; what stands in the squares is solid where it looks it; signs that fit and never repeat | `tools/scripts/views.mjs`, `tour.mjs`, `signs.mjs`, `tools/city/plan.mjs` |
 | **City life** `tests/life` | ten minutes of traffic without a crash or a jam; people on pavements and crossings, hands where a glove passes; things fly, land and are put back; the blimp clear of every roof; crowds that make no garbage | `?scene=life`, `cast` |
 | **The car** `tests/character`, `studio` | no jump in any pose or gesture, no broken number, palms exactly where they were told to be, everything in the shop at the same few draw calls, no garbage, its cost | `?scene=car`, `tools/scripts/hero.mjs`, `studio.mjs` |
-| **Picture** `tests/render`, `app` | tiers share their programs and never change what the simulation sees; Auto steps down, and takes back what did not help; weather and hour glide; even frames at 60, 120 and 30 Hz | `tools/scripts/look.mjs`, `quality.mjs`, `perf.mjs` |
+| **Picture** `tests/render`, `app` | tiers share their programs and never change what the simulation sees; Auto finds the size that fits and leaves it alone; the canvas is never given a size after it was drawn; no shader hands on what is not a colour; weather and hour glide; even frames at 60, 120 and 30 Hz | `tools/scripts/look.mjs`, `quality.mjs`, `perf.mjs`, `flash.mjs`, `invalid.mjs` |
 | **Interface** `tests/ui` | titles and texts fit, saves survive rubbish, old versions and a full or forbidden store, controls never overlap, everything one can earn or buy has a picture | `tests/ui/harness/`: menus by touch, keys and pad, rotation, contrast, room for everything, cost of a frame |
 | **Sound** `tests/audio` | keys, chords, timing, which sound gives way to which; a band that waits for nobody; every line recorded as it is now written | `tools/audio/levels.mjs`, `check.mjs`, `tools/voice/check.mjs`° |
 | **The whole** `tests/app` | the real city, planet and simulation together, with a masher swinging through them; photographs with and without a database; a camera that points nowhere | `tools/scripts/flow.mjs`, `play.mjs`, `load.mjs` |
@@ -222,6 +222,9 @@ honest rest. [`DEVICE-TEST.md`](DEVICE-TEST.md) is the shortest way to shorten i
   storage, service workers and shaders are untested.
 - **A graphics card,** a phone's or a desktop's. Draws, triangles and passes are counted exactly; what they
   cost in milliseconds is unknown on every tier, Ultra included. Fill rate is the likeliest thing to be wrong.
+  The first report from somebody who has one was of single black frames and of clouds that flicker: software
+  rendering had shown neither. Both were found by making it stricter (`tools/device/strictGl.js`) and by looking
+  at every frame instead of at pictures (`tools/device/shown.js`); there will be more of that kind.
 - **Loading.** Menu in 3 s and playable in 8 s on an iPhone 12 are targets, not measurements.
   `src/world/buildings/city.ts` notes that the number of workers is worth measuring on a phone.
 - **Memory.** 300 MB on the GPU and about 60 MB of sound are budgets and sums. Whether iOS lets it all stand

@@ -56,6 +56,10 @@ Rules:
     snowed on by `weatherOn()`, and write the share of the light that is fill into alpha, for the
     ambient occlusion (see `src/render/litMaterial.ts`). They no longer tone map: everything is drawn
     into the game's own linear target.
+  - **No pixel that is not a number** (`render/materials/`). One of them is a black square over the whole
+    screen once the glow has blown it up, so every colour goes through the game's `sane()` last. Mended
+    where they came from: the village fields' outlines (`villageGround` asked for `fwidth` in a loop, behind
+    a `continue`, where the answer can be anything), and powers of what can be a hair below nothing.
   - **Gone, with everything that only served them:** `render/PostFX.ts` (the post chain is
     `src/render/post/`), `render/SpaceBackground.ts`, `render/materials/aurora.ts`, `clouds.ts` and
     `rings.ts` (the sky is `src/render/sky/`), the moon variant of the terrain material, the puff variant
