@@ -384,7 +384,8 @@ export class StageCamera {
     if (!this.query) return;
     sub(this.d, v.position, v.target);
     const far = normalize(this.d, this.d);
-    if (far < 0.5) return;
+    // What it looks at far away may well be behind a house: that is a direction, not a subject.
+    if (far < 0.5 || far > ROUND) return;
     if (!this.query.raycast(v.target, this.d, far + 0.4, this.hit)) return;
     addScaled(v.position, v.target, this.d, Math.max(1.4, this.hit.distance - 0.4));
   }

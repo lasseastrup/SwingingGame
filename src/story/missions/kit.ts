@@ -37,6 +37,11 @@ export function meet(k: Stage, m: Mission, giver: Actor | null, distance = 4.8):
 /** The title, over the car looking its best. */
 export function* titleShot(k: Stage, m: Mission, o: Partial<AroundOptions> = {}): Flow {
   k.camera.cut(around(k.hero.at, k.hero.ahead, { distance: 8.4, distanceTo: 6.4, yaw: -34, yawTo: -20, pitch: 3, fov: 36, lift: 0.5, seconds: 4, ...o }));
+  yield* titleOf(k, m);
+}
+
+/** Its title, over whatever is in the picture. */
+export function* titleOf(k: Stage, m: Mission): Flow {
   yield* k.title({ lead: m.title.lead, word: m.title.word, colour: m.title.colour, finePrint: m.title.finePrint, kicker: `Mission ${m.number}` }, m.title.line);
 }
 
