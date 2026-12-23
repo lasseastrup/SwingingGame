@@ -244,6 +244,29 @@ describe('The crowd', () => {
     expect(hit / near).toBeLessThan(0.05);
   });
 
+  it('pops up the same size on a slow phone as on a fast one', () => {
+    // (A tenth of a second is the longest frame there is. The spring they come up on used to fly apart at that:
+    // giants in every second frame, whose shadow turned the whole street black.)
+    for (const fps of [120, 60, 30, 20, 15, 12, 10]) {
+      const { crowd } = town();
+      const d = new Drive(ring, 0);
+      open(crowd, d);
+      crowd.gather({ center: { ...d.focus.position }, count: 30, radius: 14, inner: 6, focus: d.focus.position, mood: 'cheer' });
+      let most = 0, popped = 0;
+      for (let i = 0; i < 4 * fps; i++) {
+        crowd.update(1 / fps, d.focus);
+        for (const c of crowd.people) {
+          if (!c.on) continue;
+          most = Math.max(most, c.pop);
+          if (c.pop !== 1) popped++;
+        }
+      }
+      expect(popped, `${fps} frames a second: somebody pops up`).toBeGreaterThan(20);
+      expect(most, `${fps} frames a second`).toBeLessThan(1.25);
+      for (const c of crowd.people) if (c.on && c.group) expect(c.pop).toBeCloseTo(1, 1);
+    }
+  });
+
   it('gathers on the ground, in a ring, turned to what there is to see', () => {
     const { crowd } = town();
     const d = new Drive(ring, 0);

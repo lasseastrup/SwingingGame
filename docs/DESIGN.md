@@ -892,6 +892,7 @@ Counts are exact everywhere. Times in the container come from software rendering
 | a shader's defines per tier | switching tiers starts to compile, a hitch of seconds | the tier tests ("compiles nothing new") |
 | what a shader draws into the scene | one pixel that is not a number is a black square over the whole screen for a frame, on graphics cards only | `tests/render/sane.test.ts`; `invalid.mjs` (`src/render/README.md`) |
 | the size of the canvas, anywhere but in `ViewSize` | a black frame each time | `tests/app/viewSize.test.ts`; `flash.mjs` |
+| a spring, or anything that is moved a step per frame | at a tenth of a second, the longest frame there is (`GameApp`'s `MAX_DT`), a stiff one flies apart: with stiffness k, damping c and a step of h seconds, k h² + 2 c h has to stay well under 4 | `tests/life/crowd.test.ts`; `FPS=10 npx vitest run tests/story/missions.test.ts` |
 | something that builds geometry in play | a dropped frame on a phone | `perf.mjs`, long tasks in `load.mjs` |
 | what a mission puts on the street | it is still there afterwards | the mission tests leave each one in the middle |
 

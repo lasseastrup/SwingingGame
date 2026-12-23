@@ -131,6 +131,9 @@ What made the picture go black for a frame, on graphics cards and not in the har
   every pane) and of the sea at the waterline.
 - **A corner that is no place** can lay its triangle across the whole screen. Whoever is not there is a row of noughts,
   and the shader has to make a point of them, not a division by them.
+- **A spring that flies apart when frames are long.** People of the crowd pop up on one; under twelve frames a second it
+  threw them further past their size with every frame, so that in every second one giants filled the picture or their
+  shadow the street, and in the ones between nobody was there. Stiff springs are moved in steps of their own (DESIGN §17).
 - **`invalidateFramebuffer`** was used on the multisamples, to spare tile-based GPUs some traffic. Safari 18 flashed
   with it on another project's page until it was mended in November 2024 (WebKit bug 280799); three.js itself uses it in
   one browser only. It is not worth that.
