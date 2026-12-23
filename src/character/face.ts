@@ -91,6 +91,11 @@ export class Face {
     this.rand = mulberry32(seed);
   }
 
+  /** How brightly its headlamps shine on what is in front of it: by night, eyes open. */
+  get shining(): number {
+    return this.night * (1 - this.asleep) * (1 - this.blink);
+  }
+
   setNight(a: number): void {
     this.night = a;
   }

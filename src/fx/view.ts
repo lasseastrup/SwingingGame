@@ -1,27 +1,48 @@
 /**
- * `EffectsView` (contracts/systems.ts): anchor markers, speed lines, the flow trail, the release
- * ring, dust, spray, sparks and air motes (DESIGN §14), and the car's: drift sparks from the rear
- * wheels in the mini-turbo's colour, tyre smoke, boost flames from the exhaust, dust off dirt and
- * grass. All toned down by `Settings.reduceMotion`; four draw calls at most. See
- * src/character/index.ts for how the app drives it.
+ * `EffectsView` (contracts/systems.ts): everything about the car that is not the car. What it kicks up,
+ * leaves on the road, trails through the air and knocks out of things; the high five; the markers on its
+ * anchors and the lines of its speed (DESIGN §14, VISION §5–6).
+ *
+ * | what | where | draws |
+ * | --- | --- | --- |
+ * | dust, sparks, confetti, pizza: all that flies | `particles.ts`, `looks.ts`, `bursts.ts`, `fives.ts`, `trails.ts` | 1 |
+ * | rubber on the road, the headlamps' light on it | `marks.ts` | 1 |
+ * | ribbons: flow, the threads off the hands, the rainbow | `glow.ts` | 1 |
+ * | anchor markers | `markers.ts` | 1 |
+ * | speed lines, and the jolt of a high five | `speedlines.ts` | 1 |
+ *
+ * `burst(kind, at, direction, scale)` throws any of the contract's handfuls anywhere; `onEvent` answers
+ * what happens by itself; `applyLoadout` takes the trail and the wheels. The weather is read from the
+ * planet's light (rain raises spray behind the wheels), so nobody has to pass it on. All toned down by
+ * `Settings.reduceMotion`. See src/character/index.ts for how the app drives it.
  *
  * Effects at the wheels, the hands and the exhaust come from the posed hero when one is linked
  * (`createEffectsView({ hero })`, any `HeroPoints`: the car, or the old biped); without one they
  * fall back to the centre of mass and the ground below it.
  */
 import * as THREE from 'three';
-import type { EffectsView } from '../contracts/systems';
+import type { Loadout } from '../contracts/cosmetics';
+import { DEFAULT_LOADOUT } from '../contracts/cosmetics';
+import type { BurstKind, EffectsView } from '../contracts/systems';
 import type { GameEvent, Hand, PlayerSnapshot, Settings } from '../contracts/game';
 import { DEFAULT_SETTINGS } from '../contracts/game';
+import type { PropKind } from '../contracts/life';
+import type { Vec3 } from '../contracts/world';
 import { FrameState, isTeleport } from '../character/frame';
-import { HERO_COLORS } from '../character/model';
 import { DEFAULT_STAND_HEIGHT } from '../character/pose';
-import { GlowEffects } from './glow';
+import { mulberry32 } from '../core/rng';
+import { planetLighting } from '../render/litMaterial';
+import { BURSTS, type Recipe, THROWS, Thrower } from './bursts';
+import { highFive } from './fives';
+import { GlowEffects, type RibbonFrame } from './glow';
+import { LOOK } from './looks';
 import { AnchorMarkers } from './markers';
-import { Particles, type Spawn } from './particles';
+import { GroundMarks } from './marks';
+import { Particles } from './particles';
 import type { HeroPoints } from './points';
 import { linearRgb } from './ribbon';
 import { SpeedLines } from './speedlines';
+import { SHEDS, TRAILS } from './trails';
 
 export interface EffectsOptions {
   /** The posed hero, for effects at its wheels, hands and exhaust. Without it they come from the centre of mass. */
@@ -30,36 +51,62 @@ export interface EffectsOptions {
   seed?: number;
 }
 
-const DUST = linearRgb(0xcfc4b0);
-const SPRAY = linearRgb(0xe6f7ff);
-const PUFF = linearRgb(0xb9bec9);
-const HAND = { left: linearRgb(HERO_COLORS.left), right: linearRgb(HERO_COLORS.right) };
-const SMOKE = linearRgb(0xdcdde2);
-const DIRT = linearRgb(0xb49a74);
-/**
- * Drift sparks by mini-turbo charge: small white-gold ones before it charges, then blue, orange,
- * purple (Mario Kart's order). Brighter than white on purpose: they are lights, and bloom picks
- * them up; without bloom the brightest channel clips and the hue still reads.
- */
-const SPARK: ReadonlyArray<readonly [number, number, number]> = [scaled(0xfff0c4, 1.1), scaled(0x3d8bff, 1.5), scaled(0xff7414, 1.5), scaled(0xd04dff, 1.5)];
-const FLAME_HOT = scaled(0xfff0a0, 1.5);
-const FLAME = scaled(0xff6410, 1.5);
+type Rgb = readonly [number, number, number];
 
-function scaled(hex: number, k: number): [number, number, number] {
-  const c = linearRgb(hex);
-  return [c[0] * k, c[1] * k, c[2] * k];
-}
+/** Drift sparks by mini-turbo charge: small white-gold ones before it charges, then blue, orange, purple. */
+const CHARGE: readonly Rgb[] = [linearRgb(0xffe0a0), linearRgb(0x3d8bff), linearRgb(0xff7414), linearRgb(0xc94dff)];
+const FLAME = linearRgb(0xff6a14);
+const DIRT = linearRgb(0xb49a74);
+const POWDER = linearRgb(0xf2f7ff);
+const MOON = linearRgb(0xaab2cc);
+const TYRE = linearRgb(0xdcdde2);
+const SIDES: readonly Hand[] = ['left', 'right'];
+
+/** What flies out of things that are hit, on top of what the things themselves lose (src/life/props). */
+const OUT_OF: Partial<Record<PropKind, readonly (readonly [Recipe, number])[]>> = {
+  hydrant: [[BURSTS.spray, 1.8]],
+  mailbox: [[BURSTS.paper, 0.35], [THROWS.bump, 0.6]],
+  newsbox: [[BURSTS.paper, 0.45], [THROWS.bump, 0.5]],
+  letter: [[BURSTS.paper, 0.12]],
+  melon: [[THROWS.juice, 1]],
+  bin: [[THROWS.card, 0.5], [BURSTS.paper, 0.2]],
+  binBag: [[THROWS.card, 0.4], [BURSTS.paper, 0.25], [THROWS.wheelDust, 1]],
+  cone: [[THROWS.wheelDust, 1]],
+  bench: [[BURSTS.splinters, 0.8]],
+  crate: [[BURSTS.splinters, 1]],
+  barrier: [[BURSTS.splinters, 0.7]],
+  cafeChair: [[BURSTS.splinters, 0.4]],
+  cafeTable: [[BURSTS.splinters, 0.5]],
+  parasol: [[THROWS.wheelDust, 1]],
+  planter: [[THROWS.clay, 0.8], [BURSTS.leaves, 0.5], [BURSTS.petals, 0.4]],
+  cardboardBox: [[THROWS.card, 1]],
+  sign: [[THROWS.bump, 0.8]],
+  parkingMeter: [[THROWS.coins, 1], [THROWS.bump, 0.6]],
+  barrel: [[THROWS.bump, 0.7], [THROWS.wheelDust, 1]],
+  gnome: [[THROWS.clay, 0.7], [BURSTS.stars, 0.3]],
+  flamingo: [[THROWS.pinkFeathers, 1]],
+  lamp: [[BURSTS.glass, 0.7], [BURSTS.sparks, 0.8]],
+  pizzaBox: [[BURSTS.pizza, 0.7]],
+  hat: [[THROWS.wheelDust, 0.8]],
+  mattress: [[BURSTS.feathers, 1.2]],
+  football: [[THROWS.wheelDust, 0.8]],
+  duck: [[BURSTS.bubbles, 0.7]],
+  drum: [[THROWS.notes, 3], [THROWS.bump, 0.5]],
+  clamp: [[BURSTS.sparks, 0.7], [BURSTS.bolts, 0.4]],
+  glove: [[BURSTS.stars, 0.4]],
+  balloon: [[BURSTS.confetti, 0.35]],
+  teddy: [[THROWS.fluff, 1], [BURSTS.hearts, 0.3]],
+};
 
 const tmp = new THREE.Vector3();
-const tmp2 = new THREE.Vector3();
 const tA = new THREE.Vector3();
 const tB = new THREE.Vector3();
 const tC = new THREE.Vector3();
 const tD = new THREE.Vector3();
+const nose = new THREE.Vector3();
 const worldDir = new THREE.Vector3();
 const camLocal = new THREE.Vector3();
 const rootInverse = new THREE.Matrix4();
-const spawn: Spawn = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size0: 0, size1: 0, life: 1, r: 1, g: 1, b: 1, a: 1, gravity: 0, drag: 0, stretch: 0 };
 
 export class FxView implements EffectsView {
   readonly root = new THREE.Group();
@@ -68,33 +115,41 @@ export class FxView implements EffectsView {
   readonly speedLines = new SpeedLines();
   readonly particles = new Particles();
   readonly glow = new GlowEffects();
+  readonly marks = new GroundMarks();
+  readonly thrower: Thrower;
   settings: Settings = { ...DEFAULT_SETTINGS };
-  private rand: () => number;
-  private moteAcc = 0;
-  private wallAcc = 0;
-  private sparkAcc = 0;
-  private glowAcc = 0;
-  private smokeAcc = 0;
-  private flameAcc = 0;
-  private dirtAcc = 0;
-  private sprayAcc = 0;
+  private readonly loadout: Loadout = { ...DEFAULT_LOADOUT };
+  private readonly rand: () => number;
   /** A car (it has an exhaust): its wheels kick things up continuously rather than per footstep. */
   private readonly car: boolean;
-  private lastPos = new THREE.Vector3();
+  private readonly lastPos = new THREE.Vector3();
+  private readonly hands = [new THREE.Vector3(), new THREE.Vector3()] as const;
+  private readonly body = new THREE.Vector3();
+  private readonly strength: [number, number] = [0, 0];
+  private readonly ribbons: RibbonFrame = {
+    body: this.body, left: this.frame.leftDir, up: this.frame.up, hands: this.hands, handStrength: this.strength, tint: 0, flowLevel: 0, rainbow: 0, gain: 1,
+  };
+  /** Seconds left of a slap's swish off each hand, of the marks a hard landing leaves. */
+  private readonly swish: [number, number] = [0, 0];
+  private scuff = 0;
+  private tint = 0;
   private first = true;
+  private lastSpeed = 0;
+  private braking = 0;
+  /** What is owed of each steady stream: fractions of a particle. */
+  private readonly owed = { mote: 0, wall: 0, spark: 0, glow: 0, smoke: 0, flame: 0, dirt: 0, spray: 0, wet: 0, rain: 0, putt: 0, shed: 0 };
+  private readonly owedTrail = [0, 0, 0];
+  /** The weather here: rain, snow, wet ground (0 … 1). */
+  private readonly sky = { rain: 0, snow: 0, wet: 0 };
+  /** On another small world (the Moon). */
+  private away = false;
 
   constructor(readonly options: EffectsOptions = {}) {
     this.root.name = 'effects';
     this.car = typeof options.hero?.exhaust === 'function';
-    this.root.add(this.glow.batch.mesh, this.particles.mesh, this.markers.mesh, this.speedLines.mesh);
-    let s = (options.seed ?? 0x5eed) >>> 0;
-    this.rand = () => {
-      s = (s + 0x6d2b79f5) >>> 0;
-      let t = s;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+    this.root.add(this.marks.mesh, this.glow.batch.mesh, this.particles.mesh, this.markers.mesh, this.speedLines.mesh);
+    this.rand = mulberry32(options.seed ?? 0x5eed);
+    this.thrower = new Thrower(this.particles, this.rand);
   }
 
   update(prev: PlayerSnapshot, next: PlayerSnapshot, alpha: number, dt: number, camera: THREE.PerspectiveCamera): void {
@@ -104,10 +159,15 @@ export class FxView implements EffectsView {
     if (this.first || isTeleport(f.position, this.lastPos, f.speed, dt)) {
       this.glow.reset();
       this.particles.clear();
+      this.lastSpeed = f.speed;
     }
     this.first = false;
+    const gone = this.lastPos.distanceTo(f.position);
     this.lastPos.copy(f.position);
     const reduce = this.settings.reduceMotion;
+    this.root.updateWorldMatrix(true, false);
+    rootInverse.copy(this.root.matrixWorld).invert();
+    this.look();
 
     // Anchor markers: hidden on an anchor its own hand is already on.
     const attL = f.left.active && f.left.phase === 'attached' ? f.left.anchor : null;
@@ -117,100 +177,238 @@ export class FxView implements EffectsView {
     this.markers.update(f.targetLeft, f.targetRight, attL, attR, dt);
 
     // Speed lines, toward where the velocity points on screen.
-    this.root.updateWorldMatrix(true, false);
     worldDir.copy(f.velDir).transformDirection(this.root.matrixWorld);
     camera.updateMatrixWorld();
-    this.speedLines.update(camera, worldDir, f.speed, f.flowLevel, reduce, dt);
+    this.speedLines.update(camera, worldDir, f.speed, f.flowLevel, reduce, dt, this.root.matrixWorld);
 
-    // Particles between the camera and the hero fade out before they reach the lens: from 45 % of
-    // the way to the hero (gone) to 75 % (whole), so dust at the feet stays and a cloud the hero
-    // has run out of never hangs in front of them.
-    camLocal.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(rootInverse.copy(this.root.matrixWorld).invert());
+    // Soft particles between the camera and the hero fade out before they reach the lens: from 45 % of
+    // the way to the hero (gone) to 75 % (whole), so dust at the feet stays and a cloud the hero has run
+    // out of never hangs in front of them. A camera that films from somewhere else sees everything.
+    camLocal.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(rootInverse);
     const toHero = camLocal.distanceTo(f.position);
-    this.particles.nearFade.set(Math.max(0.3, 0.45 * toHero), Math.max(0.6, 0.75 * toHero));
+    if (toHero < 16) this.particles.nearFade.set(Math.max(0.3, 0.45 * toHero), Math.max(0.6, 0.75 * toHero));
+    else this.particles.nearFade.set(0.4, 1.2);
+    this.particles.hero.copy(this.bodyPoint(this.body));
+    this.particles.heroUp.copy(f.up);
 
-    // Trail from the body, rings.
-    this.glow.calm = reduce;
-    this.glow.update(this.bodyPoint(tA), f.flowLevel, dt);
+    // Who throws, and what lies under them.
+    this.thrower.velocity.copy(f.velocity);
+    const r = f.position.length();
+    this.thrower.ground = f.inContact && f.normal.dot(f.up) > 0.7 ? r - this.standHeight : r - f.altitude;
 
-    // Continuous emitters.
     this.particles.density = reduce ? 0.5 : 1;
-    if (!reduce) this.emitMotes(dt);
-    if (f.mode === 'wallrun') {
-      // Dust kicked off the wall a few times a second.
-      this.wallAcc += dt * 9;
-      while (this.wallAcc >= 1) {
-        this.wallAcc -= 1;
-        this.dust(this.footPoint(this.rand() < 0.5 ? 'left' : 'right', tB), f.normal, 2, 0.5);
-      }
-    } else this.wallAcc = 0;
-    this.driving(dt, reduce);
+    this.air(dt, reduce);
+    this.ground(dt, reduce, r);
+    this.trail(gone, dt);
     this.particles.update(dt);
+    this.marks.update(dt);
+    this.lastSpeed = f.speed;
   }
 
   onEvent(e: GameEvent): void {
     const f = this.frame;
+    const { thrower } = this;
     switch (e.type) {
-      case 'landed': {
-        // A ring of small puffs round the feet (or under each wheel), wider and quicker for harder landings.
-        const n = Math.round(Math.min(16, 6 + e.impact * 0.45));
-        const strength = Math.min(1.4, 0.5 + e.impact / 22);
-        if (this.car) {
-          for (let w = 0; w < 4; w++) this.dust(this.footPoint(w % 2 === 0 ? 'left' : 'right', tA, w >= 2), f.normal, Math.ceil(n / 4), strength);
-        } else this.dust(this.groundPoint(tA), f.normal, n, strength);
-        if (e.surface === 'water') this.splash(this.groundPoint(tA), 18);
+      case 'landed':
+        this.landing(e.impact, e.surface === 'water');
         break;
-      }
       case 'driftStart':
         // The tyres bite sideways: a puff of smoke off both rear wheels.
-        for (const side of ['left', 'right'] as const) this.smoke(this.footPoint(side, tA), 3);
+        for (const side of SIDES) thrower.throw(THROWS.driftUp, this.footPoint(side, tA), f.up, 1);
         break;
       case 'driftLevel':
         // The charge goes up a colour: a burst of the new colour off both rear wheels.
-        for (const side of ['left', 'right'] as const) for (let i = 0; i < 6; i++) this.driftSpark(this.footPoint(side, tA), side, e.level, 1.4);
+        for (const side of SIDES) {
+          this.footPoint(side, tA);
+          for (let i = 0; i < 9; i++) this.driftSpark(tA, side, e.level, 1.5);
+          this.flash(tA, CHARGE[Math.min(3, e.level)], 0.5, 0.16);
+        }
         break;
-      case 'boost': {
-        // A mini-turbo fires: a burst of flame and a ring of light at the exhaust.
+      case 'boost':
+        // A mini-turbo fires: a burst of flame, and a ring of light at the exhaust.
         this.exhaust(tA, tB);
-        for (let i = 0; i < 10 + 4 * e.level; i++) this.flame(tA, tB, 1.6);
-        this.glow.ring(tC.copy(tA).addScaledVector(tB, 0.3), tB, 0.22);
+        for (let i = 0; i < 12 + 4 * e.level; i++) this.flame(tA, tB, 1.6);
+        this.hoop(tC.copy(tA).addScaledVector(tB, 0.3), tB, 0.32);
+        this.flash(tC, CHARGE[Math.min(3, Math.max(1, e.level))], 0.9, 0.2);
+        this.scuff = Math.max(this.scuff, 0.3);
         break;
-      }
       case 'footstep':
-        // A car's wheels are handled continuously (driving); footsteps are a biped's.
+        // A car's wheels are handled continuously; footsteps are a biped's.
         if (this.car) break;
-        if (f.mode === 'waterRun' || e.surface === 'water') this.splash(this.footPoint(e.foot, tA), 9);
-        else if (f.mode === 'wallrun') this.dust(this.footPoint(e.foot, tA), f.normal, 2, 0.45);
-        else if (e.speed > 10) this.dust(this.footPoint(e.foot, tA), f.normal, 1, 0.3);
+        if (f.mode === 'waterRun' || e.surface === 'water') thrower.throw(THROWS.splash, this.footPoint(e.foot, tA), f.up, 1);
+        else if (f.mode === 'wallrun') thrower.throw(THROWS.wheelDust, this.footPoint(e.foot, tA), f.normal, 0.4);
+        else if (e.speed > 10) thrower.throw(THROWS.wheelDust, this.footPoint(e.foot, tA), f.normal, 0.2);
         break;
       case 'wallrunStart':
-        this.dust(this.bodyPoint(tA).addScaledVector(f.normal, -0.8), f.normal, 8, 0.8);
+        thrower.throw(THROWS.wheelDust, this.bodyPoint(tA).addScaledVector(f.normal, -0.8), f.normal, 1.6);
+        break;
+      case 'wallJump':
+        thrower.throw(THROWS.wheelDust, this.bodyPoint(tA).addScaledVector(f.normal, -0.7), f.normal, 1);
         break;
       case 'stumble':
-        this.dust(this.bodyPoint(tA), f.forward, 6, 0.6);
+        // Nose first into something that did not move.
+        this.bodyPoint(tA).addScaledVector(f.forward, 0.9);
+        thrower.throw(THROWS.bump, tA, tB.copy(f.forward).negate(), 1.2);
+        thrower.throw(THROWS.pow, tA, f.up, 1);
+        this.dizzy(1);
         break;
       case 'waterEnter':
-        this.splash(this.groundPoint(tA), 24);
+        thrower.throw(THROWS.crown, this.groundPoint(tA), f.up, 1);
+        break;
+      case 'waterExit':
+        for (const side of SIDES) thrower.throw(THROWS.splash, this.footPoint(side, tA), f.up, 1.4);
         break;
       case 'lineAttached':
-        this.sparks(tA.set(e.point.x, e.point.y, e.point.z), e.hand);
+        // A glove smacks onto a wall and holds.
+        tA.set(e.point.x, e.point.y, e.point.z);
+        if (e.normal) tB.set(e.normal.x, e.normal.y, e.normal.z);
+        else tB.subVectors(f.position, tA).normalize();
+        thrower.throw(THROWS.smack, tA.addScaledVector(tB, 0.12), tB, 1);
         break;
       case 'lineFizzled':
-        this.puff(this.handPoint(e.hand, tA));
+        thrower.throw(THROWS.fizzle, this.handPoint(e.hand, tA), f.up, 1);
         break;
       case 'lineReleased':
-        if (e.perfect) this.glow.ring(this.bodyPoint(tA), f.velDir, 1);
+        if (!e.perfect) break;
+        this.hoop(this.bodyPoint(tA), f.velDir, 1);
+        thrower.throw(THROWS.glints, tA, f.velDir, 0.7 + 0.1 * Math.min(6, e.streak));
         break;
       case 'slingshotLaunched':
-        this.glow.ring(this.bodyPoint(tA), f.velDir, 1.5);
+        this.hoop(this.bodyPoint(tA), f.velDir, 1.5);
+        thrower.throw(THROWS.glints, tA, f.velDir, 1.6);
+        break;
+      case 'leap':
+        for (const side of SIDES) thrower.throw(THROWS.wheelDust, this.footPoint(side, tA), f.up, 0.7);
+        break;
+
+      // ---- Tricks
+      case 'trickTurn': {
+        // A hoop round the car for every turn, square to what it turned about.
+        const about = e.trick === 'frontflip' || e.trick === 'backflip' ? f.leftDir : e.trick === 'spinLeft' || e.trick === 'spinRight' ? f.up : f.velDir;
+        this.bodyPoint(tA);
+        if (e.trick !== 'jazz') this.hoop(tA, about, 0.55 + 0.12 * Math.min(5, e.turns), CHARGE[1 + ((e.turns - 1) % 3)]);
+        thrower.throw(THROWS.glints, tA, f.up, 0.5 + 0.25 * Math.min(5, e.turns));
+        break;
+      }
+      case 'trickEnd':
+        if (e.turns > 0) thrower.throw(BURSTS.stars, this.bodyPoint(tA), f.up, 0.35 + 0.2 * Math.min(6, e.turns));
+        break;
+      case 'trickBail':
+        this.groundPoint(tA);
+        thrower.throw(THROWS.bail, tA.addScaledVector(f.up, 0.3), f.up, 1);
+        thrower.throw(THROWS.crumbs, tA, f.up, 1);
+        thrower.throw(THROWS.pow, this.bodyPoint(tA), f.up, 1.2);
+        this.dizzy(1.3);
+        break;
+
+      // ---- Hands
+      case 'highFive':
+        highFive(this.particles, thrower, e.position, e.quality, e.chain);
+        this.swish[e.hand === 'left' ? 0 : 1] = 0.3;
+        if (!this.settings.reduceMotion) this.speedLines.punch(e.position, 0.35 + 0.4 * e.quality + 0.04 * Math.min(8, e.chain));
+        break;
+      case 'slap':
+        this.swish[e.hand === 'left' ? 0 : 1] = 0.3;
+        this.slapped(e.hit, e.position);
+        break;
+      case 'propHit': {
+        const k = Math.min(1.3, Math.max(0.4, e.speed / 13));
+        const out = OUT_OF[e.prop];
+        // On along the way it is sent, and up.
+        tB.copy(f.velDir).addScaledVector(f.up, 0.9).normalize();
+        if (out) for (const [recipe, much] of out) thrower.throw(recipe, e.position, tB, much * k);
+        break;
+      }
+      case 'vehicleHit':
+        this.vehicle(e.how, e.position, e.speed);
+        break;
+      case 'pickup':
+        thrower.throw(THROWS.glints, e.position, f.up, 0.6);
+        break;
+      case 'throw':
+        thrower.throw(THROWS.fizzle, e.position, f.velDir, 0.8);
+        break;
+      case 'caught':
+        thrower.throw(e.good ? BURSTS.stars : THROWS.fizzle, e.position, f.up, e.good ? 0.6 : 1);
+        break;
+
+      // ---- What it earns
+      case 'chainBanked':
+        this.bodyPoint(tA).addScaledVector(f.up, 0.8);
+        thrower.throw(THROWS.banked, tA, f.up, 0.4 + 0.13 * Math.min(12, e.multiplier));
+        if (e.multiplier >= 5) thrower.throw(BURSTS.confetti, tA, f.up, 0.5 + 0.06 * Math.min(15, e.multiplier));
+        break;
+      case 'chainLost':
+        thrower.throw(THROWS.fizzle, this.bodyPoint(tA).addScaledVector(f.up, 0.9), f.up, 1.3);
+        break;
+      case 'fame':
+        this.fireworks(5);
+        break;
+      case 'sticker':
+      case 'unlock':
+        thrower.throw(BURSTS.confetti, this.bodyPoint(tA).addScaledVector(f.up, 0.8), f.up, 0.4);
+        break;
+      case 'challengeEnd':
+        if (e.medal) this.fireworks(e.medal === 'gold' ? 5 : e.medal === 'silver' ? 3 : 2);
+        break;
+      case 'collect':
+        if (e.kind === 'spark' || e.kind === 'bolt') thrower.throw(THROWS.sunny, this.bodyPoint(tA), f.up, 0.7);
+        break;
+      case 'ringPassed':
+        thrower.throw(THROWS.sunny, this.bodyPoint(tA), f.up, 1);
+        break;
+      case 'cue':
+        this.cue(e.cue, e.position);
         break;
       default:
         break;
     }
   }
 
+  /** Throw a burst at `position`, mostly along `direction` (unit); `scale` 1 is a car-sized one. */
+  burst(kind: BurstKind, position: Vec3, direction: Vec3, scale = 1): void {
+    const { thrower, frame } = this;
+    const recipe = BURSTS[kind];
+    if (!recipe) return;
+    // Only what is thrown from about the car goes with the car.
+    const near = tmp.set(position.x, position.y, position.z).distanceToSquared(frame.position) < 30;
+    if (!near) thrower.velocity.set(0, 0, 0);
+    thrower.throw(recipe, position, direction, scale);
+    thrower.velocity.copy(frame.velocity);
+  }
+
+  /** The trail it leaves, and what its wheels are made of. */
+  applyLoadout(l: Loadout): void {
+    Object.assign(this.loadout, l);
+  }
+
   applySettings(s: Settings): void {
     this.settings = { ...s };
+  }
+
+  /** A ring of light at `at`, square to `dir`: a clean release, a turn in the air. */
+  hoop(at: THREE.Vector3, dir: THREE.Vector3, size = 1, ink?: Rgb): void {
+    const p = this.particles;
+    this.thrower.throw(THROWS.hoop, at, dir, size * (this.settings.reduceMotion ? 0.6 : 1));
+    if (!ink) return;
+    // A second one inside it, in the colour that was asked for.
+    const s = p.fresh();
+    s.x = at.x;
+    s.y = at.y;
+    s.z = at.z;
+    s.vx = dir.x;
+    s.vy = dir.y;
+    s.vz = dir.z;
+    s.look = LOOK.ring;
+    s.pose = 3;
+    s.size0 = 0.4 * size;
+    s.size1 = 2.2 * size;
+    s.life = 0.5;
+    s.own = 1;
+    s.r = ink[0];
+    s.g = ink[1];
+    s.b = ink[2];
+    p.spawn(s);
   }
 
   dispose(): void {
@@ -218,10 +416,509 @@ export class FxView implements EffectsView {
     this.speedLines.dispose();
     this.particles.dispose();
     this.glow.dispose();
+    this.marks.dispose();
     this.root.removeFromParent();
   }
 
   // -------------------------------------------------------------------------------------------
+  // What the hour and the weather say
+
+  private look(): void {
+    const u = planetLighting()?.uniforms;
+    const { sky, particles, ribbons } = this;
+    if (!u) {
+      sky.rain = sky.snow = sky.wet = 0;
+      ribbons.gain = 1;
+      return;
+    }
+    const w = u.uWeather.value as THREE.Vector4;
+    this.away = (u.uAway.value as THREE.Vector4).w > 0;
+    sky.rain = this.away ? 0 : w.x;
+    sky.snow = this.away ? 0 : w.y;
+    sky.wet = this.away ? 0 : w.z;
+    // As in the particles' shader: what glows is as bright as the hour's exposure wants it.
+    worldDir.copy(this.frame.up).transformDirection(this.root.matrixWorld);
+    const noon = this.away ? 0.55 : smooth01((worldDir.dot(u.uSunDir.value as THREE.Vector3) + 0.12) / 0.74);
+    ribbons.gain = 0.46 + 0.89 * noon;
+    // The wind blows in world units a second; here everything is in metres.
+    const metre = u.uMetre.value as number;
+    const wind = tmp.copy(u.uWindVel.value as THREE.Vector3);
+    const speed = wind.length() / Math.max(metre, 1e-9);
+    if (speed > 0.01 && !this.away) particles.wind.copy(wind.transformDirection(rootInverse)).multiplyScalar(Math.min(speed, 14));
+    else particles.wind.set(0, 0, 0);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Steady streams
+
+  /** Off the ground: motes, the threads off the hands, flames, rain on the roof. */
+  private air(dt: number, reduce: boolean): void {
+    const f = this.frame;
+    const { owed, ribbons, thrower } = this;
+    if (!reduce) this.motes(dt);
+    if (f.mode === 'wallrun') {
+      // Dust kicked off the wall a few times a second.
+      for (owed.wall += dt * 9; owed.wall >= 1; owed.wall--) thrower.throw(THROWS.wheelDust, this.footPoint(this.rand() < 0.5 ? 'left' : 'right', tB), f.normal, 0.4);
+    } else owed.wall = 0;
+
+    // Threads of air off the gloves.
+    const flying = f.supported || f.mode === 'wallrun' ? 0 : smooth01((f.speed - 13) / 13);
+    const trick = f.trick !== null && Math.abs(f.trickAngle) > 0.05;
+    this.tint += ((trick ? 1 : 0) - this.tint) * Math.min(1, dt * (trick ? 14 : 4));
+    for (let i = 0; i < 2; i++) {
+      this.handPoint(SIDES[i], this.hands[i]);
+      this.swish[i] = Math.max(0, this.swish[i] - dt);
+      const out = this.options.hero?.hasHand?.(SIDES[i]) ?? true;
+      this.strength[i] = out ? Math.max(flying, this.tint, Math.min(1, this.swish[i] * 6), f.boost > 0 ? 0.6 : 0) : 0;
+    }
+    ribbons.tint = this.tint;
+    ribbons.flowLevel = f.flowLevel;
+    ribbons.rainbow = this.loadout.trail === 'rainbow' ? smooth01((f.speed - 3) / 5) : 0;
+    this.glow.calm = reduce;
+    this.glow.update(ribbons, dt);
+
+    if (f.boost > 0) {
+      this.exhaust(tC, tD);
+      for (owed.flame += dt * 74; owed.flame >= 1; owed.flame--) this.flame(tC, tD, 1);
+    } else owed.flame = 0;
+
+    // Rain bounces off the roof and the bonnet.
+    if (this.car && this.sky.rain > 0.05) {
+      for (owed.rain += dt * 46 * this.sky.rain; owed.rain >= 1; owed.rain--) {
+        const along = (this.rand() - 0.42) * 2.2;
+        this.bodyPoint(tA).addScaledVector(f.up, along > 0.45 ? 0.32 : 0.72).addScaledVector(f.heading, along).addScaledVector(f.leftDir, (this.rand() - 0.5) * 1.1);
+        thrower.throw(THROWS.patter, tA, f.up, 1);
+      }
+    } else owed.rain = 0;
+  }
+
+  /** On it: sparks and smoke in a drift, rubber, dirt, spray, the exhaust's putt-putt, the lamps on the road. */
+  private ground(dt: number, reduce: boolean, r: number): void {
+    const f = this.frame;
+    const { owed, rand, sky, thrower, marks } = this;
+    const onWall = f.mode === 'wallrun';
+    const onGround = f.inContact && !onWall;
+    const soft = f.surface === 'terrain';
+    const speed = f.horizontalSpeed;
+    const drifting = onGround && Math.abs(f.drift) > 0.05 && f.mode !== 'waterRun';
+    if (!this.car) return;
+    const wetness = sky.wet * (1 - sky.snow);
+
+    if (drifting) {
+      const level = f.driftLevel;
+      // A crackle of sparks and a glow at each rear wheel, the outside one more.
+      const outside: Hand = f.drift > 0 ? 'right' : 'left';
+      if (!soft || level > 0) {
+        for (owed.spark += dt * (level > 0 ? 95 : 30); owed.spark >= 1; owed.spark--) {
+          const side: Hand = rand() < 0.65 ? outside : outside === 'left' ? 'right' : 'left';
+          this.driftSpark(this.footPoint(side, tA), side, level, 1);
+        }
+      }
+      if (level > 0) {
+        for (owed.glow += dt * 36; owed.glow >= 1; owed.glow--) {
+          const side: Hand = rand() < 0.5 ? 'left' : 'right';
+          this.driftGlow(this.footPoint(side, tA), side, level);
+        }
+      }
+      if (!soft) for (owed.smoke += dt * 26 * (0.5 + Math.abs(f.drift)) * (1 - 0.7 * wetness); owed.smoke >= 1; owed.smoke--) this.smoke(this.footPoint(rand() < 0.5 ? 'left' : 'right', tA), 1);
+      const sheds = SHEDS[this.loadout.wheels];
+      if (sheds) for (owed.shed += dt * sheds.rate; owed.shed >= 1; owed.shed--) thrower.throw(sheds.recipe, this.footPoint(rand() < 0.65 ? outside : outside === 'left' ? 'right' : 'left', tA), tB.copy(f.up).addScaledVector(f.forward, -0.8), 1);
+    } else owed.spark = owed.glow = owed.smoke = owed.shed = 0;
+
+    // How hard it is braking: the tyres lock before the driver thinks of it.
+    const slowing = dt > 0 ? (this.lastSpeed - f.speed) / dt : 0;
+    this.braking += ((onGround && speed > 4 && f.throttle < 0.1 ? smooth01((slowing - 11) / 12) : 0) - this.braking) * Math.min(1, dt * 9);
+    this.scuff = Math.max(0, this.scuff - dt);
+
+    // Rubber on the road, tracks where it is soft, both up the walls.
+    const slide = drifting ? 0.35 + 0.65 * Math.abs(f.drift) : 0;
+    const rubber = f.mode === 'waterRun' || !(onGround || onWall) ? 0 : soft || sky.snow > 0.4 || this.away ? 0.3 + 0.2 * slide : Math.max(slide, this.braking, this.scuff > 0 ? 0.8 : 0, onWall ? 0.34 : 0) * 0.62 * (1 - 0.6 * wetness);
+    const half = this.loadout.wheels === 'monster' ? 0.125 : 0.085;
+    for (let w = 0; w < 4; w++) {
+      const rear = w < 2;
+      this.footPoint(SIDES[w % 2], tA, rear);
+      const dark = rear ? rubber : rubber * (drifting || soft ? 0.55 : 0.8);
+      marks.press(w, tA, f.normal, speed > 0.5 || onWall ? f.velDir : f.heading, half, dark);
+    }
+
+    // Dirt, grass, powder, dust of the Moon.
+    if (onGround && speed > 3 && (soft || sky.snow > 0.3 || this.away)) {
+      const ink = this.away ? MOON : sky.snow > 0.3 ? POWDER : DIRT;
+      for (owed.dirt += dt * (6 + speed * 1.2) * (this.loadout.wheels === 'monster' ? 1.6 : 1); owed.dirt >= 1; owed.dirt--) {
+        this.footPoint(rand() < 0.5 ? 'left' : 'right', tA, rand() < 0.7);
+        this.dirt(tA, ink);
+        if (ink === DIRT && rand() < 0.4) thrower.throw(THROWS.grass, tA, tB.copy(f.up).addScaledVector(f.forward, -0.6), 1);
+      }
+    } else owed.dirt = 0;
+
+    if (f.mode === 'waterRun') {
+      // A rooster tail off all four.
+      for (owed.spray += dt * (5 + speed * 0.8); owed.spray >= 1; owed.spray--) {
+        this.footPoint(rand() < 0.5 ? 'left' : 'right', tA, rand() < 0.75);
+        thrower.throw(THROWS.splash, tA, tB.copy(f.up).addScaledVector(f.forward, -0.7), 0.8);
+      }
+    } else owed.spray = 0;
+    if (onGround && !soft && wetness > 0.15 && speed > 6) {
+      for (owed.wet += dt * wetness * speed * 1.5; owed.wet >= 1; owed.wet--) {
+        this.footPoint(rand() < 0.5 ? 'left' : 'right', tA, rand() < 0.8);
+        thrower.throw(THROWS.wetSpray, tA, tB.copy(f.up).addScaledVector(f.forward, -1.4), 1);
+      }
+    } else owed.wet = 0;
+
+    // Standing, it putters; pulling away, it puffs.
+    if (onGround && speed < 9 && !this.away && !reduce) {
+      for (owed.putt += dt * (0.8 + 9 * f.throttle); owed.putt >= 1; owed.putt--) {
+        this.exhaust(tA, tB);
+        thrower.throw(THROWS.putt, tA, tB, 0.8 + 0.5 * f.throttle);
+      }
+    } else owed.putt = 0;
+
+    // The headlamps' light on the road.
+    const lamps = this.options.hero?.lamps?.() ?? 0;
+    const high = Math.max(0, f.altitude - this.standHeight);
+    const lit = onWall || this.away ? 0 : lamps * (f.inContact ? 1 : Math.max(0, 1 - high / 3));
+    if (lit > 0.01) {
+      this.footPoint('left', tA, false);
+      this.footPoint('right', tB, false);
+      tA.add(tB).multiplyScalar(0.5);
+      this.footPoint('left', tC, true);
+      this.footPoint('right', tD, true);
+      nose.copy(tA).sub(tC.add(tD).multiplyScalar(0.5));
+      nose.addScaledVector(f.up, -nose.dot(f.up));
+      if (nose.lengthSq() > 1e-6) marks.beams(lit * 0.85, tA, f.normal, nose.normalize(), f.surface === 'terrain' || f.surface === 'roof' ? 0 : r - f.altitude);
+    } else marks.beams(0, tA, f.up, f.forward, 0);
+  }
+
+  /** The trail it has been fitted with: so many of its things for every metre. */
+  private trail(gone: number, _dt: number): void {
+    const t = TRAILS[this.loadout.trail];
+    const f = this.frame;
+    if (!t || f.speed < 4 || gone > 8) return;
+    this.exhaust(tC, tD);
+    // From behind the middle of the boot, not out of the pipe.
+    tC.copy(this.body).addScaledVector(f.velDir, -0.7);
+    for (let i = 0; i < t.each.length; i++) {
+      const s = t.each[i];
+      this.owedTrail[i] += gone * s.perMetre;
+      for (; this.owedTrail[i] >= 1; this.owedTrail[i]--) {
+        // Anywhere along the way it has come in this frame.
+        tA.copy(tC).addScaledVector(f.velDir, -this.rand() * gone);
+        this.thrower.throw(s.recipe, tA, f.up, 1);
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Once
+
+  private landing(impact: number, water: boolean): void {
+    const f = this.frame;
+    const { thrower } = this;
+    if (water) {
+      thrower.throw(THROWS.crown, this.groundPoint(tA), f.up, Math.min(1.5, 0.5 + impact / 16));
+      return;
+    }
+    // Small puffs under each wheel, quicker for harder landings.
+    const strength = Math.min(1.5, 0.35 + impact / 18);
+    const soft = f.surface === 'terrain';
+    if (this.car) for (let w = 0; w < 4; w++) thrower.throw(THROWS.wheelDust, this.footPoint(SIDES[w % 2], tA, w >= 2), f.normal, strength);
+    else thrower.throw(THROWS.wheelDust, this.groundPoint(tA), f.normal, strength * 2);
+    if (this.away) thrower.throw(BURSTS.moondust, this.groundPoint(tA), f.up, 0.4 * strength);
+    if (impact < 7) return;
+    if (!soft) thrower.throw(THROWS.shockRing, this.groundPoint(tA), f.up, Math.min(1.5, impact / 12));
+    if (impact > 9) {
+      if (soft) for (let i = 0; i < 4; i++) thrower.throw(THROWS.grass, this.footPoint(SIDES[i % 2], tA, i > 1), f.up, 2);
+      else thrower.throw(THROWS.crumbs, this.groundPoint(tA), f.up, Math.min(1.4, impact / 14));
+      this.scuff = 0.14;
+    }
+  }
+
+  private slapped(hit: Extract<GameEvent, { type: 'slap' }>['hit'], at: Vec3): void {
+    const { thrower, frame: f } = this;
+    // Back toward whoever slapped, and up.
+    tB.set(f.position.x - at.x, f.position.y - at.y, f.position.z - at.z).normalize().addScaledVector(f.up, 0.8).normalize();
+    switch (hit) {
+      case 'air':
+      case 'hand':
+        // The one is a swish, the other has an event of its own.
+        break;
+      case 'wall':
+        thrower.throw(THROWS.smack, at, tB, 1.2);
+        thrower.throw(THROWS.pow, at, tB, 0.8);
+        break;
+      case 'clamp':
+        thrower.throw(BURSTS.sparks, at, tB, 1);
+        thrower.throw(THROWS.pow, at, tB, 1.2);
+        break;
+      case 'sign':
+      case 'vehicle':
+        thrower.throw(THROWS.pow, at, tB, 1);
+        thrower.throw(THROWS.bump, at, tB, 0.5);
+        break;
+      default:
+        thrower.throw(THROWS.pow, at, tB, 0.85);
+    }
+  }
+
+  private vehicle(how: Extract<GameEvent, { type: 'vehicleHit' }>['how'], at: Vec3, speed: number): void {
+    const { thrower, frame: f } = this;
+    tB.set(f.position.x - at.x, f.position.y - at.y, f.position.z - at.z).normalize().addScaledVector(f.up, 0.7).normalize();
+    if (how === 'bump') {
+      thrower.throw(THROWS.bump, at, tB, Math.min(1.7, Math.max(0.3, speed / 9)));
+      if (speed > 7) thrower.throw(THROWS.pow, at, tB, 0.8);
+      if (speed > 11) thrower.throw(BURSTS.glass, at, tB, 0.4);
+    } else if (how === 'grab') thrower.throw(THROWS.smack, at, tB, 0.8);
+    else if (how === 'land') {
+      for (let w = 0; w < 4; w++) thrower.throw(THROWS.wheelDust, this.footPoint(SIDES[w % 2], tA, w >= 2), f.up, 0.6);
+      thrower.throw(THROWS.shockRing, this.groundPoint(tA), f.up, 0.8);
+    }
+  }
+
+  private cue(cue: Extract<GameEvent, { type: 'cue' }>['cue'], position?: Vec3): void {
+    const { thrower, frame: f } = this;
+    const at = position ?? this.bodyPoint(tC);
+    switch (cue) {
+      case 'armPop':
+        thrower.throw(THROWS.pow, at, f.up, 1.3);
+        thrower.throw(THROWS.glints, at, f.up, 1);
+        break;
+      case 'giantFive':
+        highFive(this.particles, thrower, at, 1, 6, 7);
+        break;
+      case 'camera':
+        thrower.throw(THROWS.flash, at, f.up, 1);
+        break;
+      case 'cash':
+        thrower.throw(THROWS.coins, at, f.up, 1);
+        break;
+      case 'hug':
+        thrower.throw(BURSTS.hearts, at, f.up, 1);
+        break;
+      case 'gust':
+        // Whatever was lying about upwind.
+        thrower.throw(BURSTS.leaves, tA.copy(f.position).addScaledVector(f.up, 1.5), tB.copy(f.leftDir).addScaledVector(f.up, 0.3), 1.2);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** So many rockets over the car, one after the other, where it will be by then. */
+  private fireworks(n: number): void {
+    const f = this.frame;
+    const { thrower, rand } = this;
+    for (let i = 0; i < n; i++) {
+      const wait = i * 0.38 + 0.12 * rand();
+      const a = (i / n) * 2 * Math.PI + rand();
+      const out = 5 + 5 * rand();
+      tA.copy(f.position)
+        .addScaledVector(f.velocity, wait * 0.9)
+        .addScaledVector(f.heading, 11 + out * Math.cos(a))
+        .addScaledVector(f.leftDir, out * 1.3 * Math.sin(a))
+        .addScaledVector(f.up, 9 + 5 * rand());
+      thrower.wait = wait;
+      thrower.throw(BURSTS.fireworks, tA, f.up, 1.1);
+    }
+    thrower.wait = 0;
+  }
+
+  /** Stars round its head for a while. */
+  private dizzy(much: number): void {
+    this.thrower.crown(THROWS.dizzy, 0.72 * (0.8 + 0.2 * much), 1.02);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // One at a time
+
+  /** One drift spark off a rear wheel: thrown back, out and up, streaking, in the charge's colour. */
+  private driftSpark(at: THREE.Vector3, side: Hand, level: number, power: number): void {
+    const f = this.frame;
+    const r = this.rand;
+    const c = CHARGE[Math.min(3, Math.max(0, level))];
+    const p = this.particles.fresh();
+    const back = (2.5 + 4.5 * r()) * power;
+    const out = (0.8 + 2.4 * r()) * (side === 'left' ? 1 : -1) * power;
+    const up = (1.5 + 3.5 * r()) * power;
+    p.x = at.x + f.up.x * 0.05;
+    p.y = at.y + f.up.y * 0.05;
+    p.z = at.z + f.up.z * 0.05;
+    // The car's own velocity mostly carried: the sparks trail behind the wheel rather than hang.
+    p.vx = f.velocity.x * 0.75 - f.forward.x * back + f.leftDir.x * out + f.up.x * up;
+    p.vy = f.velocity.y * 0.75 - f.forward.y * back + f.leftDir.y * out + f.up.y * up;
+    p.vz = f.velocity.z * 0.75 - f.forward.z * back + f.leftDir.z * out + f.up.z * up;
+    p.look = LOOK.spark;
+    p.size0 = level > 0 ? 0.042 + 0.02 * r() : 0.026;
+    p.size1 = 0.012;
+    p.life = 0.22 + 0.32 * r();
+    p.r = c[0];
+    p.g = c[1];
+    p.b = c[2];
+    p.gravity = 16;
+    p.drag = 1.3;
+    p.floor = 0.06;
+    p.bounce = 0.45;
+    p.stretch = 0.026;
+    this.particles.spawn(p);
+  }
+
+  /** A soft glow riding with a rear wheel in the charge's colour, the spark cluster's heart. */
+  private driftGlow(at: THREE.Vector3, side: Hand, level: number): void {
+    const f = this.frame;
+    const r = this.rand;
+    const c = CHARGE[Math.min(3, Math.max(0, level))];
+    const p = this.particles.fresh();
+    // Behind and outside the tyre, where a chase camera sees it past the bumper.
+    const out = (side === 'left' ? 0.15 : -0.15) + (r() - 0.5) * 0.15;
+    const up = 0.1 + 0.15 * r();
+    const back = 0.4 + 0.2 * r();
+    p.x = at.x + f.up.x * up - f.forward.x * back + f.leftDir.x * out;
+    p.y = at.y + f.up.y * up - f.forward.y * back + f.leftDir.y * out;
+    p.z = at.z + f.up.z * up - f.forward.z * back + f.leftDir.z * out;
+    p.vx = f.velocity.x + f.up.x * 0.8;
+    p.vy = f.velocity.y + f.up.y * 0.8;
+    p.vz = f.velocity.z + f.up.z * 0.8;
+    p.look = LOOK.glow;
+    p.size0 = 0.3 + 0.09 * level;
+    p.size1 = 0.12;
+    p.life = 0.1 + 0.06 * r();
+    p.r = c[0];
+    p.g = c[1];
+    p.b = c[2];
+    p.a = 0.55;
+    this.particles.spawn(p);
+  }
+
+  /** Tyre smoke: slow, pale, growing puffs left behind the car. */
+  private smoke(at: THREE.Vector3, n: number): void {
+    const f = this.frame;
+    const r = this.rand;
+    for (let i = 0; i < n; i++) {
+      const p = this.particles.fresh();
+      p.x = at.x + f.up.x * 0.15;
+      p.y = at.y + f.up.y * 0.15;
+      p.z = at.z + f.up.z * 0.15;
+      p.vx = f.velocity.x * 0.22 + f.up.x * (0.4 + r()) + (r() - 0.5) * 1.3;
+      p.vy = f.velocity.y * 0.22 + f.up.y * (0.4 + r()) + (r() - 0.5) * 1.3;
+      p.vz = f.velocity.z * 0.22 + f.up.z * (0.4 + r()) + (r() - 0.5) * 1.3;
+      p.look = LOOK.puff;
+      p.size0 = 0.13 + 0.07 * r();
+      p.size1 = 0.5 + 0.24 * r();
+      p.life = 0.55 + 0.45 * r();
+      p.r = TYRE[0];
+      p.g = TYRE[1];
+      p.b = TYRE[2];
+      p.a = 0.36;
+      p.gravity = -0.5;
+      p.drag = 2.3;
+      this.particles.spawn(p);
+    }
+  }
+
+  /** One tongue of a boost's flame from the exhaust, hot white-gold to orange. */
+  private flame(at: THREE.Vector3, dir: THREE.Vector3, power: number): void {
+    const f = this.frame;
+    const r = this.rand;
+    const p = this.particles.fresh();
+    const sp = (4 + 5 * r()) * power;
+    const j = 0.7 * power;
+    p.x = at.x + dir.x * 0.05;
+    p.y = at.y + dir.y * 0.05;
+    p.z = at.z + dir.z * 0.05;
+    p.vx = f.velocity.x + dir.x * sp + (r() - 0.5) * j;
+    p.vy = f.velocity.y + dir.y * sp + (r() - 0.5) * j;
+    p.vz = f.velocity.z + dir.z * sp + (r() - 0.5) * j;
+    p.look = LOOK.flame;
+    p.size0 = (0.13 + 0.07 * r()) * Math.min(1.5, power);
+    p.size1 = 0.05;
+    p.life = 0.12 + 0.12 * r();
+    p.r = FLAME[0];
+    p.g = FLAME[1];
+    p.b = FLAME[2];
+    p.a = 0.9;
+    p.gravity = -1;
+    p.drag = 3;
+    p.stretch = 0.02;
+    this.particles.spawn(p);
+  }
+
+  /** Dirt, powder or moondust thrown up behind a wheel. */
+  private dirt(at: THREE.Vector3, ink: Rgb): void {
+    const f = this.frame;
+    const r = this.rand;
+    const p = this.particles.fresh();
+    p.x = at.x + f.up.x * 0.08;
+    p.y = at.y + f.up.y * 0.08;
+    p.z = at.z + f.up.z * 0.08;
+    p.vx = f.velocity.x * 0.35 - f.forward.x * (1 + 2 * r()) + f.up.x * (0.6 + 1.2 * r()) + (r() - 0.5) * 1.2;
+    p.vy = f.velocity.y * 0.35 - f.forward.y * (1 + 2 * r()) + f.up.y * (0.6 + 1.2 * r()) + (r() - 0.5) * 1.2;
+    p.vz = f.velocity.z * 0.35 - f.forward.z * (1 + 2 * r()) + f.up.z * (0.6 + 1.2 * r()) + (r() - 0.5) * 1.2;
+    p.look = LOOK.puff;
+    p.size0 = 0.08 + 0.05 * r();
+    p.size1 = 0.3 + 0.16 * r();
+    p.life = 0.5 + 0.4 * r();
+    p.r = ink[0];
+    p.g = ink[1];
+    p.b = ink[2];
+    p.a = 0.5;
+    p.gravity = 0.6;
+    p.drag = 3.3;
+    this.particles.spawn(p);
+  }
+
+  /** A flash of light that goes along with the car. */
+  private flash(at: THREE.Vector3, ink: Rgb, size: number, life: number): void {
+    const f = this.frame;
+    const p = this.particles.fresh();
+    p.x = at.x;
+    p.y = at.y;
+    p.z = at.z;
+    p.vx = f.velocity.x;
+    p.vy = f.velocity.y;
+    p.vz = f.velocity.z;
+    p.look = LOOK.glow;
+    p.size0 = size;
+    p.size1 = size * 1.4;
+    p.life = life;
+    p.r = ink[0];
+    p.g = ink[1];
+    p.b = ink[2];
+    this.particles.spawn(p);
+  }
+
+  /** Motes hanging in the air ahead, streaking past at speed: the airflow made visible. */
+  private motes(dt: number): void {
+    const f = this.frame;
+    const k = Math.min(1, Math.max(0, (f.speed - 20) / 20));
+    const { owed } = this;
+    if (k <= 0) {
+      owed.mote = 0;
+      return;
+    }
+    const r = this.rand;
+    for (owed.mote += dt * (12 + 30 * k); owed.mote >= 1; owed.mote--) {
+      const ahead = 6 + 18 * r();
+      const side = (r() - 0.5) * 8;
+      const vert = (r() - 0.5) * 6;
+      const p = this.particles.fresh();
+      p.x = f.position.x + f.velDir.x * ahead + f.leftDir.x * side + f.up.x * vert;
+      p.y = f.position.y + f.velDir.y * ahead + f.leftDir.y * side + f.up.y * vert;
+      p.z = f.position.z + f.velDir.z * ahead + f.leftDir.z * side + f.up.z * vert;
+      // It hangs, and streaks along the apparent motion: the air rushes past the hero.
+      p.vx = -f.velocity.x;
+      p.vy = -f.velocity.y;
+      p.vz = -f.velocity.z;
+      p.drag = -1;
+      p.stretch = 0.012;
+      p.look = LOOK.spark;
+      p.size0 = p.size1 = 0.018;
+      p.life = 0.7;
+      p.a = 0.3 * k;
+      this.particles.spawn(p);
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Where things are
 
   private get standHeight(): number {
     return this.options.hero?.standHeight ?? DEFAULT_STAND_HEIGHT;
@@ -259,386 +956,11 @@ export class FxView implements EffectsView {
     if (h) return h.gripPoint(hand, out);
     return out.copy(this.frame.position).addScaledVector(this.frame.up, 0.5);
   }
-
-  /**
-   * `n` dust puffs spreading over the plane with normal `normal` from `at`: small, low and brief
-   * (a puff at the feet grows from a hand's width to at most 0.7 m across and is gone within three
-   * quarters of a second), carried a little along with the hero, so they read as dust kicked up
-   * rather than a cloud left hanging in the camera's way.
-   */
-  private dust(at: THREE.Vector3, normal: THREE.Vector3, n: number, strength: number): void {
-    const r = this.rand;
-    const v = this.frame.velocity;
-    tangentFrame(normal, tmp, tmp2);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + r() * 0.6;
-      const sp = (1.0 + 1.6 * r()) * strength;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      const lift = 0.15 + 0.4 * r();
-      spawn.x = at.x + (tmp.x * ca + tmp2.x * sa) * 0.15 + normal.x * 0.05;
-      spawn.y = at.y + (tmp.y * ca + tmp2.y * sa) * 0.15 + normal.y * 0.05;
-      spawn.z = at.z + (tmp.z * ca + tmp2.z * sa) * 0.15 + normal.z * 0.05;
-      spawn.vx = (tmp.x * ca + tmp2.x * sa) * sp + normal.x * lift + v.x * 0.3;
-      spawn.vy = (tmp.y * ca + tmp2.y * sa) * sp + normal.y * lift + v.y * 0.3;
-      spawn.vz = (tmp.z * ca + tmp2.z * sa) * sp + normal.z * lift + v.z * 0.3;
-      spawn.size0 = 0.07 + 0.05 * r();
-      spawn.size1 = (0.2 + 0.14 * r()) * Math.min(1, 0.7 + strength * 0.4);
-      spawn.life = 0.45 + 0.3 * r();
-      spawn.r = DUST[0];
-      spawn.g = DUST[1];
-      spawn.b = DUST[2];
-      spawn.a = 0.5;
-      spawn.gravity = 0.4; // settles rather than billowing up round the hero
-      spawn.drag = 4;
-      spawn.stretch = 0;
-      clearFixed();
-      this.particles.spawn(spawn);
-    }
-  }
-
-  /** Spray thrown up and back from a foot on water, plus a little mist. */
-  private splash(at: THREE.Vector3, n: number): void {
-    const f = this.frame;
-    const r = this.rand;
-    for (let i = 0; i < n; i++) {
-      const up = 3 + 4 * r();
-      const back = 1.5 + 3 * r();
-      const side = (r() - 0.5) * 3;
-      spawn.x = at.x;
-      spawn.y = at.y;
-      spawn.z = at.z;
-      spawn.vx = f.up.x * up - f.forward.x * back + f.leftDir.x * side + f.velocity.x * 0.35;
-      spawn.vy = f.up.y * up - f.forward.y * back + f.leftDir.y * side + f.velocity.y * 0.35;
-      spawn.vz = f.up.z * up - f.forward.z * back + f.leftDir.z * side + f.velocity.z * 0.35;
-      spawn.size0 = 0.045 + 0.04 * r();
-      spawn.size1 = spawn.size0 * 0.6;
-      spawn.life = 0.45 + 0.35 * r();
-      spawn.r = SPRAY[0];
-      spawn.g = SPRAY[1];
-      spawn.b = SPRAY[2];
-      spawn.a = 0.9;
-      spawn.gravity = 18;
-      spawn.drag = 0.6;
-      spawn.stretch = 0.035;
-      clearFixed();
-      this.particles.spawn(spawn);
-    }
-    for (let i = 0; i < 2; i++) {
-      spawn.x = at.x + f.up.x * 0.2;
-      spawn.y = at.y + f.up.y * 0.2;
-      spawn.z = at.z + f.up.z * 0.2;
-      spawn.vx = f.up.x * 1.2 - f.forward.x;
-      spawn.vy = f.up.y * 1.2 - f.forward.y;
-      spawn.vz = f.up.z * 1.2 - f.forward.z;
-      spawn.size0 = 0.25;
-      spawn.size1 = 0.8;
-      spawn.life = 0.6;
-      spawn.a = 0.28;
-      spawn.gravity = 0;
-      spawn.drag = 2;
-      spawn.stretch = 0;
-      this.particles.spawn(spawn);
-    }
-  }
-
-  /** Bright sparks bursting from where a line lands, in the hand's colour. */
-  private sparks(at: THREE.Vector3, hand: Hand): void {
-    const r = this.rand;
-    const c = HAND[hand];
-    // Out of the surface: toward the hero is a good enough normal here.
-    tmp.subVectors(this.frame.position, at).normalize();
-    for (let i = 0; i < 9; i++) {
-      tmp2.set(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(1.6).add(tmp).normalize();
-      const sp = 4 + 5 * r();
-      spawn.x = at.x;
-      spawn.y = at.y;
-      spawn.z = at.z;
-      spawn.vx = tmp2.x * sp;
-      spawn.vy = tmp2.y * sp;
-      spawn.vz = tmp2.z * sp;
-      spawn.size0 = 0.11;
-      spawn.size1 = 0.04;
-      spawn.life = 0.35 + 0.25 * r();
-      spawn.r = c[0];
-      spawn.g = c[1];
-      spawn.b = c[2];
-      spawn.a = 1;
-      spawn.gravity = 12;
-      spawn.drag = 2;
-      spawn.stretch = 0.05;
-      clearFixed();
-      this.particles.spawn(spawn);
-    }
-  }
-
-  /** A small dry puff at the hand: the press found no anchor. */
-  private puff(at: THREE.Vector3): void {
-    const r = this.rand;
-    for (let i = 0; i < 6; i++) {
-      spawn.x = at.x;
-      spawn.y = at.y;
-      spawn.z = at.z;
-      spawn.vx = (r() - 0.5) * 1.6 + this.frame.velocity.x * 0.8;
-      spawn.vy = (r() - 0.5) * 1.6 + this.frame.velocity.y * 0.8;
-      spawn.vz = (r() - 0.5) * 1.6 + this.frame.velocity.z * 0.8;
-      spawn.size0 = 0.05;
-      spawn.size1 = 0.22;
-      spawn.life = 0.35;
-      spawn.r = PUFF[0];
-      spawn.g = PUFF[1];
-      spawn.b = PUFF[2];
-      spawn.a = 0.55;
-      spawn.gravity = 0;
-      spawn.drag = 4;
-      spawn.stretch = 0;
-      clearFixed();
-      this.particles.spawn(spawn);
-    }
-  }
-
-  /**
-   * The car's continuous effects: sparks and smoke off the rear wheels in a drift, flames from the
-   * exhaust while a boost lasts, dust off dirt and grass, spray on water.
-   */
-  private driving(dt: number, reduce: boolean): void {
-    const f = this.frame;
-    const onGround = f.inContact && f.mode !== 'wallrun';
-    const r = this.rand;
-    const drifting = onGround && Math.abs(f.drift) > 0.05;
-    if (drifting) {
-      const level = f.driftLevel;
-      // Mario Kart style: a crackle of sparks and a glow at each rear wheel, the outside one more.
-      this.sparkAcc += dt * (level > 0 ? 90 : 34) * (reduce ? 0.5 : 1);
-      while (this.sparkAcc >= 1) {
-        this.sparkAcc -= 1;
-        const outside: Hand = f.drift > 0 ? 'right' : 'left';
-        const side: Hand = r() < 0.65 ? outside : outside === 'left' ? 'right' : 'left';
-        this.driftSpark(this.footPoint(side, tA), side, level, 1);
-      }
-      if (level > 0) {
-        this.glowAcc += dt * 36;
-        while (this.glowAcc >= 1) {
-          this.glowAcc -= 1;
-          const side: Hand = r() < 0.5 ? 'left' : 'right';
-          this.driftGlow(this.footPoint(side, tA), side, level);
-        }
-      }
-      this.smokeAcc += dt * 18 * (0.5 + Math.abs(f.drift)) * (reduce ? 0.5 : 1);
-      while (this.smokeAcc >= 1) {
-        this.smokeAcc -= 1;
-        this.smoke(this.footPoint(r() < 0.5 ? 'left' : 'right', tA), 1);
-      }
-    } else {
-      this.sparkAcc = 0;
-      this.glowAcc = 0;
-      this.smokeAcc = 0;
-    }
-    if (f.boost > 0) {
-      this.flameAcc += dt * 70 * (reduce ? 0.5 : 1);
-      if (this.flameAcc >= 1) this.exhaust(tC, tD);
-      while (this.flameAcc >= 1) {
-        this.flameAcc -= 1;
-        this.flame(tC, tD, 1);
-      }
-    } else this.flameAcc = 0;
-    if (onGround && f.surface === 'terrain' && f.horizontalSpeed > 3 && this.car) {
-      this.dirtAcc += dt * (6 + f.horizontalSpeed * 1.2);
-      while (this.dirtAcc >= 1) {
-        this.dirtAcc -= 1;
-        this.dirt(this.footPoint(r() < 0.5 ? 'left' : 'right', tA, r() < 0.7));
-      }
-    } else this.dirtAcc = 0;
-    if (f.mode === 'waterRun' && this.car) {
-      this.sprayAcc += dt * (8 + f.horizontalSpeed * 1.5);
-      while (this.sprayAcc >= 1) {
-        this.sprayAcc -= 1;
-        this.splash(this.footPoint(r() < 0.5 ? 'left' : 'right', tA, r() < 0.75), 2);
-      }
-    } else this.sprayAcc = 0;
-  }
-
-  /** One drift spark off a rear wheel: thrown back, out and up, streaking, in the charge's colour. */
-  private driftSpark(at: THREE.Vector3, side: Hand, level: number, power: number): void {
-    const f = this.frame;
-    const r = this.rand;
-    const c = SPARK[Math.min(3, Math.max(0, level))];
-    const out = side === 'left' ? 1 : -1;
-    const back = (2.5 + 4.5 * r()) * power;
-    const sideways = (0.8 + 2.2 * r()) * out * power;
-    const up = (1.5 + 3.5 * r()) * power;
-    spawn.x = at.x + f.up.x * 0.05;
-    spawn.y = at.y + f.up.y * 0.05;
-    spawn.z = at.z + f.up.z * 0.05;
-    // The car's own velocity mostly carried: the sparks trail behind the wheel rather than hang.
-    spawn.vx = f.velocity.x * 0.75 - f.forward.x * back + f.leftDir.x * sideways + f.up.x * up;
-    spawn.vy = f.velocity.y * 0.75 - f.forward.y * back + f.leftDir.y * sideways + f.up.y * up;
-    spawn.vz = f.velocity.z * 0.75 - f.forward.z * back + f.leftDir.z * sideways + f.up.z * up;
-    spawn.size0 = level > 0 ? 0.08 : 0.05;
-    spawn.size1 = 0.02;
-    spawn.life = 0.18 + 0.22 * r();
-    spawn.r = c[0];
-    spawn.g = c[1];
-    spawn.b = c[2];
-    spawn.a = 1;
-    spawn.gravity = 16;
-    spawn.drag = 1.5;
-    spawn.stretch = 0.028;
-    clearFixed();
-    this.particles.spawn(spawn);
-  }
-
-  /** A soft glow riding with a rear wheel in the charge's colour, the spark cluster's heart. */
-  private driftGlow(at: THREE.Vector3, side: Hand, level: number): void {
-    const f = this.frame;
-    const r = this.rand;
-    const c = SPARK[Math.min(3, Math.max(0, level))];
-    // Behind and outside the tyre, where a chase camera sees it past the bumper.
-    const out = (side === 'left' ? 0.15 : -0.15) + (r() - 0.5) * 0.15;
-    const up = 0.1 + 0.15 * r();
-    const back = 0.45 + 0.2 * r();
-    spawn.x = at.x + f.up.x * up - f.forward.x * back + f.leftDir.x * out;
-    spawn.y = at.y + f.up.y * up - f.forward.y * back + f.leftDir.y * out;
-    spawn.z = at.z + f.up.z * up - f.forward.z * back + f.leftDir.z * out;
-    spawn.vx = f.velocity.x + f.up.x * 0.8;
-    spawn.vy = f.velocity.y + f.up.y * 0.8;
-    spawn.vz = f.velocity.z + f.up.z * 0.8;
-    spawn.size0 = 0.18 + 0.06 * level;
-    spawn.size1 = 0.05;
-    spawn.life = 0.09 + 0.06 * r();
-    spawn.r = c[0];
-    spawn.g = c[1];
-    spawn.b = c[2];
-    spawn.a = 0.75;
-    spawn.gravity = 0;
-    spawn.drag = 0;
-    spawn.stretch = 0;
-    clearFixed();
-    this.particles.spawn(spawn);
-  }
-
-  /** Tyre smoke: slow, pale, growing puffs left behind the car. */
-  private smoke(at: THREE.Vector3, n: number): void {
-    const f = this.frame;
-    const r = this.rand;
-    for (let i = 0; i < n; i++) {
-      spawn.x = at.x + f.up.x * 0.15;
-      spawn.y = at.y + f.up.y * 0.15;
-      spawn.z = at.z + f.up.z * 0.15;
-      spawn.vx = f.velocity.x * 0.2 + f.up.x * (0.5 + r()) + (r() - 0.5) * 1.2;
-      spawn.vy = f.velocity.y * 0.2 + f.up.y * (0.5 + r()) + (r() - 0.5) * 1.2;
-      spawn.vz = f.velocity.z * 0.2 + f.up.z * (0.5 + r()) + (r() - 0.5) * 1.2;
-      spawn.size0 = 0.12 + 0.06 * r();
-      spawn.size1 = 0.45 + 0.2 * r();
-      spawn.life = 0.45 + 0.3 * r();
-      spawn.r = SMOKE[0];
-      spawn.g = SMOKE[1];
-      spawn.b = SMOKE[2];
-      spawn.a = 0.24;
-      spawn.gravity = -0.4;
-      spawn.drag = 2.5;
-      spawn.stretch = 0;
-      clearFixed();
-      this.particles.spawn(spawn);
-    }
-  }
-
-  /** One tongue of a boost's flame from the exhaust, hot white-gold to orange. */
-  private flame(at: THREE.Vector3, dir: THREE.Vector3, power: number): void {
-    const f = this.frame;
-    const r = this.rand;
-    const sp = (4 + 5 * r()) * power;
-    const j = 0.7 * power;
-    spawn.x = at.x + dir.x * 0.05;
-    spawn.y = at.y + dir.y * 0.05;
-    spawn.z = at.z + dir.z * 0.05;
-    spawn.vx = f.velocity.x + dir.x * sp + (r() - 0.5) * j;
-    spawn.vy = f.velocity.y + dir.y * sp + (r() - 0.5) * j;
-    spawn.vz = f.velocity.z + dir.z * sp + (r() - 0.5) * j;
-    const hot = r();
-    spawn.size0 = (0.15 + 0.08 * r()) * Math.min(1.4, power);
-    spawn.size1 = 0.04;
-    spawn.life = 0.12 + 0.1 * r();
-    spawn.r = FLAME[0] + (FLAME_HOT[0] - FLAME[0]) * hot;
-    spawn.g = FLAME[1] + (FLAME_HOT[1] - FLAME[1]) * hot;
-    spawn.b = FLAME[2] + (FLAME_HOT[2] - FLAME[2]) * hot;
-    spawn.a = 0.95;
-    spawn.gravity = -1;
-    spawn.drag = 3;
-    spawn.stretch = 0.02;
-    clearFixed();
-    this.particles.spawn(spawn);
-  }
-
-  /** Dirt or grass thrown up behind a wheel. */
-  private dirt(at: THREE.Vector3): void {
-    const f = this.frame;
-    const r = this.rand;
-    spawn.x = at.x + f.up.x * 0.08;
-    spawn.y = at.y + f.up.y * 0.08;
-    spawn.z = at.z + f.up.z * 0.08;
-    spawn.vx = f.velocity.x * 0.35 - f.forward.x * (1 + 2 * r()) + f.up.x * (0.6 + 1.2 * r()) + (r() - 0.5) * 1.2;
-    spawn.vy = f.velocity.y * 0.35 - f.forward.y * (1 + 2 * r()) + f.up.y * (0.6 + 1.2 * r()) + (r() - 0.5) * 1.2;
-    spawn.vz = f.velocity.z * 0.35 - f.forward.z * (1 + 2 * r()) + f.up.z * (0.6 + 1.2 * r()) + (r() - 0.5) * 1.2;
-    spawn.size0 = 0.08 + 0.05 * r();
-    spawn.size1 = 0.26 + 0.12 * r();
-    spawn.life = 0.45 + 0.3 * r();
-    spawn.r = DIRT[0];
-    spawn.g = DIRT[1];
-    spawn.b = DIRT[2];
-    spawn.a = 0.45;
-    spawn.gravity = 0.6;
-    spawn.drag = 3.5;
-    spawn.stretch = 0;
-    clearFixed();
-    this.particles.spawn(spawn);
-  }
-
-  /** Motes hanging in the air ahead, streaking past at speed: the airflow made visible. */
-  private emitMotes(dt: number): void {
-    const f = this.frame;
-    const k = Math.min(1, Math.max(0, (f.speed - 20) / 20));
-    if (k <= 0) {
-      this.moteAcc = 0;
-      return;
-    }
-    this.moteAcc += dt * (12 + 30 * k);
-    const r = this.rand;
-    while (this.moteAcc >= 1) {
-      this.moteAcc -= 1;
-      const ahead = 6 + 18 * r();
-      const side = (r() - 0.5) * 8;
-      const vert = (r() - 0.5) * 6;
-      spawn.x = f.position.x + f.velDir.x * ahead + f.leftDir.x * side + f.up.x * vert;
-      spawn.y = f.position.y + f.velDir.y * ahead + f.leftDir.y * side + f.up.y * vert;
-      spawn.z = f.position.z + f.velDir.z * ahead + f.leftDir.z * side + f.up.z * vert;
-      spawn.vx = spawn.vy = spawn.vz = 0;
-      spawn.size0 = spawn.size1 = 0.02;
-      spawn.life = 0.7;
-      spawn.r = spawn.g = spawn.b = 1;
-      spawn.a = 0.45 * k;
-      spawn.gravity = 0;
-      spawn.drag = 0;
-      // Streak along the apparent motion (the air rushes past the hero).
-      spawn.stretch = 0.012;
-      spawn.sx = -f.velocity.x;
-      spawn.sy = -f.velocity.y;
-      spawn.sz = -f.velocity.z;
-      this.particles.spawn(spawn);
-    }
-  }
 }
 
-function clearFixed(): void {
-  spawn.sx = spawn.sy = spawn.sz = undefined;
-}
-
-/** Two unit vectors spanning the plane with normal `n`. */
-function tangentFrame(n: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3): void {
-  a.set(1, 0, 0).addScaledVector(n, -n.x);
-  if (a.lengthSq() < 1e-6) a.set(0, 1, 0).addScaledVector(n, -n.y);
-  a.normalize();
-  b.crossVectors(n, a);
+function smooth01(x: number): number {
+  const t = Math.min(1, Math.max(0, x));
+  return t * t * (3 - 2 * t);
 }
 
 /** Create the effects. Add `view.root` to the game group (planet-local metres). */

@@ -9,8 +9,10 @@
  * Every shot: { name, at: [x, z] (chart metres; stays where it is when left out), tod, look: {...},
  *   angle (degrees round the car: 0 from ahead, 90 from its left, 180 from behind), elev, dist, fov,
  *   ly (height looked at), wear: { hat, gloves, … }, gesture, mood, carry: { item, … }, acts: {...}
- *   (written straight into HeroActing), burst: [kind, scale], stick: [x, y], action: true,
- *   run (s, before the acting starts), time (s, after it), chase: true (the game's own camera) }
+ *   (written straight into HeroActing), stick: [x, y], action: true,
+ *   run (s, before the acting starts), time (s, after it), chase: true (the game's own camera),
+ *   burst: [kind, scale] or event: {…a GameEvent, its position filled in}, thrown at `where`: [left, up,
+ *   ahead] of the feet (m), `after` seconds before the picture (0.15), bursts: [[kind, scale, [l, u, a]], …] }
  */
 export async function run(h) {
   const sb = (fn, ...a) => h.sandbox(fn, ...a);
@@ -42,7 +44,27 @@ export async function run(h) {
       Object.assign(acts.out, { arms: 1, leftGone: false, rightGone: false, disguise: false, ...(s.acts ?? {}) });
       Object.assign(acts.out.carry, { item: null, hand: 'left', roof: false, count: 1, leanX: 0, leanZ: 0, ...(s.carry ?? {}) });
     }, s);
-    await sb('ff', s.time ?? 0.8, 60, !!s.chase);
+    const bursts = [...(s.bursts ?? []), ...(s.burst ? [[...s.burst, s.where]] : [])];
+    const thrown = bursts.length > 0 || s.event;
+    await sb('ff', s.time ?? 0.8, 60, !!s.chase && !thrown);
+    if (thrown) {
+      await h.page.evaluate(
+        ({ bursts, event, where }) => {
+          const { app } = window.__sandbox;
+          const c = app.sim.current;
+          const V = () => app.camera.position.clone();
+          const up = V().copy(c.up);
+          const ahead = V().copy(c.heading);
+          const left = V().crossVectors(up, ahead);
+          const place = ([l, u, a]) => V().copy(c.position).addScaledVector(up, u - 1).addScaledVector(left, l).addScaledVector(ahead, a);
+          const fx = app.views.effects;
+          for (const [kind, scale, at] of bursts) fx.burst(kind, place(at ?? [1.4, 1.4, 0.6]), up, scale ?? 1);
+          if (event) fx.onEvent({ position: place(where ?? [1.4, 1.4, 0.6]), ...event });
+        },
+        { bursts, event: s.event ?? null, where: s.where },
+      );
+      await sb('ff', s.after ?? 0.15, 60, !!s.chase);
+    }
     if (!s.chase) await h.page.evaluate(draw, s);
     await h.shot(s.name);
     if (s.stick) await sb('stick', 0, 0);

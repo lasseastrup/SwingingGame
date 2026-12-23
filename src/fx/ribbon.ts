@@ -185,6 +185,17 @@ export class RibbonBatch {
     this.vertex(x, y, z, 0, 0, 0, 1, width, r, g, b, a);
   }
 
+  /** Forget the strip: nothing of it will be seen. */
+  dropStrip(): void {
+    this.nv = this.stripStart;
+  }
+
+  /** Something to draw that nobody can see, for a program that has never been drawn with. */
+  speck(at: THREE.Vector3): void {
+    const a = this.vertex(at.x, at.y, at.z, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    this.tri(a, a, a);
+  }
+
   /** Close the strip: tangents from the neighbouring points, and two triangles per segment. */
   endStrip(): void {
     const s = this.stripStart;
