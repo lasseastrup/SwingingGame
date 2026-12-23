@@ -41,7 +41,11 @@ export type PieceKind =
   /** A parasol, a table and a bus to float past with. */
   | 'wreckage'
   /** A pair of sunglasses, for somebody a million kilometres across. */
-  | 'sunglasses';
+  | 'sunglasses'
+  /** A glove on its own, waving; its origin is the hem. */
+  | 'lostGlove'
+  /** A billboard somebody has gone through. The hole has arms. */
+  | 'tornBoard';
 
 export interface Piece {
   /** Its foot there, facing `ahead`; upright unless `up` says otherwise. */
@@ -59,6 +63,8 @@ export interface Piece {
 
 export interface PieceMaker {
   make(kind: PieceKind, o?: { text?: string; colour?: number; seed?: number }): Piece;
+  /** Has models built between the next frames, for what will be wanted soon. */
+  prepare?(kinds: readonly PieceKind[], letters?: string): void;
 }
 
 /** Pieces nobody sees: for tests, and wherever nothing is drawn. */

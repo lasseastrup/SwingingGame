@@ -3,7 +3,7 @@
  * moving part of one. The frame is the game's: x to the piece's left, y up, z forward, metres, the
  * origin at its foot (what is worn or thrown has it in the middle).
  */
-import { type Toy } from '../../life/kit/toy';
+import type { Stuff, Toy } from '../../life/kit/toy';
 import { GROUND_RADIUS } from '../../world/chart';
 import { ART_AT } from './art';
 import { eye, M, post } from './stuffs';
@@ -53,9 +53,8 @@ export function questionMark(t: Toy): void {
 // Hands
 
 /** A white glove on the end of a hose along +y: the palm looks along +z. The wrist is at the origin. */
-export function glove(t: Toy, grip = false): void {
+export function glove(t: Toy, grip = false, c: Stuff = M.cotton): void {
   t.shadeLow = 1;
-  const c = M.cotton;
   // The cuff, rolled.
   t.turn([[0.06, -0.05], [0.095, -0.05], [0.115, -0.02], [0.112, 0.02], [0.09, 0.045], [0.07, 0.045]], t.seg(14, 7), c);
   t.put(0, 0.17, 0, () => t.box(0, 0, 0, 0.115, 0.13, 0.062, 0.06, c, { n: 3, bend: (p) => void (p[0] *= 1 + 0.55 * p[1]) }));
@@ -82,6 +81,59 @@ export function glove(t: Toy, grip = false): void {
   if (t.detail === 0) {
     // The three seams on the back that make it a cartoon's.
     for (let i = 0; i < 3; i++) t.tube([[(i - 1) * 0.055, 0.12, -0.062], [(i - 1) * 0.064, 0.2, -0.066]], 0.008, 5, M.dark);
+  }
+}
+
+/** Somebody's left glove, with a label from the lost property office. It would like a word. */
+export function lostGlove(t: Toy): void {
+  t.put(0, 0.1, 0, () => glove(t, false, M.ownCloth), { scale: 1.9 });
+  t.put(0, 0.1, 0, () => {
+    // Two rings of cream knitting round the hem, and the label on a string.
+    for (const y of [0.0, 0.085]) t.turn([[0.2, y - 0.03], [0.225, y], [0.2, y + 0.03]], t.seg(18, 8), M.wool.cream);
+    if (t.detail > 1) return;
+    t.tube([[0.2, 0.02, 0.08], [0.3, -0.02, 0.12], [0.34, 0.02, 0.14]], 0.009, 4, M.woodDark);
+    t.put(0.41, -0.02, 0.15, () => t.slab([[-0.08, 0.045], [-0.05, 0.075], [0.11, 0.075], [0.11, -0.075], [-0.05, -0.075], [-0.08, -0.045]], 0.012, 0, M.beige), { roll: -0.5, yaw: 0.3 });
+  });
+}
+
+/** Size of a billboard's paper (m): the city's (`world/signs/stand.ts`). */
+const BOARD: readonly [number, number] = [6, 2.95];
+
+/** What is left of an advert. */
+export function tornBoard(t: Toy): void {
+  t.shadeLow = 1;
+  // The car from the front, both arms up, a good deal larger than life; mirrored for its other half.
+  const half: [number, number][] = [
+    [0, -1.55], [0.95, -1.5], [1.05, -1.85], [1.55, -1.85], [1.62, -1.2], [1.68, -0.35], [2.3, -0.55], [2.95, 0.05], [3.1, 0.8],
+    [3.35, 1.0], [3.7, 0.85], [3.95, 1.2], [3.6, 1.55], [3.75, 2.05], [3.4, 2.25], [3.15, 1.8], [2.95, 2.4], [2.6, 2.35], [2.6, 1.8], [2.2, 1.95], [2.05, 1.55], [2.5, 1.2], [2.45, 0.75],
+    [2.3, 0.3], [2.0, 0.15], [1.62, 0.35], [1.35, 0.6], [1.0, 1.35], [0.55, 1.55],
+  ];
+  const outline = [...half, [0, 1.6] as [number, number], ...half.slice(1).reverse().map(([x, y]): [number, number] => [-x, y])];
+  // Torn, not cut.
+  const hole: [number, number][] = [];
+  outline.forEach((a, i) => {
+    const b = outline[(i + 1) % outline.length];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    hole.push(a);
+    const n = t.detail === 0 ? Math.floor(l / 0.34) : 0;
+    for (let k = 1; k <= n; k++) {
+      const f = k / (n + 1);
+      const j = 0.1 * Math.sin(i * 7.3 + k * 4.1);
+      hole.push([a[0] + (b[0] - a[0]) * f + ((b[1] - a[1]) / l) * j, a[1] + (b[1] - a[1]) * f - ((b[0] - a[0]) / l) * j]);
+    }
+  });
+  const [w, h] = BOARD;
+  const edge: [number, number][] = [[-w, -h], [0, -h], [w, -h], [w, 0], [w, h], [0, h], [-w, h], [-w, 0]];
+  t.sheet(edge, [hole], M.ownCloth);
+  if (t.detail > 1) return;
+  // Strips of paper hanging out of the hole, white on the side that had glue on it.
+  for (let i = 0; i < hole.length; i += t.detail === 0 ? 3 : 2) {
+    const a = hole[i], b = hole[(i + 1) % hole.length];
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;
+    const reach = 0.28 + 0.2 * Math.abs(Math.sin(i * 3.3));
+    t.put(mx, my, 0, () => t.slab([[-l * 0.5, 0], [l * 0.5, 0], [l * 0.18, reach], [-l * 0.12, reach * 1.25]], 0.012, 0, M.whitewash), { roll: Math.atan2(nx, -ny) + Math.PI, pitch: (i % 2 ? 1 : -1) * (0.7 + 0.5 * Math.sin(i)) });
   }
 }
 

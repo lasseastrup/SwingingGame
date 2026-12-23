@@ -26,6 +26,10 @@ export interface Rewards {
   /** Returns what is new in the garage. */
   mission(m: Mission, first: boolean): { name: string; slot: string }[];
   save(): void;
+  /** The front page is out: its photograph is on every screen in the city. */
+  news?(photo: HTMLCanvasElement | null, headline: string): void;
+  /** The credits have been sat through. */
+  credits?(): void;
 }
 
 export interface StoryScript {
@@ -321,7 +325,10 @@ export class Story {
       const following = this.script.missions[this.script.missions.indexOf(m) + 1];
       this.leads = m.leadsOn === true && following !== undefined && !this.isDone(following.id) && !this.wanted;
       // The credits belong to the last one, every time it is played.
-      if (m === this.script.missions[this.script.missions.length - 1]) yield* k.part((c) => this.script.credits(c));
+      if (m === this.script.missions[this.script.missions.length - 1]) {
+        yield* k.part((c) => this.script.credits(c));
+        this.rewards.credits?.();
+      }
       if (!this.leads) yield* this.frontPage(k, m, unlocked);
     } finally {
       if (!finished) host.emit({ type: 'missionEnd', id: m.id, success: false });
@@ -337,6 +344,7 @@ export class Story {
     if (!k.s.photoTaken) k.photograph();
     // The picture is taken by the next frame drawn; it is worth waiting a moment for.
     yield* k.until(() => k.s.photo !== null, 1.2);
+    this.rewards.news?.(k.s.photo, m.front.headline);
     let on = false;
     const free = k.hero.hold();
     k.host.music('results');

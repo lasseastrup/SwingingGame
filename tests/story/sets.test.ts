@@ -5,7 +5,7 @@ import { SetPieces } from '../../src/story/sets';
 
 const KINDS: readonly PieceKind[] = [
   'podium', 'deliveryBay', 'hat', 'smallHat', 'clamp', 'clampomatic', 'wreckage', 'pen', 'pram', 'questionMark',
-  'finish', 'beacon', 'nanasHouse', 'arm', 'longArm', 'balloon', 'iceCream', 'letters', 'sunglasses',
+  'finish', 'beacon', 'nanasHouse', 'arm', 'longArm', 'balloon', 'iceCream', 'letters', 'sunglasses', 'lostGlove', 'tornBoard',
 ];
 
 const GROUND = { x: 0, y: 700, z: 0 };

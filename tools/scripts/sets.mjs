@@ -28,6 +28,8 @@ const ALL = [
   { kind: 'wreckage', dist: 7, side: 3, up: 2.4, look: 1, lift: 2, fov: 50, seed: 1 },
   { kind: 'sunglasses', dist: 1.9, side: 0.3, up: 1.1, look: 1, lift: 1, fov: 40 },
   { kind: 'pen', dist: 11, side: 4, up: 3.4, look: 0.9, fov: 58 },
+  { kind: 'lostGlove', dist: 2.6, side: 0.5, up: 1.1, look: 0.55, fov: 40, colour: 0xff6b57 },
+  { kind: 'tornBoard', dist: 13, side: 2, up: 3, look: 3.4, lift: 3.4, fov: 50, colour: 0x2fc4b2 },
 ];
 
 export async function run(h) {

@@ -52,6 +52,8 @@ const SHAPES: Record<string, Build> = {
   balloon: models.balloon,
   iceCream: models.iceCream,
   sunglasses: models.sunglasses,
+  lostGlove: models.lostGlove,
+  tornBoard: models.tornBoard,
 };
 
 /** What a piece is made of, for having it ready before it is wanted. */

@@ -14,6 +14,7 @@ import type { Vec3, WorldQuery } from '../contracts/world';
 import type { GameQuality } from '../render/quality';
 import type { BodyTouch } from '../sim/index';
 import type { CityContent } from '../world/content/types';
+import type { CitySigns } from '../world/signs/index';
 
 /** A camera pose in planet-local metres. */
 export interface CameraPose {
@@ -96,6 +97,8 @@ export interface WorldRuntime {
    * is drawn there, and every position given to this interface is reckoned from it until then.
    */
   visit?(centre: Vec3 | null): void;
+  /** The billboards, the video screens and what they say; null until the city is dressed. */
+  readonly signs?: CitySigns | null;
   /** What is around `p`, for the ambience. */
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'];
   applySettings(s: Settings): void;

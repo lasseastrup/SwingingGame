@@ -36,6 +36,7 @@ import { CITY_LONGITUDE, GROUND_RADIUS, localToChart } from '../world/chart';
 import { beyondOutlineAt, type CityOutline } from '../world/site';
 import { generateCityBuildings, type CityBuildings } from '../world/buildings/index';
 import type { BuildingRecord } from '../world/buildings/massing';
+import type { CitySigns } from '../world/signs/index';
 import { CASCADE_LAYER, PlanetWorld } from '../world/planet/PlanetWorld';
 import { cityOutlineFor } from '../world/planet/config';
 import { behindHorizon } from '../world/planet/patches';
@@ -617,6 +618,10 @@ export class GameWorld implements WorldRuntime {
     this.planet.render(renderer, camera, dt);
     // The drawing buffer is only there until the browser shows it: photographs are taken now.
     for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
+  }
+
+  get signs(): CitySigns | null {
+    return this.buildings?.signs ?? null;
   }
 
   photograph(width: number, height: number): Promise<HTMLCanvasElement> {
