@@ -37,6 +37,11 @@ export function meet(k: Stage, m: Mission, giver: Actor | null, distance = 4.8):
 /** The title, over the car looking its best. */
 export function* titleShot(k: Stage, m: Mission, o: Partial<AroundOptions> = {}): Flow {
   k.camera.cut(around(k.hero.at, k.hero.ahead, { distance: 8.4, distanceTo: 6.4, yaw: -34, yawTo: -20, pitch: 3, fov: 36, lift: 0.5, seconds: 4, ...o }));
+  yield* titleOf(k, m);
+}
+
+/** Its title, over whatever is in the picture. */
+export function* titleOf(k: Stage, m: Mission): Flow {
   yield* k.title({ lead: m.title.lead, word: m.title.word, colour: m.title.colour, finePrint: m.title.finePrint, kicker: `Mission ${m.number}` }, m.title.line);
 }
 
@@ -104,8 +109,18 @@ export function upAt(p: Vec3, out: Vec3 = v3()): Vec3 {
  * The city's hour at which it is `hour` by the sun at a place: on a planet this size it gets late a
  * good deal sooner at the eastern end of town.
  */
-export function hourAt(s: Spot, hour: number): number {
+export function hourAt(s: Pick<Spot, 'x'>, hour: number): number {
   return hour - (2 * Math.atan(s.x / (2 * GROUND_RADIUS)) * 12) / Math.PI;
+}
+
+/** A direction in the sky: `degrees` above the horizon of `p`, over whatever lies `toward` there. */
+export function skyward(p: Vec3, toward: Vec3, degrees: number): Vec3 {
+  const up = upAt(p);
+  const out = projectOnPlane(v3(), toward, up);
+  normalize(out, out);
+  const a = (degrees * Math.PI) / 180;
+  scale(out, out, Math.cos(a));
+  return addScaled(out, out, up, Math.sin(a));
 }
 
 /** A point `height` metres above another. */

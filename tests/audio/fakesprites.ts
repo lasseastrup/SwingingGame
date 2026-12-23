@@ -1,6 +1,8 @@
 /** The workshop's packs without their MP3s: a server and a decoder that make up audio which says where it is. */
+import { Rack } from '../../src/audio/score/rack';
 import { SPRITES, SpriteBank } from '../../src/audio/sprites';
 import type { OfflineContextClass } from '../../src/audio/synth/render';
+import { FakeBuffer } from './fakeaudio';
 
 /** A pack as a decoder that keeps `extra` samples of run-in would hand it over: a click, then a ramp of known values. */
 function decoder(extra: number, log: { decoded: number }): OfflineContextClass {
@@ -10,6 +12,9 @@ function decoder(extra: number, log: { decoded: number }): OfflineContextClass {
       _n: number,
       readonly rate: number,
     ) {}
+    createBuffer(channels: number, length: number, rate: number): FakeBuffer {
+      return new FakeBuffer(channels, length, rate);
+    }
     async decodeAudioData(b: ArrayBuffer): Promise<unknown> {
       log.decoded++;
       const name = new TextDecoder().decode(b);
@@ -27,9 +32,10 @@ function decoder(extra: number, log: { decoded: number }): OfflineContextClass {
     }
   } as unknown as OfflineContextClass;
 }
-const server = (log: { urls: string[] }): typeof fetch =>
+const server = (log: { urls: string[] }, up: { ok: boolean } = { ok: true }): typeof fetch =>
   (async (url: string) => {
     log.urls.push(url);
+    if (!up.ok) throw new Error('offline');
     const name = /sfx\/(.+)\.mp3/.exec(url)![1];
     return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode(name).buffer };
   }) as unknown as typeof fetch;
@@ -39,4 +45,10 @@ export async function bankWith(packs: string[], extra = 0): Promise<{ bank: Spri
   const bank = new SpriteBank({ base: '/game/', fetch: server(log), offlineClass: decoder(extra, log) });
   await bank.loadAll(packs);
   return { bank, log };
+}
+
+/** The band's instruments, from the same server. `up.ok = false` pulls its plug. */
+export function rackWith(extra = 0, up: { ok: boolean } = { ok: true }): { rack: Rack; log: { decoded: number; urls: string[] } } {
+  const log = { decoded: 0, urls: [] as string[] };
+  return { rack: new Rack({ base: '/game/', fetch: server(log, up), offlineClass: decoder(extra, log) }), log };
 }

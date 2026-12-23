@@ -140,7 +140,11 @@ export class MusicPlayer {
     while (hit % 4 !== 0) hit++;
     this.composer.resolve(this.plan, hit - this.planStart);
     // Pads already scheduled past the hit would sustain under the tonic: release them there.
-    const t = this.transport.timeOf(hit);
+    this.releasePads(this.transport.timeOf(hit));
+  }
+
+  /** Let go of every pad that would sound past audio time `t`. */
+  releasePads(t: number): void {
     for (const p of this.pads) {
       if (!p.gain || p.end <= t) continue;
       p.gain.gain.cancelScheduledValues(t);
@@ -194,11 +198,14 @@ export class MusicPlayer {
     return this.stems[stem].target;
   }
 
-  /** Schedule every step due before `now + LOOKAHEAD`. Allocates only the nodes of the notes it plays. */
-  pump(now: number): void {
+  /**
+   * Schedule every step due before `now + LOOKAHEAD`, and none at or after `until`. Allocates only the
+   * nodes of the notes it plays.
+   */
+  pump(now: number, until = Infinity): void {
     const tr = this.transport;
     if (!tr.running) return;
-    tr.beginWindow(now, LOOKAHEAD, MAX_LATE);
+    tr.beginWindow(now, Math.min(LOOKAHEAD, until - now - 1e-4), MAX_LATE);
     // Bars crossed during a hitch are still planned (silently), so the form stays on track.
     for (let s = tr.skipFrom; s < tr.skipTo; s++) if (s % STEPS_PER_BAR === 0) this.nextBar(s);
     for (let step = tr.take(); step >= 0; step = tr.take()) {
@@ -287,7 +294,8 @@ export class MusicPlayer {
     src.start(Math.max(t, this.ctx.currentTime));
   }
 
-  private nextBarTime(now: number): number {
+  /** Audio time of the first bar line at or after `now`. */
+  nextBarTime(now: number): number {
     const step = this.transport.stepAtOrAfter(now);
     return this.transport.timeOf(Math.ceil(step / STEPS_PER_BAR) * STEPS_PER_BAR);
   }

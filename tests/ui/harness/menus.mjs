@@ -1,13 +1,13 @@
 /**
  * Every menu with touch only, and the HUD's buttons never pressing a hand:
  *
- *   node tools/shoot.mjs ui --touch --no-shot --query "screen=menu" --script tests/ui/harness/menus.mjs
+ *   node tools/shoot.mjs ui --touch --no-shot --query "screen=menu&controls=hands&backdrop=none" --script tests/ui/harness/menus.mjs
  *
  * Main menu → Challenges (a locked card stays put) → Settings (switch, segments, slider) → New
  * Planet (roll, generate) → Credits → Play → HUD pause → pause Settings and back → Resume → presses
  * on the play area and on a hand indicator reach the hands → pause → Quit.
  */
-import { check, drag, state, tap, tapAt, waitFor } from './lib.mjs';
+import { check, drag, set, state, tap, tapAt, waitFor } from './lib.mjs';
 
 export async function run(h) {
   let s = await state(h);
@@ -28,9 +28,9 @@ export async function run(h) {
   // Settings: a switch, two segmented choices and a slider drag.
   await tap(h, '[data-screen="menu"] [data-action="settings"]');
   check((await state(h)).screen === 'settings', 'settings open');
-  await tap(h, '[data-key="cameraShake"]');
-  await tap(h, '[data-key="assist"][data-value="pro"]');
-  await tap(h, '[data-key="timeOfDay"][data-value="night"]');
+  await set(h, '[data-key="cameraShake"]');
+  await set(h, '[data-key="assist"][data-value="pro"]');
+  await set(h, '[data-key="timeOfDay"][data-value="night"]');
   await drag(h, '[data-key="musicVolume"]', 0.5, 0.25);
   s = await state(h);
   check(s.settings.cameraShake === false, 'camera shake switched off');
@@ -53,7 +53,7 @@ export async function run(h) {
   s = await state(h);
   check(s.screen === 'menu', 'generating returns to the menu');
   check(s.seeds.at(-1) === seed, `onNewPlanet got the rolled seed (${s.seeds.at(-1)} vs ${seed})`);
-  const label = await h.page.textContent('.ps-menu__planet b');
+  const label = await h.page.textContent('.mn__link b');
   check(label === String(seed), `the menu shows the new planet (${label})`);
 
   // Credits.
@@ -66,7 +66,7 @@ export async function run(h) {
   s = await state(h);
   check(s.screen === 'play' && s.hudVisible, 'playing with the HUD up');
   check(s.calls.includes('play'), 'onPlay called');
-  await tap(h, '.ps-hud__pause');
+  await tap(h, '.hud__pause');
   s = await state(h);
   check(s.screen === 'pause' && s.paused, 'the HUD pause button pauses');
   await tap(h, '[data-screen="pause"] [data-action="settings"]');
@@ -83,14 +83,14 @@ export async function run(h) {
   const vh = h.page.viewportSize().height;
   await tapAt(h, vw * 0.3, vh * 0.55);
   await tapAt(h, vw * 0.7, vh * 0.55);
-  const right = await tap(h, '.ps-hand--right');
-  await tap(h, '.ps-hand--left');
+  const right = await tap(h, '.hb--right');
+  await tap(h, '.hb--left');
   s = await state(h);
   check(s.presses.left === 2 && s.presses.right === 2, `play-area taps reach the hands (${JSON.stringify(s.presses)})`);
   check(right.x > vw / 2, 'the right indicator is on the right');
 
   // Pause again and quit.
-  await tap(h, '.ps-hud__pause');
+  await tap(h, '.hud__pause');
   await tap(h, '[data-action="quit"]');
   s = await waitFor(h, (x) => x.screen === 'menu', 'quit to the menu');
   check(s.calls.includes('quit'), 'onQuit called');

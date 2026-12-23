@@ -9,7 +9,7 @@
  * 0.9 s after CAR. So `lead` counts in units of 0.16 s, and its roll lasts exactly until the word.
  */
 import type { Piece, Player } from '../types';
-import { REST } from './write';
+import { REST, slide } from './write';
 
 const BRASS: Player = { i: 'brass', lufs: -18, pan: 0.2, hall: 0.34 };
 const LOW: Player = { i: 'lowBrass', lufs: -18.5, pan: -0.2, hall: 0.3 };
@@ -107,6 +107,11 @@ export const LAST_WORDS: Readonly<Record<string, Piece>> = {
   'title.wheels': lastWord({ bassoon: { i: 'bassoon', lufs: -22, ...SOLO } }, { bassoon: '.:11 A2?:1~ C#3:1~ E3:2 .:1' }),
   'title.moon': lastWord({ celesta: { i: 'celesta', lufs: -24, hall: 0.6, echo: 0.3 } }, { celesta: '.:10 C#6?:1.5 F#6?:1.5 B6??:3' }),
   'title.moonArms': lastWord({ celesta: { i: 'celesta', lufs: -25, hall: 0.6, echo: 0.3 }, claps: { i: 'claps', lufs: -23, hall: 0.8 } }, { celesta: '.:10 C#6?:1.5 F#6?:4.5', claps: '...........x.x..' }),
+  // “Sun with sunglasses.” The advert's band is still there, and thinks it is cool.
+  sun: lastWord(
+    { snap: { i: 'snap', lufs: -20, hall: 0.35 }, bass: { i: 'upright', lufs: -19, hall: 0.1 }, vibes: { i: 'vibes', lufs: -24, pan: 0.35, hall: 0.5 } },
+    { snap: '..........x...x.', bass: `.:10 ${slide('A2', 'E2', 3)} .:3`, vibes: '.:13 [G4 C#5 F#5]?:3' },
+  ),
   // One note short of an answer.
   'title.nana': lastWord({ toy: { i: 'toyPiano', lufs: -21, hall: 0.35 } }, { toy: '.:10 A4?:2 B4?:4' }),
 };

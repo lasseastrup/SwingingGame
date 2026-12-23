@@ -45,7 +45,22 @@ const PAVEMENT = 1.1;
 /** People on a roof stand this far in from its edge (m). */
 const PARAPET = 0.9;
 
+interface KnownStreet {
+  street: StreetLine;
+  line: readonly Point2[];
+  total: number;
+  x: number;
+  z: number;
+  r: number;
+  /** Every `STEP` metres: where it is, and how far it has turned to get there, counted in double steps. */
+  xs: Float64Array;
+  zs: Float64Array;
+  bends: Float64Array;
+}
+const STEP = 4;
+
 export class Places {
+  private streetList: readonly KnownStreet[] | null = null;
   private roofList: RoofSpot[] | null = null;
   private readonly ground = newGroundSample();
   private readonly hit = newRayHit();
@@ -58,6 +73,12 @@ export class Places {
     /** Lamp posts: they stand in front of people when somebody points a camera at them. */
     readonly poles: readonly { readonly x: number; readonly z: number }[] = [],
   ) {}
+
+  /** Walk the streets and the roofs once, before anybody is waiting for an answer. */
+  survey(): void {
+    void this.streets;
+    void this.roofs;
+  }
 
   /** On the ground at chart (x, z), facing the chart direction (dx, dz): whatever the ground is there. */
   spot(x: number, z: number, dx = 1, dz = 0, height = 0): Spot {
@@ -88,6 +109,28 @@ export class Places {
         p.z = from.z * k + (side.z / l) * s;
         if (this.sees(p, dir, 0)) return p;
       }
+    }
+    return p;
+  }
+
+  /** From at least `height` metres above `from`, a place that has a point elsewhere in the city in full view. */
+  lookout(from: Vec3, at: Vec3, height: number): Vec3 {
+    const r = Math.hypot(from.x, from.y, from.z);
+    const p = { x: 0, y: 0, z: 0 };
+    const d = { x: 0, y: 0, z: 0 };
+    for (const h of [0, 6, 14, 24, 38, 56, 80, 110]) {
+      const k = (r + height + h) / r;
+      p.x = from.x * k;
+      p.y = from.y * k;
+      p.z = from.z * k;
+      d.x = at.x - p.x;
+      d.y = at.y - p.y;
+      d.z = at.z - p.z;
+      const far = Math.hypot(d.x, d.y, d.z) || 1;
+      d.x /= far;
+      d.y /= far;
+      d.z /= far;
+      if (!this.query.raycast(p, d, Math.max(1, far - 6), this.hit)) return p;
     }
     return p;
   }
@@ -145,26 +188,24 @@ export class Places {
   stretch(near: Point2, length: number, o: { district?: DistrictId; minWidth?: number; maxWidth?: number; turn?: number; avoid?: readonly Point2[]; clear?: number } = {}): Stretch {
     let best: Stretch | null = null;
     let bestCost = Infinity;
-    for (const street of this.layout.streets) {
+    for (const known of this.streets) {
+      const { street, line, total } = known;
+      if (total < length) continue;
       if (street.width < (o.minWidth ?? 0) || street.width > (o.maxWidth ?? Infinity)) continue;
       if (o.district && street.district !== o.district) continue;
-      const line = street.closed ? [...street.points, ...street.points.slice(0, Math.min(street.points.length, 40))] : street.points;
-      const total = chartLength(line);
-      if (total < length) continue;
+      // Nowhere on it is it nearer than this: most of the city can be left alone.
+      if (Math.hypot(known.x - near[0], known.z - near[1]) - known.r >= bestCost) continue;
+      const half = Math.round(length / 2 / STEP);
+      const whole = 2 * Math.floor(length / STEP / 2);
       for (let s = 0; s + length <= total; s += 12) {
+        const i = s / STEP;
+        const m = Math.min(known.xs.length - 1, i + half);
+        if (Math.hypot(known.xs[m] - near[0], known.zs[m] - near[1]) - STEP >= bestCost) continue;
         const mid = pointAlong(line, s + length / 2);
         const far = Math.hypot(mid.x - near[0], mid.z - near[1]);
         if (far >= bestCost) continue;
         if (o.avoid?.some((a) => Math.hypot(a[0] - mid.x, a[1] - mid.z) < (o.clear ?? 80))) continue;
-        let bend = 0;
-        let px = 0;
-        let pz = 0;
-        for (let k = 0; k <= length; k += 8) {
-          const p = pointAlong(line, s + k);
-          if (k > 0) bend += Math.acos(Math.min(1, Math.max(-1, p.dx * px + p.dz * pz)));
-          px = p.dx;
-          pz = p.dz;
-        }
+        const bend = known.bends[Math.min(known.bends.length - 1, i + whole)] - known.bends[i];
         const cost = far + ((bend * 180) / Math.PI) * (o.turn ?? 6);
         if (cost >= bestCost) continue;
         bestCost = cost;
@@ -176,6 +217,23 @@ export class Places {
     // Nothing that long, or not in that district: ask for less.
     if (o.district || o.minWidth || o.maxWidth || o.avoid) return this.stretch(near, length, { turn: o.turn });
     return this.stretch(near, length * 0.6, { turn: o.turn });
+  }
+
+  /** Every street with its length and the circle it fits in. */
+  private get streets(): readonly KnownStreet[] {
+    this.streetList ??= this.layout.streets
+      .map((street): KnownStreet => {
+        const line = street.closed ? [...street.points, ...street.points.slice(0, Math.min(street.points.length, 40))] : street.points;
+        const x = line.reduce((n, p) => n + p[0], 0) / line.length;
+        const z = line.reduce((n, p) => n + p[1], 0) / line.length;
+        const total = chartLength(line);
+        const n = Math.floor(total / STEP) + 1;
+        const at = Array.from({ length: n }, (_, i) => pointAlong(line, i * STEP));
+        const bends = new Float64Array(n);
+        for (let i = 2; i < n; i++) bends[i] = bends[i - 2] + Math.acos(Math.min(1, Math.max(-1, at[i].dx * at[i - 2].dx + at[i].dz * at[i - 2].dz)));
+        return { street, line, total, x, z, r: Math.max(...line.map((p) => Math.hypot(p[0] - x, p[1] - z))), xs: Float64Array.from(at, (p) => p.x), zs: Float64Array.from(at, (p) => p.z), bends };
+      });
+    return this.streetList;
   }
 
   /** The same street the other way. */

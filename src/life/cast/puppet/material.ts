@@ -246,6 +246,8 @@ vec3 objectNormal = pup.n;
     print = int((lower ? prints.z : prints.x) + 0.5);
     vTone.z = max(0.2, lower ? prints.w : prints.y);
     vInkB = PP_LOOK(ppRow, lower ? 4 : 2).rgb;
+    // Along a hose a print that is made of blots needs something to go by.
+    if (print == 16 && int(aPart.x + 0.5) == ${KIND.hose}) vRest = vec3(position.x * 0.12 + aPart.y * 1.7, pup.rest.x * pup.rest.y, position.y * 0.12);
     // Dungarees make the trousers.
     if (!lower && print == 5) vInkB = PP_LOOK(ppRow, 3).rgb;
   } else if (pup.mode == ${MODE.bare}) {

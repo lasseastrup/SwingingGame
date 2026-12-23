@@ -46,6 +46,8 @@ const POOL = 10;
 export class Throws {
   readonly catchers = new Set<Catcher>();
   readonly flights: readonly Flight[];
+  /** What hangs about in the air until somebody takes it (a balloon with a mind of its own): whoever put it there moves it. */
+  readonly loose: Flight[] = [];
   private readonly pool: Flying[];
   private readonly t = v3();
   private readonly d = v3();
@@ -79,7 +81,8 @@ export class Throws {
     return best;
   }
 
-  throwTo(item: CarryId, from: Vec3, up: Vec3, to: Catcher, flying: boolean): void {
+  /** `seconds` is how long it takes, for those who have to be given a chance. */
+  throwTo(item: CarryId, from: Vec3, up: Vec3, to: Catcher, flying: boolean, seconds?: number): void {
     const f = this.pool.find((x) => x.item === null) ?? this.pool[0];
     f.item = item;
     f.to = to;
@@ -91,8 +94,8 @@ export class Throws {
     copy(f.up, up);
     if (!to.at(f.target)) copy(f.target, from);
     f.distance = dist(f.from, f.target);
-    f.length = clamp(f.distance / SPEED, 0.28, 1.4);
-    f.height = 1 + 0.09 * f.distance;
+    f.length = seconds ?? clamp(f.distance / SPEED, 0.28, 1.4);
+    f.height = (1 + 0.09 * f.distance) * (seconds ? 1.5 : 1);
   }
 
   update(dt: number): void {
@@ -114,8 +117,23 @@ export class Throws {
     }
   }
 
+  /** Something hangs there from now on, until the returned function takes it away. */
+  hang(item: CarryId, position: Vec3): { readonly at: Flight; remove(): void } {
+    const at: Flight = { item, position: { ...position }, up: v3(), spin: 0 };
+    normalize(at.up, position);
+    this.loose.push(at);
+    return {
+      at,
+      remove: () => {
+        const i = this.loose.indexOf(at);
+        if (i >= 0) this.loose.splice(i, 1);
+      },
+    };
+  }
+
   clear(): void {
     this.catchers.clear();
+    this.loose.length = 0;
     for (const f of this.pool) {
       f.item = null;
       f.to = null;

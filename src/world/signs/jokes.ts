@@ -47,7 +47,7 @@ export const SHOPS: readonly Shop[] = [
   { name: 'PRE-OWNED MIRRORS', line: 'SLIGHTLY SEEN', manner: 'cream', sells: ['barber'] },
   { name: 'SPARE TIME', line: 'SOLD BY THE HOUR', manner: 'gilt' },
   { name: 'CHAIRS', line: 'TRY SITTING', manner: 'round', sells: ['barber', 'lamps'] },
-  { name: 'DENTIST', line: "IT'S FINE", manner: 'cream', sells: ['barber'] },
+  { name: 'DENTIST', line: "IT'S FINE", manner: 'cream', sells: ['barber', 'fish'] },
   { name: 'THE BIG SMALL SHOP', manner: 'round' },
   { name: 'THE SMALL BIG SHOP', manner: 'round' },
   { name: 'GRAVITY SUPPLIES', line: 'SINCE ALWAYS', manner: 'slab', at: BUSY },
@@ -99,7 +99,7 @@ export const SHOPS: readonly Shop[] = [
   { name: 'RUGS', line: 'PULLED GENTLY', manner: 'gilt', sells: ['lamps'] },
   { name: 'TRAVEL AGENT', line: 'STAY A WHILE', manner: 'round', sells: ['screens', 'books'] },
   { name: 'ICE CREAM', line: 'THERE IS ALSO WINTER', manner: 'stripe', sells: ['cakes'] },
-  { name: 'WAITING ROOM', line: '(NOT ATTACHED TO ANYTHING)', manner: 'cream', sells: ['barber'] },
+  { name: 'WAITING ROOM', line: '(NOT ATTACHED TO ANYTHING)', manner: 'cream', sells: ['barber', 'fish'] },
   { name: 'SPOONS', line: 'ASK ABOUT FORKS', manner: 'slab' },
   { name: 'FORKS', line: 'ASK ABOUT SPOONS', manner: 'slab' },
   { name: 'ADVICE', line: 'FREE. WORTH IT.', manner: 'cream', sells: ['books', 'screens'] },
@@ -137,7 +137,7 @@ export const SHOPS: readonly Shop[] = [
   { name: 'FURNITURE', line: 'SIT. STAY.', manner: 'slab', sells: ['lamps'] },
   { name: 'ONE BIG CARROT', manner: 'cream', at: TOWN, sells: ['fruit'] },
   { name: 'UMBRELLAS', line: 'WE KNEW YOU WOULD BE BACK', manner: 'board' },
-  { name: 'SECRET AGENCY', line: '(PLEASE RING)', manner: 'cream' },
+  { name: 'SECRET AGENCY', line: '(PLEASE RING)', manner: 'cream', sells: ['flowers', 'fish'] },
   { name: 'THE CORNER SHOP', line: 'WE MOVED', manner: 'board', sells: ['fruit', 'tins'] },
   { name: 'STATIONERY', line: 'NOT MOVING', manner: 'gilt', sells: ['books'] },
   { name: 'BUBBLE WRAP', line: 'USED', manner: 'round' },
@@ -146,7 +146,7 @@ export const SHOPS: readonly Shop[] = [
   { name: 'WISHING WELLS', line: 'EXACT CHANGE', manner: 'gilt', at: TOWN },
   { name: 'ODD SOCKS', line: 'EVEN SOCKS EXTRA', manner: 'round', sells: ['shoes'] },
   { name: 'WALLPAPER', line: 'ON THE OTHER WALL', manner: 'cream' },
-  { name: 'SMALL TALK', line: 'WARM, ISN\'T IT', manner: 'script' },
+  { name: 'SMALL TALK', line: 'WARM, ISN\'T IT', manner: 'script', sells: ['flowers', 'cakes'] },
   { name: 'THE SHY CHEF', line: 'PLEASE LOOK AWAY', manner: 'board', sells: ['cheese', 'tins'] },
   { name: 'PRETZELS', line: 'NOT STRAIGHTFORWARD', manner: 'slab', sells: ['bread'] },
   { name: 'LEMONS', line: 'WE ALSO SELL LEMONADE NOW', manner: 'stripe', sells: ['fruit'] },
@@ -292,10 +292,14 @@ export const ROOF_LETTERS: readonly string[] = [
   'HANDOVER', 'NORMAL MOTORS', 'HOTEL PROBABLY', 'THE SECOND BANK', 'SOUP CO.', 'BIG TOAST', 'HELLO', 'MOSTLY LAMPS',
 ];
 
-/** Cut in stone, on the square: while the plinth is empty, and once it is not. */
+/** Cut in stone, on the squares: the plinth's while it is empty, and once it is not; two sculptures', the fountain's, the anchor's. */
 export const PLAQUES: readonly { head: string; small: string }[] = [
   { head: 'STATUE TO FOLLOW', small: 'THE COUNCIL REMAINS HOPEFUL' },
   { head: 'CAR WITH ARMS', small: 'NOT TO SCALE. SEE ARMS.' },
+  { head: 'UNTITLED', small: '(TITLE ALSO LOST)' },
+  { head: 'THIS WAY UP', small: '(WE THINK)' },
+  { head: 'WISHES PENDING', small: 'COINS WELCOME' },
+  { head: 'LOST ANCHOR', small: 'SHIP STILL LOOKING' },
 ];
 
 /** On doormats. */

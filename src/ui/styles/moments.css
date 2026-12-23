@@ -17,7 +17,7 @@
 .mf > * { position: absolute; }
 .mf__flag { left: -23em; top: 0; width: 46em; height: 11.6em; transform-origin: 100% 50%; will-change: transform; }
 .mf__sheet, .mf__sheet svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.mf__kicker { position: absolute; left: 0; right: 0; top: 1.86em; text-align: center; font: 900 1.5em/1 var(--font); color: #fff; }
+.mf__kicker { isolation: isolate; position: absolute; left: 0; right: 0; top: 1.86em; text-align: center; font: 900 1.5em/1 var(--font); color: #fff; }
 .mf__kicker::before { content: attr(data-text); position: absolute; left: 0; right: 0; z-index: -1; -webkit-text-stroke: .42em var(--ink); }
 .mf__name { position: absolute; left: 50%; top: 4.7em; transform-origin: 50% 60%; }
 .mf.is-long .mf__name { top: 5.3em; }

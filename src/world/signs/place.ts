@@ -9,7 +9,7 @@ import { FACE, KIND, type Dresser, type Rect } from '../dressing/builder';
 import { onWall } from '../dressing/facades';
 import type { Site } from '../dressing/site';
 import { bayAt, shopsOf, storeysOf, type ShopUnit, type Storey, type Wall } from '../dressing/walls';
-import { SIGN_ATLAS, paintOf, rectOf } from './atlas';
+import { NEON_TUBES, SIGN_ATLAS, paintOf, rectOf } from './atlas';
 import type { SignDecks } from './deck';
 import { BLADES, SHOPS } from './jokes';
 
@@ -37,6 +37,8 @@ export function signStreet(s: Site, decks: SignDecks): void {
         const named = rng.chance(NAMED[s.district]);
         // What it is called, and the picture outside, go with what is in the window.
         const goods = DISPLAYS[u.display];
+        // The window is lit until late, and so is the pavement before it.
+        onWall(d, w, (u.x0 + u.x1) / 2, 0).light(0, 2.2, 1.5, 0xffd9a8, Math.min(0.42, 0.08 * (u.x1 - u.x0)));
         if (named) board(d, w, u, f, decks.shops[s.district].deal((k) => SHOPS[k].sells?.includes(goods) ?? true), rng.next());
         if (rng.chance(named ? 0.28 : 0.6)) hanging(d, w, i % 2 ? u.x1 - 0.3 : u.x0 + 0.3, f.h - 1.2, decks.blades.deal((k) => BLADES[k].sells.includes(goods)));
       });
@@ -75,6 +77,7 @@ function board(d: Dresser, w: Wall, u: ShopUnit, f: Storey, i: number, r: number
   d.panel(mid + half, x1, y0, y1, z);
   d.panel(mid - half, mid + half, y0, c - h / 2, z);
   d.panel(mid - half, mid + half, c + h / 2, y1, z);
+  if (s.manner === 'neon') d.light(mid, y0, 1.2, look.ink, 0.45);
   if (s.manner === 'neon' || r > 0.35) return;
   // Lamps on goosenecks: why it can be read at night.
   d.small();
@@ -131,6 +134,7 @@ function upright(d: Dresser, w: Wall, x: number, y: number, tall: number, i: num
   d.paint(IRON);
   for (const k of [0.12, 0.88]) d.box(-0.05, 0.05, tall * k - 0.05, tall * k + 0.05, 0, z0);
   sideways(d, 0, 0, tall, z0, wide, t, rectOf(cell), 1, true);
+  d.light(0, tall * 0.4, 1.6, NEON_TUBES[i % NEON_TUBES.length], 0.55);
 }
 
 /** Posters between the windows of a wall, in ones and twos. */

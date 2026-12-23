@@ -1,4 +1,4 @@
-import type { Piece } from '../types';
+import { compile, type Compiled, type Piece } from '../types';
 import { advert, limp, spill } from './advert';
 import { boss } from './boss';
 import { chase } from './chase';
@@ -22,3 +22,12 @@ export const PIECES: Readonly<Record<string, Piece>> = {
   ...Object.fromEntries(Object.entries(LAST_WORDS).map(([line, p]) => [`last.${line}`, p])),
 };
 export type PieceName = keyof typeof PIECES_BY_NAME;
+
+const compiled = new Map<string, Compiled>();
+
+/** A piece, ready to be played. Worked out once, when it is first asked for: a millisecond or two. */
+export function pieceOf(name: string): Compiled {
+  let c = compiled.get(name);
+  if (!c) compiled.set(name, (c = compile(PIECES[name], name)));
+  return c;
+}

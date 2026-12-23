@@ -137,6 +137,8 @@ export interface MetaUI {
 export interface MetaCallbacks {
   onGarageOpen(): void;
   onGarageClose(): void;
+  /** Another shelf is being looked at. */
+  onGarageShelf?(slot: CosmeticSlot): void;
   /** Try it on: shown on the car, not kept. */
   onPreview(slot: CosmeticSlot, id: string): void;
   onEquip(slot: CosmeticSlot, id: string): void;

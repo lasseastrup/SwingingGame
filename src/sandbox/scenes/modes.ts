@@ -30,7 +30,7 @@ import { generateCityBuildings } from '../../world/buildings/city';
 import { generateCityPlan } from '../../world/layout/index';
 import { StaticWorldQuery, sphereGround } from '../../world/physics/staticWorld';
 import { StreetIndex } from '../../world/streets';
-import { buildCityRoads, FurnitureView, RoadsView, treeAnchors, treeColliders } from '../../world/roads/index';
+import { buildCityRoads, FurnitureView, RoadsView, furnitureColliders, treeAnchors } from '../../world/roads/index';
 import { generateContent } from '../../world/content/generate';
 import { roofAt } from '../../world/content/sparks';
 import type { Course } from '../../world/content/types';
@@ -62,7 +62,7 @@ export default async function modes(ctx: SandboxContext): Promise<void> {
   ctx.scene.add(buildings.group);
   ctx.scene.add(groundSphere());
   const query = new StaticWorldQuery({
-    colliders: [buildings.colliders, treeColliders(roads.furniture.trees)],
+    colliders: [buildings.colliders, furnitureColliders(roads.furniture)],
     anchors: [...buildings.anchors, ...treeAnchors(roads.furniture.trees)],
     ground: sphereGround(GROUND_RADIUS),
     groundSphereRadius: GROUND_RADIUS,

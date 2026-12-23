@@ -192,7 +192,8 @@ export class Nav {
     this.turnOn(true);
     if (!el) return;
     el.focus({ preventScroll: true });
-    el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    // Where a thing is moved into view by its own screen, scrolling would only get in the way.
+    if (!el.closest('[data-still]')) el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     this.point();
     // Screens and buttons spring into place: point again once they have.
     window.setTimeout(() => this.point(), 420);
