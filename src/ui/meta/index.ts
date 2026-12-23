@@ -21,8 +21,11 @@ export type MetaScreen = 'garage' | 'album' | 'map' | 'photo';
 export interface MetaShell {
   readonly cb: Partial<MetaCallbacks>;
   readonly prefs: Preferences;
-  /** Put it on top of the screens (or leave it there). */
-  open(name: MetaScreen, el: HTMLElement): void;
+  /**
+   * Put it on top of the screens (or leave it there), then `fill` it: what it shows has to be there before the
+   * keys are given something on it, and some of it wants to know how big the page is.
+   */
+  open(name: MetaScreen, el: HTMLElement, fill: () => void): void;
   shut(name: MetaScreen): void;
   cue(id: CueId, strength: number): void;
   tap(): void;
@@ -80,30 +83,26 @@ export class MetaView implements MetaUI {
       tap: this.shell.tap,
       reduced: this.shell.reduced,
     });
-    this.garageScreen.show(view);
-    this.shell.open('garage', this.garageScreen.el);
+    const screen = this.garageScreen;
+    this.shell.open('garage', screen.el, () => screen.show(view));
   }
   album(view: AlbumView | null): void {
     if (!view) return this.shell.shut('album');
     const { prefs } = this.shell;
-    this.albumScreen ??= new AlbumScreen({ cue: this.shell.cue, tap: this.shell.tap, reduced: this.shell.reduced, seen: (id) => prefs.hasSeenSticker(id), see: (ids) => prefs.seeStickers(ids) });
-    // On the page first: what it sticks in has to be seen to land.
-    this.shell.open('album', this.albumScreen.el);
-    this.albumScreen.show(view);
+    const screen = (this.albumScreen ??= new AlbumScreen({ cue: this.shell.cue, tap: this.shell.tap, reduced: this.shell.reduced, seen: (id) => prefs.hasSeenSticker(id), see: (ids) => prefs.seeStickers(ids) }));
+    this.shell.open('album', screen.el, () => screen.show(view));
   }
   map(view: MapView | null): void {
     if (!view) return this.shell.shut('map');
     const { cb } = this.shell;
-    this.mapScreen ??= new MapScreen({ cue: this.shell.cue, tap: this.shell.tap, reduced: this.shell.reduced, keys: this.shell.keys, point: this.shell.point, go: (pin) => cb.onMapGo?.(pin) });
-    // On the page first: it has to know how big its table is.
-    this.shell.open('map', this.mapScreen.el);
-    this.mapScreen.show(view);
+    const screen = (this.mapScreen ??= new MapScreen({ cue: this.shell.cue, tap: this.shell.tap, reduced: this.shell.reduced, keys: this.shell.keys, point: this.shell.point, go: (pin) => cb.onMapGo?.(pin) }));
+    this.shell.open('map', screen.el, () => screen.show(view));
   }
   /** `info` is what the frames say in the finder; the app gives the same to `drawPhotoFrame` for the print. */
   photo(state: PhotoState | null, info?: PhotoInfo): void {
     if (!state) return this.shell.shut('photo');
     const { cb, cue, tap, reduced, keys, point, sync, toast } = this.shell;
-    this.photoScreen ??= new PhotoScreen({
+    const screen = (this.photoScreen ??= new PhotoScreen({
       change: (patch) => cb.onPhotoChange?.(patch),
       move: (dx, dy, pan, zoom) => cb.onPhotoMove?.(dx, dy, pan, zoom),
       take: () => cb.onPhotoTake?.() ?? Promise.resolve(null),
@@ -114,9 +113,10 @@ export class MetaView implements MetaUI {
       point,
       sync,
       toast,
-    });
-    if (!this.photoScreen.open) this.shell.open('photo', this.photoScreen.el);
-    this.photoScreen.show(state, info);
+    }));
+    // Every turn of a wheel comes back as a new state: only the first of them opens anything.
+    if (screen.open) screen.show(state, info);
+    else this.shell.open('photo', screen.el, () => screen.show(state, info));
   }
 
   /** A press on something with one of these screens' actions. */

@@ -70,6 +70,7 @@ async function visit(h, { press, enter, back }, action, moves, screen = action) 
     const at = await focus(h);
     check(at && at.screen === screen, `${action}: the focus is on the page after ${way ?? 'opening'} (${JSON.stringify(at)})`);
     check(at.seen, `${action}: what has the focus can be seen after ${way ?? 'opening'} (${JSON.stringify(at)})`);
+    check(way || at.action !== 'back' || action === 'credits', `${action}: the focus begins on the page, not on the way out`);
     log.push(at.what);
   }
   for (let i = 0; i < 3 && (await state(h)).screen !== 'menu'; i++) {
@@ -101,7 +102,7 @@ export async function run(h) {
     const pad = { connected: true, index: 0, id: 'pretend', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })) };
     window.__pad = pad;
     navigator.getGamepads = () => [pad];
-    window.dispatchEvent(new Event('gamepadconnected'));
+    window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: pad }));
   });
   await h.wait(300);
   const hold = async (i) => {
