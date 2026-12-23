@@ -190,7 +190,7 @@ const CAUGHT: Shot = {
   range: 4,
   lamps: [
     VOID.hero.lamps![0],
-    card(5.0, 1.0, 5.2, 2.6, 1.4, 3.2),
+    card(5.0, 1.2, 5.6, 2.8, 1.8, 5.4),
     VOID.hero.lamps![2],
     box({ at: [3.6, 3.1, 3.9], aim: [1.0, 1.1, 1.2], w: 1.3, h: 1.1, power: 10 }, 0.9),
     VOID.hero.lamps![4],
