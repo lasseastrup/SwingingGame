@@ -6,8 +6,8 @@
  * writes the mix and beside it its stems (`trailer.drums.wav`, …), which add up to it. A few minutes.
  * `--grid tools/trailer/music/grid.json` instead of `--wav …` only says where the bar lines are.
  *
- * A commercial that cannot get to the end of its tune: it goes “car — wi—” and somebody lifts the needle.
- * The title says the rest. From there on it is the game's own tune, by a band that has been out all
+ * A commercial that cannot get to the end of its tune: it goes “car —”, and an arm comes out of the car.
+ * Nobody says anything for a while. The title says the rest. From there on it is the game's own tune, by a band that has been out all
  * night; then only hands, and what they ring is the tune again; the Moon hums it to herself; and then two
  * hands meet, a bar late.
  *
@@ -27,9 +27,11 @@ const BPM = 900 / 7;
 /** Lengths in bars. Any of them can be longer or shorter: what is played then is said beside each. */
 const EDIT = {
   /** A. The commercial, at half the speed. 2 bars and more; its last bar is always the one that breaks off. */
-  commercial: 7,
-  /** So many beats into that last bar. */
-  breaksOff: 2.5,
+  commercial: 6,
+  /** So many beats into that last bar. On 2, where the tune's second note would be. */
+  breaksOff: 2,
+  /** … and so many bars more in which there is only the room it was in. */
+  air: 1,
   /** B1. CAR! WITH! ARMS! on beats 1, 2 and 3 of the first bar; then the drums. */
   title: 2,
   /** B2. The tune (2 to 8 bars; from 9 on it begins with some strutting). It stops dead on its last beat. */
@@ -168,7 +170,7 @@ const DRUMS: ReadonlySet<string> = new Set(['kick', 'snare', 'hands', 'feet', 'h
 /**
  * Deadpan: the tune at the speed of money. Bars 1 and 2 are a piano clearing its throat, 3 to 6 “car
  * with arms” and its answer, 7 to 10 the second half (only heard if there is time), and 11 is the bar
- * that begins it all again, with everybody, and does not get to its third note.
+ * that begins it all again, with everybody, and gets no further than its first note.
  */
 const commercial: Music = {
   bars: 11,
@@ -180,7 +182,8 @@ const commercial: Music = {
     second: `${REST} | ${REST} | [D4 F#4]??:16 | [D4 F#4]??:16 | [B3 G4]?:16 | [D4 G4]?:12 [C#4 G4]?:4 | [D4 F#4]?:16 | [D4 G4]?:16 | [D4 A4]?:16 | [C#4 G4]?:16 | [F#4 A4]!:16`,
     celli: `${REST} | ${REST} | D3??:16~ | D3??:8~ F#3?? | G3?:8~ E3? | A3?:12~ C#4?:4 | B2:8~ F#3 | B3:16 | A3:16 | G3:16 | [D3 A3]!:16`,
     basses: `${REST} | ${REST} | F#1??:16 | G1??:16 | E1?:16 | A1?:16 | B1?:16 | G1?:16 | A1?:16 | A1?:16 | D2!:16`,
-    harp: `${again(5, REST)} | .:8 A4?:2 B4? E5? G5? | ${again(3, REST)} | .:8 A4?:2 C#5? E5? G5? | [D4 A4 E5]?:16`,
+    // In the last bar it runs up to a note that never comes.
+    harp: `${again(5, REST)} | .:8 A4?:2 B4? E5? G5? | ${again(3, REST)} | .:8 A4?:2 C#5? E5? G5? | [D3 A3]?:2 F#4?:1 A4? D5 E5 F#5 A5 D6:8`,
     ting: 'o............... | ................ | o............... | ................ | ................ | ................ | o............... | ................ | ................ | ................ | x...............',
   },
 };
@@ -196,6 +199,8 @@ const COMMERCIAL: Cast = {
 };
 /** Which bars, for how many before the last. */
 function commercialBars(n: number): number[] {
+  // One bar of clearing its throat will do, if it has to.
+  if (n === 5) return [1, ...range(3, 6)];
   if (n <= 6) return range(7 - n, 6);
   if (n === 7) return [1, ...range(1, 6)];
   if (n <= 10) return range(11 - n, 10);
@@ -649,6 +654,7 @@ const E = EDIT;
   const off = at + (E.commercial - 1) * BAR + E.breaksOff * BEAT;
   play('the commercial', at, [music], COMMERCIAL, { rubato: [0.03, 2], until: off, out: 'cut', swell: [0, 5] });
   // A room under it from the start, so that when the music is cut there is still where it was.
+  if (E.air) lay('A  … and nothing', E.air, 'D', 'room tone');
   const until = harmony.length * BAR;
   parts.push({ name: 'a room', group: 'extras', at, sound: (r) => roomTone(until - at, r), lufs: -54 });
 }
