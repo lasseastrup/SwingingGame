@@ -6,8 +6,8 @@
  * a second the streets streak as far as they do at sixty, and not three times as far just when a clear
  * picture is needed most. It is stepped with the game, drawn or not: after a run-up that nobody saw (the
  * harness's `ff`, the film camera) a picture has the streaks of its last step, not of all of them. And
- * where the view jumps (a cut, a teleport, a wall that sends the camera in) there was no way from there
- * to here, so there are none at all.
+ * where the view jumps (a cut, a teleport, a wall that sends the camera in, a phone turned round) there was
+ * no way from there to here, so there are none at all.
  */
 import * as THREE from 'three';
 
@@ -46,6 +46,7 @@ export class Shutter {
   private readonly speed = new THREE.Vector3();
   private readonly turn = new THREE.Vector3();
   private fov = 0;
+  private aspect = 0;
   private readonly here = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
@@ -63,7 +64,8 @@ export class Shutter {
       !this.started ||
       moved > METRES + 0.01 * Math.max(0, height) + PUSH * t * t + (this.fresh ? FASTEST * t : 0) ||
       turned > RADIANS + WHIRL * t * t + (this.fresh ? DIZZIEST * t : 0) ||
-      Math.abs(camera.fov - this.fov) > LENS + 60 * t;
+      Math.abs(camera.fov - this.fov) > LENS + 60 * t ||
+      camera.aspect !== this.aspect;
     if (this.jumped) {
       this.cut = true;
       speed.set(0, 0, 0);
@@ -77,6 +79,7 @@ export class Shutter {
     at.copy(here);
     ahead.copy(look);
     this.fov = camera.fov;
+    this.aspect = camera.aspect;
     this.seconds = t;
     this.last.copy(this.now);
     this.now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
