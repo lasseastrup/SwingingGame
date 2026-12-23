@@ -1,7 +1,7 @@
 /**
  * Results buttons and the whole tutorial with touch only:
  *
- *   node tools/shoot.mjs ui --touch --no-shot --query "screen=results&medal=gold&backdrop=none" --script tests/ui/harness/play.mjs
+ *   node tools/shoot.mjs ui --touch --no-shot --query "screen=results&medal=gold&backdrop=none&controls=hands" --script tests/ui/harness/play.mjs
  *
  * The tutorial runs on the sandbox's input-driven stand-in game: a held side attaches a line, a
  * release 0.7–1.1 s after the press is perfect and a tap under 0.18 s zips (timed from the touch

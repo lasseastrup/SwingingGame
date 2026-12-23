@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CueId, GameEvent, GameEventType, SlapHit } from '../../src/contracts/game';
 import type { PropKind, VehicleKind } from '../../src/contracts/life';
 import type { CarryId } from '../../src/contracts/story';
-import { CHARGE_RATE, GIANT_SILENCE, HONK, MAX_CUES, SILENT_EVENTS, cuesForEvent, newCue, type Cue } from '../../src/audio/eventmap';
+import { CHARGE_RATE, GIANT_SILENCE, HAND_SILENCE, HONK, MAX_CUES, SILENT_EVENTS, cuesForEvent, newCue, type Cue } from '../../src/audio/eventmap';
 import { FOLEY_IDS, RING_ROOTS, type FoleyId } from '../../src/audio/foley';
 import { SFX_IDS, SFX_MIX } from '../../src/audio/mix';
 import { inKey } from '../../src/audio/theory';
@@ -210,6 +210,24 @@ describe('event → sound map', () => {
     expect(hush.value).toBeLessThan(-50);
     expect(hush.hold).toBe(GIANT_SILENCE);
     expect(giant.find((c) => c.foley === 'giantWave')!.delay).toBe(GIANT_SILENCE);
+    expect(giant.some((c) => c.clear)).toBe(false);
+  });
+
+  it('leaves the ring in it when the hand was somebody’s', () => {
+    const giant = cues({ type: 'cue', cue: 'giantFive', strength: 0.8 });
+    const hush = giant.find((c) => c.kind === 'hush')!;
+    const sounds = giant.filter((c) => c.kind === 'foley');
+    expect(hush.value).toBeGreaterThan(-40);
+    expect(hush.value).toBeLessThan(-20);
+    expect(hush.hold).toBe(HAND_SILENCE);
+    expect(sounds.some((c) => c.foley === 'giantWave')).toBe(false);
+    // D and A, past the hush; and the clap is smaller than the Moon's, but no smaller than Pip deserves.
+    const ring = sounds.filter((c) => c.foley === 'fiveRing');
+    expect(ring.map((c) => [Math.round(RING_ROOTS[c.take] + 12 * Math.log2(c.rate)), c.clear])).toEqual([[86, true], [93, true]]);
+    const clap = (strength?: number): number => cues({ type: 'cue', cue: 'giantFive', strength }).find((c) => c.foley === 'giantFive')!.gainDb;
+    expect(clap()).toBe(0);
+    expect(clap(0.8)).toBeGreaterThan(clap(0.5));
+    expect(clap(0.5)).toBeGreaterThan(-8);
   });
 
   it('takes the band down with the arm’s pop and stops it dead with the needle', () => {

@@ -20,7 +20,7 @@
  * so `node tools/shoot.mjs game` works): `ready` once the menu is up, `playable` once Play can dive.
  */
 import * as THREE from 'three';
-import type { Loadout } from '../contracts/cosmetics';
+import type { CosmeticSlot, Loadout } from '../contracts/cosmetics';
 import type { ControlScheme, GameEvent, Hand, InputFrame, Settings } from '../contracts/game';
 import type { HudMetaView } from '../contracts/meta';
 import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
@@ -40,6 +40,7 @@ import { SilentVoice } from '../story/speech';
 import type { GameQuality } from '../render/quality';
 import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
+import { drawPhotoFrame, PHOTO_INFO } from '../ui/photo/frames';
 import { Bodies, LivingWorld } from '../world/bodies';
 import { Underfoot } from '../world/roundWorld';
 import type { CityContent } from '../world/content/types';
@@ -80,6 +81,17 @@ export interface GameAppOptions {
   loadWorld(seed: number, renderer: THREE.WebGLRenderer, settings: Settings, quality: GameQuality, progress: ProgressFn): Promise<WorldRuntime>;
   createSim(world: PlayableWorld, settings: Settings): SimRuntime;
 }
+
+/** Which way the car turns for which shelf of the garage, and how far up the picture goes so that the price tag hides nothing of it. */
+const SHELF_SHOTS: Partial<Record<CosmeticSlot, readonly [shot: string, lift: number]>> = {
+  paint: ['paint', 0.1],
+  gloves: ['gloves', 0.2],
+  hat: ['hat', 0.42],
+  eyes: ['eyes', 0.24],
+  wheels: ['wheels', 0.16],
+  trail: ['trail', 0.18],
+};
+const AT_HOME = ['home', 0.24] as const;
 
 const DIVE_SECONDS = 2.8;
 /** A frame longer than this (s) is played as this long: the game slows down rather than skips. */
@@ -248,6 +260,7 @@ export class GameApp {
       onBeep: () => this.beep(),
       onGarageOpen: () => this.desk.openGarage(),
       onGarageClose: () => this.desk.closeGarage(),
+      onGarageShelf: (slot) => this.desk.shelf(slot),
       onPreview: (slot, id) => this.desk.preview(slot, id),
       onEquip: (slot, id) => this.desk.equip(slot, id),
       onBuy: (slot, id) => this.desk.buy(slot, id),
@@ -508,6 +521,7 @@ export class GameApp {
         return { width: app.viewWidth, height: app.viewHeight };
       },
     };
+    host.places.survey();
     this.story = new Story(host, STORY, {
       mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => {
         // The gloves somebody knitted are worn home. Everything else waits in the garage.
@@ -520,6 +534,8 @@ export class GameApp {
       },
       news: (photo, headline) => world.signs?.photo(photo, headline),
       credits: () => void this.career.count('credits'),
+      moment: (m) => this.career.moment(m.id),
+      moments: (id) => this.career.stat(`moment.${id}`),
     });
     this.gloves = placeGloves(host.places, playable.content.seed);
     this.hide();
@@ -624,7 +640,10 @@ export class GameApp {
     const from = this.state;
     this.state = state;
     this.stateTime = 0;
-    if (state !== 'pause' && state !== 'menu') this.stand = null;
+    if (state !== 'pause' && state !== 'menu') {
+      this.stand = null;
+      if (this.studio?.current === 'garage') this.studio.leave();
+    }
     const audio = this.views.audio;
     switch (state) {
       case 'loading':
@@ -883,7 +902,11 @@ export class GameApp {
     let t1 = t0;
     let t2 = t0;
 
-    if (sim && (this.stand || this.photo) && (this.state === 'menu' || this.state === 'pause')) {
+    if (this.studio?.current === 'garage') {
+      this.input.poll();
+      this.studio.update(dt);
+      t1 = t2 = performance.now();
+    } else if (sim && (this.stand || this.photo) && (this.state === 'menu' || this.state === 'pause')) {
       this.input.poll();
       this.holdStill(sim, world, dt);
       t1 = t2 = performance.now();
@@ -1061,9 +1084,34 @@ export class GameApp {
       },
       dress: (trying) => this.dress(trying),
       showroom: (on) => {
+        const { studio } = this;
+        if (studio) {
+          if (on && !studio.active) {
+            studio.enter('garage');
+            // The shelves have the left half of the screen.
+            studio.set('shiftX', 0.46);
+            studio.set('shiftY', AT_HOME[1]);
+            // Whatever was about to happen in the street is out of the picture for now.
+            if (this.state === 'menu') this.showPlayViews(true);
+          } else if (!on && studio.current === 'garage') {
+            studio.leave();
+            if (this.state === 'menu') this.showPlayViews(false);
+          }
+          return;
+        }
         this.stand = on && this.sim ? new Orbit(this.playable?.query ?? null, { near: 5, far: 9 }) : null;
         if (this.stand) Object.assign(this.stand, { yaw: 0.7, pitch: 0.17, distance: 6.6, panY: 0.45, fov: 42, shift: 0.2 });
         if (this.state === 'menu') this.showPlayViews(on);
+      },
+      pose: (side, opinion) => {
+        const { studio } = this;
+        if (studio?.current !== 'garage') return;
+        if (side) {
+          const [shot, lift] = SHELF_SHOTS[side] ?? AT_HOME;
+          studio.shot(shot, 0.7);
+          studio.set('shiftY', lift, 0.7);
+        }
+        if (opinion) studio.cue(opinion);
       },
       get missions() {
         return app.story?.missions ?? [];
@@ -1157,7 +1205,7 @@ export class GameApp {
     if (!photo || !sim) return Promise.resolve(null);
     this.career.count('photos');
     if (photo.selfie(sim.current, this.pose)) this.career.count('selfies');
-    return photo.take(null, { title: 'CAR WITH ARMS?', line: this.story?.next?.front.headline ?? 'CAR SEEN AGAIN', date: 'TODAY' });
+    return photo.take(drawPhotoFrame, { ...PHOTO_INFO, line: this.story?.last?.front.headline ?? PHOTO_INFO.line });
   }
 
   /** The harness's stand-in player, if there is one. */
@@ -1477,6 +1525,22 @@ export class GameApp {
         this.enter('play');
       }
       return ok;
+    };
+    /** The same for something that goes on in the street (`story/moments.ts`), after the missions in `done`. */
+    h.moment = (id: string, done: string[] = []) => {
+      const story = this.story;
+      if (!story) return false;
+      const p = story.host.progress;
+      p.opened = true;
+      p.done.splice(0, p.done.length, ...done);
+      story.abort();
+      story.arrange(id);
+      story.begin();
+      if (this.state === 'menu') {
+        this.ui.show('play');
+        this.enter('play');
+      }
+      return true;
     };
     h.robot = (on: boolean, o: { skip?: boolean; pace?: number } = {}) => {
       const { story, sim } = this;

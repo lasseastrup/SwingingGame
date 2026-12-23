@@ -32,7 +32,8 @@ describe('the recordings', () => {
       expect(MADE[id].file, id).toBe(hash);
       bytes += statSync(file).size;
     }
-    expect(bytes).toBeLessThan(6e6);
+    // They are fetched scene by scene and not kept for offline play up front (`vite.config.ts`).
+    expect(bytes).toBeLessThan(8e6);
   });
 
   it('last about as long as saying the words does', () => {

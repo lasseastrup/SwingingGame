@@ -37,10 +37,7 @@ export class MoonRig {
     this.dir.copy(path);
     if (led > 0 && this.led.lengthSq() > 0.5) this.swing(this.dir, this.led, led);
     this.radius = moonRadius(size);
-    // Its head stays level for whoever is looking: it is looking back. Straight overhead, north is up.
-    this.tmp.copy(camera.position).normalize();
-    const lean = THREE.MathUtils.smoothstep(Math.abs(this.dir.dot(this.tmp)), 0.93, 0.995);
-    this.tmp.multiplyScalar(1 - lean).addScaledVector(NORTH, lean);
+    level(this.tmp.copy(camera.position).normalize(), this.dir);
     if (space > 0) {
       // Behind the planet's shoulder, upper right, looking round it: the bigger, the farther out and the
       // lower it stands, so that its eyes stay in the picture.
@@ -73,3 +70,17 @@ export class MoonRig {
 
 const NORTH = new THREE.Vector3(0, 1, 0);
 const IDENTITY = new THREE.Quaternion();
+
+/** Its head stays level for whoever is looking, which is what is `up` there: it is looking back. Straight overhead, north is up. */
+function level(up: THREE.Vector3, dir: THREE.Vector3): THREE.Vector3 {
+  const lean = THREE.MathUtils.smoothstep(Math.abs(dir.dot(up)), 0.985, 0.999);
+  return up.multiplyScalar(1 - lean).addScaledVector(NORTH, lean);
+}
+
+/** Which way the top of its head is (a unit direction) for somebody at `eye` who sees it in the direction `dir`: a camera that wants to look it in the eye stands like that. */
+export function moonUp(eye: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
+  const d = new THREE.Vector3(dir.x, dir.y, dir.z).normalize();
+  const up = level(new THREE.Vector3(eye.x, eye.y, eye.z).normalize(), d);
+  up.addScaledVector(d, -up.dot(d)).normalize();
+  return { x: up.x, y: up.y, z: up.z };
+}

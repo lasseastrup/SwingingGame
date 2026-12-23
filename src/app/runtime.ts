@@ -120,6 +120,8 @@ export interface WorldRuntime {
 /** The studio (`src/studio/`): while it is active it is updated and drawn instead of the world. */
 export interface StudioRuntime extends StudioSet {
   readonly active: boolean;
+  /** Which set it is on. */
+  readonly current: 'advert' | 'garage' | null;
   update(dt: number): void;
   render(renderer: THREE.WebGLRenderer): void;
   resize(width: number, height: number, pixelRatio: number): void;

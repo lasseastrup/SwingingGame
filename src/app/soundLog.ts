@@ -22,10 +22,15 @@ export class SoundLog {
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
-  /** The log starts here, empty. */
+  /**
+   * The film starts here. What was asked for before stays, at times below zero: the street is already
+   * humming when the picture begins, and somebody may be in the middle of a word.
+   */
   begin(): void {
-    this.calls = [];
-    this.from = this.now();
+    const now = this.now();
+    const gone = (now - this.from) / 1000;
+    for (const c of this.calls) c[0] = +(c[0] - gone).toFixed(4);
+    this.from = now;
   }
 
   /** The same audio system, with somebody taking notes. */

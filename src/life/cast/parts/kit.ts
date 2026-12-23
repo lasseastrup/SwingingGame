@@ -46,6 +46,13 @@ export function onHead(yaw: number, pitch: number, lift = 0): V3 {
   ];
 }
 
+/** The same on a head of a certain build (`Look.head`), for what hangs on a node of its own rather than on the head's. */
+export function onSkull(h: readonly [number, number, number, number], yaw: number, pitch: number, lift = 0): V3 {
+  const [x, y, z] = onHead(yaw, pitch, lift);
+  const low = soft(0, 1, (REST.headUp - y) / REST.headH);
+  return [x * h[0] * (1 + h[3] * 0.24 * low), (y - REST.headUp) * h[1] + REST.headUp * h[1], z * h[2] * (1 + h[3] * 0.16 * low)];
+}
+
 /** A lock of hair lying on the head: from one place to another by way of a third (yaw, pitch, lift), thick in the middle and pointed at the end. */
 export function lock(s: Shape, a: V3, b: V3, c: V3, r: number, near: boolean, tip = 0.1): void {
   const n = near ? 3 : 1;

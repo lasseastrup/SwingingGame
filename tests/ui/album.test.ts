@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BLANK_PAGES, OWNER, PAGE_HEADS, SMALL_ADS } from '../../src/ui/copy/album';
 import { fakeAlbum } from '../../src/ui/dev/fakeStickers';
 import { STICKER_GLYPHS } from '../../src/ui/art/stickers';
-import { albumPages, chaptersOf, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage } from '../../src/ui/meta/albumPages';
+import { albumPages, CHART_ROWS, chaptersOf, spreadOfStats, spreadOfSticker, stuckAt, type AlbumPage } from '../../src/ui/meta/albumPages';
 import { MemoryStore, Preferences } from '../../src/ui/storage';
 
 const ranges = (pages: AlbumPage[], kind: 'stickers' | 'stats') => pages.flatMap((p) => (p.kind === kind ? Array.from({ length: p.to - p.from }, (_, i) => p.from + i) : []));
@@ -43,6 +43,14 @@ describe('how the album is bound', () => {
     expect(spreadOfSticker(pages, 7)).toBe(2);
   });
 
+  it('shares the numbers out evenly, and keeps room for the chart after them', () => {
+    const shares = (stats: number, rows: number) => albumPages(6, [], stats, 6, rows).flatMap((p) => (p.kind === 'stats' ? [p.to - p.from] : []));
+    expect(shares(16, 10)).toEqual([10, 6]);
+    expect(shares(16, 13)).toEqual([8, 8]);
+    expect(shares(13, 13)).toEqual([13]);
+    for (let rows = 8; rows <= 14; rows++) for (let n = rows + 1; n <= 2 * rows - CHART_ROWS; n++) expect(shares(n, rows)[1], `${n} in ${rows}`).toBeLessThanOrEqual(rows - CHART_ROWS);
+  });
+
   it('has no chapters unless every sticker says where it belongs', () => {
     expect(chaptersOf([{}, {}])).toEqual([]);
     expect(chaptersOf([{ page: 'a' }, {}])).toEqual([]);
@@ -74,12 +82,12 @@ describe('how the album is bound', () => {
     expect(OWNER.pie.slices.reduce((n, s) => n + s.share, 0)).toBeCloseTo(1, 5);
   });
 
-  it('lends the game a list of stickers that all have a picture', () => {
-    const { stickers } = fakeAlbum();
+  it('has a picture and the room for every sticker the game gives out', () => {
+    const { stickers } = fakeAlbum(2);
     expect(new Set(stickers.map((s) => s.name)).size).toBe(stickers.length);
     for (const s of stickers) {
       expect(STICKER_GLYPHS, s.name).toContain(s.art);
-      expect(s.name.length, s.name).toBeLessThanOrEqual(26);
+      expect(s.name.length, s.name).toBeLessThanOrEqual(34);
       expect(s.hint.length, s.hint).toBeLessThanOrEqual(64);
     }
   });

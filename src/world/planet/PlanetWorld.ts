@@ -778,7 +778,7 @@ export class PlanetWorld {
     d.uAurora.value = this.aurora;
     // The planet's angular radius from here, for the Moon to stand beside.
     const wide = Math.asin(Math.min(1, u.uAirGround.value / Math.max(camera.position.length(), u.uAirGround.value)));
-    this.moonRig.update(this.moon, this.look.moonToward, g.moonLed, g.moonSize, camera, space, wide);
+    this.moonRig.update(this.moon, this.look.moonToward, g.moonLed, g.moonSize, camera, this.look.moonStays ? 0 : space, wide);
     d.uMoonDir.value.copy(this.moonRig.dir);
     d.uMoonRight.value.copy(this.moonRig.right);
     d.uMoonUp.value.copy(this.moonRig.up);

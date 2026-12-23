@@ -139,7 +139,7 @@ export const FOLEY = {
   meow: f(-15, 2, 8, 0.12, 0.2),
   purr: f(-20, 1, 6, 0.05, 1),
   splatBig: f(-11, 2, 9, 0.12, 0.1),
-  boingBig: f(-13, 2, 8, 0.12, 0.08),
+  boingBig: f(-13, 4, 8, 0.12, 0.08),
   bellDing: f(-14, 2, 8, 0.25, 0.08),
   dingDong: f(-15, 1, 8, 0.16, 0.5),
   timerTick: ui(-24, 1, 7, 0.1),

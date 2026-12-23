@@ -46,6 +46,15 @@ const RATTLE: Baked = sample((t, p) => {
   p.r = 0.5 * Math.sin(t * 71);
 }, 1.9);
 
+/** Picking up: a crackle that jumps about and thins out, while the needle finds the voice. */
+const CRACKLE: Baked = sample((t, p) => {
+  const n = Math.floor(t * 30);
+  p.o = clamp01(1 - t / 0.42) * (n % 3 === 1 ? 0.35 : 1);
+  p.y = ((n * 7) % 5) * 0.31 - 0.62;
+  p.x = n % 4 === 2 ? 0.3 : 0;
+}, 0.42);
+const TUNE: Baked = sample((t, p) => void (p.x = -9 * (1 - ease.out3(span(t, 0, 0.22))) + ring(t, 0.18, 1.5, 3.4, 7)), 0.8);
+
 /** Lines a voice may take up, and from how many characters on it is set smaller. */
 const MAX_LINES = 3;
 const LONG = 52;
@@ -75,6 +84,8 @@ export class Dialogue {
   private readonly lamp: HTMLElement;
   private readonly handset: HTMLElement;
   private readonly aerial: HTMLElement;
+  private readonly crackle = h('i', { class: 'dl__static' });
+  private readonly needle = h('i', { class: 'dl__needle' });
 
   private line: SubtitleView | null = null;
   private caller: SpeakerId | null = null;
@@ -98,13 +109,13 @@ export class Dialogue {
     this.handset = h('div', { class: 'dl__phone' });
     this.handset.innerHTML = svg(draw(phone(), { ink: 4.6 }), '-6 -6 112 112');
     this.aerial = h('i', { class: 'dl__aerial' });
-    const scale = h('div', { class: 'dl__scale', 'aria-hidden': 'true' }, h('i', { class: 'dl__needle' }));
+    const scale = h('div', { class: 'dl__scale', 'aria-hidden': 'true' }, this.needle);
     this.shaker = h(
       'div',
       { class: 'dl__box' },
       this.aerial,
       h('div', { class: 'dl__plate' }),
-      h('div', { class: 'dl__screen' }, this.textEl, h('i', { class: 'dl__static' })),
+      h('div', { class: 'dl__screen' }, this.textEl, this.crackle),
       scale,
       h('div', { class: 'dl__side' }, this.lamp, h('i', { class: 'dl__knob' }), this.handset),
       this.faceBox,
@@ -199,6 +210,10 @@ export class Dialogue {
       if (!fresh && !other && !this.hooks.reduced()) kick(this.faceBox, NOD);
     }
     if (fresh) this.enter(mode);
+    if (line && mode === 'radio' && (fresh || this.ringer !== 0) && !this.hooks.reduced()) {
+      kick(this.crackle, CRACKLE);
+      kick(this.needle, TUNE);
+    }
     this.ringing(ringing);
   }
 

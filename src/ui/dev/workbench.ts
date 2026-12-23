@@ -9,6 +9,7 @@ import type { PromptView, SpeakerId, TitleCard, VoiceChannel, WaypointView } fro
 import type { UI } from '../index';
 import { fakeGarage } from './fake';
 import { fakeMap } from './fakeMap';
+import type { FakeCamera } from './fakePhoto';
 import { fakeAlbum } from './fakeStickers';
 
 const PHOTOS = ['downtown', 'oldtown', 'night', 'warm', 'space', 'garage'] as const;
@@ -85,6 +86,7 @@ export class Workbench {
   constructor(
     private readonly ui: UI,
     private readonly params: URLSearchParams,
+    private readonly camera: FakeCamera,
   ) {
     void this.params;
   }
@@ -327,11 +329,41 @@ export class Workbench {
         if (o.sel) window.setTimeout(() => this.ui.root.querySelector<HTMLElement>(`.mp__pin[aria-label^="${String(o.sel)}"]`)?.click(), num(o.after, 2600));
         return true;
       }
+      case 'photo': {
+        // `tool` opens a tray; any part of the state by its name; `take` presses the button; `share` pretends there is somebody to show it to.
+        const { camera, ui } = this;
+        if (o.off) {
+          ui.meta.photo(null);
+          return true;
+        }
+        if (o.share) Object.assign(navigator, { canShare: () => true, share: () => Promise.resolve() });
+        camera.slow = num(o.slow, 0.5);
+        camera.blank = Boolean(o.blank);
+        camera.open();
+        const patch: Record<string, unknown> = {};
+        for (const k of ['fov', 'roll', 'blur', 'exposure', 'filter', 'frame', 'gesture', 'timeOfDay', 'hideHero']) if (o[k] !== undefined) patch[k] = o[k];
+        camera.change(patch);
+        const press = (sel: string) => ui.root.querySelector<HTMLElement>(sel)?.click();
+        if (o.tool) press(`.ph__tool[data-id="${String(o.tool)}"]`);
+        if (o.dial) press(`.ph__dial[data-id="${String(o.dial)}"]`);
+        if (o.take) press('.ph__shutter');
+        return true;
+      }
+      case 'calm':
+        this.ui.settings.set('reduceMotion', o.on !== 0);
+        return true;
       case 'finished':
         this.ui.menu.setFinished(o.on !== 0);
         return true;
       case 'continue':
         this.ui.menu.setContinue(o.on !== 0, o.next === undefined ? 'CAR WITH HAT?' : String(o.next) || undefined);
+        return true;
+      case 'boot':
+        // The page's own first picture again, which a sandbox takes away as it starts.
+        void fetch('./').then(async (r) => {
+          const page = new DOMParser().parseFromString(await r.text(), 'text/html');
+          document.body.append(document.adoptNode(page.getElementById('boot')!));
+        });
         return true;
       case 'loading':
         this.ui.loader.show(str(o.label, 'Raising the city'), o.tip as string | undefined);

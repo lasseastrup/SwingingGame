@@ -47,6 +47,8 @@ interface Shape {
   y: number;
   z: number;
   r: number;
+  /** The batch's distances, squared, count this many times for it. */
+  reach2: number;
 }
 
 /** What a BatchedMesh keeps to itself and this one has to fill in. */
@@ -133,8 +135,11 @@ export class ToyBatch extends THREE.BatchedMesh {
     this.addGeometry(speck());
   }
 
-  /** Takes a shape's versions in, closest first; returns its number. */
-  addShape(versions: readonly THREE.BufferGeometry[]): number {
+  /**
+   * Takes a shape's versions in, closest first; returns its number. `reach` stretches the batch's
+   * distances (versions, shadow) for something much larger than the rest: a blimp among pigeons.
+   */
+  addShape(versions: readonly THREE.BufferGeometry[], reach = 1): number {
     const start: number[] = [];
     const count: number[] = [];
     for (const g of versions) {
@@ -147,7 +152,7 @@ export class ToyBatch extends THREE.BatchedMesh {
       count.push(count[count.length - 1]);
     }
     const s = versions[0].boundingSphere!;
-    this.shapes.push({ start, count, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius });
+    this.shapes.push({ start, count, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, reach2: reach * reach });
     return this.shapes.length - 1;
   }
 
@@ -241,6 +246,7 @@ export class ToyBatch extends THREE.BatchedMesh {
       const r = this.radius[i];
       const dx = x - ex, dy = y - ey, dz = z - ez;
       const d2 = dx * dx + dy * dy + dz * dz;
+      const s = this.shapes[shape];
       if (main) {
         if (r * r < tiny2 * d2) continue;
         // Behind the curve of the ground: below the line that grazes it, and beyond where it does. The
@@ -251,7 +257,7 @@ export class ToyBatch extends THREE.BatchedMesh {
           const low = horizon + 2 * this.ground * r;
           if (down > low && down * down > low * d2) continue;
         }
-      } else if (d2 > shadow2) continue;
+      } else if (d2 > shadow2 * s.reach2) continue;
       let out = false;
       for (let p = 0; p < 24; p += 4) {
         if (planes[p] * x + planes[p + 1] * y + planes[p + 2] * z + planes[p + 3] < -r) {
@@ -260,9 +266,8 @@ export class ToyBatch extends THREE.BatchedMesh {
         }
       }
       if (out) continue;
-      const near = d2 < mid2 ? 0 : d2 < far2 ? 1 : 2;
+      const near = d2 < mid2 * s.reach2 ? 0 : d2 < far2 * s.reach2 ? 1 : 2;
       const v = main ? near : Math.min(2, near + 1);
-      const s = this.shapes[shape];
       starts[n] = s.start[v] * bytes;
       counts[n] = s.count[v];
       indices += s.count[v];

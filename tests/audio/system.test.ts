@@ -1,15 +1,16 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type GameEvent } from '../../src/contracts/game';
 import type { AudioListenerState } from '../../src/contracts/systems';
 import { createAudioSystem, type GameAudio } from '../../src/audio/index';
 import { PAUSE, SFX_MIX, dbToGain } from '../../src/audio/mix';
+import { pieceOf } from '../../src/audio/score/pieces';
 import type { AudioContextClass } from '../../src/audio/system';
 import type { OfflineContextClass } from '../../src/audio/synth/render';
 import { CHORDS, isAvoid } from '../../src/audio/theory';
 import { DEFAULT_LOADOUT } from '../../src/contracts/cosmetics';
 import { FOLEY_PACKS } from '../../src/audio/foley';
 import { FakeAudioContext, FakeBuffer, FakeOfflineContext, type FakeParam } from './fakeaudio';
-import { bankWith } from './fakesprites';
+import { bankWith, rackWith } from './fakesprites';
 
 const v0 = { x: 0, y: 0, z: 0 };
 const systems: GameAudio[] = [];
@@ -35,6 +36,26 @@ async function running(seed = 1, packs: string[] = []): Promise<{ audio: GameAud
   await audio.unlock();
   return { audio, ctx: audio.context as unknown as FakeAudioContext };
 }
+
+describe('what is fetched while the menu is up', () => {
+  it('is all the story’s first minute needs, before anybody has touched the screen', async () => {
+    const { rack } = rackWith();
+    const { bank } = await bankWith([]);
+    const audio = createAudioSystem({
+      rack,
+      sprites: bank,
+      stockUp: true,
+      contextClass: FakeAudioContext as unknown as AudioContextClass,
+      offlineClass: FakeOfflineContext as unknown as OfflineContextClass,
+      autoUnlock: false,
+    });
+    systems.push(audio);
+    expect(audio.state).toBe('locked');
+    await vi.waitFor(() => expect(['titleWord', 'advert', 'spill', 'limp', 'dialogue'].filter((n) => !rack.ready(pieceOf(n)))).toEqual([]), 5000);
+    expect(audio.state).toBe('locked');
+    expect(FOLEY_PACKS.filter((p) => !bank.held.includes(p))).toEqual([]);
+  });
+});
 
 describe('audio system without Web Audio', () => {
   it('turns every call into a safe no-op', async () => {
