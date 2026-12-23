@@ -169,7 +169,7 @@ vec3 toyLinear(vec3 c) {
 const FRAGMENT_COLOR = /* glsl */ `#include <color_fragment>
   // The atlas is premultiplied, in sRGB: taken apart again before it is made linear.
   vec4 toyArt = texture2D(uToyAtlas, vToyArt.xy) * vToyArt.z;
-  diffuseColor.rgb = mix(vToyBase, toyLinear(toyArt.rgb / max(toyArt.a, 0.004)), toyArt.a);`;
+  diffuseColor.rgb = mix(clamp(vToyBase, 0.0, 1.0), toyLinear(toyArt.rgb / max(toyArt.a, 0.004)), toyArt.a);`;
 
 const FRAGMENT_GLOW = /* glsl */ `#include <emissivemap_fragment>
   if (vToyGlow.r < 0.0 && vToyGlow.g > 0.0) {

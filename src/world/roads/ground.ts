@@ -319,7 +319,10 @@ export const GROUND_FRAGMENT = {
   main: /* glsl */ `
 {
   vec2 gTilt;
-  diffuseColor.rgb = groundShade(diffuseColor.rgb, gTilt) * vShade.y;
+  // (Held to what they are at the corners: seen along the street a triangle is thinner than a pixel, whose
+  // middle then lies far beside it, and there the lamplight came out ten thousand times as bright.)
+  vec2 shade = clamp(vShade, 0.0, 1.0);
+  diffuseColor.rgb = groundShade(clamp(diffuseColor.rgb, 0.0, 1.0), gTilt) * shade.y;
   // The pattern's axes on the bent ground, from how it moves across the screen.
   vec3 gx = -dFdx(vViewPosition), gy = -dFdy(vViewPosition);
   vec2 gs = dFdx(vAt), gt = dFdy(vAt);
@@ -358,7 +361,7 @@ export const GROUND_FRAGMENT = {
         totalEmissiveRadiance += (gHigh * gHigh + gNear * gNear) * (lampsOn(gUp) * uCityOn.z * (0.02 + 0.12 * sqrt(gLow)));
       }
     }
-    totalEmissiveRadiance += diffuseColor.rgb * gLamp * (vShade.x * vShade.x * 0.45 * gNight);
+    totalEmissiveRadiance += diffuseColor.rgb * gLamp * (shade.x * shade.x * 0.45 * gNight);
   #endif
 }`,
 };

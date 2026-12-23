@@ -185,6 +185,9 @@ varying vec3 vLitWorldPos;`;
 
 // The same light as the planet's terrain and props (vendor render/materials/terrain.ts).
 const FRAGMENT_LIGHT = /* glsl */ `{
+  // Paint gives back no more than it gets. A triangle thinner than a pixel is asked for its colour far beside
+  // itself, and what its corners say, carried on that far, is a thousand times white, or below black: a sparkle.
+  diffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 2.0);
   vec3 litN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
   float litShadow = sunShadowMap(vLitWorldPos, litN);
   Light lit = lightAt(vLitWorldPos, litN, litShadow);

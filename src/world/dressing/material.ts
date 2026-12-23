@@ -117,8 +117,10 @@ vec2 dressAdvert(float i, float famous, vec2 p) {
 const FRAGMENT_MAIN = /* glsl */ `
 {
   int kind = int(vKind + 0.5);
-  float glow = vPaint.a;
-  vec3 paint = vPaint.rgb;
+  // (Held to what a corner can say: a thing thinner than a pixel is asked for its colour far beside itself.)
+  vec4 own = clamp(vPaint, 0.0, 1.0);
+  float glow = own.a;
+  vec3 paint = own.rgb;
   vec3 shine = vec3(0.0);
   vec2 gx = dFdx(vPic), gy = dFdy(vPic);
 #ifdef DRESS_SUN
@@ -145,8 +147,8 @@ const FRAGMENT_MAIN = /* glsl */ `
     vec2 at = photo ? vPic * vec2(1.0, 0.8) : dressAdvert(floor(vPaint.r * 255.0 + 0.5), step(vPaint.g, uFame), vPic);
     vec2 k = photo ? vec2(1.0, 0.8) : vec2(${f(A.board.w)}, ${f(A.board.h)});
     paint = photo ? textureGrad(uBoard, at, gx * k, gy * k).rgb : dressSign(at, gx * k, gy * k);
-    float lamps = 0.55 + 0.45 * cos(vPic.x * 18.85 + 3.1416);
-    shine = paint * (night * (0.5 + 1.1 * lamps * vPic.y * vPic.y + 0.35 * vPic.y));
+    float lamps = 0.55 + 0.45 * cos(vPic.x * 18.85 + 3.1416), foot = clamp(vPic.y, 0.0, 1.0);
+    shine = paint * (night * (0.5 + 1.1 * lamps * foot * foot + 0.35 * foot));
   } else if (kind == 4 || kind == 11) {
     // Lights in a grid: the picture is one colour to a lamp, and close by the lamps can be seen.
     vec2 grid = kind == 4 ? vec2(176.0, 88.0) : vec2(glow * 64.0 * 14.0, 13.0);
