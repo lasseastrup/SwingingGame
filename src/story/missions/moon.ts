@@ -583,7 +583,7 @@ function* itsYou(k: Stage, luna: Luna, moon: Actor): Flow {
       moon.face(k.hero.at);
       const wide = (yaw: number, fov = 40) => luna.shot({ distance: 158, distanceTo: 150, yaw, yawTo: yaw * 0.7, pitch: 1, fov });
       // Down on the nose, the whole sky is somebody looking at you.
-      const down = (side: number) => dolly(beside(luna.spot(4.2).point, luna.spot(4.2).ahead, -8.5, 2.3, 2.4 * side, v3()), beside(luna.spot(4.2).point, luna.spot(4.2).ahead, -7.4, 2.1, 1.9 * side, v3()), () => above(k.hero.at, 3.4), { seconds: 6, fov: 62 });
+      const down = (side: number) => luna.shot({ distance: 94, distanceTo: 90, yaw: 5 * side, yawTo: 2 * side, pitch: -5, fov: 52, look: MOON * 1.01 });
       k.camera.cut(wide(-6));
       moon.play('talk');
       yield* says(k, 'moon.itsYou', 0.4);
