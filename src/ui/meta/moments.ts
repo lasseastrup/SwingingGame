@@ -15,6 +15,7 @@ import { art } from '../art/menuArt';
 import { placeSvg, stickerSvg } from '../art/stickers';
 import { FAME } from '../copy/fame';
 import { h, svg } from '../dom';
+import type { Box } from '../hud/waypoints';
 import { PAINTS, wordArt } from '../lettering/word';
 import { bake, clamp01, ease, release, ring, span, type Choreo } from '../motion';
 
@@ -26,6 +27,8 @@ export interface MomentHooks {
   reduced(): boolean;
   /** The banner needs the top of the screen. */
   banner(on: boolean): void;
+  /** A sticker and its card take this much of the screen (px), or no longer do. */
+  room(box: Box | null): void;
 }
 
 type Moment = { sticker: StickerView } | { fame: FameView; unlocked: readonly CosmeticItem[] };
@@ -119,6 +122,7 @@ export class Moments {
     this.timers = [];
     this.el.replaceChildren();
     this.hooks.banner(false);
+    this.hooks.room(null);
   }
 
   private later(s: number, f: () => void): void {
@@ -135,8 +139,11 @@ export class Moments {
     spot.innerHTML = placeSvg(s, 'rgba(11,16,48,.55)', '#ffffff');
     const pic = h('div', { class: 'ms__art' });
     pic.innerHTML = stickerSvg(s, { shadow: '#0b1030' });
-    const card = h('div', { class: 'ms__card' }, h('small', null, s.rare ? FAME.rare : FAME.sticker), h('b', { class: s.name.length > 22 ? 'is-long' : '' }, s.name));
+    const name = h('b', { class: s.name.length > 22 ? 'is-long' : '' }, s.name);
+    const card = h('div', { class: 'ms__card' }, h('small', null, s.rare ? FAME.rare : FAME.sticker), name);
     this.el.replaceChildren(h('div', { class: 'ms' }, card, h('div', { class: 'ms__pic' }, spot, pic)));
+    this.measure(card, name, pic);
+    this.later(leave, () => this.hooks.room(null));
     if (this.hooks.reduced()) {
       this.fadeAll(end);
       return end;
@@ -175,6 +182,17 @@ export class Moments {
     this.shine(pic, s, DOWN + 0.35);
     this.later(DOWN, () => this.hooks.cue('stamp', 0.4));
     return end;
+  }
+
+  /** The card is drawn in to the words on it, and then whoever stands there is told. */
+  private measure(card: HTMLElement, name: HTMLElement, pic: HTMLElement): void {
+    // Words on two even lines need less than they are allowed, but a box goes by what it is allowed.
+    const words = document.createRange();
+    words.selectNodeContents(name);
+    name.style.width = `${Math.ceil(words.getBoundingClientRect().width + 0.5)}px`;
+    const o = this.el.getBoundingClientRect();
+    const p = pic.getBoundingClientRect();
+    this.hooks.room({ x0: card.getBoundingClientRect().left - o.left, y0: p.top - o.top, x1: o.width, y1: p.bottom - o.top });
   }
 
   /** The band of light every sticker gets. */

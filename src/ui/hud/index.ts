@@ -9,7 +9,7 @@
 import type { ControlScheme, GameEvent, Hand, PlayerSnapshot } from '../../contracts/game';
 import type { HudMetaView } from '../../contracts/meta';
 import type { ObjectiveView, PromptView, WaypointView } from '../../contracts/story';
-import { arrowZones, besideFives, newArrowPlacement, placeArrow, type ArrowZones } from '../arrow';
+import { arrowZones, besideCard, besideFives, newArrowPlacement, placeArrow, type ArrowZones } from '../arrow';
 import { blocking, h } from '../dom';
 import { kmh } from '../format';
 import { lerp } from '../motion';
@@ -57,6 +57,8 @@ export class Hud {
   private leftEdge = { free: 0, beside: 0, at: 0 };
   /** And its bottom edge: where it is with nothing said there, and how far up it has moved (px). */
   private bottomEdge = { free: 0, lift: 0 };
+  /** How far in the corner of their track has to come that goes round a sticker's card (px). */
+  private cardEdge = this.zones.right;
   /** Somebody is speaking along the bottom: pins and hints keep above them. */
   private talk = false;
   /** What the hint covers. */
@@ -145,6 +147,7 @@ export class Hud {
     this.place = controlsLayout(width, height, insets);
     this.controls.place(this.place, width);
     this.rezone();
+    this.setCard(null);
     this.shouts.layout(width, height);
     this.cover();
   }
@@ -161,6 +164,14 @@ export class Hud {
     const was = this.hint;
     this.cover();
     if (was && this.hint) this.prompt.glide(was.y0 - this.hint.y0);
+  }
+
+  /** A sticker is shown in this box below the cluster (px), or no longer. */
+  setCard(b: Box | null): void {
+    this.cardEdge = b ? besideCard(this.zones, b.x0, b.y1) : this.zones.right;
+    const box = b && this.grown(b);
+    this.waypoints.setCard(box);
+    this.modePins.setCard(box);
   }
 
   private rezone(): void {
@@ -209,8 +220,9 @@ export class Hud {
   }
 
   /**
-   * The pins at the left edge move over for the hand that counts high fives, those at the bottom move up
-   * for whoever is speaking and for a hint in the middle; and back again.
+   * The pins at the left edge move over for the hand that counts high fives and those at the right for a
+   * sticker's card, those at the bottom move up for whoever is speaking and for a hint in the middle; and
+   * back again.
    */
   private makeRoom(): void {
     const e = this.leftEdge;
@@ -219,6 +231,8 @@ export class Hud {
       e.at = this.glide(e.at, to, 0.01);
       this.zones.left = lerp(e.free, e.beside, e.at);
     }
+    const { card } = this.zones;
+    if (card.x0 !== this.cardEdge) card.x0 = this.glide(card.x0, this.cardEdge, 0.5);
     const b = this.bottomEdge;
     const up = ((this.talk ? 8.4 : 0) + (this.prompt.inMiddle ? 6.8 : 0)) * unit(this.size.w, this.size.h);
     if (b.lift !== up) {
@@ -297,12 +311,17 @@ export class Hud {
     if (this.prompt.current) {
       const r = this.prompt.el.getBoundingClientRect();
       const o = this.el.getBoundingClientRect();
-      const m = 2.4 * unit(this.size.w, this.size.h);
-      if (r.width > 0) box = { x0: r.left - o.left - m, y0: r.top - o.top - m, x1: r.right - o.left + m, y1: r.bottom - o.top + m };
+      if (r.width > 0) box = this.grown({ x0: r.left - o.left, y0: r.top - o.top, x1: r.right - o.left, y1: r.bottom - o.top });
     }
     this.hint = box;
     this.waypoints.setCover(box);
     this.modePins.setCover(box);
+  }
+
+  /** By a pin's own size: whose middle is in there is under it. */
+  private grown(b: Box): Box {
+    const m = 2.4 * unit(this.size.w, this.size.h);
+    return { x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m };
   }
 
   // -------------------------------------------------------------------------------------------

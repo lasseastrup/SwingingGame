@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrowZones, besideFives, newArrowPlacement, placeAngle } from '../../src/ui/arrow';
+import { arrowZones, besideCard, besideFives, newArrowPlacement, placeAngle } from '../../src/ui/arrow';
 import { buttonAt, controlsLayout, giveWay, STICK_TRAVEL, unit } from '../../src/ui/hud/layout';
 import { INSET_PRESETS } from '../../src/ui/safeArea';
 import { STICK_RADIUS } from '../../src/input';
@@ -91,5 +91,48 @@ describe('a hand counting high fives at the left edge', () => {
         expect(worst, `${w}x${h}`).toBeLessThan(28);
       }
     }
+  });
+});
+
+describe("a sticker's card at the right edge", () => {
+  /** The widest and the narrowest there are (`.ms`): from 11 to 21.4 rem below the top. */
+  const cards = (w: number, h: number, right: number, top: number) =>
+    [25.5, 18].map((wide) => ({ left: w - (Math.max(right * 0.8, 0.8 * unit(w, h)) + (1.2 + wide) * unit(w, h)), top: top + 11 * unit(w, h), bottom: top + 21.4 * unit(w, h) }));
+
+  it('has the pins go round it, never over the car and never with a leap', () => {
+    for (const [w, h] of SCREENS) {
+      for (const insets of Object.values(INSET_PRESETS)) {
+        for (const c of cards(w, h, insets.right, insets.top)) {
+          const z = arrowZones(w, h, insets);
+          const name = `${w}x${h} ${JSON.stringify(insets)}`;
+          const before = placeAngle(-0.1, z, newArrowPlacement()).x;
+          const to = besideCard(z, c.left, c.bottom);
+          expect(before, name).toBe(z.right);
+          expect(to, name).toBeLessThan(z.right);
+          // On its way over, and there.
+          for (const x0 of [(z.right + to) / 2, to]) {
+            z.card.x0 = x0;
+            let last = placeAngle(-Math.PI / 2, z, newArrowPlacement());
+            for (let a = -Math.PI / 2; a < Math.PI / 2 - 0.05; a += 0.002) {
+              const p = placeAngle(a, z, newArrowPlacement());
+              if (p.y < z.bottom - 1 && last.y < z.bottom - 1) expect(Math.hypot(p.x - last.x, p.y - last.y), `${name} at ${a}`).toBeLessThan(14);
+              last = p;
+              if (x0 !== to) continue;
+              // Beside it or below it; on the smallest phone the car comes first, and the widest card has to bear it.
+              const clear = p.x + z.reach <= Math.max(c.left, z.cx + z.heroClear + z.reach) + 0.5 || p.y - z.reach >= c.bottom - 0.5 || p.y + z.reach <= c.top;
+              expect(clear, `${name}: ${p.x.toFixed(0)},${p.y.toFixed(0)} under ${JSON.stringify(c)}`).toBe(true);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('is out of the way again afterwards', () => {
+    const z = arrowZones(1280, 640, INSET_PRESETS.none);
+    const there = placeAngle(0.05, z, newArrowPlacement());
+    besideCard(z, 900, 270);
+    z.card.x0 = z.right;
+    expect(placeAngle(0.05, z, newArrowPlacement())).toEqual(there);
   });
 });
