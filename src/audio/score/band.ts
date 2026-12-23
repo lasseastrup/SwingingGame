@@ -74,6 +74,8 @@ export class Performance {
   /** When it has rung out and can be taken apart. */
   private goneAt = Infinity;
   private readonly bus: GainNode;
+  /** Whoever stands in the middle: as loud in the room as anybody else, so 3 dB less on either side. */
+  private readonly middle: GainNode;
   private readonly hall: GainNode;
   private readonly strips: Strip[];
   private readonly kicks: boolean;
@@ -94,6 +96,7 @@ export class Performance {
     private readonly gainDb: number,
   ) {
     this.bus = this.gain(1, out);
+    this.middle = this.gain(Math.SQRT1_2, this.bus);
     this.hall = this.gain(1, send);
     const echo = c.tracks.some((t) => t.player.echo) ? this.echo((60 / c.piece.bpm) * 0.75) : null;
     this.strips = c.tracks.map((t) => this.strip(t, echo));
@@ -329,10 +332,13 @@ export class Performance {
     }
     if (p.tone) then(this.filter('lowpass', p.tone, 0.5));
     const pump = p.pump ? then(ctx.createGain()) : null;
-    if (p.pan && typeof ctx.createStereoPanner === 'function') then(ctx.createStereoPanner()).pan.value = p.pan;
-    tail.connect(this.bus);
+    // The hall and the echo hear everybody from in front.
     if (p.hall) tail.connect(this.gain(p.hall, this.hall));
     if (p.echo && echo) tail.connect(this.gain(p.echo, echo));
+    if (p.pan && typeof ctx.createStereoPanner === 'function') {
+      then(ctx.createStereoPanner()).pan.value = p.pan;
+      tail.connect(this.bus);
+    } else tail.connect(this.middle);
     const { loopStep } = this.c;
     const again = track.notes.findIndex((n) => n.at >= loopStep - 1e-6);
     return {
