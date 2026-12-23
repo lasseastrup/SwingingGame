@@ -496,6 +496,8 @@ function* findJunctions(streets: readonly StreetLine[], lines: readonly Centreli
     pass(i, si);
     pass(j, sj);
   };
+  // The ring roads meet nearly everything: a breath after so many pairs of segments, not of streets.
+  let looked = 0;
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
       const a = box[i];
@@ -503,6 +505,11 @@ function* findJunctions(streets: readonly StreetLine[], lines: readonly Centreli
       if (a[0] > b[1] || b[0] > a[1] || a[2] > b[3] || b[2] > a[3]) continue;
       const A = lines[i];
       const B = lines[j];
+      looked += A.x.length * B.x.length;
+      if (looked > 12000) {
+        looked = 0;
+        yield;
+      }
       for (let p = 0; p + 1 < A.x.length; p++) {
         const ax = A.x[p], az = A.z[p];
         const ux = A.x[p + 1] - ax, uz = A.z[p + 1] - az;
@@ -524,7 +531,6 @@ function* findJunctions(streets: readonly StreetLine[], lines: readonly Centreli
         }
       }
     }
-    if (i % 4 === 3) yield;
   }
   for (const p of passes) p.sort((a, b) => a.s - b.s);
   return passes;

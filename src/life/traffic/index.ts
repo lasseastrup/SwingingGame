@@ -21,7 +21,7 @@ import { GROUND_RADIUS } from '../../world/chart';
 import { Atlas } from '../kit/atlas';
 import { Decals, MARK } from '../kit/decals';
 import { Later } from '../kit/slices';
-import { LOOK, ToyBatch } from '../kit/toyBatch';
+import { LOOK, ToyBatch, layShape } from '../kit/toyBatch';
 import { toyShared } from '../kit/toyMaterial';
 import { townOf, type Paving } from '../town';
 import { BOARDS, BOATS, PLATES, WEAR, paintTrafficAtlas } from './art';
@@ -192,17 +192,10 @@ export class CityTraffic implements TrafficSystem {
     yield* layCourses(layout, query, seed, BOATS_MAX, this.courses);
     for (let kind = 0; kind < SPECS.length; kind++) {
       for (let v = 0; v < versionsOf(SPECS[kind].kind); v++) {
-        const three = [];
-        for (let d = 0; d < 3; d++) {
-          three.push(vehicleGeometry(SPECS[kind].kind, d, v));
-          yield;
-        }
-        this.shapes[kind].push(this.batch.addShape(three));
-        yield;
+        this.shapes[kind].push(yield* layShape(this.batch, (d) => vehicleGeometry(SPECS[kind].kind, d, v)));
       }
     }
-    this.armsShape = this.batch.addShape([0, 1, 2].map((d) => armsGeometry(d)));
-    yield;
+    this.armsShape = yield* layShape(this.batch, armsGeometry);
     yield* paintTrafficAtlas(this.atlas);
     this.atlas.done();
     this.built = true;
