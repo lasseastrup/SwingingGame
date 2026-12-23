@@ -149,7 +149,7 @@ float vnoise(vec3 p) {
 }
 float fbm3(vec3 p) { return vnoise(p) * 0.55 + vnoise(p * 2.13 + 7.1) * 0.29 + vnoise(p * 4.31 + 3.7) * 0.16; }
 
-// Coverage of a shape from its signed distance, one pixel soft.
+// Coverage of a shape from its signed distance, one pixel soft. (Only where every pixel comes by, as below.)
 float cover(float d) { return clamp(0.5 - d / max(fwidth(d), 1e-6), 0.0, 1.0); }
 float coverSoft(float d, float w) { return clamp(0.5 - d / max(fwidth(d), w), 0.0, 1.0); }
 // Coverage of a line of width w (thinner than a pixel, it fades rather than breaks up).
@@ -179,11 +179,14 @@ float gBend = 0.0;
 // How a distance climbs along the surface (part's frame), from how it changes across the screen. The
 // slope of a groove is then its profile's slope times this, with no steps in it.
 vec3 gR1, gR2;
+// And the other way about: how far a pixel is, to the right and up, in the part's frame.
+vec3 gPx, gPy;
 void across(vec3 n) {
-  vec3 px = dFdx(vRest), py = dFdy(vRest);
-  gR1 = cross(py, n);
-  gR2 = cross(n, px);
-  float det = dot(px, gR1);
+  gPx = dFdx(vRest);
+  gPy = dFdy(vRest);
+  gR1 = cross(gPy, n);
+  gR2 = cross(n, gPx);
+  float det = dot(gPx, gR1);
   float k = abs(det) > 1e-14 ? 1.0 / det : 0.0;
   gR1 *= k;
   gR2 *= k;
@@ -467,12 +470,17 @@ void eye(vec3 p, float side) {
   S.gloss = 0.5;
   S.coat = 1.0;
   S.glow = mix(col, vec3(0.8), asleep) * glow * (1.0 - 0.9 * dark) * vec3(1.0, 0.9, 0.66);
-  if (shut > 0.0) {
-    Surface keep = S;
+  // (Their paint for the whole eye if they show at all: its edges, and theirs, go by the pixels next door.)
+  Surface keep = S;
+  float crease = 0.0, seam = 0.0;
+  if (lid.x + lid.y + abs(lid.z) > 0.0) {
     paintAt(vec3(side * ${f(CAR.eye.x)} + p.x, ${f(CAR.eye.y)} + p.y, 1.0), vec3(0.0, 0.3, 0.95), 0.0);
     // The fold, and a dark line where the lids meet the glass or each other.
-    float crease = max(lineOf(open + 0.02, 0.05), lineOf(open + 0.2, 0.03) * 0.35 * step(0.0, -open));
-    float seam = coverSoft(abs(q.y - up) - 0.045, 0.02) * step(up, low + 0.05);
+    crease = max(lineOf(open + 0.02, 0.05), lineOf(open + 0.2, 0.03) * 0.35 * step(0.0, -open));
+    seam = coverSoft(abs(q.y - up) - 0.045, 0.02) * step(up, low + 0.05);
+  }
+  if (shut <= 0.0) S = keep;
+  else {
     S.color = mix(S.color, S.color * 0.2, max(crease, seam));
     S.color = mix(keep.color, S.color, shut);
     S.glow = mix(keep.glow, S.glow, shut);
@@ -533,7 +541,7 @@ void mouth(vec3 p, vec3 n) {
     vec3 col = mix(vec3(0.16, 0.012, 0.018), vec3(0.028, 0.003, 0.006), 1.0 - smoothstep(-0.07, -0.01, dBack));
     // Tongue.
     float tongue = length((back - vec2(uMouth.w * 0.03, top - 0.075 - 0.098 * o)) * vec2(0.62, 1.0)) - 0.062 * (0.35 + 0.65 * o);
-    float tg = coverSoft(tongue, 0.004) * smoothstep(0.15, 0.4, o) * uMouth2.y;
+    float tg = cov(tongue, max(gFoot, 0.004)) * smoothstep(0.15, 0.4, o) * uMouth2.y;
     vec3 tc = mix(vec3(0.86, 0.1, 0.13), vec3(0.6, 0.03, 0.06), (1.0 - smoothstep(0.0, 0.012, abs(back.x - uMouth.w * 0.03))) * 0.7);
     col = mix(col, tc, tg);
     // The grille: a row of upright teeth hanging from the upper lip.
@@ -542,7 +550,7 @@ void mouth(vec3 p, vec3 n) {
     float cell = fract(q.x / pitch + 0.5) - 0.5;
     vec2 t = vec2(cell * pitch, q.y - top + 0.004 + len * 0.5);
     float tooth = box2(t, vec2(pitch * 0.455, len * 0.5 + 0.012), 0.014);
-    float tk = coverSoft(tooth, 0.0015) * uMouth2.x;
+    float tk = cov(tooth, max(gFoot, 0.0015)) * uMouth2.x;
     S.color = mix(col, vec3(0.93, 0.91, 0.84) * (1.0 - 0.35 * smoothstep(0.2, 0.5, abs(cell)) - 0.25 * smoothstep(-0.012, 0.01, q.y - top + 0.03)), tk);
     S.metal = 0.0;
     S.gloss = mix(0.45, 0.75, tk);
@@ -556,8 +564,12 @@ void mouth(vec3 p, vec3 n) {
     vec2 tg_ = vec2(box2(t + vec2(te, 0.0), vec2(pitch * 0.455, len * 0.5 + 0.012), 0.014), box2(t + vec2(0.0, te), vec2(pitch * 0.455, len * 0.5 + 0.012), 0.014)) - tooth;
     S.tilt -= vec3(tg_ / te, 0.0) * (0.8 * tk * smoothstep(-0.014, -0.002, tooth) * (1.0 - smoothstep(0.002, 0.006, gFoot)));
   }
-  float lipK = cover(abs(d) - lip);
-  if (lipK > 0.0) {
+  if (abs(d) - lip < 2.0 * gFoot) {
+    // A round rail: its slope from the distance's own. And as soft at its edge as a pixel is wide that way.
+    float e = 0.002;
+    float unused;
+    vec2 g = vec2(mouthD(q + vec2(e, 0.0), unused) - mouthD(q - vec2(e, 0.0), unused), mouthD(q + vec2(0.0, e), unused) - mouthD(q - vec2(0.0, e), unused)) / (2.0 * e);
+    float lipK = cov(abs(d) - lip, max(abs(dot(g, gPx.xy)) + abs(dot(g, gPy.xy)), 1e-6));
     float x = clamp(d / lip, -1.0, 1.0);
     S.color = mix(S.color, vec3(0.9, 0.91, 0.93), lipK);
     S.metal = mix(S.metal, 1.0, lipK);
@@ -565,11 +577,7 @@ void mouth(vec3 p, vec3 n) {
     S.coat *= 1.0 - lipK;
     S.flake *= 1.0 - lipK;
     S.glow *= 1.0 - lipK;
-    // A round rail: its slope from the distance's own.
-    float e = 0.002;
-    float unused;
-    vec2 g = vec2(mouthD(q + vec2(e, 0.0), unused) - mouthD(q - vec2(e, 0.0), unused), mouthD(q + vec2(0.0, e), unused) - mouthD(q - vec2(0.0, e), unused)) / (2.0 * e);
-    S.tilt = vec3(g, 0.0) * clamp(-x / sqrt(max(1.0 - x * x, 0.06)), -3.0, 3.0) * lipK;
+    if (lipK > 0.0) S.tilt = vec3(g, 0.0) * clamp(-x / sqrt(max(1.0 - x * x, 0.06)), -3.0, 3.0) * lipK;
     // Within a pixel its rim turns right away from us.
     gBend = max(gBend, 2.4 * lipK * (1.0 - lipK) + 92.0 * gFoot * lipK);
     S.ao = mix(S.ao, 1.0, lipK * 0.6);
@@ -786,6 +794,12 @@ void shell(vec3 p, vec3 n) {
   // slower than it runs, and a gap would gape: what counts is the way along the metal.
   vec4 lean = clamp(vec4(length(cDoor), length(cFlap), length(cBonnet), length(cBoot)), 0.22, 1.0);
   float near_ = 1.0 - smoothstep(0.0016, 0.006, gFoot);
+  // The paint too: its patterns have edges.
+  Surface bare = S;
+  float roof = cov(${f(GUTTER)} - p.y, wy);
+  paintAt(p, n, roof);
+  Surface painted = S;
+  S = bare;
 
   // Under the car.
   if (p.y < 0.262 && n.y < -0.35) {
@@ -807,8 +821,7 @@ void shell(vec3 p, vec3 n) {
     S.gloss = 0.12;
     return;
   }
-  float roof = cov(${f(GUTTER)} - p.y, wy);
-  paintAt(p, n, roof);
+  S = painted;
 
   // --- Glass ---
   // (Whichever window is nearest: asking only which way the wall faces would leave a ragged seam.)
@@ -1080,7 +1093,7 @@ void glove(vec3 p, vec3 n) {
     for (int k = -1; k <= 1; k++) {
       vec2 to = vec2(p.x - float(k) * (0.036 + 0.007 * zk), sign(p.z - 0.092) * max(abs(p.z - 0.092) - 0.036, 0.0));
       float d = length(to);
-      S.color *= 1.0 - 0.72 * coverSoft(d - 0.0042, 0.0012);
+      S.color *= 1.0 - 0.72 * cov(d - 0.0042, max(gFoot, 0.0012));
       // Pulled in along the thread: its walls slope as a groove's do, exactly.
       float wall = clamp(d / 0.012, 0.0, 1.0);
       S.tilt += vec3(to.x, 0.0, to.y) / max(d, 1e-4) * (0.95 * sin(wall * 3.14159) * sin(wall * 3.14159) * (1.0 - smoothstep(0.002, 0.007, gFoot)));
