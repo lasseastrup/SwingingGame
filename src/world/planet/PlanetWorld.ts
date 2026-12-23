@@ -658,7 +658,9 @@ export class PlanetWorld {
     const far = altitude < 700 && here.dot(this.cityUp) < 0.78;
     if (!far) here.copy(this.cityUp);
     if (this.clearing.distanceToSquared(here) < 1e-6) return;
-    this.clearing.lerp(here, this.shutter.cut ? 1 : 1 - Math.exp(-this.passed / 6)).normalize();
+    // (Copied on a cut, and not blended with a share of 1: that would keep what is not a number for good.)
+    if (this.shutter.cut) this.clearing.copy(here);
+    else this.clearing.lerp(here, 1 - Math.exp(-this.passed / 6)).normalize();
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, dt: number): void {
@@ -759,8 +761,13 @@ export class PlanetWorld {
     const m = camera.matrixWorld.elements;
     const at = -(m[8] * this.sun.x + m[9] * this.sun.y + m[10] * this.sun.z);
     want *= 1 - 0.56 * smooth(44, 24, camera.fov) * smooth(0.95, 0.99, at) * smooth(-0.2, 0, sunHere) * (1 - this.view.uniforms.uOvercast.value);
-    this.eyeOpen += (want - this.eyeOpen) * (this.shutter.cut ? 1 : 1 - Math.exp(-this.passed / 0.9));
-    this.grade.exposure *= this.eyeOpen;
+    this.grade.exposure *= this.openTo(want, 0.9);
+  }
+
+  /** The eye takes a moment, unless the view was cut. What a view that points nowhere made of it does not stay. */
+  private openTo(want: number, seconds: number): number {
+    const next = this.eyeOpen + (want - this.eyeOpen) * (this.shutter.cut ? 1 : 1 - Math.exp(-this.passed / seconds));
+    return (this.eyeOpen = Number.isFinite(next) ? next : 1);
   }
 
   /**
@@ -793,8 +800,7 @@ export class PlanetWorld {
       at.copy(this.away).multiplyScalar(-k).add(this.focus);
       want = THREE.MathUtils.lerp(want, sunlit(at.dot(this.sun) / Math.max(at.length(), 1e-9)), 0.92 * share);
     }
-    this.eyeOpen += (want - this.eyeOpen) * (this.shutter.cut ? 1 : 1 - Math.exp(-this.passed / 0.8));
-    return this.eyeOpen;
+    return this.openTo(want, 0.8);
   }
 
   /** The sky's own uniforms: stars, Moon, cirrus, rainbow. */
