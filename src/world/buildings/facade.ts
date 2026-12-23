@@ -25,6 +25,7 @@
  * out about the sun (whether it is in shadow here) by standing in front of the function the lighting calls for it;
  * reflections, glints and sun patches in rooms are added with that at the end.
  */
+import { windowHash } from './windows';
 
 /** Wall materials, `FacadeLook.material`. */
 export const WALLS = ['plaster', 'brick', 'stone', 'concrete', 'corrugated', 'siding', 'tile', 'panel'] as const;
@@ -104,6 +105,23 @@ export const ROOM_ATLAS = {
   shop: [32, 16],
   things: [48, 16],
 } as const;
+
+/** What a shop has in its window, in the order of the atlas's shop tiles: the sign over it is chosen to go with it. */
+export const DISPLAYS = [
+  'hats', 'bread', 'fruit', 'books', 'shoes', 'screens', 'flowers', 'fish',
+  'cakes', 'toys', 'guitars', 'barber', 'laundry', 'tins', 'lamps', 'cheese',
+] as const;
+export type Display = (typeof DISPLAYS)[number];
+
+/**
+ * The shops along a run of ground floor: two or three bays each (`bays`), and for each its display (an index into
+ * DISPLAYS) and its paint (0…7). The shader does the same sums on the same hash, so signs, awnings and windows agree.
+ */
+export const shopBays = (seed: number): 2 | 3 => (windowHash(seed, 0, 254) < 0.55 ? 2 : 3);
+export function shopLook(seed: number, unit: number): { display: number; paint: number } {
+  const k = windowHash(seed, 0, 128 + unit) * DISPLAYS.length;
+  return { display: Math.floor(k), paint: Math.floor((k % 1) * 7.99) };
+}
 
 const R = ROOM_ATLAS;
 const range = (r: readonly [number, number]) => `vec2(${r[0].toFixed(1)}, ${r[1].toFixed(1)})`;
@@ -430,7 +448,8 @@ vec3 facadeShade(vec3 N, vec3 V) {
 
   vec4 sp = sParam(4), run = sParam(5);    // window: gap (<0: fixed width), width, sill, head; run: storey, bands, height, parapet
   vec3 wall = sParam(0).rgb, trim = sParam(1).rgb;
-  float u = vFac.x, v = vFac.y, uS = vFac.z, uE = vFac.w, bay = vFac2.x, h = run.x;
+  // Under multisampling a fragment at a quad's lower edge can lie a hair below it: that is not the storey underneath.
+  float u = vFac.x, v = max(vFac.y, 0.0), uS = vFac.z, uE = vFac.w, bay = vFac2.x, h = run.x;
   vec3 T = normalize(cross(N, U));
   float H = more.x + v;                    // metres above the ground
   fcAt = vec2(u, H);
@@ -479,12 +498,14 @@ vec3 facadeShade(vec3 N, vec3 V) {
     float open = mix(cover * inU, mu * mv, near);   // sub-pixel windows fade to their average
 
     // Shop paint: pilasters, stall riser and fascia, one colour to a shop of two or three bays.
-    float unit = 0.0, unitHash = 0.0, bays = 1.0, inUnit = 0.0;
+    float unit = 0.0, unitHash = 0.0, display = 0.0, bays = 1.0, inUnit = 0.0;
     if (shops) {
-      bays = 2.0 + step(0.55, fract(seed * 0.0137));
+      bays = 2.0 + step(0.55, windowHash(seed, 0.0, 254.0));
       unit = floor(bi / bays);
       inUnit = bi - unit * bays;
-      unitHash = fcHash(vec2(unit + 1.0, seed * 0.173));
+      unitHash = windowHash(seed, 0.0, 128.0 + unit) * ${DISPLAYS.length.toFixed(1)};
+      display = ${R.shop[0].toFixed(1)} + floor(unitHash);
+      unitHash = fract(unitHash);
       vec3 paint = FC_SHOPS[int(unitHash * 7.99)];
       float board = fcIn(lv, 0.0, h - 0.24, f.y) * inU;
       vec3 p = paint * (0.92 + 0.16 * fcNoise(vec2(u * 0.7, v * 6.0)));
@@ -564,7 +585,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
         // Roller doors: most of them down, some up, one or two stuck half way.
         float lip = y0 + wh * (r1 < 0.24 ? 0.88 : (r1 < 0.34 ? 0.42 : 0.0));
         bars = mix(0.78, clamp((g.y - lip) / f.y + 0.5, 0.0, 1.0), detail);
-        roller = (r2 < 0.45 ? accent * 0.8 : (r2 < 0.75 ? trim * 0.92 : wall * 0.75)) * (0.80 + 0.26 * fcNoise(vec2(u * 1.3, lv * 2.0)));
+        roller = (r2 < 0.45 ? mix(vec3(dot(accent, vec3(0.3, 0.5, 0.2))), accent, 0.8) * 0.66 : (r2 < 0.75 ? trim * 0.92 : wall * 0.75)) * (0.80 + 0.26 * fcNoise(vec2(u * 1.3, lv * 2.0)));
         roller *= 1.0 - detail * (0.42 * fcLines(g.y, 0.17, 0.035, f.y) + 0.5 * fcBox(g.y - lip - 0.05, 0.05, f.y));
         lean.y += detail * bars * 0.35 * (fract(g.y / 0.17) - 0.5);
       }
@@ -594,14 +615,14 @@ vec3 facadeShade(vec3 N, vec3 V) {
         // From afar the display is a flat picture of itself: every shop keeps its own colours down the whole street.
         float over = (x + (inUnit + 0.5 - 0.5 * bays) * bay) / (bays * bay) + 0.5;
         float blur = clamp(log2(max(f.x / (bays * bay), f.y / h) * 128.0), 0.0, 5.0);
-        vec4 pic = fcPicture(fcTile(${range(R.shop)}, fract(hr * 83.0)), vec2(over, lv / (h - 0.3)), blur);
+        vec4 pic = fcPicture(display, vec2(over, lv / (h - 0.3)), blur);
         farSeen = mix(FC_PAINTS[int(hr * 7.99)] * pic.rgb, pic.rgb, pic.a) * (day * vec3(0.16, 0.18, 0.21) + farLamp);
       }
       if (detail > 0.0 && glass > 0.0) {
         float bigW = shops ? bays * bay : (wide ? 2.0 * bay : bay);
         float mid = shops ? (inUnit + 0.5 - 0.5 * bays) * bay : (wide ? (mod(bi, 2.0) - 0.5) * bay : 0.0);
         int kindOf = (bits >> 6) & 3;
-        vec2 tiles = shops ? ${range(R.shop)} : (more.y > 1.5 && !gates ? ${range(R.lobby)} : (kindOf == 0 ? ${range(R.office)} : (kindOf == 1 ? ${range(R.home)} : ${range(R.workshop)})));
+        vec2 tiles = shops ? vec2(display, 1.0) : (more.y > 1.5 && !gates ? ${range(R.lobby)} : (kindOf == 0 ? ${range(R.office)} : (kindOf == 1 ? ${range(R.home)} : ${range(R.workshop)})));
         float depth = shops ? 2.3 : (more.y > 1.5 && !gates ? 6.5 : (kindOf == 0 ? 5.0 : 3.6));
         vec3 size = vec3(bigW, h - 0.3, depth);
         float lod = max(log2(foot / max(-dot(V, N), 0.25) * ${(128).toFixed(1)} / max(size.x, size.y)), 0.0);
@@ -660,7 +681,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
       float wob = clamp(min(pxBay, pxStorey) * 0.12 - 0.1, 0.0, 1.0);
       fcGlassN = normalize(N + (T * tilt.x + U * tilt.y) * (curtain ? 0.022 : 0.03) * wob);
       fcMirror = shops ? 0.05 : more.w;
-      fcTint = mix(vec3(1.0), dim / max(max(dim.r, max(dim.g, dim.b)), 1e-3), 0.42 * smoothstep(0.08, 0.2, fcMirror)) * 1.12;
+      fcTint = mix(vec3(1.0), dim / max(max(dim.r, max(dim.g, dim.b)), 1e-3), 0.34 * smoothstep(0.08, 0.2, fcMirror)) * 1.12;
     } else fcN = normalize(N + T * lean.x + U * lean.y);
   } else fcN = normalize(N + T * lean.x + U * lean.y);
 
