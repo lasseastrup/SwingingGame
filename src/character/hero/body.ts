@@ -251,6 +251,7 @@ function* shellSlices(cell: number): Slices<ClayMesh> {
   shellMesh ??= new Map();
   let m = shellMesh.get(cell);
   if (!m) {
+    const fine = cell < 0.04;
     m = yield* claySlices(carClay, {
       min: [-0.8, 0.16, -1.34],
       max: [0.8, 1.46, 1.34],
@@ -258,9 +259,9 @@ function* shellSlices(cell: number): Slices<ClayMesh> {
       mirror: true,
       occluder: carBulk,
       aoReach: 0.42,
-      flow: cell < 0.04 ? 5 : 1,
+      ...(fine ? { finer: { off: 0.012, turn: 0.3, rounds: 2 }, sleek: { f: carSkin, wide: 0.02 } } : { flow: 1 }),
     });
-    trueArches(m, cell);
+    trueArches(m, fine ? cell / 2 : cell);
     shellMesh.set(cell, m);
   }
   return m;
@@ -281,7 +282,7 @@ export const buildCar = (fine = false): HeroMesh => atOnce(carSlices(fine));
 
 /** `buildCar`, a few milliseconds at a time. */
 export function* carSlices(fine = false): Slices<HeroMesh> {
-  const m = new HeroMesh();
+  const m = new HeroMesh(fine);
   const S = fine ? 2 : 1;
   m.clay(yield* shellSlices(fine ? 0.033 : 0.053), null, BONE.body, { kind: KIND.shell, color: 0xffffff, gloss: 0.9 });
 
@@ -555,7 +556,8 @@ function aerial(m: HeroMesh, S: number): void {
     w.b = BONE.aerial0 + Math.min(2, k + 1);
     w.t = clamp01(u - 0.5 - k);
   };
-  m.tube(rod, r, 5, share, { ...chrome, gloss: 0.8 });
+  // (Satin: polished, a rod two pixels wide has a whole studio to reflect in them, and sparkles in dashes.)
+  m.tube(rod, r, 5, share, { ...chrome, gloss: 0.35 });
   // A cherry on top.
   m.stock(new THREE.SphereGeometry(0.03, 10 * S, 8 * S), BONE.aerial2, { kind: KIND.trim, gloss: 0.9 }, placed(0, 3 * L + 0.02, 0));
 }
