@@ -174,8 +174,10 @@ export class Moments {
     }, end);
     bake(card, (t, p) => {
       const k = ease.back(span(t, DOWN + 0.06, DOWN + 0.36), 1.4) * (1 - ease.in2(span(t, leave - 0.16, leave + 0.04)));
-      p.x = 9 * (1 - k);
-      p.sx = 0.5 + 0.5 * k;
+      // From behind the sticker and back there: small enough, and not so far that it comes out on the other side.
+      p.x = 4.8 * (1 - k);
+      p.sx = 0.3 + 0.7 * k;
+      p.sy = 0.72 + 0.28 * k;
       p.o = span(t, DOWN + 0.06, DOWN + 0.12) * (1 - span(t, leave - 0.02, leave + 0.05));
       p.r = -2 + ring(t, DOWN + 0.2, 1.6, 2.6, 5);
     }, end);
