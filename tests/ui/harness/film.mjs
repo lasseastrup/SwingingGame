@@ -35,6 +35,7 @@ export async function film(h, { name, show, at, cols, clip, before = [] }) {
     window.setTimeout = () => 0;
   });
   await h.page.evaluate(([s, o]) => window.__sandbox.show(s, o ?? {}), show);
+  await h.page.evaluate(() => window.__sandbox.show('still', { on: 1 }));
   const files = [];
   const c = clip ?? process.env.CLIP;
   const box = c ? (([x, y, width, height]) => ({ x, y, width, height }))(String(c).split(',').map(Number)) : undefined;
@@ -51,6 +52,7 @@ export async function film(h, { name, show, at, cols, clip, before = [] }) {
   }
   await h.page.evaluate(() => {
     window.setTimeout = window.__timeout;
+    window.__sandbox.show('still', { on: 0 });
     // What was stopped runs out now, so it is not in the next film.
     for (const a of document.getAnimations()) {
       if (Number.isFinite(a.effect.getComputedTiming().endTime)) a.finish();

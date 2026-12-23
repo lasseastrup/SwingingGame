@@ -256,6 +256,7 @@ export default function uiScene(ctx: SandboxContext): void {
       log.gameEvents.push('hand' in e ? `${e.type}:${e.hand}` : e.type);
       if (log.gameEvents.length > 16) log.gameEvents.shift();
     }
+    if (bench.still) return;
     ui.update(running ? dt : 0, game.snapshot, game.info);
     bench.tick();
     if (ui.hud.visible) {

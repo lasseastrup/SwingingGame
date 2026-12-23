@@ -10,6 +10,7 @@ import type { Hud } from '../hud';
 import type { Preferences } from '../storage';
 import { AlbumScreen } from './album';
 import { GarageScreen } from './garage';
+import { Moments, type Quiet } from './moments';
 
 export type MetaScreen = 'garage' | 'album' | 'map' | 'photo';
 
@@ -23,22 +24,38 @@ export interface MetaShell {
   cue(id: CueId, strength: number): void;
   tap(): void;
   reduced(): boolean;
+  /** Whether anything has the stage. */
+  quiet(): Quiet;
+  /** The top of the screen is wanted for a banner. */
+  banner(on: boolean): void;
 }
 
 export class MetaView implements MetaUI {
   private garageScreen: GarageScreen | null = null;
   private albumScreen: AlbumScreen | null = null;
+  readonly moments: Moments;
 
   constructor(
     private readonly hudView: Hud,
     private readonly shell: MetaShell,
-  ) {}
+  ) {
+    this.moments = new Moments(shell);
+  }
+
+  /** Every frame of play. */
+  update(dt: number): void {
+    if (this.moments.busy) this.moments.update(dt, this.shell.quiet());
+  }
 
   hud(view: HudMetaView): void {
     this.hudView.meta(view);
   }
-  fameUp(_view: FameView, _unlocked: readonly CosmeticItem[]): void {}
-  sticker(_s: StickerView): void {}
+  fameUp(view: FameView, unlocked: readonly CosmeticItem[]): void {
+    this.moments.fame(view, unlocked);
+  }
+  sticker(s: StickerView): void {
+    this.moments.sticker(s);
+  }
 
   garage(view: GarageView | null): void {
     if (!view) return this.shell.shut('garage');
