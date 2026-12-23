@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CALLING, STILL_THERE } from '../../src/ui/copy/calls';
 import { CAPTIONS, EARS, FILLER, pickFiller } from '../../src/ui/copy/paper';
-import { balance, fitText } from '../../src/ui/fit';
+import { balance, fitText, linesAt } from '../../src/ui/fit';
+import { otherNews } from '../../src/ui/story/frontPage';
 
 /** Our own type is about this wide: good enough to know what will fit. */
 const wide = (s: string) => s.length * 0.56;
@@ -32,7 +33,37 @@ describe('The Handover', () => {
   });
 });
 
+describe('what else there is in the paper', () => {
+  /** An item's height in the column, by the same rules as the style sheet (em). */
+  const height = (body: string) => 2.133 + 1.485 * linesAt(body, 14.6 / 1.16, (s) => s.length * 0.5);
+
+  it('fills the column beside the photograph and never runs off the page', () => {
+    for (const title of ['MAYOR SPEAKS SENSE AT LAST', 'CAR BEATS CAR', 'PIZZA ARRIVES HOT', 'MOON', 'DEPARTMENT CLAMPS SELF'])
+      for (let high = 11; high < 20; high += 0.7) {
+        const items = otherNews(title, high);
+        const all = items.reduce((sum, f) => sum + height(f.body), 0) + 1.72 * (items.length - 1);
+        expect(all).toBeLessThanOrEqual(high);
+        expect(items.length).toBeGreaterThanOrEqual(1);
+        expect(items.length).toBeLessThanOrEqual(3);
+        expect(new Set(items).size).toBe(items.length);
+        expect(otherNews(title, high)).toEqual(items);
+      }
+  });
+
+  it('has more than one item for every headline as soon as there is room for two', () => {
+    for (let i = 0; i < 60; i++) expect(otherNews(`HEADLINE NUMBER ${i}`, 14).length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('setting type', () => {
+  it('counts lines as the browser breaks them', () => {
+    const one = (s: string) => s.length;
+    expect(linesAt('', 10, one)).toBe(1);
+    expect(linesAt('aaaa bbbb cc', 9, one)).toBe(2);
+    expect(linesAt('aaaa bbbb cc', 12, one)).toBe(1);
+    expect(linesAt('aaaaaaaaaaaaaaaa b', 9, one)).toBe(2);
+  });
+
   it('breaks lines evenly', () => {
     expect(balance('one', 3, wide)).toEqual(['one']);
     expect(balance('', 2, wide)).toEqual(['']);
