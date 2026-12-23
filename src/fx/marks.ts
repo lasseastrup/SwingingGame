@@ -1,15 +1,18 @@
 /**
- * What the car leaves on the ground: rubber where it slid, tracks where it was soft, and by night the
- * light of its own headlamps on the road ahead. One draw call for all of it.
+ * What the car leaves on the ground: rubber where it slid, tracks where it was soft, the shade it stands
+ * in, and by night the light of its own headlamps on the road ahead. One draw call for all of it.
  *
  * A mark is written once, a short piece at a time, into a ring of them, and fades by the clock in the
  * shader; only the piece under each wheel is rewritten as the wheel rolls on. The light is a small sheet
- * laid over the ground, written every frame it is there.
+ * laid over the ground, written every frame it is there. The shade takes the place of the first piece: it
+ * is the last hand's breadth of dark, round the tyres and under the sills, that no shadow map and no
+ * screen of half the size can draw, and without it a car hangs a little over any road.
  *
  * Marks only darken what is under them, so they are right on any road at any hour.
  */
 import * as THREE from 'three';
 
+/** (The first is the car's shade.) */
 const PIECES = 420;
 /** The sheet of light ahead: pieces across and along. */
 const ACROSS = 6;
@@ -21,9 +24,11 @@ const STAYS = 16;
 /** A new piece every so far (m). */
 const STEP = 0.24;
 const LIFT = 0.014;
+/** How far the shade's sheet reaches from the car's middle (m): across, along. */
+const SHADE = { x: 1.15, z: 1.85 } as const;
 
 const VERTEX = /* glsl */ `
-attribute vec4 mark;   // across −1…1, when it was made, how dark; the sheet: across, along, 0
+attribute vec4 mark;   // across −1…1, when it was made, how dark, 0; the light: across, along, 0, 1; the shade: x, z, 0, 2
 varying vec4 vMark;
 varying float vAge;
 varying float vRun;
@@ -45,7 +50,22 @@ varying vec4 vMark;
 varying float vAge;
 varying float vRun;
 uniform vec3 uBeams;
+uniform vec4 uShade; // how dark, how high the car is over the ground, how far out and how large its wheels are
 void main() {
+  if (vMark.w > 1.5) {
+    // The sky its belly hides from the ground, as a board of its size and height would, and the tyres' own
+    // corner with the road: dark where they touch and gone a hand further on.
+    vec2 q = abs(vMark.xy);
+    float h = 0.19 + uShade.y;
+    vec2 a = (q + vec2(0.6, 1.16)) / h, b = (q - vec2(0.6, 1.16)) / h;
+    vec2 under = 0.5 * (a / sqrt(1.0 + a * a) - b / sqrt(1.0 + b * b));
+    vec2 o = max(abs(q - vec2(uShade.z, 0.775)) - vec2(0.115, 0.05) * uShade.w, 0.0);
+    float foot = exp(-length(o * vec2(12.0, 7.0)) - 9.0 * uShade.y);
+    float dark = 1.0 - (1.0 - 0.5 * under.x * under.y) * (1.0 - 0.62 * foot);
+    vec2 edge = smoothstep(vec2(1.0), vec2(0.8), q / vec2(${SHADE.x.toFixed(2)}, ${SHADE.z.toFixed(2)}));
+    gl_FragColor = vec4(0.0, 0.0, 0.0, dark * uShade.x * edge.x * edge.y);
+    return;
+  }
   if (vMark.w > 0.5) {
     // Two lamps' light that widens and runs together: u across, v from the bumper to where it gives up.
     // Brightest well ahead, where a driver wants it and where the camera behind the car sees it.
@@ -87,14 +107,15 @@ export class GroundMarks {
   private readonly pos = new Float32Array(VERTS * 3);
   private readonly mark = new Float32Array(VERTS * 4);
   private readonly wheels: Wheel[] = [];
-  private readonly ranges = [{ start: 0, count: 0 }, { start: 0, count: 0 }, { start: 0, count: 0 }];
-  private head = 0;
-  private used = 0;
+  private readonly ranges = [{ start: 0, count: 0 }, { start: 0, count: 0 }, { start: 0, count: 0 }, { start: 0, count: 0 }];
+  private head = 1;
+  private used = 1;
   private now = 0;
   private last = -1e6;
   private from = PIECES;
   private to = -1;
   private lit = false;
+  private shaded = false;
   private cold = true;
 
   constructor() {
@@ -127,11 +148,12 @@ export class GroundMarks {
     g.setDrawRange(0, 0);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
     for (let j = 0; j <= ALONG; j++) for (let i = 0; i <= ACROSS; i++) this.mark.set([(i / ACROSS) * 2 - 1, j / ALONG, 0, 1], (s + j * (ACROSS + 1) + i) * 4);
+    for (let i = 0; i < 4; i++) this.mark.set([i % 2 === 0 ? SHADE.x : -SHADE.x, i < 2 ? SHADE.z : -SHADE.z, 0, 2], i * 4);
     this.material = new THREE.ShaderMaterial({
       name: 'tyre-marks',
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
-      uniforms: { uNow: { value: 0 }, uBeams: { value: new THREE.Color(0, 0, 0) } },
+      uniforms: { uNow: { value: 0 }, uBeams: { value: new THREE.Color(0, 0, 0) }, uShade: { value: new THREE.Vector4(0, 0, 0.6, 1) } },
       transparent: true,
       depthWrite: false,
       toneMapped: false,
@@ -187,7 +209,7 @@ export class GroundMarks {
     if (gone < 0.02) return;
     if (w.piece < 0) {
       w.piece = this.head;
-      this.head = (this.head + 1) % PIECES;
+      this.head = this.head + 1 < PIECES ? this.head + 1 : 1;
       this.used = Math.max(this.used, w.piece + 1);
       this.corner(w.piece * 4, w.a, 1, w.dark);
       this.corner(w.piece * 4 + 1, w.b, -1, w.dark);
@@ -231,8 +253,28 @@ export class GroundMarks {
     }
   }
 
+  /**
+   * The shade the car stands in: `dark` 0 (none) … 1, round `at` (the ground under the car's middle), along
+   * `forward`. `high`: how far off the ground its wheels are (m), `out` how far from its middle, `size` how
+   * large beside the usual ones.
+   */
+  shade(dark: number, at: THREE.Vector3, normal: THREE.Vector3, forward: THREE.Vector3, high: number, out: number, size: number): void {
+    side.crossVectors(normal, forward);
+    this.shaded = dark > 0.01 && side.lengthSq() > 1e-8;
+    if (!this.shaded) return;
+    side.normalize();
+    fwd.crossVectors(side, normal).normalize();
+    (this.material.uniforms.uShade.value as THREE.Vector4).set(dark, Math.max(0, high), out, size);
+    for (let i = 0; i < 4; i++) {
+      p.copy(at).addScaledVector(normal, LIFT).addScaledVector(side, i % 2 === 0 ? SHADE.x : -SHADE.x).addScaledVector(fwd, i < 2 ? SHADE.z : -SHADE.z);
+      this.pos[i * 3] = p.x;
+      this.pos[i * 3 + 1] = p.y;
+      this.pos[i * 3 + 2] = p.z;
+    }
+  }
+
   clear(): void {
-    this.head = this.used = 0;
+    this.head = this.used = 1;
     this.last = -1e6;
     for (const w of this.wheels) w.down = false;
   }
@@ -240,12 +282,14 @@ export class GroundMarks {
   update(dt: number): void {
     this.now += dt;
     // Nothing left to see: start over, clock and all, unless a wheel is drawing.
-    if (this.used > 0 && this.now - this.last > STAYS) this.clear();
-    if (this.used === 0 && this.now > 60) this.now = 0;
-    this.material.uniforms.uNow.value = this.now;
-    this.mesh.visible = this.used > 0 || this.lit || this.cold;
+    if (this.used > 1 && this.now - this.last > STAYS) this.clear();
+    if (this.used === 1 && this.now > 60) this.now = 0;
+    const { uNow, uShade } = this.material.uniforms;
+    uNow.value = this.now;
+    if (!this.shaded) (uShade.value as THREE.Vector4).x = 0;
+    this.mesh.visible = this.used > 1 || this.lit || this.shaded || this.cold;
     const sheet = ACROSS * ALONG * 6;
-    this.geometry.setDrawRange(this.lit ? 0 : sheet, (this.lit ? sheet : 0) + Math.max(this.used, this.cold ? 1 : 0) * 6);
+    this.geometry.setDrawRange(this.lit ? 0 : sheet, (this.lit ? sheet : 0) + this.used * 6);
     this.upload();
   }
 
@@ -269,12 +313,12 @@ export class GroundMarks {
     this.to = Math.max(this.to, piece);
   }
 
-  /** The pieces written since the last upload (a stretch that spans them all), and the sheet while it is lit. */
+  /** The pieces written since the last upload (a stretch that spans them all), the shade, and the sheet while it is lit. */
   private upload(): void {
     const { ranges } = this;
     const pos = this.geometry.getAttribute('position') as THREE.BufferAttribute;
     const mark = this.geometry.getAttribute('mark') as THREE.BufferAttribute;
-    if (this.to < 0 && !this.lit) return;
+    if (this.to < 0 && !this.lit && !this.shaded) return;
     pos.updateRanges.length = 0;
     if (this.to >= 0) {
       const a = this.from * 4;
@@ -285,6 +329,7 @@ export class GroundMarks {
       mark.needsUpdate = true;
     }
     if (this.lit) range(pos, ranges[2], PIECES * 4 * 3, SHEET * 3);
+    if (this.shaded) range(pos, ranges[3], 0, 4 * 3);
     pos.needsUpdate = true;
   }
 }
