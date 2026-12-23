@@ -10,7 +10,7 @@ import { GROUND_RADIUS } from '../../world/chart';
 import { generateCityBuildingsSync } from '../../world/buildings/city';
 import { generateCityPlan } from '../../world/layout/index';
 import { StaticWorldQuery, sphereGround } from '../../world/physics/staticWorld';
-import { buildCityRoads, treeAnchors, treeColliders } from '../../world/roads/index';
+import { buildCityRoads, furnitureColliders, treeAnchors } from '../../world/roads/index';
 import { StreetIndex } from '../../world/streets';
 
 export interface HeadlessCity {
@@ -30,7 +30,7 @@ export function buildHeadlessCity(seed: number): HeadlessCity {
   const roads = buildCityRoads(plan);
   const t3 = now();
   const query = new StaticWorldQuery({
-    colliders: [buildings.colliders, treeColliders(roads.furniture.trees)],
+    colliders: [buildings.colliders, furnitureColliders(roads.furniture)],
     anchors: [...buildings.anchors, ...treeAnchors(roads.furniture.trees)],
     ground: sphereGround(GROUND_RADIUS),
     groundSphereRadius: GROUND_RADIUS,

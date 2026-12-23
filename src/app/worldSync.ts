@@ -11,7 +11,7 @@ import { gameCityOutline, gamePlanetParams, planetScale } from '../world/planet/
 import { generatePlanetSync, planetRequest } from '../world/planet/generate';
 import { PlanetSurface } from '../world/planet/surface';
 import type { StaticWorldQuery } from '../world/physics/staticWorld';
-import { buildCityRoads, treeAnchors, treeColliders } from '../world/roads/index';
+import { buildCityRoads, furnitureColliders, treeAnchors } from '../world/roads/index';
 import { findSpawn, type Spawn } from './spawn';
 import { buildWorldQuery } from './worldQuery';
 
@@ -53,7 +53,7 @@ export function buildWorldSync(seed: number): SyncWorld {
   const cityTrees = treeAnchors(trees);
   const query = buildWorldQuery({
     buildings: { colliders: city.colliders, anchors: city.anchors },
-    cityTrees: { colliders: treeColliders(trees), anchors: cityTrees },
+    cityTrees: { colliders: furnitureColliders(roads.furniture), anchors: cityTrees },
     planet: {
       ground: surface.ground,
       colliders: [terrain],

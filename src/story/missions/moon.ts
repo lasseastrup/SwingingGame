@@ -16,7 +16,7 @@ import type { Mission } from '../mission';
 import type { Piece } from '../pieces';
 import type { Places, Spot, Stretch } from '../places';
 import type { Stage } from '../stage';
-import { above, meet, skyward, titleShot, upAt } from './kit';
+import { above, meet, skyward, titleOf, upAt } from './kit';
 
 const GRAVITY = 0.33;
 /** The climb: metres from one loose thing to the next, and how far above the Needle the last one hangs. */
@@ -55,10 +55,10 @@ export const moon: Mission = {
     k.clearRoad(at.point, 90, 400);
     k.host.sim.setGravity(GRAVITY);
     k.own(() => k.host.sim.setGravity(1));
-    // Night, and it hangs right over the Needle, sound asleep.
+    // Night, and it hangs right over the Needle and watches.
     const n = needle(k.places);
     const over = skyward(at.point, sub(v3(), k.places.spot(n.x, n.z, 1, 0, n.height).point, at.point), 75);
-    k.look({ hour: 22.6, wind: 0.5, moonToward: over, moonStays: true, moonSize: 9.5, moonFace: 1, moonEyes: 0, moonArms: false, snap: true });
+    k.look({ hour: 22.6, wind: 0.5, moonToward: over, moonStays: true, moonSize: 9.5, moonFace: 1, moonEyes: 1, moonArms: false, snap: true });
     const steps = loose(k);
     yield* k.part((k) => goodLuck(k, perigee, at, over));
     yield* k.part((k) => climb(k, steps));
@@ -161,16 +161,18 @@ function* goodLuck(k: Stage, perigee: Actor, at: Spot, moonward: Vec3): Flow {
         return a;
       });
       k.crowd({ center: k.places.on(s, 30).point, count: 24, radius: 18, inner: 9, focus: above(at.point, 90), mood: 'watch' });
-      const eye = beside(at.point, way, -8.5, 0.9, 2.4, v3());
-      const from = beside(at.point, way, -9.5, 0.9, 2.8, v3());
       // From the people to what they are looking at, and what is over that.
-      k.camera.cut((t, out) => {
-        const f = smooth((t - 0.9) / 3.6);
-        lerpV(out.position, from, eye, smooth(t / 5));
-        addScaled(out.target, out.position, skyward(out.position, way, 5 + 50 * f), 60);
-        copy(out.up, upAt(out.position));
-        out.fov = 46 + 20 * f;
-      });
+      const low = (back: number, right: number, from: number, to: number, late: number): Shot => {
+        const eye = beside(at.point, way, -back, 0.75, right, v3());
+        return (t, out) => {
+          const f = smooth((t - late) / 3.6);
+          beside(eye, way, 0.25 * t, 0, 0, out.position);
+          addScaled(out.target, out.position, skyward(out.position, way, from + (to - from) * f), 60);
+          copy(out.up, upAt(out.position));
+          out.fov = 48 + 18 * f;
+        };
+      };
+      k.camera.cut(low(9.6, 0.9, 4, 55, 0.9));
       for (const a of friends) a.play('lookUp');
       perigee.play('lookUp');
       yield* k.wait(4.6);
@@ -182,10 +184,12 @@ function* goodLuck(k: Stage, perigee: Actor, at: Spot, moonward: Vec3): Flow {
       k.hero.gesture('flex', 1.1);
       yield* k.wait(1.1);
       for (const a of friends) a.play('cheer', 3);
-      k.camera.cut(k.overThem(friends[0], -1));
+      k.camera.cut(k.overCar(friends[1], -1, { fov: 46 }));
       k.cue('crowdCheer', at.point);
-      yield* k.wait(1.2);
-      yield* titleShot(k, moon, { yaw: -156, yawTo: -168, pitch: -21, distance: 9.4, distanceTo: 8.4, lift: 4.2, fov: 60, exact: true });
+      yield* k.wait(1.4);
+      k.camera.cut(low(6.4, -0.6, 34, 50, 0));
+      k.hero.gesture('stretch', 2);
+      yield* titleOf(k, moon);
     },
     { release: 0.5 },
   );
@@ -309,6 +313,8 @@ function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
         out.fov = 56 + 16 * f;
       });
       k.fork(k.turn('moonSize', 12, 5));
+      // It has been up for four and a half billion years, and what is coming is slow and warm.
+      k.fork(k.turn('moonEyes', 0, 3.4));
       yield* k.until(() => reach > 420, 20);
       // How far that is, from beside it: a line from a small town to the sky. The Moon of the skies is a
       // picture on the inside of a dome; this one has a side to be seen from.

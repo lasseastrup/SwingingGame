@@ -60,10 +60,12 @@ export interface Cue {
   value: number;
   /** Cue-specific duration (s): how long a duck or a hush holds. */
   hold: number;
+  /** For 'foley': heard through a hush, which is there to make room for it. */
+  clear: boolean;
 }
 
 export function newCue(): Cue {
-  return { kind: 'sfx', sfx: 'uiTap', foley: 'five', take: -1, music: 'chime', action: 'none', gainDb: 0, pan: 0, position: null, rate: 1, delay: 0, value: 0, hold: 0 };
+  return { kind: 'sfx', sfx: 'uiTap', foley: 'five', take: -1, music: 'chime', action: 'none', gainDb: 0, pan: 0, position: null, rate: 1, delay: 0, value: 0, hold: 0, clear: false };
 }
 
 /** The most cues one event produces. */
@@ -182,6 +184,8 @@ const MOMENT: Readonly<Partial<Record<CueId, FoleyId>>> = {
 
 /** After the giant high five: silence, then the wave (s). */
 export const GIANT_SILENCE = 1.15;
+/** After somebody's hand, when the story looks at it from close by: time stands still for about this long (s). */
+export const HAND_SILENCE = 0.7;
 
 // The cue being written: module state rather than closures, so writing cues allocates nothing.
 let target: Cue[] = [];
@@ -199,6 +203,7 @@ function next(): Cue {
   c.delay = 0;
   c.value = 0;
   c.hold = 0;
+  c.clear = false;
   return c;
 }
 
@@ -557,13 +562,19 @@ function moment(id: CueId, position: Vec3 | null, strength: number): void {
       action('duck', -12, 4.5);
       break;
     case 'giantFive': {
-      // The biggest sound in the game; then nothing at all; then what it did to the air.
-      foley('giantFive', null, gain);
+      // The Moon's: the biggest sound in the game; then nothing at all; then what it did to the air.
+      // Anybody else's is as big as a hand can be, and leaves only its own ring, while time stands still.
+      const moon = strength >= 0.95;
+      foley('giantFive', null, moon ? 0 : mapClamp(strength, 0.4, 0.9, -7, -3));
       const h = next();
       h.kind = 'hush';
-      h.value = -70;
-      h.hold = GIANT_SILENCE;
-      foley('giantWave', null, gain, 1, GIANT_SILENCE);
+      h.value = moon ? -70 : -30;
+      h.hold = moon ? GIANT_SILENCE : HAND_SILENCE;
+      if (moon) foley('giantWave', null, 0, 1, GIANT_SILENCE);
+      else {
+        tuned('fiveRing', 86, null, -1, 0.03).clear = true;
+        tuned('fiveRing', 93, null, -4, 0.12).clear = true;
+      }
       action('five', 0);
       break;
     }

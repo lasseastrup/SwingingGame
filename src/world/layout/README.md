@@ -11,7 +11,7 @@ the centre where the land allows, never nearer than 330 m, closer on the shore.
 
 ```ts
 import { generateCityLayout, generateCityPlan } from '../world/layout';
-import { buildCityRoads, RoadsView, FurnitureView, treeAnchors, treeColliders } from '../world/roads';
+import { buildCityRoads, RoadsView, FurnitureView, furnitureColliders, treeAnchors } from '../world/roads';
 import { cityOutlineFor } from '../world/planet/config';
 
 const outline = cityOutlineFor(seed);               // the outline on this seed's planet
@@ -28,7 +28,7 @@ gameGroup.add(furniture.group);
 furniture.updateLighting(towardSun);       // lamp heads glow where the sun is down; or (null, true) for all on
 
 const anchors = treeAnchors(roads.furniture.trees);    // AnchorFeature per tree (kind 'tree')
-const collider = treeColliders(roads.furniture.trees); // StaticWorldQuery collider, surface 'tree'
+const collider = furnitureColliders(roads.furniture);  // StaticWorldQuery collider: trees ('tree'), and what is solid in the squares ('prop')
 ```
 
 The outline defaults to the default planet's (`defaultCityOutline()`), which is what tests, tools and
@@ -62,6 +62,9 @@ sandbox scenes use with any layout seed; the game passes its planet's own.
   `dispose()`.
 - `treeAnchors(trees): AnchorFeature[]`, `treeColliders(trees): BufferGeometry` — object ids are
   `TREE_ID_BASE + i` (1 000 000 up, clear of the lots' ids).
+- `furnitureColliders(furniture): BufferGeometry` — the trees' and those of the squares' set pieces
+  (`furniture.squares`, planned in `../dressing/yards.ts`), ids from `OBJECT_IDS.FURNITURE`.
+- `cityYards(city): Yard[]` — the ground between the houses, one convex polygon per piece of the plan.
 
 ## The pipeline
 
@@ -103,11 +106,32 @@ sandbox scenes use with any layout seed; the game passes its planet's own.
    Every vertex is bent with `chartToLocal`, normals are recomputed on the bent surface, and the
    paving (asphalt, concrete, grass; tinted per district) and paint become two meshes per chunk.
    Where two pieces meet with different vertices (a T-junction), bending can part them by at most the
-   sag of a 2.5 m chord, 1.1 mm.
+   sag of a 2.5 m chord, 1.1 mm. Every vertex also says what ground it is, where on it, and how much
+   lamplight and sky reach it (below).
 6. **Extras and furniture** (`../roads/extras.ts`, `furniture.ts`). The park's lawns and paths, the
    Ring's median planter, lamps every 26–30 m along both sides of the avenues and the Ring and
-   alternating sides of streets (arms over the road), trees on the median every 10 m and on a jittered
-   grid in the park's lawns.
+   alternating sides of streets (arms over the road), trees on the median every 10 m, on a jittered
+   grid in the park's lawns, and in the yards wherever a crown has room between the walls.
+7. **Yards** (`../roads/yards.ts`). Everything inside a piece's footways is ground of its own: inlaid
+   stone downtown, bricks in midtown, cobbles in the old town, cast slabs in the harbour and on the
+   quays, lawns among the houses, a compass round the Needle and another on the statue's square. What
+   stands on it is planned here too (`../dressing/yards.ts`), before the trees and lamps, which keep
+   clear of it.
+
+## The ground's shader (`../roads/ground.ts`)
+
+One program for every road, footway, yard and lawn. A vertex carries its kind (`GROUND`), its place on
+that ground in metres (`aAt`: along the street and across it, or in the yard's own frame) and its light;
+the fragment shader lays the pattern: wheel tracks, seams, patches, manholes and drains; flags, setts,
+bricks in basket weave, cobbles in arcs; stripes on the lawns. Joints are area-filtered (`gLines`), and
+what is irregular comes from one tiling noise texture made at load, so nothing shimmers. To add a kind of
+ground: a number in `GROUND`, a branch in `SHADE`, and somebody who asks for it (`FOOTWAY`, `CARRIAGEWAY`, or
+`PALETTE` in `../roads/yards.ts`).
+
+Lamplight comes from the city's light map (`src/render/cityGlow.ts`), which `src/app/world.ts` gives the
+street lamps, and the lights of shops, neon, screens and strings of bulbs once the city is dressed. The
+paving's vertices add a brighter middle under each lamp and light spilt at the foot of shop windows
+(`../roads/light.ts`), and shade beside walls by day.
 
 ## Numbers (seed 5150, the game's)
 
@@ -116,8 +140,8 @@ sandbox scenes use with any layout seed; the game passes its planet's own.
   3.06 km.
 - 321 lots (residential 125, midtown 98, old town 54, downtown 30, harbour 14), among them the
   Needle, 3 cranes and 1 water tower. Seed 1: 342.
-- 561 lamps; 186 trees.
-- 44 chunks: 209k paving + 25k paint triangles, at most 18 440 in one chunk.
+- 561 street lamps and 34 in the squares; 472 trees.
+- 44 chunks: 270k paving (the yards among it) + 25k paint triangles, at most 19 255 in one chunk.
 - The layout in 0.4–0.7 s and the roads in 0.3–0.45 s in Node, single-threaded, on a shared 4-core
   machine. `tests/roads/meshes.test.ts` logs it on every run.
 
@@ -125,7 +149,8 @@ sandbox scenes use with any layout seed; the game passes its planet's own.
 
 `tests/roads/`: `layout.test.ts` (determinism, districts, lot contract, clearance, no overlaps,
 landmarks, streets), `network.test.ts` (no dead ends, tees, angles, cache equivalence),
-`meshes.test.ts`, `furniture.test.ts`, and `vendor/` (the road generator's own tests).
+`meshes.test.ts`, `furniture.test.ts`, `yards.test.ts`, and `vendor/` (the road generator's own tests);
+`tests/buildings/squares.test.ts` for what stands in the yards.
 `tests/buildings/buildings.test.ts` builds every lot of the real city on two seeds.
 `tools/city/plan.mjs` draws the plan, the blocks and the lots of a seed as an image.
 

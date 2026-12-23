@@ -40,6 +40,7 @@ import { SilentVoice } from '../story/speech';
 import type { GameQuality } from '../render/quality';
 import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
+import { drawPhotoFrame, PHOTO_INFO } from '../ui/photo/frames';
 import { Bodies, LivingWorld } from '../world/bodies';
 import { Underfoot } from '../world/roundWorld';
 import type { CityContent } from '../world/content/types';
@@ -520,6 +521,7 @@ export class GameApp {
         return { width: app.viewWidth, height: app.viewHeight };
       },
     };
+    host.places.survey();
     this.story = new Story(host, STORY, {
       mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => {
         // The gloves somebody knitted are worn home. Everything else waits in the garage.
@@ -532,6 +534,8 @@ export class GameApp {
       },
       news: (photo, headline) => world.signs?.photo(photo, headline),
       credits: () => void this.career.count('credits'),
+      moment: (m) => this.career.moment(m.id),
+      moments: (id) => this.career.stat(`moment.${id}`),
     });
     this.gloves = placeGloves(host.places, playable.content.seed);
     this.hide();
@@ -1201,7 +1205,7 @@ export class GameApp {
     if (!photo || !sim) return Promise.resolve(null);
     this.career.count('photos');
     if (photo.selfie(sim.current, this.pose)) this.career.count('selfies');
-    return photo.take(null, { title: 'CAR WITH ARMS?', line: this.story?.next?.front.headline ?? 'CAR SEEN AGAIN', date: 'TODAY' });
+    return photo.take(drawPhotoFrame, { ...PHOTO_INFO, line: this.story?.last?.front.headline ?? PHOTO_INFO.line });
   }
 
   /** The harness's stand-in player, if there is one. */
@@ -1521,6 +1525,22 @@ export class GameApp {
         this.enter('play');
       }
       return ok;
+    };
+    /** The same for something that goes on in the street (`story/moments.ts`), after the missions in `done`. */
+    h.moment = (id: string, done: string[] = []) => {
+      const story = this.story;
+      if (!story) return false;
+      const p = story.host.progress;
+      p.opened = true;
+      p.done.splice(0, p.done.length, ...done);
+      story.abort();
+      story.arrange(id);
+      story.begin();
+      if (this.state === 'menu') {
+        this.ui.show('play');
+        this.enter('play');
+      }
+      return true;
     };
     h.robot = (on: boolean, o: { skip?: boolean; pace?: number } = {}) => {
       const { story, sim } = this;

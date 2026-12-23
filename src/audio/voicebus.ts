@@ -77,11 +77,11 @@ export function buildVoiceBus(ctx: BaseAudioContext, graph: MixGraph, volume: nu
     return c;
   };
 
-  const out = gain(volume, graph.master);
+  const out = gain(volume, graph.voices);
 
   // Built backwards, like everything here: the last node first.
   const announcer = gain(1, filter('lowshelf', 160, 0.7, 2, filter('peaking', 3600, 0.8, 1.5, squeeze(-20, 2.5, 0.004, 0.18, gain(0.92, out)))));
-  announcer.connect(gain(0.05, graph.musicSend));
+  announcer.connect(gain(0.05, graph.voiceHall));
 
   const drive = ctx.createWaveShaper();
   drive.curve = softClipCurve(2.2);
@@ -132,7 +132,7 @@ export function buildVoiceBus(ctx: BaseAudioContext, graph: MixGraph, volume: nu
   const HISS = 0.03;
   return {
     inputs: { announcer, radio, world, off },
-    street: graph.worldSend,
+    street: graph.voiceStreet,
     volume: out,
     radio(from, to) {
       const g = gate.gain;

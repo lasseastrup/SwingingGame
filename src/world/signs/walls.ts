@@ -70,6 +70,8 @@ export function buildScreen(d: Dresser, p: WallPanel, turn: number): void {
   d.panel(-w, w, foot, foot + 0.12, z);
   d.paint(0xffffff, turn, KIND.screen);
   d.panel(-w, w, -h, h, z);
+  // Whatever is on, the street below has its light: bluish, on the whole.
+  for (const x of [-w * 0.5, w * 0.5]) d.light(x, -h * 0.4, 3.5, 0xb9d6ff, 0.42);
   d.paint(0xffffff, p.w / 64, KIND.ticker);
   d.panel(-w, w, foot + 0.12, foot + 0.12 + strip, z);
 }

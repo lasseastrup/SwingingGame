@@ -250,6 +250,28 @@ describe('the foley player', () => {
     expect(heard().length).toBe(6);
   });
 
+  it('has what bounces quickly bounce higher and higher', async () => {
+    const { foley, heard } = await stage();
+    for (let i = 0; i < 4; i++) foley.play('boingBig', i * 0.4);
+    foley.play('boingBig', 10);
+    const step = heard().map((v) => 12 * Math.log2(v.rate));
+    // Each a little out of tune with the last, never by as much as a step.
+    [0, 2, 4, 7, 0].forEach((s, i) => expect(Math.abs(step[i] - s)).toBeLessThan(0.7));
+  });
+
+  it('keeps some things out of the world, which may be hushed', async () => {
+    const { foley, ctx } = await stage();
+    const out = (clear: boolean): unknown => {
+      const from = ctx.nodes.length;
+      foley.play('fiveRing', clear ? 0 : 5, 0, 0, null, 1, 0, 2, clear);
+      let node = ctx.nodes[from] as unknown as { outputs: { outputs: unknown[] }[] };
+      while (node.outputs.length) node = node.outputs[0] as typeof node;
+      return node;
+    };
+    const [world, clear] = [out(false), out(true)];
+    expect(clear).not.toBe(world);
+  });
+
   it('plays sounds that are in tune exactly in tune', async () => {
     const { foley, heard } = await stage();
     for (const id of ['chainLink', 'fiveRing', 'success', 'fameOne'] as FoleyId[]) {

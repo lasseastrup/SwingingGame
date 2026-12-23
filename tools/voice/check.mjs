@@ -60,7 +60,8 @@ console.log(
   `${SCRIPT.length} lines, ${Math.round(seconds)} s, ${(bytes / 1e6).toFixed(2)} MB; loudness ${all[0]?.toFixed(1)} … ${all[all.length >> 1]?.toFixed(1)} … ${all.at(-1)?.toFixed(1)} LUFS`,
 );
 if (odd.length) console.log(`worth a listen (${odd.length}):\n  ${odd.join('\n  ')}`);
-if (bytes > 6e6) wrong.push(`the cast weighs ${(bytes / 1e6).toFixed(2)} MB; the budget is 6`);
+// Nobody loads all of it: a scene's lines come when the scene is near.
+if (bytes > 8e6) wrong.push(`the cast weighs ${(bytes / 1e6).toFixed(2)} MB; the budget is 8`);
 if (wrong.length) {
   console.error(`wrong (${wrong.length}):\n  ${wrong.join('\n  ')}`);
   process.exitCode = 1;

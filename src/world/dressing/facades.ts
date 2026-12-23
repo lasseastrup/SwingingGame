@@ -220,6 +220,7 @@ export function entrance(s: Site, w: Wall, x: number, t: Trim): void {
     d.paint(0xffdca0, 1, KIND.bulb);
     d.box(k - 0.1, k + 0.1, h - 0.82, h - 0.5, 0.1, 0.3, 0);
   }
+  d.light(0, h - 0.6, 1, 0xffdca0, 0.34);
   d.picture(PATTERN.number);
   d.panel(-0.17, 0.17, h + 0.04, h + 0.38, lip + 0.09);
 }
@@ -234,6 +235,7 @@ export function backDoor(d: Dresser, w: Wall, x: number, t: Trim, r: number): vo
   d.box(-0.18, 0.18, 2.6, 2.7, 0, 0.36, 0);
   d.paint(0xffdca0, 0.9, KIND.bulb);
   d.box(-0.1, 0.1, 2.5, 2.6, 0.12, 0.32, FACE.top | FACE.back);
+  d.light(0, 2.4, 0.8, 0xffdca0, 0.2);
 }
 
 // ------------------------------------------------------------------------------------------------ plants
