@@ -7,6 +7,7 @@
  * own directions, and whoever draws the thing turns that into an angle.
  */
 import type { Stand } from './rig';
+import { hypot } from './hypot';
 
 export class Dangle {
   /** How far the end is from its place (m): to the left, up and ahead. */
@@ -59,7 +60,7 @@ export class Dangle {
       this.y += this.vy * h;
       this.z += this.vz * h;
       const dx = this.x - tx, dy = this.y - ty, dz = this.z - tz;
-      const d = Math.hypot(dx, dy, dz);
+      const d = hypot(dx, dy, dz);
       if (d > this.most) {
         const q = this.most / d;
         this.x = tx + dx * q;
