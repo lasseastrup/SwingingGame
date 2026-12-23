@@ -149,6 +149,8 @@ function* caught(k: Stage, under: Spot, pip: Actor): Flow {
     function* (k) {
       const { hero } = k;
       const at = under.point;
+      // The story carries the car from here, and what is parked in the street stands on it again.
+      k.host.sim.setGravity(1);
       const watching = k.crowd({ center: at, count: 32, radius: 4.4, inner: 0.2, focus: hero.at, mood: 'watch' });
       const behind = k.crowd({ center: at, count: 26, radius: 13, inner: 6.4, focus: hero.at, mood: 'watch' });
       // From here the story does the falling: down to the hands, and then whatever hands do.
@@ -426,7 +428,8 @@ function* delivered(k: Stage, home: Home, pip: Actor, norm: Actor): Flow {
       k.camera.cut(k.closeUp(nana, 1));
       yield* k.say('home.better', { gap: 0.5 });
       nana.play('idle');
-      const near = facing(k, gate, 3.3);
+      // As far away as those arms go round somebody.
+      const near = facing(k, gate, 2.75);
       hero.place(near);
       const between = above(lerpV(v3(), nana.position(v3()), hero.at, 0.5), 0.5);
       k.camera.cut(around(between, gate.ahead, { distance: 8.5, distanceTo: 7.4, yaw: 74, yawTo: 66, pitch: 6, fov: 38, seconds: 5 }));
