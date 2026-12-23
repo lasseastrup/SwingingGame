@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import type { CosmeticSlot, Loadout } from '../contracts/cosmetics';
 import type { ControlScheme, GameEvent, Hand, InputFrame, Settings } from '../contracts/game';
 import type { HudMetaView } from '../contracts/meta';
+import type { ChallengeDescriptor } from '../contracts/modes';
 import type { AudioListenerState, AudioSystem, CharacterView, EffectsView } from '../contracts/systems';
 import { createCarried } from '../character';
 import { InputController } from '../input';
@@ -38,7 +39,7 @@ import { Places } from '../story/places';
 import { Robot } from '../story/robot';
 import { SilentVoice } from '../story/speech';
 import type { GameQuality } from '../render/quality';
-import { ChallengeMode, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
+import { addDaily, ChallengeMode, dayOf, forgetDays, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
 import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
 import { drawPhotoFrame, PHOTO_INFO } from '../ui/photo/frames';
 import { Bodies, LivingWorld } from '../world/bodies';
@@ -49,6 +50,7 @@ import { Desk } from './desk';
 import { FramePacer } from './framePacer';
 import { Orbit } from './orbit';
 import { PhotoMode } from './photo';
+import { Pictures } from './pictures';
 import { QualityControl } from './quality';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, StudioRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
@@ -154,6 +156,7 @@ export class GameApp {
    */
   private stand: Orbit | null = null;
   private photo: PhotoMode | null = null;
+  private readonly pictures = new Pictures();
   private readonly about = { night: 0, rain: 0 };
   /** Somebody to play the story while its pictures are looked at (the harness). */
   private robot: Robot | null = null;
@@ -169,7 +172,7 @@ export class GameApp {
   private content: CityContent | null = null;
   private freeSwing: FreeSwingMode | null = null;
   mode: Mode | null = null;
-  /** The controls in play: Free Swing's setting, two hands in a challenge (`updateControls`). */
+  /** The controls in play (`updateControls`). */
   private controls: ControlScheme = 'hands';
   private modesView: ModesView | null = null;
   private readonly modeEvents: GameEvent[] = [];
@@ -282,6 +285,7 @@ export class GameApp {
     this.seam = seamOf(this.ui);
     this.settings = { ...this.ui.settings.get(), ...this.overrides };
     this.career = new Career(this.ui.progress.get(), this.emit);
+    void this.pictures.load();
     this.desk = this.openDesk();
     this.quality = new QualityControl(this.settings.quality);
     this.renderer = options.createRenderer(container, this.quality);
@@ -395,7 +399,8 @@ export class GameApp {
     // courses for, and their view (in the dynamic group: it changes with the mode).
     const content = playable.content;
     this.content = content;
-    this.ui.challenges.set(challengesFor(content));
+    this.daily = null;
+    this.tearCalendar();
     this.modesView = new ModesView(content);
     this.modesView.root.visible = false;
     world.dynamicGroup.add(this.modesView.root);
@@ -532,7 +537,10 @@ export class GameApp {
         this.dress();
         ui.progress.save();
       },
-      news: (photo, headline) => world.signs?.photo(photo, headline),
+      news: (photo, headline, m) => {
+        world.signs?.photo(photo, headline);
+        if (photo && m) void this.pictures.front(m.id, photo);
+      },
       credits: () => void this.career.count('credits'),
       moment: (m) => this.career.moment(m.id),
       moments: (id) => this.career.stat(`moment.${id}`),
@@ -650,6 +658,7 @@ export class GameApp {
         audio?.setScene('menu');
         break;
       case 'menu':
+        this.tearCalendar();
         if (this.ui.screen !== 'menu') this.ui.show('menu');
         this.seam.setFinished(this.story?.finished ?? false);
         audio?.setScene('menu');
@@ -709,7 +718,7 @@ export class GameApp {
    */
   startChallenge(id: string): void {
     const content = this.content;
-    const challenge = content ? createChallenge(id, content, this.ui.progress.get()) : null;
+    const challenge = content ? createChallenge(id, content, this.ui.progress.get(), this.daily) : null;
     if (!challenge || !this.sim) {
       this.ui.toast('That challenge is not ready yet.');
       if (this.state === 'menu' || !this.sim) this.ui.show('menu');
@@ -724,6 +733,21 @@ export class GameApp {
       this.input.poll();
       this.enter('play');
     }
+  }
+
+  /** The course of the day (`modes/daily.ts`), and which day that is. */
+  private daily: ChallengeDescriptor | null = null;
+  private today = -1;
+
+  /** A new day has a new course, also for those who never close the game. */
+  private tearCalendar(): void {
+    const { content, playable } = this;
+    const day = dayOf(new Date());
+    if (!content || !playable || (this.daily && day === this.today)) return;
+    this.today = day;
+    forgetDays(this.ui.progress.get(), day);
+    this.daily = addDaily(content, playable.layout, playable.query, day);
+    this.ui.challenges.set(challengesFor(content, this.daily));
   }
 
   /** Run `mode`: its view and its start (the hero is put there). */
@@ -827,12 +851,12 @@ export class GameApp {
   }
 
   /**
-   * The controls in play (DESIGN §2.4): Free Swing takes the setting, the stick or two hands; a
-   * challenge, whose courses, medal times and tutorial are made for them, always two hands. The
-   * input, the simulation and the HUD all switch together.
+   * The controls in play (DESIGN §2.4): the setting, the stick or two hands, in a challenge as on the
+   * street; the story may have its say in between. The input, the simulation and the HUD all switch
+   * together.
    */
   private updateControls(): void {
-    const c: ControlScheme = this.mode !== null && this.mode === this.freeSwing ? (this.storyControls ?? this.settings.controls) : 'hands';
+    const c: ControlScheme = (this.mode === this.freeSwing ? this.storyControls : null) ?? this.settings.controls;
     this.controls = c;
     this.playing?.applySettings(this.settings, c);
     this.input.setScheme(c);
@@ -1076,6 +1100,7 @@ export class GameApp {
         return app.seam.meta;
       },
       career: this.career,
+      pictures: this.pictures,
       save: () => this.ui.progress.save(),
       emit: (e) => {
         this.emit(e);
@@ -1129,7 +1154,7 @@ export class GameApp {
         return app.content;
       },
       get challenges() {
-        return app.content ? challengesFor(app.content) : [];
+        return app.content ? challengesFor(app.content, app.daily) : [];
       },
       get gloves() {
         return app.gloves;
@@ -1200,12 +1225,15 @@ export class GameApp {
     this.seam.meta.photo(null);
   }
 
-  private takePhoto(): Promise<Blob | null> {
+  private async takePhoto(): Promise<Blob | null> {
     const { photo, sim } = this;
-    if (!photo || !sim) return Promise.resolve(null);
+    if (!photo || !sim) return null;
     this.career.count('photos');
     if (photo.selfie(sim.current, this.pose)) this.career.count('selfies');
-    return photo.take(drawPhotoFrame, { ...PHOTO_INFO, line: this.story?.last?.front.headline ?? PHOTO_INFO.line });
+    const picture = await photo.take(drawPhotoFrame, { ...PHOTO_INFO, line: this.story?.last?.front.headline ?? PHOTO_INFO.line });
+    // One for the album.
+    if (picture) void this.pictures.photo(picture).catch(() => undefined);
+    return picture;
   }
 
   /** The harness's stand-in player, if there is one. */
@@ -1306,7 +1334,11 @@ export class GameApp {
       if (e.type === 'collect' && e.kind === 'spark' && this.content) {
         if (collectSpark(this.ui.progress.get(), this.content.seed, e.id)) this.ui.progress.save();
       } else if (e.type === 'challengeEnd') {
+        const { medals } = this.ui.progress.get();
+        const had = medals[e.id] ?? null;
         this.ui.results.finish(e.id, e.time);
+        this.career.medal(had, medals[e.id] ?? null);
+        if (e.id === this.daily?.id) this.career.day(this.today);
         this.career.recount();
         this.enter('results');
       }

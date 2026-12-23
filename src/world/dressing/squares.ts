@@ -371,6 +371,15 @@ function fountain(k: Kit): void {
   k.solid(-0.4, 0.4, 2.0, 3.7, -0.3, 0.3);
 }
 
+/** Lamps let into the ground, for what is worth looking at after dark too. */
+function flood(d: Dresser, y: number, spots: readonly (readonly [number, number])[]): void {
+  for (const [x, z] of spots) {
+    d.paint(NAVY).drum(x, z, y - 0.02, y + 0.05, 0.21, 0.19, 8, false);
+    d.paint(0xfff0d0, 0.95).disc(x, y + 0.05, z, 0.19, 8);
+    d.light(x, y + 1.6, z, 0xffe2b8, 0.36);
+  }
+}
+
 /** Two rings, one through the other. The artist lost the title. */
 function ring(k: Kit): void {
   const { far: d } = k;
@@ -381,6 +390,7 @@ function ring(k: Kit): void {
   d.paint(TEAL);
   const b = torus(d, 2.1, 2.45, 0, 1.9, 0.3, 24, 9, 1.0);
   lectern(d, 3.1, 2.0, 2);
+  flood(k.near, 0.3, [[-3.4, 1.05], [-0.6, -1.1], [1.0, 1.1], [3.4, -1.05]]);
   k.solid(-3.9, 3.9, -0.2, 0.3, -1.5, 1.5);
   k.solidMesh(a.pos, a.idx);
   k.solidMesh(b.pos, b.idx);
@@ -409,6 +419,7 @@ function balls(k: Kit): void {
   d.rim(0, y + 0.62, 0, 0.1, 0.52, 12);
   d.shift(0, 0, 0);
   lectern(d, 1.75, 2.15, 3);
+  flood(k.near, 0.34, [[0, 1.75], [-1.52, -0.88], [1.52, -0.88]]);
   solidDrum(k, 0, 0, -0.2, 0.34, 2.15, 2.15, 12);
   solidDrum(k, 0, 0, 0.3, 2.1, 0.3, 1.2, 8);
   k.solid(-0.75, 0.95, 2.1, 5.4, -0.8, 0.8);
@@ -931,6 +942,7 @@ function hedgeCar(k: Kit): void {
     near.rod([-2.4 + x, -0.05, 2.3], [-2.25 + x * 0.7, 1.9, 2.75], 0.03, 4);
   }
   for (let i = 1; i < 6; i++) near.rod([-2.62 + i * 0.035, i * 0.32, 3.25 - i * 0.084], [-2.18 + i * 0.012, i * 0.32, 3.25 - i * 0.084], 0.028, 4);
+  flood(near, 0.34, [[0.4, 1.95], [-1.9, 1.5], [2.0, -1.4], [-0.4, -2.0]]);
   solidDrum(k, 0, 0, -0.2, 0.34, 3.12, 3.12, 12);
   const c = Math.cos(-Math.PI / 2 + 0.3), e = Math.sin(-Math.PI / 2 + 0.3);
   // Its body and its cabin as boxes along it.
@@ -1267,6 +1279,7 @@ function anchor(k: Kit): void {
   hose(near, [[0.1, 5.4, 0.58], [0.5, 4.5, 0.85], [0.95, 3.3, 1.05], [1.35, 2.1, 1.2], [1.7, 1.0, 1.32], [2.0, 0.3, 1.4], [2.2, 0.08, 1.5]], 0.075, 7);
   for (let i = 0; i < 3; i++) torus(near, 2.05, 0.05 + i * 0.13, 1.95, 0.46 - i * 0.05, 0.075, 14, 5, 0, true);
   lectern(d, -0.6, 1.75, 5);
+  flood(near, 0.78, [[-1.3, 0.8], [1.25, -0.8]]);
   k.solid(-1.6, 1.6, -0.2, 0.78, -1.1, 1.1);
   k.solid(-2.0, 2.0, 0.78, 3.2, -0.35, 0.35);
   k.solid(-0.35, 0.35, 3.2, 6.1, -0.5, 0.35);

@@ -1,7 +1,8 @@
 /** One big word over the action, in the upper third: "PERFECT", "CAUGHT IT", "3". */
 import { h } from '../dom';
+import { twoLines } from '../format';
 import { PAINTS, STICKER_SHAPE, wordArt, type LetterPaint } from '../lettering/word';
-import { ease, kick, release, ring, sample, span, type Baked } from '../motion';
+import { ease, release, ring, sample, span, type Baked } from '../motion';
 
 export type ShoutTone = 'good' | 'great' | 'bad' | 'count';
 
@@ -37,6 +38,9 @@ const PLAY: Record<ShoutTone, Baked> = {
   }, 0.92),
 };
 
+/** Letters: what is longer goes on two lines, or nobody could read it in a second. */
+export const ONE_LINE = 14;
+
 /** Reduced motion: it is there, and then it is not. */
 const STILL = sample((t, p) => void (p.o = Math.min(1, t / 0.08) * (1 - span(t, 0.9, 1.1))), 1.1);
 
@@ -71,26 +75,32 @@ export class Shouts {
   shout(text: string, tone: ShoutTone = 'good'): void {
     const word = text.trim().toUpperCase();
     if (!word) return;
-    const art = this.prepare(word, tone);
+    const lines = (tone === 'count' ? word : twoLines(word, ONE_LINE)).split('\n').map((l) => this.prepare(l, tone));
     // The one before makes room at once.
     for (const c of [...this.el.children]) {
       if (c.classList.contains('is-old')) c.remove();
       else {
         c.classList.add('is-old');
-        const a = c.animate?.([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-3rem) scale(.8)' }], { duration: 130, fill: 'forwards' });
-        if (a) a.onfinish = () => c.remove();
-        else c.remove();
+        c.animate?.([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-3rem) scale(.8)' }], { duration: 130, fill: 'forwards' });
+        window.setTimeout(() => c.remove(), 130);
       }
     }
-    const most = tone === 'count' ? 0.3 : tone === 'great' ? 0.2 : 0.165;
-    const tall = Math.min(this.height * most, ((this.width * 0.46) / art.width) * art.height);
-    const inner = h('div', { class: 'hs-word' });
-    inner.style.cssText = `width:${((tall * art.width) / art.height).toFixed(1)}px;height:${tall.toFixed(1)}px;font-size:${tall.toFixed(1)}px`;
-    inner.innerHTML = art.svg;
+    const most = tone === 'count' ? 0.3 : (tone === 'great' ? 0.2 : 0.165) * (lines.length > 1 ? 0.82 : 1);
+    // All of it in letters of one size: the longest line says which.
+    const tall = Math.min(...lines.map((a) => Math.min(this.height * most, ((this.width * 0.46) / a.width) * a.height)));
+    const inner = h('div', { class: `hs-word${lines.length > 1 ? ' is-two' : ''}`, style: `font-size:${tall.toFixed(1)}px` });
+    inner.innerHTML = lines.map((a) => a.svg).join('');
+    lines.forEach((a, i) => ((inner.children[i] as SVGElement).style.cssText = `width:${((tall * a.width) / a.height).toFixed(1)}px;height:${tall.toFixed(1)}px`));
     this.el.append(inner);
-    const a = kick(inner, this.reduced ? STILL : PLAY[tone]);
-    if (a) a.onfinish = () => inner.remove();
-    else window.setTimeout(() => inner.remove(), 900);
+    // It ends invisible and stays so: a finished word must not be back until the browser says that it is over.
+    const play = this.reduced ? STILL : PLAY[tone];
+    inner.animate?.(play.frames, { duration: play.duration, easing: 'linear', fill: 'both' });
+    window.setTimeout(() => inner.remove(), play.duration);
+  }
+
+  /** One is being read. */
+  get busy(): boolean {
+    return this.el.childElementCount > 0;
   }
 
   clear(): void {

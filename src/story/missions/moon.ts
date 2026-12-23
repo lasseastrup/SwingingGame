@@ -174,6 +174,9 @@ function* goodLuck(k: Stage, perigee: Actor, at: Spot, moonward: Vec3): Flow {
       };
       k.camera.cut(low(9.6, 0.9, 4, 55, 0.9));
       for (const a of friends) a.play('lookUp');
+      // Beside the car, not behind it: a telescope growing out of its roof is one thing too many.
+      const hers = k.places.floor(beside(at.point, way, 1.4, 0, 4.4, v3()), way);
+      perigee.place(hers.point, hers.ahead);
       perigee.play('lookUp');
       yield* k.wait(4.6);
       yield* k.say('climb.goodLuck');
@@ -187,8 +190,15 @@ function* goodLuck(k: Stage, perigee: Actor, at: Spot, moonward: Vec3): Flow {
       k.camera.cut(k.overCar(friends[1], -1, { fov: 46 }));
       k.cue('crowdCheer', at.point);
       yield* k.wait(1.4);
-      k.camera.cut(low(6.4, -0.6, 34, 50, 0));
-      k.hero.gesture('stretch', 2);
+      // Both hands up, and it is all up from here: the car, the tower, and what is looking down it.
+      k.camera.cut((t, out) => {
+        beside(at.point, way, -4.7 + 0.12 * t, 0.42, -0.35, out.position);
+        addScaled(out.target, out.position, skyward(out.position, way, 45), 60);
+        copy(out.up, upAt(out.position));
+        out.fov = 80 - 5 * smooth(t / 4);
+      });
+      k.hero.gesture('stretch', 3.4);
+      yield* k.wait(1.5);
       yield* titleOf(k, moon);
     },
     { release: 0.5 },

@@ -39,7 +39,7 @@ html { font-size: clamp(8.6px, calc(5px + .5 * min(100vh / 39, 100vw / 84.4)), 1
   --sky-lo: #2f86d8;
   --pink: #ff9ec4;
   --pink-lo: #ec6399;
-  --cherry: #e0334a;
+  --cherry: #d32a44;
   --green: #5cc46a;
 
   --font: Handover, ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', sans-serif;

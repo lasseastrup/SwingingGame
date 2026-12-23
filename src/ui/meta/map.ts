@@ -232,6 +232,8 @@ export class MapScreen {
       chip('hero', art(carFront(), { ink: 4, rim: 0, box: '-6 -6 112 112' }), 0),
       ...PIN_ORDER.flatMap((k) => (count.has(k) ? [chip(k, pinSvg({ id: k, kind: k }), count.get(k)!)] : [])),
     );
+    // The keys begin with what one most likely came for: questions, while there are any.
+    (this.key.children[1] ?? this.key.children[0]).setAttribute('data-default', '');
   }
 
   private choose(p: Pinned | null): void {

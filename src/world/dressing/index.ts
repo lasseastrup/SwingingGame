@@ -26,7 +26,7 @@ export class CityDressing {
   readonly statue: { before: THREE.Mesh; after: THREE.Mesh } | null;
   /** The lighthouse's two beams, by night. */
   readonly beam: THREE.Mesh | null;
-  /** What lights the streets besides their lamps: shop windows, neon, screens, strings of bulbs (render/cityGlow.ts `addLights`). */
+  /** What lights the streets besides their lamps, and the roofs: shop windows, neon, screens, strings of bulbs (render/cityGlow.ts `addLights`). */
   readonly glows: readonly GlowLight[];
   private readonly material: THREE.Material;
 
@@ -45,7 +45,10 @@ export class CityDressing {
     this.beam = data.beam && lighthouseBeam(data.beam.at, data.beam.up);
     if (this.beam) this.group.add(this.beam);
     const g = data.glows;
-    this.glows = Array.from({ length: g.length / 6 }, (_, i) => ({ x: g[i * 6], z: g[i * 6 + 1], height: g[i * 6 + 2], color: [g[i * 6 + 3], g[i * 6 + 4], g[i * 6 + 5]] as const }));
+    this.glows = Array.from({ length: g.length / 7 }, (_, n) => {
+      const i = n * 7;
+      return { x: g[i], z: g[i + 1], height: g[i + 2], color: [g[i + 3], g[i + 4], g[i + 5]] as const, floor: g[i + 6] || undefined };
+    });
     const vec = (v: readonly number[]) => ({ x: v[0], y: v[1], z: v[2] });
     const plinth = s && this.statue ? { ...this.statue, position: vec(s.at), up: vec(s.up), front: vec(s.front) } : null;
     this.signs = new CitySigns(data.signs, this.far, this.uniforms, tier, plinth);

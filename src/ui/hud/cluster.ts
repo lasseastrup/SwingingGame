@@ -54,7 +54,7 @@ function dialSvg(): string {
     `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="${INK}"/><circle cx="50" cy="50" r="39.6" fill="#ffe3b0"/><circle cx="50" cy="49.2" r="38.8" fill="#fff6e2"/>` +
     `<path d="M${f(ax)} ${f(ay)}A35 35 0 0 1 ${f(bx)} ${f(by)}" stroke="${TOY.cherry}" stroke-width="4.4" fill="none"/>` +
     `<path d="${minor}" stroke="#8d86a0" stroke-width="1.3" stroke-linecap="round"/><path d="${marks}" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/>` +
-    `<g text-anchor="middle" font-family="Handover, sans-serif" font-weight="900">${label('0', -SWEEP + 10, 11, INK)}${label('50', needleAngle(50) + 3, 11, INK)}${label('100', needleAngle(100) + 2, 11, INK)}${label('150', needleAngle(150) + 4, 11, INK)}${label('?', SWEEP - 9, 19, TOY.cherry)}<text x="50" y="80" font-size="6.6" fill="#6d6680">km/h</text></g>${sockets}</svg>`
+    `<g text-anchor="middle" font-family="Handover, sans-serif" font-weight="900">${label('0', -SWEEP + 10, 11, INK)}${label('50', needleAngle(50) + 3, 11, INK)}${label('100', needleAngle(100) + 2, 11, INK)}${label('150', needleAngle(150) + 4, 11, INK)}${label('?', SWEEP - 9, 19, '#cf2340')}<text x="50" y="80" font-size="6.6" fill="#6d6680">km/h</text></g>${sockets}</svg>`
   );
 }
 const bulbAngle = (i: number): number => -SWEEP + (i * 2 * SWEEP) / (BULBS - 1);

@@ -123,6 +123,8 @@ export const PRINT = {
   sash: 15,
   /** A cow's patches; its scale is where in the pattern this cow is. */
   patches: 16,
+  /** A coupé: its glass, its trim and its doors. */
+  coupe: 17,
 } as const;
 
 /** What a vertex is (aPart.x): how the shader places it. */

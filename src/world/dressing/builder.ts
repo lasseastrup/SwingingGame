@@ -116,7 +116,9 @@ export class Dresser {
   private little = 0;
   /** Going through the motions: nothing is built (a rooftop's colliders are asked for before its looks). */
   mute = false;
-  /** The lights that hang here, six numbers each: where (planet-local metres), and what they lay on the ground (linear). */
+  /** What is built next stands on a roof, at the height 0 of its frames: its lights are for the roof. */
+  onRoof = false;
+  /** The lights that hang here, seven numbers each: where (planet-local metres), what they lay on the ground (linear), and how high over the roof they light, or −1. */
   readonly glows: number[] = [];
 
   // The place everything is put with, relative to the origin: a building's own metres, or the planet's.
@@ -225,14 +227,16 @@ export class Dresser {
   }
 
   /**
-   * A light at (x, y, z), for whoever lights the streets by night (render/cityGlow.ts): the ground, the walls, cars and
-   * people near it take its colour. `power` 1 is a little over a street lamp's, on the ground right under it.
+   * A light at (x, y, z), for whoever lights the city by night (render/cityGlow.ts): the ground, the walls, cars and
+   * people near it take its colour. `power` 1 is a little over a street lamp's, on the ground right under it. `over`:
+   * how high it hangs over the roof it lights; under 0, over the street.
    */
-  light(x: number, y: number, z: number, c: string | number, power: number): this {
+  light(x: number, y: number, z: number, c: string | number, power: number, over = this.onRoof ? y : -1): this {
     if (this.mute) return this;
     const F = this.F, o = this.origin, h = hexOf(c);
     for (let k = 0; k < 3; k++) this.glows.push(o[k] + F[k] * x + F[3 + k] * y + F[6 + k] * z + F[9 + k]);
     for (const s of [16, 8, 0]) this.glows.push((((h >> s) & 255) / 255) ** 2.2 * power);
+    this.glows.push(over);
     return this;
   }
 

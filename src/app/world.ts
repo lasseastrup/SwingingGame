@@ -163,6 +163,8 @@ interface Cullable {
 
 /** Road chunks farther than this (m, to their sphere) are drawn as their far build. */
 const ROAD_FAR = 300;
+/** Whoever is no higher than this over the water (m, from the middle of the car) stirs it. */
+const WAKE_BELOW = 2.4;
 
 /**
  * How far (m) street furniture is drawn in the main view: lamp poles are hair-thin lines beyond a few
@@ -242,6 +244,9 @@ export class GameWorld implements WorldRuntime {
   private readonly away = new THREE.Vector3();
   private isAway = false;
   private readonly eye = new THREE.Vector3();
+  /** Where the hero was a frame ago, and how fast that makes them (m/s): for the wake they leave on water. */
+  private readonly lastFocus = new THREE.Vector3();
+  private readonly speed = new THREE.Vector3();
   private readonly frameStats = { culledChunks: 0, cascadeCells: 0, farSectors: 0 };
   /** The buildings' massings merged by sector (made once the city is playable). */
   private farCells: { mesh: THREE.Mesh; x: number; y: number; z: number; r: number; hidden: boolean }[] | null = null;
@@ -509,7 +514,10 @@ export class GameWorld implements WorldRuntime {
   update(dt: number, camera: THREE.PerspectiveCamera, pose: CameraPose, focus: Vec3 | null): void {
     this.camera = camera;
     const p = this.planet;
-    if (focus) this.focus.set(focus.x, focus.y, focus.z).add(this.away);
+    if (focus) {
+      this.focus.set(focus.x, focus.y, focus.z).add(this.away);
+      if (!this.isAway && dt > 0) this.skim(dt);
+    }
     p.setShadowFocus(focus);
     p.update(dt);
     // The lamps come on chunk by chunk as the sun goes down: a look at them every quarter of a degree.
@@ -541,7 +549,7 @@ export class GameWorld implements WorldRuntime {
         const useFar = !hidden && !!twin && d > ROAD_FAR;
         if (twin) twin.visible = useFar;
         if (useFar) hidden = true;
-      } else if (!hidden && c.kind !== 'paint') hidden = d > FURNITURE_FAR[c.kind];
+      } else if (!hidden && c.kind !== 'paint') hidden = d > FURNITURE_FAR[c.kind] * this.quality.reach;
       if (hidden !== c.hidden) {
         c.hidden = hidden;
         if (hidden) c.object.layers.disable(0);
@@ -550,6 +558,17 @@ export class GameWorld implements WorldRuntime {
       if (hidden) culled++;
     }
     this.frameStats.culledChunks = culled;
+  }
+
+  /** Driving on the water, or just over it, leaves a wake. */
+  private skim(dt: number): void {
+    const at = this.focus;
+    this.speed.subVectors(at, this.lastFocus).divideScalar(dt);
+    this.lastFocus.copy(at);
+    // Faster than anybody drives: they were put there.
+    if (this.speed.lengthSq() > 120 * 120) return;
+    const under = this.planet.ground(at, this.ground);
+    if (under.water && at.length() - under.radius < WAKE_BELOW) this.planet.setWake(at, this.speed);
   }
 
   /**
@@ -628,7 +647,7 @@ export class GameWorld implements WorldRuntime {
     this.planet.still = this.photos.length > 0;
     this.planet.render(renderer, camera, dt);
     // The drawing buffer is only there until the browser shows it: photographs are taken now.
-    for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
+    if (this.planet.still) for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
   }
 
   get signs(): CitySigns | null {

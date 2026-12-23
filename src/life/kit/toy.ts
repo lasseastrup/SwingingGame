@@ -118,6 +118,8 @@ export class Toy {
   /** What the part turns about, model frame; and its place in a row (how far along an arm it is). */
   private pivot: readonly number[] = [0, 0, 0];
   phase = 0;
+  /** For a skin with a lamp behind it: how far from the lamp a point is (0 next to it … 1 out of its reach). Without one, `phase` says. */
+  lamp: ((x: number, y: number, z: number) => number) | null = null;
   private vertices = 0;
   private indices = 0;
   /** The current frame: a 3×3 matrix by rows and a translation. */
@@ -230,7 +232,8 @@ export class Toy {
     V.pivot[i * 4] = p[0] * k;
     V.pivot[i * 4 + 1] = p[1] * k;
     V.pivot[i * 4 + 2] = p[2] * k;
-    V.pivot[i * 4 + 3] = this.phase * 32767;
+    const lit = this.lamp && s.glow === GLOW.skin && this.move === MOVE.still;
+    V.pivot[i * 4 + 3] = (lit ? Math.max(0, Math.min(1, this.lamp!(x, y, z))) : this.phase) * 32767;
     V.uv[i * 2] = Math.max(0, Math.min(1, u)) * 65535;
     V.uv[i * 2 + 1] = Math.max(0, Math.min(1, v)) * 65535;
     return i;

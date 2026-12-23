@@ -6,13 +6,14 @@ export class Curtain {
   readonly fadeEl = h('div', { class: 'cu cu--fade' });
   /** Over everything the story has. */
   readonly flashEl = h('div', { class: 'cu cu--flash' });
-  readonly fineEl = h('p', { class: 'cu-fine' });
+  private readonly line = h('span');
+  readonly fineEl = h('p', { class: 'cu-fine' }, this.line);
   private at = 0;
   private running: Animation | null = null;
 
   constructor(private readonly reduced: () => boolean) {}
 
-  fade(to: number, seconds: number, colour = '#05060d'): void {
+  fade(to: number, seconds: number, colour = '#000'): void {
     const el = this.fadeEl;
     // From where it is now, even half way through another one.
     const from = this.running ? Number(getComputedStyle(el).opacity) : this.at;
@@ -42,9 +43,11 @@ export class Curtain {
     el.animate?.([{ opacity: top }, { opacity: top * 0.8, offset: 0.12 }, { opacity: 0 }], { duration: Math.max(0.12, seconds) * 1000, easing: 'ease-out' });
   }
 
-  finePrint(line: string | null): void {
-    if (line) this.fineEl.textContent = line;
-    this.fineEl.classList.toggle('is-on', line !== null && line !== '');
+  /** The line, and how high it stands (px): 0 without one. */
+  finePrint(line: string | null): number {
+    if (line) this.line.textContent = line;
+    this.fineEl.classList.toggle('is-on', !!line);
+    return line ? this.fineEl.offsetHeight : 0;
   }
 
   clear(): void {

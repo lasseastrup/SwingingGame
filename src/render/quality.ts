@@ -58,6 +58,8 @@ export interface GameQuality {
    * (world/planet/propLod.ts): where a 10 m tree is about 26 pixels tall at the tier's pixel ratio.
    */
   propNear: number;
+  /** How far off street furniture (lamp posts, trees) is still drawn, against the distances in app/world.ts. */
+  reach: number;
 }
 
 /**
@@ -90,6 +92,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         bokehTaps: 16,
         drops: 1000,
         propNear: 150,
+        reach: 0.8,
       };
     case 'medium':
       return {
@@ -102,7 +105,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         cascadeSize: 1024,
         cascadeHalfExtent: 128,
         shadowTaps: 9,
-        contact: { slices: 1, steps: 3 },
+        contact: { slices: 2, steps: 2 },
         beams: 5,
         clouds: { scale: 0.3, steps: 28 },
         wetSteps: 11,
@@ -110,6 +113,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         bokehTaps: 26,
         drops: 2200,
         propNear: 220,
+        reach: 1,
       };
     case 'ultra':
       return {
@@ -130,6 +134,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         bokehTaps: 64,
         drops: 6400,
         propNear: 450,
+        reach: 1.7,
       };
     default:
       return {
@@ -150,6 +155,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         bokehTaps: 40,
         drops: 3800,
         propNear: 300,
+        reach: 1,
       };
   }
 }
