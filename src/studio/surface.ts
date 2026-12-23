@@ -24,6 +24,12 @@ vec3 studioPaint(vec3 n, vec3 P) {
   vec3 V = normalize(cameraPosition - P);
   float nov = clamp(dot(N, V), 0.0, 1.0);
   vec3 R = reflect(-V, N);
+  // A strip of chrome a few pixels wide bends through half the room from one of them to the next. Asked
+  // for one direction each, they would answer lamp, dark, lamp, dark: a row of dots that crawls when
+  // anything moves. So every pixel mirrors all of what it covers.
+  float spread = min(max(0.75 * max(length(dFdx(R)), length(dFdy(R))), gBend), 1.5);
+  // (Where a round bar of it turns away from us, all of the room is in the last pixel.)
+  spread = max(spread, 0.6 * smoothstep(mix(0.14, 0.3, S.metal), mix(0.0, 0.08, S.metal), nov));
   float graze = pow(1.0 - nov, 5.0);
   float ao = S.ao;
   float open = clamp(ao * 1.25 - 0.12, 0.0, 1.0);
@@ -70,10 +76,11 @@ vec3 studioPaint(vec3 n, vec3 P) {
   float rough = 1.0 - S.gloss;
   vec3 f0 = mix(vec3(0.035), S.color, S.metal);
   vec3 f1 = f0 + (max(vec3(S.gloss * S.gloss), f0) - f0) * graze;
-  c += mirrored(P, R, rough) * open * f1 * mix(S.gloss, 1.0, S.metal);
+  c += mirrored(P, R, max(rough, spread)) * open * f1 * mix(S.gloss, 1.0, S.metal);
   vec3 spark = vec3(0.0);
-  if (beam > 0.0) spark += uBeamLight * beam * pow(max(-dot(R, uBeamDir), 0.0), mix(900.0, 7.0, sqrt(rough))) * mix(14.0, 0.7, sqrt(rough));
-  if (low > 1e-4) spark += uDawnLight * dawn * pow(max(dot(R, uDawnDir), 0.0), mix(900.0, 7.0, sqrt(rough))) * mix(14.0, 0.7, sqrt(rough));
+  float dull = sqrt(max(rough, min(spread * spread, 1.0)));
+  if (beam > 0.0) spark += uBeamLight * beam * pow(max(-dot(R, uBeamDir), 0.0), mix(900.0, 7.0, dull)) * mix(14.0, 0.7, dull);
+  if (low > 1e-4) spark += uDawnLight * dawn * pow(max(dot(R, uDawnDir), 0.0), mix(900.0, 7.0, dull)) * mix(14.0, 0.7, dull);
   c += spark * f1 * mix(S.gloss, 1.0, S.metal);
 
   // Flakes, each catching a lamp of its own.
@@ -102,11 +109,11 @@ vec3 studioPaint(vec3 n, vec3 P) {
 
   // The clear coat, which is where a car lives.
   float fc = (mix(0.075, 0.07, gGlass) + 0.8 * graze) * S.coat;
-  c = c * (1.0 - fc) + (mirrored(P, R, 0.0) * open + spark * 2.0) * fc;
+  c = c * (1.0 - fc) + (mirrored(P, R, spread) * open + spark * 2.0) * fc;
   // The cloth of a lamp that is on the set shows what the lamp is doing.
   if (int(vMat.x + 0.5) == K_LIGHT && vMat.w > 239.5 && vMat.w < 246.5) S.glow = min(uLampLight[int(vMat.w - 239.5)].rgb, vec3(1.9)) * S.color;
   // (A hair of chrome brighter than any film can hold would be a row of dots once it is a pixel wide.)
-  return min(c, vec3(3.5)) + S.glow;
+  return min(c, vec3(mix(3.5, 0.6, smoothstep(0.15, 0.6, spread)))) + S.glow;
 }
 `;
 
