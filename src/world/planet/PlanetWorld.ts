@@ -199,6 +199,8 @@ export class PlanetWorld {
    * wherever the camera looks from. 0 when what `update` is told to focus on is not the hero.
    */
   heroSize = 0.95;
+  /** The next picture is a photograph: sharp, whatever moves. */
+  still = false;
   /** The sky dome and the passes after the scene (made with the first renderer it draws with). */
   chain: PostChain | null = null;
 
@@ -250,7 +252,7 @@ export class PlanetWorld {
   private wakeStrength = 0;
   private readonly tmp = new THREE.Vector3();
   private readonly shadowFrame: ShadowFrame;
-  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, space: 0, close: true, metre: 1 / 689, subject: 0, hero: this.focus, heroSize: 0, dt: 1 / 60, beams: true };
+  private readonly chainFrame: ChainFrame = { look: this.glide, grade: this.grade, time: 0, altitude: 0, space: 0, close: true, metre: 1 / 689, subject: 0, hero: this.focus, heroSize: 0, dt: 1 / 60, beams: true, still: false };
   /** The uniforms lit materials take (one object for the planet's life: their programs are cached by it). */
   private readonly lightingUniforms: Record<string, THREE.IUniform>;
 
@@ -690,6 +692,7 @@ export class PlanetWorld {
     c.space = space;
     c.close = altitude < 900 || isAway;
     c.dt = passed;
+    c.still = this.still;
     // How far into the view the hero is: what motion blur keeps still.
     c.heroSize = this.hasFocus && (air > 0 || isAway) ? this.heroSize * u.uMetre.value : 0;
     c.subject = this.hasFocus ? Math.max(0, this.tmp.copy(this.focus).sub(eye).dot(f.ahead)) : 0;

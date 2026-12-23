@@ -57,6 +57,8 @@ export interface ChainFrame {
   dt: number;
   /** Whether the street's beams are worth looking for: a key light that casts shadows. */
   beams: boolean;
+  /** No motion blur in this one: a photograph. */
+  still: boolean;
 }
 
 export class PostChain {
@@ -291,7 +293,7 @@ export class PostChain {
     // --- Film -------------------------------------------------------------------------------------
     fu.uTime.value = f.time % 100;
     // The shutter is open for a fixed time, whatever the frame rate: about a 60th of a second at 1.
-    const shutter = look.cut || q.motionTaps === 0 ? 0 : look.motionBlur * Math.min(1.4, 0.0145 / Math.max(f.dt, 0.004));
+    const shutter = look.cut || f.still || q.motionTaps === 0 ? 0 : look.motionBlur * Math.min(1.4, 0.0145 / Math.max(f.dt, 0.004));
     fu.uMotion.value.set(shutter, f.subject > 0 ? f.subject : 0, 2.5 * f.metre, q.motionTaps);
     const g = f.grade;
     fu.uLift.value.set(g.lift[0], g.lift[1], g.lift[2]);
