@@ -164,8 +164,11 @@ const BANK_RISE = 0.45;
 const CRACK_STEP = 0.04;
 /** Letting go this long after the arm did so by itself still counts as in time (s). */
 const LATE = 0.15;
-/** The best part of an arc never begins sooner than this after its bottom (°): from lower down, nothing is thrown. */
-const SWEET_FIRST = 12;
+/** The best part of an arc never begins before its bottom (°), however fast it is: until then, nothing is thrown. */
+const SWEET_FIRST = 0;
+/** A flight that will be no higher than this (m) so soon (s) is no flight: the next line at once, or it ends on the road. */
+const LOW_FLIGHT = 7;
+const LOW_SOON = 0.3;
 /** The bottom of the arc is told this long before it (s), so that a sound can swell up to it. */
 const LOW_LEAD = 0.15;
 /** How far off a wall the stick's car still has it (m), and how fast it closes the gap (m/s). */
@@ -1030,7 +1033,7 @@ export class Player {
       const ring = this.flight();
       // (Into a turn it reaches at once, whether the thumb went over while an arm still held or only now.)
       const turning = this.turning || this.turns();
-      if (ring === 'through' || (!this.eager && ring !== 'under' && climb > -fall && this.altitude > 7 && !turning && this.time - this.againSince < 2)) return;
+      if (ring === 'through' || (!this.eager && ring !== 'under' && climb > -fall && this.altitude + LOW_SOON * Math.max(0, climb) > LOW_FLIGHT && !turning && this.time - this.againSince < 2)) return;
       if (!this.targets.target(this.nextHand()).valid) return;
     }
     h.down = false;

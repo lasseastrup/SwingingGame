@@ -429,6 +429,30 @@ describe('letting go in time (DESIGN §3.4)', () => {
     expect(on[on.length >> 1]).toBeLessThan(0.55);
   });
 
+  it('low over the road and fast, too: long enough a light, and then a flight, not the next line at once', () => {
+    for (const [h, speed, ahead, high] of [[3, 28, 10, 15], [3, 24, 10, 14], [4, 28, 14, 18], [2.5, 22, 8, 13]] as const) {
+      const { player, targets, events } = inTheOpen(h, speed, 0, [ahead, high, 0]);
+      player.actionPress(0);
+      let lit = NaN;
+      let free = NaN;
+      let next = NaN;
+      for (let t = 0; t < 5 && Number.isNaN(next); t += DT) {
+        events.length = 0;
+        player.step(DT);
+        if (events.some((e) => e.type === 'swingSweet')) lit = t;
+        if (Number.isNaN(lit)) continue;
+        if (!Number.isNaN(free) && events.some((e) => e.type === 'lineFired')) next = t;
+        if (!Number.isNaN(free) || player.left.active || player.right.active) continue;
+        // The arm has let go by itself; from now on there is always something to hold on to.
+        free = t;
+        expect(heightOf(player.p)).toBeLessThan(7);
+        for (const hand of ['left', 'right'] as const) targets.set(hand, at(120, 60, 0));
+      }
+      expect(free - lit, `${speed} m/s, ${h} m up: the light`).toBeGreaterThan(0.27);
+      expect(next - free, `${speed} m/s, ${h} m up: the flight`).toBeGreaterThan(0.6);
+    }
+  });
+
   it('so whoever answers the light is in time, quick or slow', () => {
     for (const late of [0.05, 0.2, 0.33]) {
       const releases = downTheAvenue(late, 26).filter((e) => e.type === 'lineReleased');
