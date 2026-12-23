@@ -3,7 +3,20 @@
  * renderer the harness draws with is kinder than the cards people have, and so hides a fault that shows
  * on theirs: it raises a negative number to a power as if it had no sign, and its `min` and `max` drop
  * what is not a number. Here the first is not a number, and `min`, `max`, `clamp` and `smoothstep` hand on
- * one they are given, as the language defines them: `min(x, y)` is "y if y < x, otherwise x".
+ * one they are given, as the language defines them: `min(x, y)` is "y if y < x, otherwise x". Nor is there
+ * an answer to the other questions that the language leaves open: the arc cosine of more than one, the
+ * direction of a point that is right here (`atan(0, 0)`), a `smoothstep` whose first edge is not the lower one.
+ *
+ * Nor to how something changes from this pixel to the next (`fwidth`, `dFdx`, `dFdy`) where the next one is not
+ * asking: a card works on four pixels at once, and inside a branch, or a loop, that only some of them are in,
+ * the others hold whatever was there before. What comes of it is another speck on every card, in every frame.
+ * With `&lookups=1` the same goes for a texture that is asked there without a level (`texture2D`): how
+ * coarse a level that takes is worked out in the same way. (SMOOTH has those without smaller copies: there it
+ * is no matter.)
+ *
+ * With `&slivers=1` one pixel in 64 lies on a triangle that has no size for the card, as those do that are seen from the
+ * very side: nothing changes from one pixel to the next there, and whoever divides by that, or asks which way it
+ * points, has nothing.
  *
  * And it tells on whoever sends it something that is not a number, or endless: a uniform of a program, a
  * vertex, a matrix, a texel (`window.__strictGl.sent`, by what it was meant for).
@@ -25,6 +38,7 @@
  */
 (() => {
   const TYPES = ['float', 'vec2', 'vec3', 'vec4'];
+  const SMOOTH = /\btexture(2D)?\s*\(\s*(?!uAir|uCityMap|uRoofMap|uBiomeLUT|uShadow)/g;
   const each = (make) => TYPES.map(make).join('\n');
   const parts = (type, one) => (type === 'float' ? one('') : `${type}(${['x', 'y', 'z', 'w'].slice(0, Number(type[3])).map((c) => one(`.${c}`)).join(', ')})`);
   // (Whole numbers go to the language's own.)
@@ -35,12 +49,19 @@ bool strictBad(float x) { return (floatBitsToUint(x) & 0x7fffffffu) > 0x7f800000
 float strictPow1(float x, float y) { return x < 0.0 || (x == 0.0 && y <= 0.0) || strictBad(x) || strictBad(y) ? strictNaN() : pow(x, y); }
 float strictLog1(float x) { return x < 0.0 || strictBad(x) ? strictNaN() : log(x); }
 float strictLog21(float x) { return x < 0.0 || strictBad(x) ? strictNaN() : log2(x); }
+float strictAcos1(float x) { return abs(x) > 1.0 || strictBad(x) ? strictNaN() : acos(x); }
+float strictAsin1(float x) { return abs(x) > 1.0 || strictBad(x) ? strictNaN() : asin(x); }
+float strictAtan21(float y, float x) { return (x == 0.0 && y == 0.0) || strictBad(x) || strictBad(y) ? strictNaN() : atan(y, x); }
 float strictMin1(float x, float y) { return strictBad(x) ? x : strictBad(y) ? x : y < x ? y : x; }
 float strictMax1(float x, float y) { return strictBad(x) ? x : strictBad(y) ? x : x < y ? y : x; }
-float strictStep1(float a, float b, float x) { float t = strictMin1(strictMax1((x - a) / (b - a), 0.0), 1.0); return t * t * (3.0 - 2.0 * t); }
+float strictStep1(float a, float b, float x) { if (a >= b) return strictNaN(); float t = strictMin1(strictMax1((x - a) / (b - a), 0.0), 1.0); return t * t * (3.0 - 2.0 * t); }
 ${each((t) => `${t} strict_pow(${t} x, ${t} y) { return ${parts(t, (c) => `strictPow1(x${c}, y${c})`)}; }`)}
 ${each((t) => `${t} strict_log(${t} x) { return ${parts(t, (c) => `strictLog1(x${c})`)}; }`)}
 ${each((t) => `${t} strict_log2(${t} x) { return ${parts(t, (c) => `strictLog21(x${c})`)}; }`)}
+${each((t) => `${t} strict_acos(${t} x) { return ${parts(t, (c) => `strictAcos1(x${c})`)}; }`)}
+${each((t) => `${t} strict_asin(${t} x) { return ${parts(t, (c) => `strictAsin1(x${c})`)}; }`)}
+${each((t) => `${t} strict_atan(${t} x) { return atan(x); }`)}
+${each((t) => `${t} strict_atan(${t} y, ${t} x) { return ${parts(t, (c) => `strictAtan21(y${c}, x${c})`)}; }`)}
 ${each((t) => `${t} strict_min(${t} x, ${t} y) { return ${parts(t, (c) => `strictMin1(x${c}, y${c})`)}; }`)}
 ${each((t) => (t === 'float' ? '' : `${t} strict_min(${t} x, float y) { return strict_min(x, ${t}(y)); }`))}
 ${each((t) => `${t} strict_max(${t} x, ${t} y) { return ${parts(t, (c) => `strictMax1(x${c}, y${c})`)}; }`)}
@@ -53,7 +74,31 @@ ${whole('min', ['x', 'y'])}
 ${whole('max', ['x', 'y'])}
 ${whole('clamp', ['x', 'a', 'b'])}
 `;
-  const asked = new URLSearchParams(location.search), raw = asked.has('raw'), vertices = asked.has('vertices');
+  const asked = new URLSearchParams(location.search), raw = asked.has('raw'), vertices = asked.has('vertices'), lookups = asked.has('lookups'), slivers = asked.has('slivers');
+  // Only for pixels. Who is not in a branch does not write there either, so a mark that everybody makes who is
+  // here is missing next door where nobody is. (In a place that a compiler cannot know, or it knows better.)
+  const NEIGHBOURS = `
+float strictMark[3] = float[3](0.0, 0.0, 0.0);
+bool strictAlone() {
+  int k = int(gl_FragCoord.x) >> 14;
+  strictMark[k] = 1.0;
+  float here = strictMark[k];
+  strictMark[k] = 0.0;
+  return dFdx(here) != 0.0 || dFdy(here) != 0.0;
+}
+bool strictSliver() {
+  uvec2 p = uvec2(gl_FragCoord.xy);
+  uint h = (p.x * 1597334677u) ^ (p.y * 3812015801u);
+  h = (h ^ (h >> 15)) * 2246822519u;
+  return ${slivers} && ((h >> 13) & 63u) == 0u;
+}
+${['fwidth', 'dFdx', 'dFdy'].map((f) => each((t) => `${t} strict_${f}(${t} x) { return strictAlone() ? ${t}(strictNaN()) : strictSliver() ? ${t}(0.0) : ${f}(x); }`)).join('\n')}
+${[['sampler2D', 'vec2'], ['samplerCube', 'vec3'], ['sampler3D', 'vec3'], ['sampler2DArray', 'vec3']].map(([s, at]) => `precision highp ${s};
+vec4 strict_texture(${s} s, ${at} at) { return strictAlone() ? vec4(strictNaN()) : texture(s, at); }
+vec4 strict_texture(${s} s, ${at} at, float bias) { return strictAlone() ? vec4(strictNaN()) : texture(s, at, bias); }`).join('\n')}
+${[['sampler2DShadow', 'vec3'], ['samplerCubeShadow', 'vec4'], ['sampler2DArrayShadow', 'vec4']].map(([s, at]) => `precision highp ${s};
+float strict_texture(${s} s, ${at} at) { return texture(s, at); }`).join('\n')}
+`;
   const FAR = asked.get('vertices') === 'far' ? ' || any(greaterThan(abs(gl_Position), vec4(1e5)))' : '';
   const NOWHERE = `
 void main() {
@@ -79,8 +124,14 @@ void main() {
       const asks = [...source.matchAll(/^\s*#(version|extension).*$/gm)].pop();
       const at = asks.index + asks[0].length;
       // (A constant can only be made of the language's own functions.)
-      const strict = source.slice(at).split('\n').map((l) => (/\bconst\b/.test(l) && !/\bconst in\b/.test(l) ? l : l.replace(/\b(pow|log2|log|min|max|clamp|smoothstep)\s*\(/g, 'strict_$1(')));
-      source = `${source.slice(0, at)}\nprecision highp float;\nprecision highp int;\n${STRICT}${strict.join('\n')}`;
+      const pixels = !/\bgl_Position\b/.test(source);
+      const strict = source.slice(at).split('\n').map((l) => {
+        if (/\bconst\b/.test(l) && !/\bconst in\b/.test(l)) return l;
+        l = l.replace(/\b(pow|log2|log|acos|asin|atan|min|max|clamp|smoothstep)\s*\(/g, 'strict_$1(');
+        if (pixels) l = l.replace(/\b(fwidth|dFdx|dFdy)\s*\(/g, 'strict_$1(');
+        return pixels && lookups ? l.replace(SMOOTH, 'strict_texture(') : l;
+      });
+      source = `${source.slice(0, at)}\nprecision highp float;\nprecision highp int;\n${STRICT}${pixels ? NEIGHBOURS : ''}${strict.join('\n')}`;
     }
     if (vertices && /^\s*#version 300 es/.test(source)) {
       if (/\bgl_Position\b/.test(source)) source = source.replace(/void\s+main\s*\(\s*(void)?\s*\)/, 'void strict_main()') + NOWHERE;

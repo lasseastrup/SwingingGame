@@ -6,7 +6,8 @@
  *     --size 640x360 --dpr 1 --no-shot --query quality=medium --script tools/scripts/invalid.mjs
  *
  * PLACES are names below, LOOKS names of weathers and hours; every pair is drawn FRAMES times with the
- * camera turning. MISSION=pizza (DONE=arms,…, FOR=120, EVERY=1) has the story's robot play that mission
+ * camera turning. (`garage` is the garage, where the car tries on everything there is, whatever the look.)
+ * MISSION=pizza (DONE=arms,…, FOR=120, EVERY=1) has the story's robot play that mission
  * instead and looks at a frame of it every so many seconds: at all of them, with EVERY=0.0667 FPS=15.
  * (`begin` is the commercial and what follows, `street:queue` something that goes on in the street.)
  * Without `strictGl.js` it finds only what this renderer gets wrong by itself.
@@ -58,11 +59,27 @@ export async function run(h) {
         await report(h, `menu, ${look}`);
       }
     }
-    if (places.some((p) => p !== 'menu')) {
+    if (places.includes('garage')) {
+      await h.page.evaluate(() => void (window.__sandbox.app.garageReady = false));
+      await h.page.evaluate(() => window.__sandbox.app.desk.openGarage());
+      await sb('ff', 1.2, 30, true);
+      await report(h, 'garage');
+      const things = await h.page.evaluate(() => window.__sandbox.app.career.garage((x) => x).entries.map(({ item }) => [item.slot, item.id]));
+      const only = process.env.THINGS?.split(',');
+      if (only) things.splice(0, things.length, ...things.filter(([slot, id]) => only.includes(`${slot}:${id}`)));
+      for (const [slot, id] of things) {
+        await h.page.evaluate(([slot, id]) => window.__sandbox.app.desk.preview(slot, id), [slot, id]);
+        await sb('ff', n('FRAMES', 12) / 10, 10, true);
+        await report(h, `garage, ${slot} ${id}`);
+      }
+      h.log(`tried on in the garage: ${things.length}`);
+      await h.page.evaluate(() => window.__sandbox.app.desk.closeGarage());
+    }
+    if (places.some((p) => p !== 'menu' && p !== 'garage')) {
       await sb('play');
       await sb('ff', 3.2, 30, false);
       for (const place of places) {
-        if (place === 'menu') continue;
+        if (place === 'menu' || place === 'garage') continue;
         for (const look of (process.env.LOOKS || 'clear').split(',')) {
           await h.page.evaluate(views, { place, look, frames: n('FRAMES', 12) });
           await report(h, `${place}, ${look}`);
