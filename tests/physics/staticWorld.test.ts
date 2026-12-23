@@ -102,7 +102,7 @@ class Reference {
     const s = this.sphere;
     s.center.set(center.x, center.y, center.z);
     s.radius = radius;
-    const found: { p: Vec3; n: Vec3; depth: number; surface: SurfaceKind; id: number }[] = [];
+    let found: { p: Vec3; n: Vec3; depth: number; surface: SurfaceKind; id: number; doubt: boolean }[] = [];
     const index = bvh.geometry.index!;
     bvh.shapecast({
       intersectsBounds: (box) => box.intersectsSphere(s),
@@ -113,7 +113,7 @@ class Reference {
         tri.getNormal(this.triNormal);
         const tn = this.triNormal;
         const side = (s.center.x - this.closest.x) * tn.x + (s.center.y - this.closest.y) * tn.y + (s.center.z - this.closest.z) * tn.z;
-        const f = { p: { x: this.closest.x, y: this.closest.y, z: this.closest.z }, n: { x: 0, y: 0, z: 0 }, depth: 0, surface: 'wall' as SurfaceKind, id: -1 };
+        const f = { p: { x: this.closest.x, y: this.closest.y, z: this.closest.z }, n: { x: 0, y: 0, z: 0 }, depth: 0, surface: 'wall' as SurfaceKind, id: -1, doubt: side < 0 && -side < 0.999 * d };
         if (d > 1e-6 && side >= 0) {
           f.n = { x: (s.center.x - this.closest.x) / d, y: (s.center.y - this.closest.y) / d, z: (s.center.z - this.closest.z) / d };
           f.depth = radius - d;
@@ -128,6 +128,8 @@ class Reference {
         return false;
       },
     });
+    // (The one thing that is not as it was: a face seen from behind and past its rim gives way to any other.)
+    if (found.some((f) => !f.doubt)) found = found.filter((f) => !f.doubt);
     found.sort((a, b) => b.depth - a.depth);
     const n = Math.min(found.length, out.length);
     for (let i = 0; i < n; i++) {

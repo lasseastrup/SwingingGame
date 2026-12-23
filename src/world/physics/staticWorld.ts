@@ -75,6 +75,8 @@ interface Found {
   depth: number;
   surface: SurfaceKind;
   id: number;
+  /** Seen from behind and past its rim: most likely it is not there at all (`sphereTriangle`). */
+  doubt: boolean;
 }
 
 export class StaticWorldQuery implements WorldQuery {
@@ -97,6 +99,8 @@ export class StaticWorldQuery implements WorldQuery {
   /** Contacts of the current sphere query: the first `foundCount`, reused from call to call. */
   private readonly found: Found[] = [];
   private foundCount = 0;
+  /** How many of them are doubtful. */
+  private doubtful = 0;
 
   /**
    * The BVH's packed node buffers, one per root, walked directly by `rayNode` and `sphereNode`
@@ -190,6 +194,7 @@ export class StaticWorldQuery implements WorldQuery {
     // Count rather than empty the list: setting an array's length to 0 drops its storage, and the
     // next contacts would allocate it again.
     this.foundCount = 0;
+    this.doubtful = 0;
     const found = this.found;
     const roots = this.roots;
     if (roots) {
@@ -206,9 +211,20 @@ export class StaticWorldQuery implements WorldQuery {
         },
       });
     }
+    // What was only seen from behind and past its rim (see `sphereTriangle`) counts when there is nothing else.
+    let count = this.foundCount;
+    if (this.doubtful > 0 && this.doubtful < count) {
+      let sure = 0;
+      for (let i = 0; i < count; i++) {
+        const f = found[i];
+        if (f.doubt) continue;
+        found[i] = found[sure];
+        found[sure++] = f;
+      }
+      count = sure;
+    }
     // Deepest first; equal depths keep the order they were found in (what a stable sort with
     // `b.depth - a.depth` gives), by insertion: no comparator closure, no sort buffer.
-    const count = this.foundCount;
     for (let i = 1; i < count; i++) {
       const f = found[i];
       let j = i - 1;
@@ -368,7 +384,7 @@ export class StaticWorldQuery implements WorldQuery {
     const side = (s.center.x - this.closest.x) * tn.x + (s.center.y - this.closest.y) * tn.y + (s.center.z - this.closest.z) * tn.z;
     let f = this.found[this.foundCount];
     if (!f) {
-      f = { px: 0, py: 0, pz: 0, nx: 0, ny: 0, nz: 0, depth: 0, surface: 'wall', id: -1 };
+      f = { px: 0, py: 0, pz: 0, nx: 0, ny: 0, nz: 0, depth: 0, surface: 'wall', id: -1, doubt: false };
       this.found.push(f);
     }
     this.foundCount++;
@@ -386,6 +402,13 @@ export class StaticWorldQuery implements WorldQuery {
       f.nz = tn.z;
       f.depth = radius - side;
     }
+    // Behind a face, but not straight behind it: its rim is what is near. That is also how the end wall of a
+    // house looks to somebody going along its front, an inch before the corner; and to push them out along
+    // the end wall's normal, by more than a radius, threw them off the corner, or, where the next house
+    // begins, back the way they came. A centre that is really inside has another face to say so, always
+    // but in a re-entrant corner.
+    f.doubt = side < 0 && -side < 0.999 * d;
+    if (f.doubt) this.doubtful++;
     const vertex = this.bvh!.geometry.index!.getX(triIndex * 3);
     f.id = this.ids ? this.ids.getX(vertex) : -1;
     f.surface = this.surfaceAt(vertex, tn, this.closest);
