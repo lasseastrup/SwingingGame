@@ -242,12 +242,12 @@ honest rest. [`DEVICE-TEST.md`](DEVICE-TEST.md) is the shortest way to shorten i
 
 | What | Where |
 | --- | --- |
-| **The story is only looked at on one planet.** The tests play every mission on 5150. On 23 December all ten were also played to the end on eight others (1, 3, 8, 77, 512, 2026, 4242 and 99999: `SEEDS=… npx vitest run tests/story/missions.test.ts`), but by the robot, in a theatre without pictures: no camera has been checked there | `tests/story/missions.test.ts` |
+| **The story is looked at on two planets out of a million.** The tests play every mission on 5150. On 23 December all ten were also played to the end on eight others (1, 3, 8, 77, 512, 2026, 4242 and 99999: `SEEDS=… npx vitest run tests/story/missions.test.ts`), by the robot, in a theatre without pictures. With pictures, only 5150 was looked at whole; on 77 it was the pizza, the hat and the disguise | `tests/story/missions.test.ts` |
 | **The city's place is the same on every planet.** It was chosen for 5150. Elsewhere the coast decides how much city there is | `src/world/chart.ts`, `site.ts` |
 | **Medals are kept by course, not by planet.** The best time of any planet stands for all of them, and all medal times were measured on 5150 | `src/ui/progress.ts` |
 | **Skill pays less than it should.** The skilled bot was to be 1.8 times as fast as the masher and is 1.0 to 1.3 times | `tests/sim/bots.test.ts`, marked as failing |
 | **The Summit with two hands** is beyond the bot, so its medals come from the stick alone | `src/modes/medals.json` |
-| **The first visit is heavy.** Playing needs 1.9 MB of code (compressed) and brings 4 MB of sounds after it; the copy for playing offline adds little to that, waits until the city stands and fetches nothing twice. Nobody has tried it on a slow line | `src/app/index.ts`, `scripts/sw-template.js` |
+| **The first visit is heavy.** Playing needs 1.9 MB of code (compressed) and brings 4 MB of sounds after it; the copy for playing offline adds little to that, waits until the city stands and fetches nothing twice. Measured on 23 December: 9.4 MB in 53 files, 10.5 MB with the copy. Nobody has tried it on a slow line | `src/app/index.ts`, `scripts/sw-template.js` |
 | **Code without a game:** the first hero, a person with a scarf, is still there for its sandbox scenes | `src/character/view.ts` and what it uses |
 
 ### 11.4 Added by hand
@@ -257,4 +257,22 @@ first, with a date.
 
 <!-- ORCHESTRATOR: add your entries here. Nothing else in this document has to change for it. -->
 
-- *(nothing yet)*
+- **23 December: no phone and no graphics card has run it.** Every picture and every number in these
+  documents comes from software WebGL in a headless browser. The budgets count triangles, draws, memory
+  and script time; that they add up to 60 frames a second on an iPhone is a calculation. So is sound on
+  an iPhone (the silent switch, the first touch, a call coming in). An hour with a phone comes first.
+- **23 December: nobody has listened to it.** Levels, spectra and lengths were measured, and a speech
+  recogniser heard all 309 recorded lines (`tools/voice/listen.py`): the words are right, 274 of them to the
+  letter and the rest but for spelling, names and accents, after six had been made again. Whether they are
+  *funny*, and whether a high five is satisfying, is for an ear: that one first, then the arms coming out,
+  the title's sting, the Moon's voice, the giant five, the fireworks, the brass and the kazoo in the
+  trailer, and the lines `ticket.those`, `disguiseRadio.goOn` and `moon.bumper`.
+- **23 December: a full square is over its budget.** The largest crowd is 271,000 triangles where 150,000
+  were planned, and takes 0.85 to 1.7 ms of script a frame where 0.8 were. It is the last crowd of the
+  finale and of a street party, not of an ordinary street.
+- **23 December: the countryside's nearest trees are drawn with all their leaves in the shadow squares** at
+  the city's edge: 141,000 to 187,000 triangles that nobody would miss.
+- **23 December: some bystanders are only heard.** In `arms`, `hat`, and the street's dance and queue, a line
+  may come from somebody who is not in the picture.
+- **23 December: the northern lights** are painted and tested, and no weather ever asks for them.
+- **23 December: motion blur knows how the camera moves**, not how things move. A passing car is sharp.
