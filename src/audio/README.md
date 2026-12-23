@@ -262,6 +262,7 @@ the story's clock, `pause(on)` holds them.
 # The cast. Records what is new or whose reading changed, and nothing else; needs the network.
 node tools/voice/record.mjs [--only advert,pizza.you] [--retake pizza.you] [--dry]
 node tools/voice/check.mjs                        # every file against its text: length, level, clipping
+python tools/voice/listen.py [--only pizza]       # what a speech recogniser hears, against the script (its header says how to get one)
 
 # The workshop. Deterministic; only what changed is rendered again.
 node tools/audio/foley/build.mjs [--only melon,gnome] [--sheet out.png] [--pack hands]

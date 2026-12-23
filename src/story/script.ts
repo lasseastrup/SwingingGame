@@ -185,7 +185,7 @@ const SCENES: Record<string, { channel?: VoiceChannel; rows: Row[] }> = {
       ['stopped', 'legs', 'One day people just stopped asking.', '[cool, gentle] One day… people just stopped asking.'],
       ['glasses', 'legs', 'Take the glasses. I’ve got eleven pairs.', '[cool, generous] Take the glasses. I’ve got eleven pairs.'],
       ['whatever', 'legs', 'High… whatever this is.', '[cool, awkward] High… whatever THIS is.'],
-      ['again', 'legs', 'Again? I’ve got all day. I’ve got all leg.', '[cool, smug] Again? I’ve got all day. I’ve got all LEG.'],
+      ['again', 'legs', 'Again? I’ve got all day. I’ve got all leg.', '[cool, smug] Again? I’ve got all day. I’ve got all leg.'],
     ],
   },
 
@@ -447,7 +447,7 @@ const SCENES: Record<string, { channel?: VoiceChannel; rows: Row[] }> = {
     rows: [
       ['balloon1', 'pip', 'My balloon! It’s gone to see the Moon!', '[a bright, fearless child, calling] My balloon! It’s gone to see the MOON!'],
       ['balloon2', 'pip', 'You got it! Its name is Kevin.', '[delighted child] You GOT it! [pause] Its name is Kevin.'],
-      ['queue1', 'crowd3', 'The bus is late. Do us instead.', '[dry, calling across the road] The bus is late. Do US instead.'],
+      ['queue1', 'crowd3', 'The bus is late. Do us instead.', '[dry, calling across the road] The bus is late. Do us instead.'],
       ['queue2', 'crowd3', 'Best bus I’ve ever missed.', '[quietly pleased] Best bus I’ve ever missed.'],
       ['learner1', 'crowd2', 'I’ve been at this junction since Thursday!', '[calling out of a car window, desperate, cheerful] I’ve been at this junction since THURSDAY!'],
       ['learner2', 'crowd2', 'I’m driving! I’m driving! How do I stop?', '[thrilled, then worried, getting further away] I’m driving! I’m DRIVING! [pause] How do I stop?'],

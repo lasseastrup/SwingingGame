@@ -1,13 +1,17 @@
 {
- "advert.set": {"read": "[defeated, flat, quiet] …set."},
- "armsCall.myCar": {"seed": 9},
- "armsCall.toot": {"seed": 9},
- "cowRadio.wool": {"seed": 8},
- "disguiseRadio.dontWave": {"read": "[whispers] Don’t wave… Don’t wave… Don’t WAVE.", "seed": 10, "whisper": true},
- "disguiseRadio.goOn": {"seed": 9},
- "disguiseRadio.iceCream": {"whisper": true},
- "disguiseRadio.sneeze": {"read": "[whispering, alarmed] Is it going to SNEEZE? [whispering] CAN it sneeze?", "whisper": true},
- "friends.onlyLegs": {"seed": 8},
- "pizzaRadio.sitDown": {"seed": 8},
- "title.disguise": {"whisper": true}
+ "advert.set": {"read":"[defeated, flat, quiet] …set."},
+ "armsCall.beige": {"seed":8},
+ "armsCall.myCar": {"seed":9},
+ "armsCall.toot": {"seed":9},
+ "cowRadio.wool": {"read":"[warm old lady on the phone, puzzled] My… WOOL’S… floating, dear. Is that you?","seed":8},
+ "disguiseRadio.dontWave": {"read":"[whispers] Don’t wave… Don’t wave… Don’t WAVE.","seed":10,"whisper":true},
+ "disguiseRadio.goOn": {"seed":9},
+ "disguiseRadio.iceCream": {"whisper":true},
+ "disguiseRadio.sneeze": {"read":"[whispering, alarmed] Is it going to SNEEZE? [whispering] CAN it sneeze?","whisper":true},
+ "friends.onlyLegs": {"seed":8},
+ "moment.photo3": {"seed":8},
+ "moment.queue1": {"seed":10},
+ "pizza.anchovy": {"seed":8},
+ "pizzaRadio.sitDown": {"seed":8},
+ "title.disguise": {"whisper":true}
 }
