@@ -12,6 +12,7 @@ import { Floor } from './floor';
 import { Human, type Style } from './human';
 import { Badge, MARKS } from './marks';
 import { PERSON, anybody } from './parts/anybody';
+import { NORM, NORM_OPEN, norm } from './parts/norm';
 import { PIP, pip } from './parts/pip';
 import { Player, type Part } from './player';
 import { Troupe, type ModelSource } from './troupe';
@@ -20,10 +21,11 @@ import { Troupe, type ModelSource } from './troupe';
 const PEOPLE: Partial<Record<CastId, (o: ActorOptions) => Style>> = {
   person: anybody,
   pip,
+  norm,
 };
 
 /** What to sew while nobody is waiting, the ones that are needed first first. */
-const TRUNK: ModelSource[] = [...MARKS, PIP, PERSON];
+const TRUNK: ModelSource[] = [...MARKS, PIP, NORM, PERSON, NORM_OPEN];
 
 /** Metres from the camera: full detail; a shadow; at all. */
 const NEAR = 34;
