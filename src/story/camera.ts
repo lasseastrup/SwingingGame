@@ -129,6 +129,8 @@ export class StageCamera {
   private clock = 0;
   /** How much the operator breathes (m at 10 m away). */
   handheld = 0.02;
+  /** Told of every cut: to which shot, or null when the camera is the game's own again. */
+  onCut: ((shot: Shot | null) => void) | null = null;
 
   constructor(private readonly query: Pick<WorldQuery, 'raycast'> | null) {}
 
@@ -142,6 +144,7 @@ export class StageCamera {
     this.time = 0;
     this.glide = 1;
     this.leaving = false;
+    this.onCut?.(shot);
   }
 
   /** To this shot from wherever the camera is. */
@@ -157,6 +160,7 @@ export class StageCamera {
   /** Back to the game's own camera. */
   release(seconds: number): void {
     if (!this.active) return;
+    this.onCut?.(null);
     this.set(this.from, this.shown);
     this.shot = null;
     this.glide = seconds > 0 ? 0 : 1;
@@ -193,6 +197,7 @@ export class StageCamera {
   }
 
   reset(): void {
+    if (this.shot) this.onCut?.(null);
     this.shot = null;
     this.glide = 1;
     this.leaving = false;

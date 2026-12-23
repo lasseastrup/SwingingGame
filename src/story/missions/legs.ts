@@ -278,8 +278,8 @@ function* theQuestionMark(k: Stage, rival: Actor, c: Course): Flow {
       yield* k.wait(0.6);
       yield* k.fade(1, 0.5);
       // A roof with a view. Neither of them says which way it faces.
-      const roof = k.places.roof(k.places.chart(s.point), { min: 24, max: 110, atLeast: 30, within: 220 }) ?? c.roofs[c.roofs.length - 1];
       const moon = k.moonward();
+      const roof = k.places.roof(k.places.chart(s.point), { min: 24, max: 110, atLeast: 30, within: 220, view: moon }) ?? c.roofs[c.roofs.length - 1];
       const seat = { ...roof, ahead: k.places.floor(roof.point, moon).ahead };
       k.look({ hour: 19.1, warmth: 0.25, snap: true });
       k.hero.place(k.places.floor(beside(seat.point, seat.ahead, 0, 0, 1.7, v3()), seat.ahead));

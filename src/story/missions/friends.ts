@@ -388,9 +388,9 @@ function* manWithWheels(k: Stage, tail: Tail, track: Track, s: number, norm: Act
   yield* k.scene(
     function* (k) {
       // A quiet roof, the Moon behind it, and everybody still holding on.
-      const roof = k.places.roof(k.places.chart(him.at), { min: 14, max: 60 });
-      const at: Spot = roof ?? track.spot(k.places, s);
       const moon = k.moonward();
+      const roof = k.places.roof(k.places.chart(him.at), { min: 14, max: 60, view: moon });
+      const at: Spot = roof ?? track.spot(k.places, s);
       const level = projectOnPlane(v3(), moon, upAt(at.point));
       if (normalize(level, level) === 0) copy(level, at.ahead);
       k.hero.place({ ...at, ahead: level });
