@@ -8,7 +8,7 @@ import type { Vec3 } from '../../../src/contracts/world';
 import { skyward } from '../../../src/story/missions/kit';
 import { BALL, FAR, foot, GRAVITY, loose, type Loose, Luna, MOON, needle, overThere, REACH, TOUCH } from '../../../src/story/missions/moon';
 import { BAR, BEAT } from '../grid.mjs';
-import { above, addScaled, beside, clock, copy, cross, dot, empty, frames, hand, hang, hold, len, letGo, lerpV, light, normalize, projectOnPlane, put, rotateAround, scale, smooth, sub, upAt, v3, type Spot, type Stage } from '../kit';
+import { above, addScaled, beside, clock, copy, cross, dot, empty, frames, hand, hang, heard, hold, len, letGo, lerpV, light, normalize, projectOnPlane, put, rotateAround, scale, smooth, sub, upAt, v3, type Spot, type Stage } from '../kit';
 import { forever, type FilmShot } from './shot';
 
 /** The hour of all this: the windows are lit, and there is still some blue. */
@@ -253,6 +253,7 @@ export const SKY: Record<string, FilmShot> = {
     lead: 30,
     frames: BAR + 14,
     *play(k) {
+      heard(k, 30, [[35, 'boing', 0.35]]);
       const now = clock(k, -30);
       const { at, way } = roof(k);
       moonOver(k, at, way, { eyes: 1 });
@@ -295,6 +296,7 @@ export const SKY: Record<string, FilmShot> = {
     lead: 40,
     frames: 1.5 * BAR,
     *play(k) {
+      heard(k, 40, [[0, 'gust', 0.5], [8, 'moonStir', 1], [36, 'boing', 0.3]]);
       const now = clock(k, -40);
       const { at } = climbing(k);
       const way = overhead(k, at, 0);
@@ -325,6 +327,7 @@ export const SKY: Record<string, FilmShot> = {
     lead: 40,
     frames: BAR + 6,
     *play(k) {
+      heard(k, 40, [[-3, 'gust', 0.6], [26, 'gust', 1]]);
       const now = clock(k, -40);
       const { steps } = climbing(k);
       const bus = steps[steps.length - 3].body;
@@ -368,6 +371,7 @@ export const SKY: Record<string, FilmShot> = {
     lead: 40,
     frames: 2 * BEAT + 8,
     *play(k) {
+      heard(k, 40, [[-2, 'gust', 1], [17, 'gust', 0.8]]);
       const now = clock(k, -40);
       const { steps } = climbing(k);
       const s = steps[steps.length - 3];
@@ -536,6 +540,7 @@ export const THERE: Record<string, FilmShot> = {
     lead: 40,
     frames: 1.5 * BAR,
     *play(k) {
+      heard(k, 40, [[0, 'moonStir', 0.5]]);
       const { luna, moon } = upThere(k);
       const at = luna.spot(4.2);
       k.hero.place(at);
@@ -556,6 +561,7 @@ export const THERE: Record<string, FilmShot> = {
     lead: 120,
     frames: 2 * BAR + 4,
     *play(k) {
+      heard(k, 120, [[0, 'moonStir', 1], [30, 'float', 0.8]]);
       const now = clock(k, -120);
       const { luna, moon, palm } = raised(k);
       const { hero } = k;

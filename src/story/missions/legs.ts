@@ -2,8 +2,9 @@
  * 4. CAR WITH LEGS? The competition: taller, cooler, and with a full stop where the car has a question.
  * A race over the roofs to the foot of the Needle, and what is behind the sunglasses.
  */
-import { dist, v3 } from '../../sim/vec';
+import { addScaled, dist, v3 } from '../../sim/vec';
 import type { Actor } from '../../contracts/story';
+import type { LookState } from '../../contracts/look';
 import type { Point2 } from '../../contracts/city';
 import { around, beside, dolly } from '../camera';
 import type { Flow } from '../flow';
@@ -11,7 +12,7 @@ import type { Mission } from '../mission';
 import type { Places, RoofSpot, Spot } from '../places';
 import type { Stage } from '../stage';
 import { highStreet } from './arms';
-import { above, hourAt, meet, Track } from './kit';
+import { above, hourAt, meet, skyward, Track } from './kit';
 
 /** The way: over these roofs, then down the high street to the Needle. */
 interface Course {
@@ -264,6 +265,8 @@ function* again(k: Stage, rival: Actor, c: Course): Flow {
 
 /** Up here, after, with the Moon rather large. */
 function* theQuestionMark(k: Stage, rival: Actor, c: Course): Flow {
+  // (It is still that evening when they have finished talking.)
+  const evening = (patch: Partial<LookState>) => k.look(patch);
   yield* k.scene(
     function* (k) {
       k.music('dialogue');
@@ -282,20 +285,23 @@ function* theQuestionMark(k: Stage, rival: Actor, c: Course): Flow {
       const moon = k.moonward();
       const roof = k.places.roof(k.places.chart(s.point), { min: 24, max: 110, atLeast: 30, within: 220, view: moon }) ?? c.roofs[c.roofs.length - 1];
       const seat = { ...roof, ahead: k.places.floor(roof.point, moon).ahead };
-      k.look({ hour: hourAt(k.places.spot(...k.places.chart(k.hero.at)), 18.6), warmth: 0.25, snap: true });
+      // It has come down to where two can look at it without lying on their backs.
+      const low = skyward(roof.point, moon, 15);
+      evening({ hour: hourAt(roof, 18.6), warmth: 0.25, moonToward: low, moonSize: Math.max(k.host.look.moonSize, 2.4), snap: true });
       k.hero.place(k.places.floor(beside(seat.point, seat.ahead, 0, 0, 1.7, v3()), seat.ahead));
       const beside1 = k.places.floor(beside(seat.point, seat.ahead, 0, 0, -1.7, v3()), seat.ahead);
       rival.place(beside1.point, seat.ahead);
       rival.face(null);
       rival.play('sit');
       k.hero.feel('neutral');
-      const back = () => beside(seat.point, seat.ahead, -9, 2.6, 0.6, v3());
-      k.camera.cut(dolly(back, () => beside(seat.point, seat.ahead, -11.5, 3.4, 0.4, v3()), () => beside(seat.point, seat.ahead, 12, 4.6, 0, v3()), { seconds: 9, fov: 42 }));
+      const at = (forward: number, height: number, right: number) => beside(seat.point, seat.ahead, forward, height, right, v3());
+      k.camera.cut(dolly(at(-9.8, 1.6, 0.3), at(-11.8, 1.8, 0.1), addScaled(v3(), at(-10.8, 1.7, 0), skyward(roof.point, moon, 5.2), 60), { seconds: 9, fov: 44 }));
       k.ui.fade(0, 0.8);
       yield* k.wait(1.6);
       yield* k.say('legs.howLost');
       yield* k.wait(0.7);
-      k.camera.cut(k.closeUp(rival, 1, { distance: 4.4, distanceTo: 3.6, seconds: 6 }));
+      // From its other side, so that whoever is listening is in the picture too.
+      k.camera.cut(dolly(at(4.4, 1.2, -5.2), at(3.8, 1.1, -4.6), at(0.3, 1, -0.9), { seconds: 7, fov: 38 }));
       yield* k.say('legs.stopped');
       yield* k.wait(1.1);
       k.camera.cut(k.portrait({ distance: 5, yaw: -24, yawTo: -16 }));

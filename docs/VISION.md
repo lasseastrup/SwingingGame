@@ -1,9 +1,9 @@
 # CAR WITH ARMS? The vision
 
-`docs/DESIGN.md` describes the game as it was: a very good swing on a very quiet planet. This
-document says what it becomes. Where the two disagree, this one wins. It is written for the people
-building it: read §1–§3 to know what the game is, then your own workstream in §9, then the contracts
-it names.
+This was written before the game was: what a very good swing on a very quiet planet was to become, and
+why. What was built is in `docs/DESIGN.md`, and where the two disagree about how something works, that
+one is right by now. About tone, promises and jokes this one still wins. Read §1–§3 to know what the
+game is; §9 says how the work was shared out.
 
 ---
 

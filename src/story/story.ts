@@ -100,6 +100,10 @@ export class Story {
   get last(): Mission | null {
     return this.script.missions.filter((m) => this.isDone(m.id)).at(-1) ?? null;
   }
+  /** The one in which one learns to be a car with arms. */
+  get first(): Mission {
+    return this.script.missions[0];
+  }
   isDone(id: string): boolean {
     return this.host.progress.done.includes(id);
   }

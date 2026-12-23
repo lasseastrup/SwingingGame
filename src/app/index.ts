@@ -4,7 +4,8 @@
  * the shell (`GameApp.ts`).
  *
  * URL parameters for development and the harness (session only, never saved): `seed=<n>` the
- * planet, `quality=auto|low|medium|high`, `tod=morning|day|golden|night`, and `stats=1` for a
+ * planet, `quality=auto|low|medium|high|ultra`, `tod=morning|day|golden|night|cycle`,
+ * `controls=stick|hands`, `record=1` for the sound of a film (soundLog.ts), and `stats=1` for a
  * read-out of the frame rate, frame CPU, draws, triangles, tier and load times (statsOverlay.ts),
  * for testing on a phone.
  */
@@ -65,9 +66,11 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
     createSim: (world, settings) => new SimAdapter(world.query, world.spawn, settings),
   });
   if (soundLog) (window as unknown as { __sound: unknown }).__sound = soundLog;
-  if (import.meta.env.PROD) void registerServiceWorker((apply) => app.ui.offerUpdate(apply));
   // Loaded only when asked for: without the option the read-out costs nothing at all.
   if (params.get('stats') === '1') void import('./statsOverlay').then((m) => m.startStatsOverlay(app, container));
   await app.start();
+  // The copy for playing without a network is made once the city stands: on a slow line it would
+  // otherwise fetch everything a second time while the first is still on its way.
+  if (import.meta.env.PROD) void registerServiceWorker((apply) => app.ui.offerUpdate(apply));
   return app;
 }

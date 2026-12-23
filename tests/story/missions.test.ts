@@ -1,13 +1,23 @@
-/** Every mission can be finished, watched and skipped, on more than one planet, and leaves nothing behind. */
+/**
+ * Every mission can be finished, watched and skipped, and leaves nothing behind.
+ *
+ * That is on the planet everybody starts with. Other cities have other streets, so before a change to where
+ * things happen (`src/story/places.ts`) try some of those too:
+ *
+ *   SEEDS=1,77,4242 npx vitest run tests/story/missions.test.ts -t "played to the end"
+ */
 import { describe, expect, it } from 'vitest';
 import { MISSIONS } from '../../src/story/missions';
+import { DEFAULT_PLANET_SEED } from '../../src/world/planet/config';
 import { only, theatre } from './theatre';
 
-for (const m of MISSIONS) {
-  describe(`${m.title.lead} ${m.title.word}`, () => {
+const SEEDS = process.env.SEEDS ? process.env.SEEDS.split(',').map(Number) : [DEFAULT_PLANET_SEED];
+
+for (const seed of SEEDS) for (const m of MISSIONS) {
+  describe(`${m.title.lead} ${m.title.word}${SEEDS.length > 1 || process.env.SEEDS ? ` on planet ${seed}` : ''}`, () => {
     for (const skip of [false, true]) {
       it(skip ? 'can be skipped through' : 'can be played to the end', () => {
-        const t = theatre({ script: only(m) });
+        const t = theatre({ seed, script: only(m) });
         if (skip) t.robot['o'].skip = true;
         t.story.begin();
         const done = t.onward(() => t.story.isDone(m.id) && !t.story.busy);
@@ -30,7 +40,7 @@ for (const m of MISSIONS) {
     }
 
     it('can be left in the middle', () => {
-      const t = theatre({ script: only(m) });
+      const t = theatre({ seed, script: only(m) });
       t.story.begin();
       t.until(() => t.story.busy, 60);
       t.until(() => false, 25);

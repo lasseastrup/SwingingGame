@@ -506,6 +506,8 @@ export class Stage {
     if (direction) copy(d, direction);
     else normalize(d, at);
     this.host.burst(kind, at, d, amount);
+    // The rest of what is thrown about is as quiet as paper.
+    if (kind === 'fireworks') this.cue('firework', at, Math.min(1, 0.55 + 0.15 * amount));
   }
 
   /** The picture and the weather, for as long as the stage stands. */
