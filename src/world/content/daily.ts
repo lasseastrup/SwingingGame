@@ -1,6 +1,6 @@
 /**
  * The course of the day (VISION §5): a ring run nobody drew. A number makes a walk through the streets,
- * whatever they are, with a corner here and there and rings as high as the houses along it allow. The
+ * whatever they are, with a corner here and there and rings where a swing goes by itself. The
  * same number makes the same course on the same city, so everybody gets the same one that day; which
  * numbers are any good was found out beforehand, by a bot that drove them (`tools/modes/daily.mjs`).
  */
@@ -14,8 +14,9 @@ import type { RingCourse } from './types';
 /** As long as this from the first to the last corner (chart m). */
 const LENGTH = [540, 940] as const;
 const FEWEST_RINGS = 8;
-/** Rings hang where there is something to swing from. */
-const HEIGHT: Partial<Record<DistrictId, number>> = { downtown: 19, oldtown: 10, harbour: 12 };
+/** How high the rings hang (m): where a swing down that street comes through twice, and not only the top of a good one. */
+const HEIGHT = 12;
+const HEIGHTS: Partial<Record<DistrictId, number>> = { downtown: 14, oldtown: 10 };
 
 const TURNS = [Math.PI / 2, -Math.PI / 2, 0, Math.PI / 4, -Math.PI / 4];
 
@@ -26,7 +27,7 @@ export function dailyCourse(id: string, seed: number, layout: CityLayout, query:
     const walk = stroll(graph, rng);
     if (!walk) return null;
     const { route, district } = walk;
-    const base = (district && HEIGHT[district]) ?? 14;
+    const base = (district && HEIGHTS[district]) ?? HEIGHT;
     const swing = rng.range(1, 3.5);
     const beat = Array.from({ length: 5 }, () => rng.range(-1, 1));
     const weave = rng.chance(0.4) ? rng.range(1.5, 3.2) : 0;
@@ -35,8 +36,9 @@ export function dailyCourse(id: string, seed: number, layout: CityLayout, query:
       route: () => route,
       spacing: rng.range(56, 74),
       first: 55,
-      exit: 38,
-      entry: 18,
+      // Room to come out of a corner and into the next: every ring hangs where the car goes straight again.
+      exit: 48,
+      entry: 22,
       last: 15,
       radius: 7,
       height: (n) => base + swing * beat[n % beat.length],

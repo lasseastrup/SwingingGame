@@ -69,6 +69,8 @@ export interface RingRunSpec {
 /** Ring runs shorter than this many rings at their spacing get their rings closer, down to MIN_SPACING (chart m). */
 const MIN_RINGS = 6;
 const MIN_SPACING = 42;
+/** The first ring hangs no higher than this (m): a car that has just left the road is still low when it gets there. */
+const FIRST_HEIGHT = 9;
 
 /** A wave of heights round `base`, so consecutive rings ask for a little climb or drop. */
 function wave(base: number, amp: number, pattern: readonly number[]): (i: number) => number {
@@ -145,7 +147,7 @@ export const RING_RUNS: readonly RingRunSpec[] = [
     },
     spacing: 80,
     first: 60,
-    exit: 40,
+    exit: 48,
     entry: 20,
     last: 25,
     radius: 7,
@@ -158,10 +160,11 @@ export const RING_RUNS: readonly RingRunSpec[] = [
     // too.
     id: 'rings-oldtown',
     route: (_layout, graph) => districtWalk(graph, 'oldtown', ['radial', 'edge', 'street'], OLD_TOWN_TURNS, 300) ?? districtWalk(graph, 'oldtown', ['radial', 'edge', 'street'], OLD_TOWN_TURNS, 220),
-    // Short legs, taken slower than an avenue's: rings closer to the corners than elsewhere.
+    // Short legs: rings closer together, and closer before a corner, than elsewhere. Not after one: the lanes are
+    // narrow, and a fast car comes out along the far wall and needs some forty metres to be in the middle again.
     spacing: 55,
     first: 45,
-    exit: 30,
+    exit: 42,
     entry: 15,
     last: 15,
     radius: 6.5,
@@ -180,8 +183,8 @@ export const RING_RUNS: readonly RingRunSpec[] = [
       ], 330),
     spacing: 60,
     first: 55,
-    exit: 40,
-    entry: 18,
+    exit: 48,
+    entry: 22,
     last: 15,
     radius: 7,
     // About half way up an arc, where the car comes through twice in every swing: the thumb has enough to do with the
@@ -398,7 +401,8 @@ export function ringCourse(spec: RingRunSpec, layout: CityLayout, graph: StreetG
   stations.forEach((st, i) => {
     turn ||= st.afterCorner;
     const p = pointAlong(route, st.s);
-    const tries = clearanceTries(spec.height(i), spec.offset?.(i) ?? 0);
+    const height = i === 0 ? Math.min(FIRST_HEIGHT, spec.height(i)) : spec.height(i);
+    const tries = clearanceTries(height, spec.offset?.(i) ?? 0);
     for (const [h, off] of tries) {
       // Left of travel in the chart (x east, z south) is (dz, −dx).
       const x = p.x + p.dz * off;
