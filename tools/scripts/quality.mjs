@@ -19,6 +19,9 @@
 //    resolution, a rotation of the screen, and the graphics context lost and given back (iOS does that
 //    when memory is short), the first frame is looked at: how light it is on average (0 is black), and
 //    what the GPU complains of (0: nothing).
+//    And after each of the changes that can come in the middle of play (a step of the resolution, another tier, a
+//    container of another size) the canvas is read at the very end of the frame it came in, as the browser takes it:
+//    a canvas that is resized after it was drawn is black for that frame.
 // 4. Frame pacing: the real loop at the menu for a few seconds with the world's drawing left out, so
 //    frames keep up with the display. The game time each frame advanced as the app takes it now
 //    (whole refresh intervals from requestAnimationFrame's timestamps, app/framePacer.ts) and as it
@@ -200,17 +203,66 @@ export async function run(h) {
       }
       // A step of the resolution as Auto takes it, and a screen turned on its side and back.
       const box = app.container.style, resized = {};
-      const ratio = r.getPixelRatio();
-      r.setPixelRatio(ratio * 0.7);
-      app.resize();
+      const { ratio } = app.view;
+      app.view.draw(ratio * 0.7);
       resized['a lower resolution'] = look();
-      r.setPixelRatio(ratio);
+      app.view.draw(ratio);
       box.width = `${app.container.clientHeight}px`;
-      app.resize();
+      app.view.look();
       resized['another shape'] = look();
       box.width = '';
-      app.resize();
+      app.view.look();
       resized['back again'] = look();
+      // The same in the middle of a frame of the real loop, and what the browser is left with at the end of it.
+      const left = () => {
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const row = new Uint8Array(w * 4);
+        let light = 0;
+        for (const y of [0.25, 0.5, 0.75]) {
+          gl.readPixels(0, Math.floor(h * y), w, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
+          for (let i = 0; i < row.length; i += 4) light += (row[i] + row[i + 1] + row[i + 2]) / 3;
+        }
+        return { size: `${w}x${h}`, light: Math.round(light / (3 * w)), error: gl.getError() };
+      };
+      const { quality } = app;
+      const inFrame = async (name, change, step = null) => {
+        let seen = null;
+        quality.frame = () => {
+          if (step) quality.dyn.pixelRatio *= 0.8;
+          return step;
+        };
+        // (The loop has stood still: this is not the moment for the app to look at the container by itself.)
+        app.last = performance.now();
+        app.fitIn = 60;
+        await new Promise((done) => {
+          // Told after the app's own observer of the same box: the last to see the canvas before it is shown.
+          const observer = new ResizeObserver(() => { seen = left(); });
+          observer.observe(app.container);
+          requestAnimationFrame(() => requestAnimationFrame((time) => {
+            change?.();
+            app.frame(time);
+            seen = left();
+            setTimeout(() => {
+              observer.disconnect();
+              done();
+            }, 100);
+          }));
+        });
+        resized[`in the frame of ${name}`] = seen;
+      };
+      sb.settings({ quality: 'auto' });
+      look();
+      try {
+        await inFrame('a step of the resolution', null, 'resize');
+        await inFrame('another tier', null, 'tier');
+        await inFrame('a container of another size', () => { box.width = '80%'; });
+        await inFrame('the one after that', null);
+      } finally {
+        delete quality.frame;
+        box.width = '';
+        app.view.look();
+      }
+      look();
       const lose = gl.getExtension('WEBGL_lose_context');
       const on = (name) => new Promise((res) => r.domElement.addEventListener(name, () => setTimeout(res, 0), { once: true }));
       const lost = on('webglcontextlost'), restored = on('webglcontextrestored');

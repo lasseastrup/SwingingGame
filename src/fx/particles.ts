@@ -134,7 +134,8 @@ void main() {
   float t = age / pGo.w;
   float pose = floor(pLook.x / 64.0);
   float look = pLook.x - pose * 64.0;
-  if (age < 0.0 || t >= 1.0 || float((${PRINTED} >> int(look + 0.5)) & 1) != uPrinted) {
+  // (Asked this way round, one that was never thrown, with no life to divide by, is not there either.)
+  if (!(age >= 0.0 && t < 1.0) || float((${PRINTED} >> int(look + 0.5)) & 1) != uPrinted) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
@@ -221,7 +222,7 @@ void main() {
   float dist = -mv.z / max(unit, 1e-9);
   bool big = look > ${LOOK.drop}.5 && look < ${LOOK.rays}.5 || look > ${LOOK.spark}.5 && look < ${LOOK.glow}.5;
   float grow = soft_ ? 1.0 - (1.0 - t) * (1.0 - t) : t;
-  if (big) grow = 1.0 - pow(1.0 - t, 3.0);
+  if (big) grow = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
   float size = mix(pHow.x, pHow.y, grow);
   if (!soft_) {
     // Things pop up a little too large, and shrink away.
@@ -254,7 +255,7 @@ void main() {
     // The comic's star stands behind the hands, its strokes and glints before them.
     mv.z += unit * (look == ${LOOK.burst}.0 ? -0.35 : look > ${LOOK.puff}.5 && look < ${LOOK.star}.0 ? min(size, 0.25) : 0.0);
     // Dust is a ball and not a card: it is as near as its near side, or the road would cut it off flat.
-    if (look < ${LOOK.puff}.5) mv.xyz *= 1.0 - min(size, 0.3 * dist) / max(dist, 1e-6);
+    if (look < ${LOOK.puff}.5) mv.xyz *= 1.0 - min(size, 0.3 * max(dist, 0.0)) / max(dist, 1e-6);
   } else {
     vec3 A, B;
     if (pose < 1.5) {

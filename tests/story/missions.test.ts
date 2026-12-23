@@ -5,6 +5,11 @@
  * things happen (`src/story/places.ts`) try some of those too:
  *
  *   SEEDS=1,77,4242 npx vitest run tests/story/missions.test.ts -t "played to the end"
+ *
+ * And at thirty frames a second. After a change to anything that is moved frame by frame, a slow phone's too
+ * (no frame is longer than a tenth of a second, `GameApp`'s MAX_DT):
+ *
+ *   FPS=10 npx vitest run tests/story/missions.test.ts
  */
 import { describe, expect, it } from 'vitest';
 import { MISSIONS } from '../../src/story/missions';

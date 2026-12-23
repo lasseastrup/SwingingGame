@@ -122,7 +122,8 @@ export class Robot {
     for (const m of this.story.s.markers) {
       if (m.hidden?.()) continue;
       best = typeof m.at === 'function' ? m.at() : m.at;
-      if (this.n % 2) break;
+      // The first one and the last one by turns. (By deeds: at some frame rates every deed falls on an even frame.)
+      if (this.log.length % 2) break;
     }
     if (best) {
       this.be(best, 0.8);

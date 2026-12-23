@@ -3,8 +3,8 @@
  * (VISION §7). One program for all of it, on the massing geometry alone (material.ts hooks it into the lit
  * material), so nothing about a wall changes as the car comes closer.
  *
- * What a facade is, per fragment: `aFac` gives metres along the wall and up from the base of its run of storeys,
- * the run's parameter row (`FACADE_TEXELS` below, `uParams`) gives the storey height, the window's rectangle and
+ * What a facade is, per fragment: `aFac` gives metres along the wall and up from the base of its run of storeys (on
+ * the rim of a flat roof, how thin it is instead: massing.ts), the run's parameter row (`FACADE_TEXELS` below, `uParams`) gives the storey height, the window's rectangle and
  * the look: wall material, window style, frame and accent colours. From those the shader ray-casts, in the wall's
  * own frame (x along, y up, z in):
  *
@@ -180,6 +180,8 @@ float fcLines(float x, float period, float w, float f) {
 float fcBox(float x, float a, float f) { return clamp((a - abs(x)) / f + 0.5, 0.0, 1.0); }
 // Not nought, and never the other way round: something to divide by.
 float fcNz(float x) { return (x < 0.0 ? -1.0 : 1.0) * max(abs(x), 1e-4); }
+// How much of a pixel at x lies inside [a, b], whichever of the two is the smaller.
+float fcSpan(float x, float a, float b, float f) { return clamp((min(b, x + 0.5 * f) - max(a, x - 0.5 * f)) / f, 0.0, 1.0); }
 float fcIn(float x, float a, float b, float f) { return clamp((x - a) / f + 0.5, 0.0, 1.0) * clamp((b - x) / f + 0.5, 0.0, 1.0); }
 
 // ------------------------------------------------------------------------------------------------ walls
@@ -411,6 +413,15 @@ vec3 fcRoom(vec2 o, vec3 v, vec3 size, vec4 win, vec3 s, float h1, float h2, flo
 
 // ------------------------------------------------------------------------------------------------ the facade
 
+// The roof's colour here, on a surface facing N (a pitched roof's side, or up); its normal goes to fcN.
+vec3 fcRoofed(vec3 N, float roofing, float f) {
+  vec3 T = abs(dot(N, vFacUp)) > 0.985 ? vFacFront : normalize(cross(N, vFacUp)), S = cross(T, N), c = sParam(3).rgb;
+  vec2 lean = vec2(0.0);
+  fcRoof(int(roofing + 0.5), vec2(dot(vFacP, T), dot(vFacP, S)), f, c, lean);
+  fcN = normalize(N + T * lean.x + S * lean.y);
+  return c;
+}
+
 /** The colour the lighting gets, for a fragment with normal N seen along V (both unit, world). */
 vec3 facadeShade(vec3 N, vec3 V) {
   fcN = N; fcEmit = vec3(0.0); fcGlass = 0.0; fcGlassN = N; fcMirror = 0.0; fcSunBehind = vec3(0.0);
@@ -419,7 +430,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
   vec2 f = max(fwidth(vFac.xy), 1e-4);
   vec3 dx = dFdx(vFacP), dy = dFdy(vFacP);
   float foot = max(sqrt(max(length(dx) * length(dy), 1e-10)), 1e-4);
-  float grain = max(max(length(dx), length(dy)) * 0.6, 1e-4);
+  float wide = max(max(length(dx), length(dy)), 1e-4), grain = max(wide * 0.6, 1e-4);
   fcFoot = foot;
   float kind = vFac2.y;                    // 1 facade, 2 roof, 3 trim, 4 plain wall
   vec4 look = sParam(6), more = sParam(7);
@@ -430,28 +441,38 @@ vec3 facadeShade(vec3 N, vec3 V) {
   vec3 U = vFacUp;
 
   if (kind > 1.5) {
+    if (kind < 2.5) return fcRoofed(N, more.z, grain);
     bool flatTop = abs(dot(N, U)) > 0.985;
     vec3 T = flatTop ? vFacFront : normalize(cross(N, U)), S = cross(T, N);
     vec2 q = vec2(dot(vFacP, T), dot(vFacP, S));
     vec3 c;
-    if (kind < 2.5) {
-      c = sParam(3).rgb;
-      fcRoof(int(more.z + 0.5), q, grain, c, lean);
-    } else if (kind < 3.5) {
+    if (kind < 3.5) {
       c = sParam(1).rgb * (0.94 + 0.12 * fcNoise(q * 0.8));
     } else {
       c = sParam(0).rgb;
       if (!flatTop) fcWall(mat, q, vec2(grain), c, lean);
       c *= 1.0 - 0.34 * exp(-max(high, 0.0) * 1.3);
     }
-    fcN = normalize(N + T * lean.x + S * lean.y);
+    vec3 n = normalize(N + T * lean.x + S * lean.y);
+    fcN = n;
+    // A flat roof's rim, once it is thinner than a pixel: whether one of a pixel's samples lands on it is chance, and
+    // from orbit the edges of all the city's roofs blinked. By then it is part of the roof.
+    float rim = vFac.x > 0.0 ? 1.0 - smoothstep(0.5, 1.5, vFac.x / wide) : 0.0;
+    if (rim > 0.0) {
+      c = mix(c, fcRoofed(U, more.z, grain), rim);
+      fcN = normalize(mix(n, fcN, rim));
+    }
     return c;
   }
 
   vec4 sp = sParam(4), run = sParam(5);    // window: gap (<0: fixed width), width, sill, head; run: storey, bands, height, parapet
   vec3 wall = sParam(0).rgb, trim = sParam(1).rgb;
-  // Under multisampling a fragment at a quad's lower edge can lie a hair below it: that is not the storey underneath.
-  float u = vFac.x, v = max(vFac.y, 0.0), uS = vFac.z, uE = vFac.w, bay = vFac2.x, h = run.x;
+  // Under multisampling a fragment at a quad's edge can lie beside it, by many metres where the wall is seen from above:
+  // that is not the storey underneath, nor anything over the top (1.1 m of parapet, or a curb of 0.3).
+  float v = clamp(vFac.y, 0.0, run.z + (run.w > 1.5 ? 0.3 : 1.1));
+  // From afar that top is less than a pixel, and a pixel on it now and then would blink: it is one with the storey below.
+  if (f.y > 1.2) v = min(v, run.z - 0.01);
+  float u = vFac.x, uS = vFac.z, uE = vFac.w, bay = vFac2.x, h = run.x;
   vec3 T = normalize(cross(N, U));
   float H = more.x + v;                    // metres above the ground
   fcAt = vec2(u, H);
@@ -461,9 +482,12 @@ vec3 facadeShade(vec3 N, vec3 V) {
   float fl = floor(v / h), lv = v - fl * h;
   if (top) {
     // The parapet above the last storey: the wall goes on, with its coping.
-    vec3 c = (run.w > 1.5 || v > run.z + 1.0) ? trim : wall;
-    if (v <= run.z + 1.0) fcWall(mat, vec2(u, v), f, c, lean);
-    c *= 1.0 - 0.45 * smoothstep(0.62, 1.0, v - run.z) * step(v, run.z + 1.0);
+    vec3 c = run.w > 1.5 ? trim : wall;
+    float up = v - run.z, coping = run.w > 1.5 ? 0.0 : fcSpan(up, 1.0, 1.1, f.y);
+    fcWall(mat, vec2(u, v), f, c, lean);
+    c *= 1.0 - 0.45 * smoothstep(0.62, 1.0, up) * fcSpan(up, 0.62, 1.0, f.y);
+    c = mix(c, trim, coping);
+    lean *= 1.0 - coping;
     fcN = normalize(N + T * lean.x + U * lean.y);
     return c * shade;
   }
@@ -601,7 +625,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
       float share = windowShare(night);
       // Offices have their lights on long before the sun is gone: on the shady side of a tower they show all afternoon.
       int kindOf = (bits >> 6) & 3;
-      if (kindOf == 0 && !shops) share = max(share, 0.15 * smoothstep(0.62, 0.16, dot(U, FC_SUN)) * smoothstep(0.02, 0.1, more.w));
+      if (kindOf == 0 && !shops) share = max(share, 0.15 * (1.0 - smoothstep(0.16, 0.62, dot(U, FC_SUN))) * smoothstep(0.02, 0.1, more.w));
       vec3 dim = sParam(2).rgb;
       vec3 seen;
       bool wide = (bits & 256) != 0 && !shops;
@@ -714,6 +738,8 @@ vec3 facadeShade(vec3 N, vec3 V) {
 
 /** What the glass shows of the world: the sky, the street across the way, the sun. sun: its light here. */
 vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
+  // How far the view turns from one pixel to the next: asked while every pixel is still here.
+  float turn = max(length(dFdx(V)), length(dFdy(V)));
   if (fcGlass <= 0.002) return vec3(0.0);
   vec3 N = fcGlassN;
   float m = 1.0 - clamp(-dot(V, N), 0.0, 1.0), m2 = m * m;
@@ -731,7 +757,7 @@ vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
   vec3 shade = skyShade(-N, up, sunUp, s);
   // Coated glass takes some of the blue out of it; and while the sun is low its light hangs in the haze all round.
   sky = mix(vec3(dot(sky, vec3(0.3, 0.5, 0.2))), sky, 0.72);
-  float low = smoothstep(0.55, 0.12, sunUp) * smoothstep(-0.12, 0.03, sunUp) * (1.0 - uOvercast);
+  float low = (1.0 - smoothstep(0.12, 0.55, sunUp)) * smoothstep(-0.12, 0.03, sunUp) * (1.0 - uOvercast);
   sky += sun * (low * 0.26 * exp(-3.4 * max(dot(d, up), 0.0)));
 #else
   vec3 sky = mix(vec3(0.70, 0.86, 1.02), vec3(0.10, 0.25, 0.60), pow(clamp(dot(d, up), 0.0, 1.0), 0.55));
@@ -744,9 +770,12 @@ vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
     // The clouds that are up there: they slide across a tower as the car goes by. Lit on the side the sun is.
     if (y > 0.0 && uCloudShade.y > 0.001) {
       vec3 q = vLitWorldPos - uPlanetCenter;
-      float b = dot(q, d);
-      vec3 at = normalize(q + d * (sqrt(max(b * b - dot(q, q) + uCloudShade.x * uCloudShade.x, 0.0)) - b));
-      float cloud = smoothstep(0.0, 0.55, cloudField(at)) * smoothstep(0.0, 0.12, y);
+      float b = dot(q, d), far = sqrt(max(b * b - dot(q, q) + uCloudShade.x * uCloudShade.x, 0.0)) - b;
+      vec3 at = normalize(q + d * far);
+      // As coarse as a pixel is wide up there (96 texels of the field to a radian). Left to the GPU, which goes by the
+      // pixels next door, every pane had an edge of its own making: beside it there is wall, or another sky.
+      float level = log2(max(turn * (length(vLitWorldPos - cameraPosition) + far) / uCloudShade.x * 96.0, 1e-3));
+      float cloud = smoothstep(0.0, 0.55, cloudField(at, level)) * smoothstep(0.0, 0.12, y);
       vec3 white = shade * 1.15 + sun * (0.16 + 0.30 * max(dot(d, FC_SUN), 0.0));
       sky = mix(sky, white, cloud * 0.85);
     }
@@ -771,8 +800,8 @@ vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
       sky = mix(sky, mix(wall, inside, mix(0.25, pane, sharp)), there);
     }
     // Below the street's level: the road, sunlit or not, and by night the lamps along it.
-    sky = mix(sky, sun * max(sunUp, 0.0) * 0.12 + shade * 0.3 + vec3(0.09, 0.05, 0.022) * (1.0 - day), smoothstep(foot, -foot, p.y));
-  } else sky = mix(sky, shade * 0.4, smoothstep(0.05, -0.15, y));
+    sky = mix(sky, sun * max(sunUp, 0.0) * 0.12 + shade * 0.3 + vec3(0.09, 0.05, 0.022) * (1.0 - day), 1.0 - smoothstep(-foot, foot, p.y));
+  } else sky = mix(sky, shade * 0.4, 1.0 - smoothstep(-0.15, 0.05, y));
   float glint = max(dot(r, FC_SUN), 0.0);
   vec3 star = sun * (pow(glint, 1800.0) * 30.0 + pow(glint, 120.0) * 0.9) * fcSunVis;
   return (sky * fres + star * (0.12 + 0.88 * fres)) * fcGlass;

@@ -56,6 +56,20 @@ Rules:
     snowed on by `weatherOn()`, and write the share of the light that is fill into alpha, for the
     ambient occlusion (see `src/render/litMaterial.ts`). They no longer tone map: everything is drawn
     into the game's own linear target.
+  - **No pixel that is not a number** (`render/materials/`). One of them is a black square over the whole
+    screen once the glow has blown it up, so every colour goes through the game's `sane()` last. Mended
+    where they came from: powers of what can be a hair below nothing, and questions to the pixel next door
+    where that one may have gone another way, so that the answer can be anything. The village fields' outlines
+    asked for `fwidth` in a loop, behind a `continue`, on dry land only (`villageGround` is handed `dirX` and
+    `dirY` now); the caustics asked under water only; the sea looked its waves up after `discard`ing what is
+    land (at the waterline it does so last now). The baked shade (`vAO`) is held to what a corner can have:
+    under multisampling a pixel on a triangle's edge is asked for a value beyond it, and read 46 where there
+    is no more than 1. And the bumps lean on nothing where a triangle is seen from the very side and has no
+    size for the card (`perturbNormal` in `common.ts`): it made a direction of a vector of noughts, at the
+    planet's rim, once in a while as it turned.
+  - **The shore** (`terrain.ts`): how rough the ground is glides from the beach into the water (`rough`). It
+    fell to a third at the waterline, and whoever asks how steep the bumps are got a cliff there: a dashed
+    black line along every shore, crawling as the planet turned.
   - **Gone, with everything that only served them:** `render/PostFX.ts` (the post chain is
     `src/render/post/`), `render/SpaceBackground.ts`, `render/materials/aurora.ts`, `clouds.ts` and
     `rings.ts` (the sky is `src/render/sky/`), the moon variant of the terrain material, the puff variant

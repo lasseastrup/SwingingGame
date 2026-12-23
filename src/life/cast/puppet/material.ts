@@ -37,7 +37,7 @@ void ppAffine(int row, int i, inout vec3 p, inout vec3 n) {
 }
 // How far the build pushes the body out at a height, and its slope.
 float ppGirthAt(float y, vec3 b) {
-  vec3 w = exp(-pow((vec3(y) - vec3(0.84, 0.6, 0.42)) / vec3(0.17, 0.13, 0.12), vec3(2.0)));
+  vec3 off = (vec3(y) - vec3(0.84, 0.6, 0.42)) / vec3(0.17, 0.13, 0.12), w = exp(-off * off);
   return dot(w, b) / (w.x + w.y + w.z);
 }
 void ppHead(int row, inout vec3 p, inout vec3 n) {
@@ -72,9 +72,14 @@ Puppet ppPlace(int row) {
     T = normalize(T + vec3(0.0, -1e-5, 0.0));
     // The curve's own plane gives a frame that never flips; a straight hose takes any.
     vec3 chord = D.xyz - A.xyz;
+    // (And a hose of no length as well. Whoever leaves is a row of noughts for the rest of that frame, which
+    // should come to nothing in one point: with a frame that is no number, their arms and legs were triangles
+    // from nowhere to nowhere, and what a graphics card makes of those can lie across the whole screen.)
     vec3 ref = cross(chord, B.xyz + C.xyz - A.xyz - D.xyz);
-    ref += 1e-3 * dot(chord, chord) * vec3(0.3, 0.1, 1.0);
-    vec3 N1 = normalize(ref - T * dot(ref, T));
+    ref += (1e-3 * dot(chord, chord) + 1e-9) * vec3(0.3, 0.1, 1.0);
+    ref -= T * dot(ref, T);
+    float bent = dot(ref, ref);
+    vec3 N1 = bent > 1e-30 ? ref * inversesqrt(bent) : normalize(cross(T, abs(T.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 N2 = cross(T, N1);
     float r = mix(A.w, B.w, t);
     vec3 dir = N1 * position.x + N2 * position.y;
@@ -99,7 +104,7 @@ Puppet ppPlace(int row) {
     // that is small, and next to nothing of the Moon's.)
     vec4 root = PP_POSE(row, ${T_ROOT});
     vec4 far = modelViewMatrix * vec4(root.w, PP_POSE(row, ${T_ROOT + 1}).w, PP_POSE(row, ${T_ROOT + 2}).w, 1.0);
-    if (r > 0.0) r = max(r, -far.z * uPixel * 0.62 / length(root.xyz));
+    if (r > 0.0) r = max(r, -far.z * uPixel * 0.62 / max(length(root.xyz), 1e-9));
     o.p = P + dir * r;
     o.rest = vec3(t, length(chord), zone);
     // Dark where the hose leaves the body.
@@ -115,7 +120,7 @@ Puppet ppPlace(int row) {
     o.p.xz *= g;
     o.p.z *= body.w;
     o.n.z /= body.w;
-    float belly = exp(-pow((y - 0.59) / 0.15, 2.0));
+    float belly = exp(-(y - 0.59) * (y - 0.59) / 0.0225);
     float ahead = r0 > 1e-4 ? smoothstep(-0.4, 1.0, position.z / r0) : 0.0;
     o.p.z += cuts.z * belly * ahead;
     o.n.y += cuts.z * ahead * belly * (y - 0.59) * 40.0 * max(0.0, o.n.z);
@@ -162,7 +167,7 @@ Puppet ppPlace(int row) {
       vec3 at = vec3(sign(position.x) * ${f(REST.headW * 0.96)}, ${f(REST.headUp - 0.03)}, -0.012);
       o.p = at + (position - at) * sizes.w;
     }
-    o.ao *= 1.0 - 0.30 * smoothstep(0.10, -0.02, position.y);
+    o.ao *= 1.0 - 0.30 * (1.0 - smoothstep(-0.02, 0.10, position.y));
     ppHead(row, o.p, o.n);
     ppAffine(row, ${T_NODES + NODE.head * 3}, o.p, o.n);
   } else if (kind == ${KIND.finger}) {
@@ -318,7 +323,7 @@ float ppGlow = 0.0;
     }
   } else if (mode == ${MODE.bare}) {
     // Socks.
-    float w = fwidth(vRest.x);
+    float w = ppWide(vRest.x);
     c = mix(vInkA, vInkB, vTone.z > 0.0 ? smoothstep(-w, w, vRest.x - (1.0 - vTone.z)) : 0.0);
   } else if (mode == ${MODE.sign}) {
     vec4 cell = PP_LOOK(vTag.y, ${LOOK.sign});
@@ -334,7 +339,7 @@ float ppGlow = 0.0;
     vec2 st = vec2(vRest.x + vRest.z, vRest.y) / vec2(0.022, 0.018);
     st.y += abs(fract(st.x) - 0.5) * 1.1;
     float w = max(fwidth(st.x), fwidth(st.y));
-    c *= 1.0 - 0.34 * smoothstep(0.55, 0.15, w) * (1.0 - smoothstep(0.0, 0.3, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
+    c *= 1.0 - 0.34 * (1.0 - smoothstep(0.15, 0.55, w)) * (1.0 - smoothstep(0.0, 0.3, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
   } else if (mode == ${MODE.cotton}) c *= ppCotton(vTag.z, vRest, length(vViewPosition) * length(dFdx(vRest)) / max(1e-9, length(dFdx(vViewPosition))));
   diffuseColor.rgb = c * vTone.y;
 }`;

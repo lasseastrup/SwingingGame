@@ -53,7 +53,7 @@ vec2 rings(vec2 p, float t) {
     vec2 off = fract(g) - 0.28 - 0.44 * h.xy;
     float d = length(off);
     float wave = sin((d - age * 0.5) * 42.0) * exp(-abs(d - age * 0.5) * 16.0) * (1.0 - age);
-    sum += off / max(d, 1e-3) * wave * smoothstep(0.5, 0.3, d);
+    sum += off / max(d, 1e-3) * wave * (1.0 - smoothstep(0.3, 0.5, d));
   }
   return sum;
 }
@@ -69,7 +69,8 @@ void main() {
   vec3 P = rayAt(here) * z; // from the eye
   vec3 rx = worldAt(here + vec2(uTexel.x, 0.0)) - P, lx = P - worldAt(here - vec2(uTexel.x, 0.0));
   vec3 uy = worldAt(here + vec2(0.0, uTexel.y)) - P, dy = P - worldAt(here - vec2(0.0, uTexel.y));
-  vec3 N = normalize(cross(dot(rx, rx) < dot(lx, lx) ? rx : lx, dot(uy, uy) < dot(dy, dy) ? uy : dy));
+  vec3 ax = dot(rx, rx) < dot(lx, lx) ? rx : lx, ay = dot(uy, uy) < dot(dy, dy) ? uy : dy;
+  vec3 N = normalize(cross(ax, ay));
   vec3 q = uEye + P - uPlanetCenter;
   float r = length(q);
   vec3 up = q / r;
@@ -78,8 +79,11 @@ void main() {
 
   vec3 m = q / uMetre;
   vec2 g = vec2(dot(m, ${EAST}), dot(m, ${SOUTH}));
+  // How coarse the noise is to be, from how far apart two pixels are on the ground (two of the depth's: this picture
+  // is half as large). The GPU goes by the pixels next door, and those have often left by now: a wall, the sky.
+  float coarse = log2(max(128.0 * sqrt(max(dot(ax, ax), dot(ay, ay))) / uMetre, 1e-3));
   // Puddles gather where the ground is a little low.
-  float low = texture(uNoise, vec3(g * 0.021, 0.21)).a * 0.7 + texture(uNoise, vec3(g * 0.083, 0.63)).a * 0.3;
+  float low = textureLod(uNoise, vec3(g * 0.021, 0.21), coarse - 5.57).a * 0.7 + textureLod(uNoise, vec3(g * 0.083, 0.63), coarse - 3.59).a * 0.3;
   float puddle = smoothstep(0.62, 0.8, low + 0.32 * (uWeather.z - 0.6)) * smoothstep(0.25, 0.8, uWeather.z);
   float wet = level * smoothstep(0.02, 0.5, uWeather.z) * (1.0 - smoothstep(0.1, 0.5, uWeather.y)) * (1.0 - smoothstep(170.0, 240.0, metres));
 
@@ -90,7 +94,7 @@ void main() {
   // Thirty-two tips of the mirror in two tiles, which the composite reads back as one.
   float n0 = tileNoise(gl_FragCoord.xy) - 0.03125 * mod(floor(gl_FragCoord.y * 0.25), 2.0), n1 = fract(n0 * 5.0 + 0.4);
   vec3 tilt = along * (n0 - 0.5) * rough * 2.0 + cross(up, along) * (n1 - 0.5) * rough * 0.5;
-  vec3 slope = texture(uNoise, vec3(g * 0.35, uTime * 0.03)).rgb - 0.5;
+  vec3 slope = textureLod(uNoise, vec3(g * 0.35, uTime * 0.03), coarse - 1.51).rgb - 0.5;
   tilt += (slope - up * dot(slope, up)) * rough * 0.35;
   if (uWeather.x > 0.02 && metres < 45.0) {
     vec2 ring = rings(g, uTime) * uWeather.x * (1.0 - smoothstep(25.0, 45.0, metres)) * mix(0.35, 1.0, puddle);
@@ -141,7 +145,7 @@ void main() {
         if (cm.w > viewDepth(textureLod(uDepth, um, 0.0).r)) { b = mid; hit = um; } else a = mid;
       }
       vec2 edge = smoothstep(vec2(0.0), vec2(0.08), hit) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit);
-      seen = mix(sky * 0.5, min(textureLod(uScene, hit, 0.0).rgb, vec3(5.0)), edge.x * edge.y);
+      seen = mix(sky * 0.5, min(sane(textureLod(uScene, hit, 0.0)).rgb, vec3(5.0)), edge.x * edge.y);
       break;
     }
     before = reach;
@@ -149,14 +153,14 @@ void main() {
   // The sun and the Moon in the water, as long as nothing shades them.
   vec3 H = normalize(uKeyDir - V);
   float nh = max(dot(n, H), 0.0);
-  float a2 = pow(rough * 2.2 + 0.03, 2.0);
-  float lobe = a2 / max(PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0), 1e-4);
+  float a2 = (rough * 2.2 + 0.03) * (rough * 2.2 + 0.03), dd = nh * nh * (a2 - 1.0) + 1.0;
+  float lobe = a2 / max(PI * dd * dd, 1e-4);
   vec3 key = uKeyMoon > 0.5 ? uMoonlight * (1.0 - smoothstep(-0.16, -0.02, s)) : uSunColor * airTransmittance(s);
   seen += key * min(lobe * 0.09, 6.0) * sunShadowMap(uEye + P, up) * (1.0 - uOvercast);
 
-  float fresnel = 0.03 + 0.97 * pow(1.0 - max(-dot(V, up), 0.0), 5.0);
+  float fresnel = 0.03 + 0.97 * pow(1.0 - clamp(-dot(V, up), 0.0, 1.0), 5.0);
   float amount = wet * mix(fresnel * 0.8 + 0.04, fresnel + 0.05, puddle);
-  gl_FragColor = vec4(seen * amount, amount * 0.9);
+  gl_FragColor = sane(vec4(seen * amount, amount * 0.9));
 }
 `;
 

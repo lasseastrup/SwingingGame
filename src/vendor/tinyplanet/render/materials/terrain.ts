@@ -57,7 +57,11 @@ float hash13(vec3 p) {
 
 // Village squares (packed earth) and the patchwork of fields around them.
 // Returns the blend weight; ground receives the colour.
-float villageGround(vec3 dir, vec3 grass, float nd, out vec3 ground) {
+// SWING: dirX, dirY: how far apart two pixels are, asked by main() for every pixel. In the loop, or on dry land
+// only, the pixel next door may be done with this village, not have come to it, or be at sea: what the GPU
+// answers then can be anything, no number included, and the fields' outlines had black specks that the bloom
+// blew up into squares.
+float villageGround(vec3 dir, vec3 dirX, vec3 dirY, vec3 grass, float nd, out vec3 ground) {
   float best = 0.0;
   ground = vec3(0.0);
   for (int i = 0; i < 16; i++) {
@@ -69,7 +73,8 @@ float villageGround(vec3 dir, vec3 grass, float nd, out vec3 ground) {
     vec3 t1 = normalize(cross(v.xyz, abs(v.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 t2 = cross(v.xyz, t1);
     float a = float(i) * 1.7;
-    vec2 uv = mat2(cos(a), -sin(a), sin(a), cos(a)) * vec2(dot(dir, t1), dot(dir, t2)) / R;
+    mat2 turn = mat2(cos(a), -sin(a), sin(a), cos(a));
+    vec2 uv = turn * vec2(dot(dir, t1), dot(dir, t2)) / R;
     float dn = d / R + nd * 0.25;
     float plaza = 1.0 - smoothstep(0.42, 0.62, dn);
     vec2 g = uv * vec2(2.3, 3.2);
@@ -84,7 +89,7 @@ float villageGround(vec3 dir, vec3 grass, float nd, out vec3 ground) {
     else if (r < 0.86) crop = vec3(0.3, 0.21, 0.13);
     else crop = vec3(0.78, 0.66, 0.08);
     // Furrows and hedgerows fade out before they get too small to see.
-    vec2 fw = fwidth(g);
+    vec2 fw = (abs(turn * vec2(dot(dirX, t1), dot(dirX, t2))) + abs(turn * vec2(dot(dirY, t1), dot(dirY, t2)))) * vec2(2.3, 3.2) / R; // SWING: fwidth(g)
     float px = max(max(fw.x, fw.y), 1e-5);
     float furrow = sin((r > 0.55 ? f.x : f.y) * 42.0) * 0.09 * clamp(1.0 - px * 30.0, 0.0, 1.0);
     float edgeDist = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
@@ -114,6 +119,7 @@ float villageGlow(vec3 dir) {
 void main() {
   vec3 up = normalize(vWorldPos - uPlanetCenter);
   vec3 dir = normalize(vLocalPos);
+  vec3 dirX = dFdx(dir), dirY = dFdy(dir); // SWING
 
 #ifdef FLAT_SHADED
   // Low-poly meshes carry per-face normals already.
@@ -168,7 +174,7 @@ void main() {
 
   if (uVillageCount > 0 && elev > 0.0) {
     vec3 ground;
-    float vg = villageGround(dir, albedo, nd, ground);
+    float vg = villageGround(dir, dirX, dirY, albedo, nd, ground);
     // Fields need farmland: not too dry, cold or steep.
     vg *= smoothstep(0.08, 0.16, moist) * smoothstep(0.2, 0.3, temp) * (1.0 - smoothstep(0.12, 0.22, slope));
     albedo = mix(albedo, ground, vg * (1.0 - rockAmt));
@@ -190,23 +196,32 @@ void main() {
   snow = 1.0 - smoothstep(uSnowLine - 0.025, uSnowLine + 0.025, temp + nd * 0.04);
   snow *= 1.0 - smoothstep(0.22, 0.5, slope) * 0.8;
 
+#ifndef FLAT_SHADED
+  // SWING: how fine the caustics are here is asked before the branch, not in it: at the waterline the pixel
+  // next door is on land, and what the GPU makes of that is another speck in every frame.
+  vec3 cp = vLocalPos * 70.0;
+  float visible = clamp(2.0 - length(fwidth(cp)) * 2.5, 0.0, 1.0);
+  // SWING: how rough the ground is glides from the beach into the water. As a step at the waterline it was a cliff
+  // to whoever asks how steep the bumps are, and drew a dashed black line along every shore.
+  float rough = 1.0 - 0.5 * snow;
+  if (uHasOcean > 0.5) rough = mix(rough, 0.3, smoothstep(0.0, 0.03, -elev));
+#endif
   if (underwater) {
     albedo = mix(uSandColor * 0.9, uSeabedColor, smoothstep(0.0, 0.3, -elev));
     snow = 0.0;
 #ifndef FLAT_SHADED
     // Caustics: sunlight focused by the waves dances over the shallow seabed.
-    vec3 cp = vLocalPos * 70.0;
     float t = uTime * 0.5;
     float c1 = 1.0 - abs(snoise(cp + vec3(t * 0.31, -t * 0.22, t * 0.17)));
     float c2 = 1.0 - abs(snoise(cp * 1.31 + vec3(-t * 0.27, t * 0.33, -t * 0.12) + 7.1));
-    float visible = clamp(2.0 - length(fwidth(cp)) * 2.5, 0.0, 1.0);
-    caustic = pow(c1 * c2, 3.0) * exp(elev * 16.0) * visible;
+    float c3 = c1 * c2; // SWING: no power of what can be negative
+    caustic = c3 * c3 * c3 * exp(elev * 16.0) * visible;
 #endif
   }
   albedo = mix(albedo, uSnowColor, snow);
 
 #ifndef FLAT_SHADED
-  float bump = (n1 * 0.6 + n2 * 0.4) * uDetailBump * (underwater ? 0.3 : 1.0) * (1.0 - snow * 0.5);
+  float bump = (n1 * 0.6 + n2 * 0.4) * uDetailBump * rough; // SWING: rough
   bump += fine * uDetailBump * 0.08; // SWING: fine detail
   N = perturbNormal(vWorldPos, N, bump);
 #endif
@@ -220,8 +235,9 @@ void main() {
   float soaked = weatherOn(albedo, vWorldPos, N, up, light.open);
   vec3 sunLight = light.key;
   // Baked cavity occlusion: darker valleys, slightly brighter ridges.
-  vec3 fill = albedo * light.fill * vAO;
-  vec3 col = albedo * directOn(light, N) * mix(1.0, vAO, 0.45) + fill;
+  float ao = clamp(vAO, 0.0, 1.2); // SWING: clamped, a slope seen edge on is asked for its shade far beside itself
+  vec3 fill = albedo * light.fill * ao;
+  vec3 col = albedo * directOn(light, N) * mix(1.0, ao, 0.45) + fill;
 
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 H = normalize(L + V);
@@ -257,7 +273,8 @@ void main() {
   }
 
   // SWING: alpha is the share of the light that is fill, for the ambient occlusion (litMaterial.ts).
-  gl_FragColor = vec4(col, clamp(dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4), 0.0, 1.0));
+  // SWING: and nothing that is not a colour leaves here (src/render/shaders/sane.ts).
+  gl_FragColor = sane(vec4(col, clamp(dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4), 0.0, 1.0)));
 }
 `;
 

@@ -41,7 +41,7 @@ void main() {
     gl_FragColor = uStep < 1.5 ? halved() : uStep < 2.5 ? gathered() : vec4(focused(), 1.0);
     return;
   }
-  vec4 scene = textureLod(uScene, vUv, 0.0);
+  vec4 scene = sane(textureLod(uScene, vUv, 0.0));
   vec3 c = scene.rgb;
   float len = length(vRay);
   vec3 d = vRay / len;
@@ -92,7 +92,7 @@ void main() {
         float sum = 0.0;
         for (float k = 0.0; k < 9.0; k++) {
           vec3 P = uEye + d * mix(t0, t1, (k + jitter) / 9.0);
-          float edge = smoothstep(2.49, 1.6, distance(P, mid));
+          float edge = 1.0 - smoothstep(1.6, 2.49, distance(P, mid));
           sum += (headAt(P - uHeadAt[0]) + headAt(P - uHeadAt[1])) * edge;
         }
         // (Whoever looks into the lamps gets a flare instead of a fog.)
@@ -132,7 +132,7 @@ void main() {
     float line_ = exp(-abs(q.y) * 85.0) * (0.75 * exp(-abs(q.x) * 2.6) + 0.35 * exp(-abs(q.x) * 0.9)) + 0.18 * exp(-abs(q.y) * 16.0) * exp(-abs(q.x) * 2.2);
     c += on * (vec3(0.55, 0.75, 1.0) * line_ * 0.55 + vec3(1.0, 0.8, 0.55) * 0.1 * exp(-dot(q, q) * 5.0));
   }
-  gl_FragColor = vec4(max(c, 0.0) * uHaze.z, 1.0);
+  gl_FragColor = sane(vec4(c * uHaze.z, 1.0));
 }
 `;
 

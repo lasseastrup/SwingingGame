@@ -55,7 +55,7 @@ void main() {
   light += uDawnLight * max(dot(N, uDawnDir), 0.0);
   through += uDawnLight * max(-dot(N, uDawnDir), 0.0);
   light += headsOn(vAt, N) * 0.7;
-  gl_FragColor = vec4(color * light + mix(front, vec3(0.8, 0.6, 0.4), 0.4) * through * 0.22, 1.0);
+  gl_FragColor = sane(vec4(color * light + mix(front, vec3(0.8, 0.6, 0.4), 0.4) * through * 0.22, 1.0));
 }
 `;
 

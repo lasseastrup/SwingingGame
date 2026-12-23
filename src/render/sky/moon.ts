@@ -133,10 +133,12 @@ vec4 moonAt(vec3 dir, float night) {
     // The ground: craters lean the normal, seas darken it.
     vec4 cr = moonCraters(n, 2.3, 0.62) * vec4(vec3(0.34), 1.0);
     cr += moonCraters(n.zxy + 4.0, 5.1, 0.7) * vec4(vec3(0.28), 0.8);
-    float fine = smoothstep(0.0035, 0.0012, px);
-    cr += moonCraters(n.yzx + 9.0, 11.0, 0.75) * vec4(vec3(0.24), 0.65) * smoothstep(0.03, 0.012, px);
+    float fine = 1.0 - smoothstep(0.0012, 0.0035, px);
+    cr += moonCraters(n.yzx + 9.0, 11.0, 0.75) * vec4(vec3(0.24), 0.65) * (1.0 - smoothstep(0.012, 0.03, px));
     if (fine > 0.0) cr += moonCraters(n.zyx + 2.0, 27.0, 0.8) * vec4(vec3(0.2), 0.5) * fine;
-    float broad = texture(uNoise, n * 0.24 + 0.31).a, ragged = texture(uNoise, n * 0.62 + 0.7).a;
+    // (As coarse as a pixel is wide here, wider toward the limb: beyond it the pixel next door is sky.)
+    float level = log2(max(px * 64.0 / max(n.z, 0.05), 1e-3));
+    float broad = textureLod(uNoise, n * 0.24 + 0.31, level - 2.06).a, ragged = textureLod(uNoise, n * 0.62 + 0.7, level - 0.69).a;
     float shore = (broad - 0.5) * 0.5 + (ragged - 0.5) * 0.35;
     // The ordinary seas, and the two that are where eyes would be.
     float sea = smoothstep(0.1, 0.34, shore + 0.16 * n.x - 0.1 * n.y);
@@ -227,7 +229,7 @@ vec4 moonAt(vec3 dir, float night) {
       vec3 hoseCol = mix(vec3(0.05, 0.05, 0.09), vec3(0.3, 0.31, 0.4) * armLight, smoothstep(0.012, 0.05, -hose));
       vec4 arm = vec4(hoseCol * hoseIn, hoseIn);
       float gloveIn = 1.0 - smoothstep(-aa, aa, g.x - 0.018);
-      vec3 gloveCol = mix(vec3(0.05, 0.05, 0.09), vec3(1.02, 1.0, 0.96) * armLight, smoothstep(-0.004, -0.004 - 2.0 * aa, g.x));
+      vec3 gloveCol = mix(vec3(0.05, 0.05, 0.09), vec3(1.02, 1.0, 0.96) * armLight, 1.0 - smoothstep(-0.004 - 2.0 * aa, -0.004, g.x));
       gloveCol = mix(gloveCol, vec3(0.2, 0.2, 0.28), (1.0 - smoothstep(0.0, 2.0 * aa, g.y)) * 0.8);
       arm = mix(arm, vec4(gloveCol, 1.0), gloveIn);
       // The shoulders are behind the Moon.

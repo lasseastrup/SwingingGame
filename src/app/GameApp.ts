@@ -55,6 +55,7 @@ import { QualityControl } from './quality';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, StudioRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
 import { seamOf, type Seam } from './uiSeam';
+import { ViewSize } from './viewSize';
 
 export type AppState = 'loading' | 'menu' | 'dive' | 'play' | 'pause' | 'results';
 
@@ -207,7 +208,7 @@ export class GameApp {
   private readonly diveFrom: CameraPose = newPose();
   private readonly orbitFrame: OrbitFrame = { width: 1, height: 1, left: 0 };
   private orbitMeasureIn = 0;
-  /** When the view's size is next checked against the container's (s; `fitView`). */
+  /** When the view's size is next checked against the container's (s). */
   private fitIn = 0;
   private wallProximity = 0;
   private readonly listener: AudioListenerState = {
@@ -229,9 +230,8 @@ export class GameApp {
   };
   private readonly hudInfo = newHudInfo();
   private readonly objective = new THREE.Vector3();
-  /** The container's CSS size at the last resize (reading it every frame could force a layout). */
-  private viewWidth = 1;
-  private viewHeight = 1;
+  /** The canvas's size, which changes right before a frame is drawn and never after it. */
+  private readonly view: ViewSize;
   private readonly eventLog: GameEvent[] = [];
   private readonly frameMs: number[] = [];
   private readonly profile: FrameProfile = { total: 0, sim: 0, views: 0, world: 0, other: 0, render: 0, calls: 0, triangles: 0, mainCalls: 0, mainTriangles: 0 };
@@ -312,7 +312,7 @@ export class GameApp {
     // visual viewport's resize ask for a check now and over the next frames, because iOS can send
     // them before the rotated layout is in (the view kept its portrait shape, the car below the
     // screen); and a check every half second catches anything none of them reported.
-    if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.fitView()).observe(container);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => this.view.look()).observe(container);
     const soon = () => this.fitSoon();
     window.addEventListener('resize', soon);
     window.addEventListener('orientationchange', soon);
@@ -333,7 +333,8 @@ export class GameApp {
       this.contextLost = false;
       this.world?.onContextRestored();
     });
-    this.resize();
+    this.view = new ViewSize(container, this.renderer, () => this.resized());
+    this.view.settle();
   }
 
   async start(): Promise<void> {
@@ -368,7 +369,7 @@ export class GameApp {
       return;
     }
     this.world = world;
-    this.resize();
+    this.resized();
     this.ui.loader.hide();
     this.enter('menu');
     this.hooks.ready = true;
@@ -530,11 +531,11 @@ export class GameApp {
         const v = projected.set(p.x, p.y, p.z).applyMatrix4(world.dynamicGroup.matrixWorld).applyMatrix4(this.camera.matrixWorldInverse);
         out.behind = v.z > 0;
         v.applyMatrix4(this.camera.projectionMatrix);
-        out.x = ((v.x + 1) / 2) * this.viewWidth;
-        out.y = ((1 - v.y) / 2) * this.viewHeight;
+        out.x = ((v.x + 1) / 2) * this.view.width;
+        out.y = ((1 - v.y) / 2) * this.view.height;
       },
       get screen() {
-        return { width: app.viewWidth, height: app.viewHeight };
+        return { width: app.view.width, height: app.view.height };
       },
     };
     host.places.survey();
@@ -890,7 +891,7 @@ export class GameApp {
         this.world?.setQuality(this.quality.quality);
         this.life?.setQuality(this.quality.quality);
       }
-      this.applyPixelRatio();
+      this.view.draw(this.quality.pixelRatio);
     }
     this.world?.applySettings(s);
     this.sim?.applySettings(s);
@@ -904,23 +905,27 @@ export class GameApp {
   /**
    * One displayed frame, `time` its requestAnimationFrame timestamp (ms): game time advances whole
    * refresh intervals (the pacer), input keeps its wall clock, and Auto reads the frame's own time.
+   * What comes of that is settled before the frame is drawn: afterwards it would wipe it (viewSize.ts).
    */
   private frame(time = performance.now()): void {
-    this.fitIn -= this.pacer.raw;
+    const dt = this.pacer.next(time);
+    const { raw } = this.pacer;
+    if (raw * 1000 > this.longestFrameMs) this.longestFrameMs = raw * 1000;
+    this.fitIn -= raw;
     if (this.fitIn <= 0) {
       this.fitIn = FIT_EVERY;
-      this.fitView();
+      this.view.look();
     }
-    this.step(this.pacer.next(time), performance.now());
-    if (this.pacer.raw * 1000 > this.longestFrameMs) this.longestFrameMs = this.pacer.raw * 1000;
-    if (this.state === 'menu' || this.state === 'dive' || this.state === 'play') {
-      const r = this.quality.frame(this.pacer.raw);
+    // (While the city is still being put up, how long a frame takes says nothing about the picture.)
+    if (this.playable && (this.state === 'menu' || this.state === 'dive' || this.state === 'play')) {
+      const r = this.quality.frame(raw);
       if (r === 'tier') {
         this.world?.setQuality(this.quality.quality);
         this.life?.setQuality(this.quality.quality);
       }
-      if (r) this.applyPixelRatio();
+      if (r) this.view.draw(this.quality.pixelRatio);
     }
+    this.step(dt, performance.now());
   }
 
   /**
@@ -947,7 +952,7 @@ export class GameApp {
     this.stateTime += dt;
     const { world, sim } = this;
     if (!world || this.contextLost) return;
-    // A cut's move happens once the picture is dark, whatever the state is by then.
+    this.view.settle();
     const prof = this.profile;
     this.renderer.info.reset();
     let t1 = t0;
@@ -1408,8 +1413,8 @@ export class GameApp {
     // In front of the camera it looks down −z; a point behind projects mirrored (the HUD flips it back).
     t.behind = v.z > 0;
     v.applyMatrix4(this.camera.projectionMatrix);
-    t.x = ((v.x + 1) / 2) * this.viewWidth;
-    t.y = ((1 - v.y) / 2) * this.viewHeight;
+    t.x = ((v.x + 1) / 2) * this.view.width;
+    t.y = ((1 - v.y) / 2) * this.view.height;
     t.show = true;
   }
 
@@ -1495,43 +1500,28 @@ export class GameApp {
     return f;
   }
 
-  private applyPixelRatio(): void {
-    const pr = this.quality.pixelRatio;
-    if (Math.abs(this.renderer.getPixelRatio() - pr) > 1e-3) {
-      this.renderer.setPixelRatio(pr);
-      this.resize();
-    }
-  }
-
-  /** Resize the view if the container's size has changed. */
-  private fitView(): void {
-    const c = this.container;
-    if (c.clientWidth !== this.viewWidth || c.clientHeight !== this.viewHeight) this.resize();
-  }
-
   /** Check the view's size now and over the next frames (a rotation's layout can arrive late). */
   private fitSoon(): void {
     // iOS may leave the page scrolled after a rotation, which shifts the fixed view off the screen.
     if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
-    this.fitView();
+    this.view.look();
     this.fitIn = 0;
-    window.setTimeout(() => this.fitView(), 250);
-    window.setTimeout(() => this.fitView(), 1000);
+    window.setTimeout(() => this.view.look(), 250);
+    window.setTimeout(() => this.view.look(), 1000);
   }
 
-  private resize(): void {
-    const w = this.container.clientWidth;
-    const h = this.container.clientHeight;
-    this.viewWidth = w;
-    this.viewHeight = h;
-    // The canvas fills the container by CSS (renderer.ts), so a size read too early only blurs or
-    // stretches the picture for a moment; it never leaves it the wrong shape on the screen.
-    this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / Math.max(1, h);
+  /**
+   * The canvas has a new size, or there is a new world to be told of it. (It fills the container by CSS
+   * (renderer.ts), so a size read too early only blurs or stretches the picture for a moment; it never
+   * leaves it the wrong shape on the screen.)
+   */
+  private resized(): void {
+    const { width, height, ratio } = this.view;
+    this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
     this.orbitMeasureIn = 0;
-    this.world?.resize(w, h, this.renderer.getPixelRatio());
-    this.studio?.resize(w, h, this.renderer.getPixelRatio());
+    this.world?.resize(width, height, ratio);
+    this.studio?.resize(width, height, ratio);
   }
 
   /** The CPU time (ms) of the last frames, oldest first (up to 300). */

@@ -11,6 +11,7 @@
  * Marks only darken what is under them, so they are right on any road at any hour.
  */
 import * as THREE from 'three';
+import { SANE_GLSL } from '../render/shaders/sane';
 
 /** (The first is the car's shade.) */
 const PIECES = 420;
@@ -46,6 +47,7 @@ void main() {
 `;
 
 const FRAGMENT = /* glsl */ `
+${SANE_GLSL}
 varying vec4 vMark;
 varying float vAge;
 varying float vRun;
@@ -62,8 +64,8 @@ void main() {
     vec2 o = max(abs(q - vec2(uShade.z, 0.775)) - vec2(0.115, 0.05) * uShade.w, 0.0);
     float foot = exp(-length(o * vec2(12.0, 7.0)) - 9.0 * uShade.y);
     float dark = 1.0 - (1.0 - 0.5 * under.x * under.y) * (1.0 - 0.62 * foot);
-    vec2 edge = smoothstep(vec2(1.0), vec2(0.8), q / vec2(${SHADE.x.toFixed(2)}, ${SHADE.z.toFixed(2)}));
-    gl_FragColor = vec4(0.0, 0.0, 0.0, dark * uShade.x * edge.x * edge.y);
+    vec2 edge = 1.0 - smoothstep(vec2(0.8), vec2(1.0), q / vec2(${SHADE.x.toFixed(2)}, ${SHADE.z.toFixed(2)}));
+    gl_FragColor = sane(vec4(0.0, 0.0, 0.0, dark * uShade.x * edge.x * edge.y));
     return;
   }
   if (vMark.w > 0.5) {
@@ -75,7 +77,7 @@ void main() {
     vec2 d = vec2(u - c, u + c) / w;
     float f = dot(exp(-d * d * 2.2), vec2(0.62)) * smoothstep(0.0, 0.1, v) * (0.55 + 0.75 * smoothstep(0.1, 0.42, v)) * (1.0 - smoothstep(0.42, 1.0, v));
     f *= 1.0 - smoothstep(0.7, 1.0, abs(u));
-    gl_FragColor = vec4(uBeams * f, 0.0);
+    gl_FragColor = sane(vec4(uBeams * f, 0.0));
     return;
   }
   float x = abs(vMark.x);
@@ -83,7 +85,7 @@ void main() {
   float a = (1.0 - smoothstep(0.7, 1.0, x)) * (0.72 + 0.28 * smoothstep(0.25, 0.7, x));
   a *= 0.86 + 0.14 * sin(vMark.x * 13.0) * sin(vRun * 2.0);
   a *= vMark.z * (1.0 - smoothstep(${(STAYS * 0.45).toFixed(1)}, ${STAYS.toFixed(1)}, vAge));
-  gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+  gl_FragColor = sane(vec4(0.0, 0.0, 0.0, a));
 }
 `;
 

@@ -48,8 +48,9 @@
  *   `setQuality(q)`, `onContextRestored()`, `dispose()`; `stats` and `gpuMemory()` for
  *   measurements.
  * - Quality: `gameQuality(tier)` (render/quality.ts). For Auto, feed frame times to a
- *   `DynamicResolution` and apply its pixel ratio with `renderer.setPixelRatio()`; render() follows
- *   the drawing buffer's size, and a 'tierDown' answer means `setQuality(gameQuality(lower))`.
+ *   `DynamicResolution` and tell the canvas of its pixel ratio (`ViewSize`, app/viewSize.ts: it takes it on
+ *   right before a frame is drawn; `renderer.setPixelRatio()` at any other time is a black frame). render()
+ *   follows the drawing buffer's size, and a 'tierDown' answer means `setQuality(gameQuality(lower))`.
  *
  * Meshes in `gameGroup` cast sun shadows (planet map and near squares) unless they are transparent
  * or have `userData.castShadow === false` (`'map'` or `'cascade'`: into that one alone); they are
@@ -331,6 +332,7 @@ export class PlanetWorld {
     u.uAirSky.value = t.sky;
     u.uAirShade.value = t.shade;
     u.uNoise.value = t.shapes;
+    u.uHeaps.value = t.heaps;
     this.view.oceanUniforms.uFlow.value = t.flow;
   }
 
@@ -1011,7 +1013,7 @@ export class PlanetWorld {
     this.precipitation.dispose();
     this.shadows.dispose();
     this.cityGlow.dispose();
-    if (this.sky) for (const t of [this.sky.sky, this.sky.shade, this.sky.shapes, this.sky.flow]) t.dispose();
+    if (this.sky) for (const t of [this.sky.sky, this.sky.shade, this.sky.shapes, this.sky.heaps, this.sky.flow]) t.dispose();
     this.sky = null;
     this.view.dispose();
     for (const g of this.colliders) g.dispose();

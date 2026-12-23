@@ -16,7 +16,8 @@
  * - `groundUp(p)`: straight up at a point, on the planet or on the other world the story is visiting
  *   (use it rather than the way from `uPlanetCenter`, which is wrong on the Moon);
  * - `cityGlow(texture(uCityMap, cityUv(up)), n, up, metres)`: the lamps' light round about, by night;
- * - `roofGlow(n, up, metres)`: that of the lamps on the roofs, for what is up there.
+ * - `roofGlow(n, up, metres)`: that of the lamps on the roofs, for what is up there;
+ * - `sane(colour)`: the last thing done to whatever goes into the scene (`sane.ts` says why).
  *
  * Light is relative to the sun's own on a white wall facing it (about 2, `uSunColor`). What glows, before
  * exposure: ordinary lit windows 1–2, neon and screens 3–6, headlights 4–8.
@@ -25,6 +26,7 @@ import * as THREE from 'three';
 import { CHART_K, CITY_CENTRE, CITY_EAST, CITY_SOUTH, GROUND_RADIUS, type Vec3Like } from '../../world/chart';
 import { AIR_GLSL } from '../air';
 import { shadowUniforms, type ShadowUniforms } from '../shadows';
+import { SANE_GLSL } from './sane';
 
 /** Half the side of the city light map, chart metres: it covers the city and its shore. */
 export const CITY_MAP_HALF = 640;
@@ -51,6 +53,8 @@ export type LightUniforms = ShadowUniforms & {
   uWeather: THREE.IUniform<THREE.Vector4>;
   uWindVel: THREE.IUniform<THREE.Vector3>;
   uNoise: THREE.IUniform<THREE.Data3DTexture | null>;
+  /** The same, one level at a time: for the march through the clouds alone, which declares it (sky/clouds.ts). */
+  uHeaps: THREE.IUniform<THREE.Data3DTexture | null>;
   uCloudShade: THREE.IUniform<THREE.Vector3>;
   uCloudDrift: THREE.IUniform<THREE.Vector3>;
   uCloudGap: THREE.IUniform<THREE.Vector4>;
@@ -80,6 +84,7 @@ export function lightUniforms(): LightUniforms {
     uWeather: { value: new THREE.Vector4() },
     uWindVel: { value: new THREE.Vector3() },
     uNoise: { value: null },
+    uHeaps: { value: null },
     uCloudShade: { value: new THREE.Vector3(1.4, 0, 0.5) },
     uCloudDrift: { value: new THREE.Vector3() },
     uCloudGap: { value: new THREE.Vector4(0, 1, 0, 0) },
@@ -98,6 +103,7 @@ const v3 = (v: Readonly<Vec3Like>): string => `vec3(${f(v.x)}, ${f(v.y)}, ${f(v.
 
 export const LIGHT_GLSL = /* glsl */ `
 #define PI 3.14159265359
+${SANE_GLSL}
 
 uniform float uTime;
 uniform vec3 uSunDir;
@@ -331,21 +337,31 @@ float sunReaches(vec3 p) {
 #endif
 
 // Where the clouds are, by direction from the planet's centre: below 0 none, at 1 as tall as they get.
-float cloudField(vec3 d) {
-  float n = texture(uNoise, d * 1.5 + uCloudDrift).r;
+// The first is for surfaces, whose neighbouring pixels tell the GPU how much of the noise falls into one.
+// Whoever marches along a ray says so himself (level: of the noise's mipmaps): in a loop the pixels next
+// door are somewhere else on theirs, and what the GPU makes of that is another level at every step and in
+// every frame, and clouds that never stop flickering.
+float cloudsMade(float n, vec3 d) {
   n -= 0.5 * (1.0 - smoothstep(0.35, 1.0, min(length(d - uCloudGap.xyz) / max(uCloudGap.w, 1e-3), length(d - uMoonGap.xyz) / max(uMoonGap.w, 1e-3))));
   // (A narrower ramp would cut the tallest off at the layer's top: tables, not heaps.)
   return (n - 1.02 + uCloudShade.z) / 0.38;
 }
+float cloudField(vec3 d) {
+  return cloudsMade(texture(uNoise, d * 1.5 + uCloudDrift).r, d);
+}
+float cloudField(vec3 d, float level) {
+  return cloudsMade(textureLod(uNoise, d * 1.5 + uCloudDrift, level).r, d);
+}
 // Broad, soft shadows of the clouds drifting over: how much light they leave.
 float cloudShade(vec3 p, vec3 up) {
+  if (uCloudShade.y <= 0.001) return 1.0;
   vec3 q = p - uPlanetCenter;
-  // (Above them, nothing.)
-  if (uCloudShade.y <= 0.001 || dot(q, q) > uCloudShade.x * uCloudShade.x) return 1.0;
   // Where the ray to the light meets the layer (from below there is only one place).
   float b = dot(q, uKeyDir);
   float t = -b + sqrt(max(b * b - dot(q, q) + uCloudShade.x * uCloudShade.x, 0.0));
-  return 1.0 - uCloudShade.y * smoothstep(0.0, 1.0, cloudField(normalize(q + uKeyDir * t)));
+  float left = 1.0 - uCloudShade.y * smoothstep(0.0, 1.0, cloudField(normalize(q + uKeyDir * t)));
+  // (Above them, nothing. Said last: whoever left before the noise is asked for would leave the pixel next door guessing.)
+  return dot(q, q) > uCloudShade.x * uCloudShade.x ? 1.0 : left;
 }
 
 // ---- The city about the point -----------------------------------------------------------------

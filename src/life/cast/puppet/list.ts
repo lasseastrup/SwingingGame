@@ -4,6 +4,7 @@
  * coarse to say that somebody is standing on the ground.
  */
 import { BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, type Camera, type PerspectiveCamera, Vector2, type WebGLRenderer } from 'three';
+import { SANE_GLSL } from '../../../render/shaders/sane';
 import type { PuppetMaterials } from './material';
 
 const DYNAMIC = 35048;
@@ -67,19 +68,20 @@ attribute float aShade;
 varying vec3 vAt;
 void main() {
   vAt = vec3(position.xy, aShade);
-  // Flat on the ground: up is away from the planet's centre.
-  vec3 up = normalize(aBlob.xyz);
+  // Flat on the ground: up is away from the planet's centre (where nobody stands, except who has not been put anywhere yet).
+  vec3 up = normalize(aBlob.xyz + vec3(0.0, 1e-6, 0.0));
   vec3 side = normalize(cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
   vec3 p = aBlob.xyz + (side * position.x + cross(up, side) * position.y) * aBlob.w;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`;
 const BLOB_FRAGMENT = /* glsl */ `
+${SANE_GLSL}
 varying vec3 vAt;
 void main() {
   float d = length(vAt.xy);
-  float a = vAt.z * smoothstep(1.0, 0.25, d);
+  float a = vAt.z * (1.0 - smoothstep(0.25, 1.0, d));
   if (a < 0.004) discard;
-  gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+  gl_FragColor = sane(vec4(0.0, 0.0, 0.0, a));
 }`;
 
 /** The dark patches under feet, hooves and paws. */

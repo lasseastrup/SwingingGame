@@ -4,12 +4,14 @@
  */
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
+import { SANE_GLSL } from '../render/shaders/sane';
 import { LIGHT_GLSL, LIGHT_UNIFORMS, type StudioLight } from './light';
 
 /** The planet as seen from the set: where its middle is and how big it is (m). */
 export const PLANET = { x: 150, y: -960, z: -1130, r: 700 } as const;
 
 const SKY = /* glsl */ `
+${SANE_GLSL}
 varying vec3 vDir;
 uniform float uDay; // 0: not lit yet … 1
 uniform vec4 uPlanet;
@@ -33,22 +35,22 @@ void main() {
   float up = d.y;
   // Night overhead, morning where the sun is about to be, and all the colours on the way.
   vec3 zenith = vec3(0.035, 0.075, 0.24), mid_ = vec3(0.15, 0.27, 0.58), low = vec3(0.92, 0.42, 0.24), under = vec3(0.075, 0.105, 0.27);
-  float side = 0.35 + 0.65 * pow(0.5 + 0.5 * dot(normalize(d.xz + 1e-4), normalize(uDawnDir.xz)), 1.5);
+  float side = 0.35 + 0.65 * pow(max(0.5 + 0.5 * dot(normalize(d.xz + 1e-4), normalize(uDawnDir.xz)), 0.0), 1.5);
   vec3 c = mix(mid_, zenith, smoothstep(0.1, 0.6, up));
-  c = mix(c, mix(vec3(0.42, 0.3, 0.55), low, side), smoothstep(0.34, 0.06, abs(up - 0.01)) * 0.8);
-  c = mix(c, low * vec3(1.05, 1.15, 1.1), smoothstep(0.13, 0.0, abs(up - 0.01)) * side);
-  c = mix(c, under, smoothstep(-0.04, -0.35, up));
+  c = mix(c, mix(vec3(0.42, 0.3, 0.55), low, side), (1.0 - smoothstep(0.06, 0.34, abs(up - 0.01))) * 0.8);
+  c = mix(c, low * vec3(1.05, 1.15, 1.1), (1.0 - smoothstep(0.0, 0.13, abs(up - 0.01))) * side);
+  c = mix(c, under, 1.0 - smoothstep(-0.35, -0.04, up));
   c += vec3(1.0, 0.62, 0.32) * (0.5 * pow(s, 6.0) + 1.1 * pow(s, 60.0)) + vec3(1.0, 0.86, 0.62) * smoothstep(0.9992, 0.9996, s) * 9.0;
   // The last stars.
   vec3 g = d * 150.0;
   vec3 cell = floor(g);
-  float star = smoothstep(0.22, 0.0, length(fract(g) - 0.5 - 0.3 * (vec3(h3(cell), h3(cell + 9.0), h3(cell + 17.0)) - 0.5))) * step(0.985, h3(cell + 3.0));
+  float star = (1.0 - smoothstep(0.0, 0.22, length(fract(g) - 0.5 - 0.3 * (vec3(h3(cell), h3(cell + 9.0), h3(cell + 17.0)) - 0.5)))) * step(0.985, h3(cell + 3.0));
   c += star * smoothstep(0.05, 0.5, up) * 0.7 * (0.7 + 0.3 * sin(uSetTime * 3.0 + 40.0 * h3(cell)));
   // Clouds in long bars, lit from underneath.
   if (up > -0.25) {
     vec2 q = d.xz / (up + 0.32);
     float n = f3(vec3(q.x * 1.6, q.y * 3.4, 0.3) + vec3(0.02 * uSetTime, 0.0, 0.0));
-    float k = smoothstep(0.52, 0.74, n) * smoothstep(-0.2, 0.1, up) * smoothstep(0.75, 0.2, up);
+    float k = smoothstep(0.52, 0.74, n) * smoothstep(-0.2, 0.1, up) * (1.0 - smoothstep(0.2, 0.75, up));
     c = mix(c, mix(vec3(0.42, 0.36, 0.56), vec3(1.0, 0.62, 0.46), side * (1.2 - n)) * 1.05, k * 0.75);
   }
   // The planet, with the city on it still asleep.
@@ -75,16 +77,16 @@ void main() {
     vec3 albedo = mix(sea, ground, shore);
     float lit = smoothstep(-0.12, 0.65, sun);
     vec3 col = albedo * (vec3(1.0, 0.8, 0.62) * lit * 1.5 + vec3(0.17, 0.24, 0.42));
-    col += vec3(1.0, 0.72, 0.34) * town * step(0.8, h3(tc + 5.0)) * smoothstep(0.36, 0.1, length(e)) * 0.75 * (1.0 - 0.6 * lit);
+    col += vec3(1.0, 0.72, 0.34) * town * step(0.8, h3(tc + 5.0)) * (1.0 - smoothstep(0.1, 0.36, length(e))) * 0.75 * (1.0 - 0.6 * lit);
     vec3 r = reflect(d, n);
     col += vec3(1.0, 0.75, 0.5) * (1.0 - shore) * pow(max(dot(r, uDawnDir), 0.0), 40.0) * 0.9;
     float cl = smoothstep(0.55, 0.72, f3(n * 4.6 + vec3(0.012 * uSetTime, 2.0, 0.0)));
     col = mix(col, vec3(1.0, 0.86, 0.78) * (0.42 + 0.8 * lit), cl * 0.85);
-    float rim = pow(1.0 - max(-dot(d, n), 0.0), 3.0);
+    float rim = pow(1.0 - clamp(-dot(d, n), 0.0, 1.0), 3.0);
     col = mix(col, vec3(0.5, 0.68, 1.0) * (0.5 + 0.6 * side), clamp(rim * 1.1 + 0.12, 0.0, 0.9));
     c = mix(c, col, smoothstep(0.0, 3.0, -miss));
   }
-  gl_FragColor = vec4(c * uDay, 1.0);
+  gl_FragColor = sane(vec4(c * uDay, 1.0));
 }
 `;
 
@@ -160,7 +162,7 @@ void main() {
   vec3 at = uBeamAt.xyz + uBeamDir * along * len
     + uBeamSide * (position.x * uBeamAt.w + 0.14 * sin(t * (0.3 + aTurn.y) + aTurn.z * 40.0))
     + side2 * (position.z * uBeamAt.w + 0.14 * sin(t * (0.26 + aTurn.z) + aTurn.y * 40.0));
-  float in_ = beamAt(at) * smoothstep(0.0, 0.08, along) * smoothstep(1.0, 0.94, along);
+  float in_ = beamAt(at) * smoothstep(0.0, 0.08, along) * (1.0 - smoothstep(0.94, 1.0, along));
   // A flat flake turning over: mostly dim, for a moment as bright as a star.
   float flash = pow(abs(sin(t * (0.6 + 1.6 * aTurn.w) + aTurn.x * 60.0)), 26.0);
   vOn = uMuch * in_ * (0.25 + 3.2 * flash);
@@ -170,12 +172,13 @@ void main() {
 }
 `,
       fragmentShader: /* glsl */ `
+${SANE_GLSL}
 varying float vOn;
 uniform vec3 uBeamLight;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
   float d = dot(q, q);
-  gl_FragColor = vec4((uBeamLight * 0.5 + 0.12 * dot(uBeamLight, vec3(0.333))) * vOn * max(1.0 - d, 0.0), 1.0);
+  gl_FragColor = sane(vec4((uBeamLight * 0.5 + 0.12 * dot(uBeamLight, vec3(0.333))) * vOn * max(1.0 - d, 0.0), 1.0));
 }
 `,
       blending: THREE.CustomBlending,

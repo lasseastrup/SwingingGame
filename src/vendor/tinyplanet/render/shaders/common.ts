@@ -39,6 +39,9 @@ vec3 perturbNormal(vec3 pos, vec3 n, float height) {
   float dhx = dFdx(height);
   float dhy = dFdy(height);
   vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
-  return normalize(abs(det) * n - grad);
+  // SWING: a triangle seen from the very side can have no size at all for the card: nothing changes from pixel to
+  // pixel, and there is no direction to lean in. At the planet's rim that comes round once in a while as it turns.
+  vec3 leant = abs(det) * n - grad;
+  return dot(leant, leant) > 0.0 ? normalize(leant) : n;
 }
 `;

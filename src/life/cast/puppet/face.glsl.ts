@@ -20,7 +20,14 @@ float ppSegment(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a, ba = b - a;
   return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0));
 }
-float ppFill(float d, float aa) { return clamp(0.5 - d / aa, 0.0, 1.0); }
+// How wide a pixel is on whatever is measured by x. Never nothing: over the end of a sleeve the way along
+// the arm is the same from one pixel to the next, and what is divided by that, or asked to run smoothly from
+// an edge to the same edge, is not a number (on some cards; others say black, or white).
+float ppWide(float x) { return max(fwidth(x), 1e-5); }
+// How far round from b towards a. Right in the middle, as at a fingertip, there is no such way, and the answer
+// is not a number on some cards: it is b's way there.
+float ppRound(float a, float b) { return atan(a, a == 0.0 && b == 0.0 ? 1.0 : b); }
+float ppFill(float d, float aa) { return clamp(0.5 - d / max(aa, 1e-6), 0.0, 1.0); }
 
 // Patches: a few big blots, no two cows' the same (k says which cow).
 float ppPatches(vec3 r, float k) {
@@ -62,7 +69,7 @@ void ppEye(inout vec3 col, vec2 p, float s, float aa, vec4 eyes, vec4 f0, vec4 f
   float dPupil = ppEllipse(p - gaze, pupil);
   if (f3.w > 0.02) {
     // Dizzy: a spiral where the pupil was.
-    float a = atan(p.y, p.x) * s;
+    float a = ppRound(p.y, p.x) * s;
     float r = length(p / ball);
     float spiral = abs(fract(r * 2.0 - a / 6.2832 + f3.w * 3.0) - 0.5) - 0.2;
     float on = ppFill(spiral * ball.y * 0.5, aa) * step(r, 1.0);
@@ -91,15 +98,18 @@ void ppEye(inout vec3 col, vec2 p, float s, float aa, vec4 eyes, vec4 f0, vec4 f
 vec3 ppFace(vec3 skin, vec3 q, int row) {
   vec2 f = vec2(atan(q.x, max(q.z, 1e-3)), asin(clamp(q.y, -1.0, 1.0)));
   float aa = clamp(length(fwidth(q)) * 1.05, 1e-3, 0.6);
+  // (Its patches too, before the back of the head has gone: how soft their edges are goes by the pixels next door.)
+  vec4 worn = PP_LOOK(row, 20);
+  float patches = 0.0;
+  if (abs(worn.x - 16.0) < 0.5) patches = ppPatches(q * vec3(0.9, 0.7, 0.9) + vec3(0.35, 0.2, 0.9), worn.y);
   if (q.z < -0.05) return skin;
   vec4 f0 = PP_POSE(row, PP_FACE), f1 = PP_POSE(row, PP_FACE + 1), f2 = PP_POSE(row, PP_FACE + 2), f3 = PP_POSE(row, PP_FACE + 3);
   vec4 eyes = PP_LOOK(row, 22), paint = PP_LOOK(row, 23), odd = PP_LOOK(row, 27);
   vec3 lineInk = PP_LOOK(row, 12).rgb, hair = PP_LOOK(row, 7).rgb, lip = PP_LOOK(row, 13).rgb, white = PP_LOOK(row, 15).rgb;
-  vec4 worn = PP_LOOK(row, 20);
   if (abs(worn.x - 16.0) < 0.5) {
     // Patches on the face as well, but never right up to an eye: it would be lost.
     float clear = smoothstep(1.45, 1.6, length((vec2(abs(f.x), f.y) - eyes.yz) / (eyes.x * vec2(0.86, 1.18))));
-    skin = mix(skin, PP_LOOK(row, 2).rgb, clear * ppPatches(q * vec3(0.9, 0.7, 0.9) + vec3(0.35, 0.2, 0.9), worn.y));
+    skin = mix(skin, PP_LOOK(row, 2).rgb, clear * patches);
   }
   vec3 col = skin;
   // Features slide a little with the look, as if the face were soft.
@@ -153,7 +163,7 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
     float th = max(0.0175, aa * 0.5);
     float dTop = p.y - smile - hTop, dBot = smile - hBot - p.y;
     // Slope-correct so the stroke keeps its width up the ends of a grin.
-    float slope = inversesqrt(1.0 + pow(curve * 0.21 * kx / max(wide, 0.02), 2.0));
+    float lean = curve * 0.21 * kx / max(wide, 0.02), slope = inversesqrt(1.0 + lean * lean);
     float d = max(max(dTop, dBot) * slope, (abs(kx) - 1.0) * wide);
     float line = ppFill(d - th, aa);
     vec3 inside = lip * vec3(0.33, 0.16, 0.2);
@@ -182,7 +192,7 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
     float temple = max(max(abs(p.y - 0.045) - 0.018, 0.2 - p.x), -q.z - 0.05);
     float frame = min(min(abs(ring) - max(0.02, aa * 0.4), bridge), temple);
     if (paint.x > 2.5) {
-      float glint = smoothstep(0.02, 0.0, abs(p.x + p.y * 0.7 + 0.05) - 0.03) * step(0.0, p.y + 0.02);
+      float glint = (1.0 - smoothstep(0.0, 0.02, abs(p.x + p.y * 0.7 + 0.05) - 0.03)) * step(0.0, p.y + 0.02);
       col = mix(col, mix(lineInk * 0.7, vec3(0.5, 0.6, 0.75), 0.25 * glint + 0.1), ppFill(ring, aa));
       col = mix(col, lineInk, ppFill(min(bridge, temple), aa));
     } else {
@@ -198,13 +208,14 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
 export const PRINT_GLSL = /* glsl */ `
 float ppBand(float x, float w) {
   // An anti-aliased square wave that fades to grey-half when the stripes are finer than the pixels.
+  w = max(w, 1e-4);
   float s = smoothstep(0.25 - w, 0.25 + w, abs(fract(x) - 0.5));
   return mix(s, 0.5, smoothstep(0.35, 0.9, w));
 }
 vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
   if (id == 0) return a;
-  float px = length(fwidth(r));
-  float ang = atan(r.x, r.z);
+  float px = max(length(fwidth(r)), 1e-5);
+  float ang = ppRound(r.x, r.z);
   float u = ang * 0.2, v = r.y;
   float n = 0.0;
   if (id == 1) n = ppBand(v / (0.105 * k), px / (0.105 * k));
@@ -216,7 +227,7 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     vec2 c = (fract(g) - 0.5) * s;
     if (id == 3) n = ppFill(length(c) - 0.024 * k, px * 1.4);
     else {
-      float f = atan(c.y, c.x);
+      float f = ppRound(c.y, c.x);
       n = ppFill(length(c) - 0.02 * k * (1.0 + 0.35 * cos(f * 5.0)), px * 1.4);
       vec3 mid = mix(b, vec3(1.0, 0.72, 0.18), 0.85);
       b = mix(b, mid, ppFill(length(c) - 0.0085 * k, px * 1.4));
@@ -262,11 +273,11 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
   } else if (id == 12) {
     // A five-pointed star: fold the plane into one point, then one edge.
     vec2 p = vec2(u, v - 0.755) / (0.06 * k);
-    float f = abs(mod(atan(p.x, p.y) + 0.62832, 1.25664) - 0.62832);
+    float f = abs(mod(ppRound(p.x, p.y) + 0.62832, 1.25664) - 0.62832);
     vec2 s = length(p) * vec2(cos(f), sin(f));
     n = ppFill(dot(s - vec2(1.0, 0.0), vec2(0.5257, 0.8507)) * 0.06 * k, px * 1.4) * step(0.0, r.z);
   } else if (id == 13) {
-    float d = max(abs(u) - 0.125 - 0.07 * smoothstep(0.76, 0.66, v), v - 0.85);
+    float d = max(abs(u) - 0.125 - 0.07 * (1.0 - smoothstep(0.66, 0.76, v)), v - 0.85);
     n = max(ppFill(d, px * 1.4) * step(0.0, r.z), ppFill(abs(v - 0.655) - 0.012, px * 1.4));
   } else if (id == 14) n = ppFill(0.835 + 0.012 * cos(ang * 6.0) - v, px * 1.4);
   else if (id == 15) n = ppFill(abs((v - 0.75) * 0.8 - u * 0.75) - 0.032, px * 1.4);
@@ -276,7 +287,7 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
   } else if (id == 17) {
     // A coupé (r: from the middle of its belly): glass between the pillars, a bright line along the flank, two doors.
     float w = px * 1.4, out_ = abs(r.x);
-    float roof = 0.5 + 0.385 * sqrt(max(0.0, 1.0 - pow((r.z + 0.16) / (r.z > -0.16 ? 0.8 : 1.2), 2.0)));
+    float along = (r.z + 0.16) / (r.z > -0.16 ? 0.8 : 1.2), roof = 0.5 + 0.385 * sqrt(max(0.0, 1.0 - along * along));
     float pillarA = abs((r.z - 0.47) * 0.6 + (r.y - 0.54) * 0.8) - 0.026;
     float pillarC = abs((r.z + 0.93) * -0.55 + (r.y - 0.54) * 0.835) - 0.05;
     float glass = max(max(0.555 - r.y, r.y - roof + 0.062), max(-pillarA, -pillarC));
@@ -286,7 +297,7 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
     b = mix(b, b * 1.6 + vec3(0.05, 0.09, 0.16), ppFill(min(abs(s - 0.05) - 0.045, abs(s - 0.16) - 0.016), w));
     float flank = step(0.5, out_);
     float door = min(max(abs(r.z - 0.34 + (r.y - 0.3) * 0.12) - 0.004, max(r.y - 0.53, 0.09 - r.y)), max(abs(r.z + 0.47 - (r.y - 0.3) * 0.16) - 0.004, max(r.y - 0.53, 0.09 - r.y)));
-    a = mix(a, a * 0.5, ppFill(door, w) * flank * smoothstep(0.02, 0.006, px));
+    a = mix(a, a * 0.5, ppFill(door, w) * flank * (1.0 - smoothstep(0.006, 0.02, px)));
     a = mix(a, vec3(0.86, 0.9, 0.97), ppFill(max(abs(r.y - 0.345) - 0.0095, abs(r.z + 0.03) - 1.24), w) * flank);
     a = mix(a, a * 0.35, ppFill(r.y - 0.055, w));
   }
@@ -304,13 +315,12 @@ float ppStitches(vec2 st) {
   // Rows of little Vs, dark between them.
   st.y += abs(fract(st.x) - 0.5) * 1.1;
   float w = max(fwidth(st.x), fwidth(st.y));
-  return smoothstep(0.6, 0.12, w) * (1.0 - smoothstep(0.0, 0.32, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
+  return (1.0 - smoothstep(0.12, 0.6, w)) * (1.0 - smoothstep(0.0, 0.32, min(abs(fract(st.y) - 0.5), abs(fract(st.x) - 0.02) * 1.4)));
 }
-/** A fold along part of a circle: \`c\` its middle and radius, \`from\` and \`to\` where it runs in y or x. */
-float ppFold(vec2 p, vec3 c, float t, float from, float to) {
+/** A fold along part of a circle: \`c\` its middle and radius, \`from\` and \`to\` where it runs in y or x, \`w\` how wide it is drawn. */
+float ppFold(vec2 p, float w, vec3 c, float t, float from, float to) {
   float d = abs(length(p - c.xy) - c.z);
-  float on = smoothstep(from - 0.006, from + 0.012, t) * smoothstep(to + 0.006, to - 0.012, t);
-  float w = 0.0009 + 0.7 * fwidth(p.x) + 0.7 * fwidth(p.y);
+  float on = smoothstep(from - 0.006, from + 0.012, t) * (1.0 - smoothstep(to - 0.012, to + 0.006, t));
   return on * (0.30 * exp(-d * d / (w * w)) * (0.0009 / w) + 0.12 * exp(-d * d / 0.00002));
 }
 /** \`away\`: how far off it is seen from, in the hand's own units (a fifth of one is the length of it). */
@@ -321,19 +331,19 @@ float ppCotton(int piece, vec3 r, float away) {
     // Flat enough to be measured straight across; round the edges the rows follow the other way.
     float edge = smoothstep(0.62, 0.8, abs(r.x) / (abs(r.x) + 1.3 * abs(r.z)));
     dark = mix(ppStitches(vec2(r.x, r.y) / CELL), ppStitches(vec2(r.z, r.y) / CELL), edge);
-  } else dark = ppStitches(vec2(abs(atan(r.x, r.z)) * (piece == 1 ? 0.0275 : 0.07), r.y) / CELL);
+  } else dark = ppStitches(vec2(abs(ppRound(r.x, r.z)) * (piece == 1 ? 0.0275 : 0.07), r.y) / CELL);
   // Seen from beside it, it fills half the view: the eye would close to it, and find the cloth in it.
   float k = (1.0 - 0.17 * dark) * mix(0.7, 1.0, smoothstep(0.25, 0.9, away));
   if (piece == 2) return k;
   // Two halves of cloth, sewn together all the way round.
-  float w = fwidth(r.z);
+  float w = ppWide(r.z), line = 0.0009 + 0.7 * fwidth(r.x) + 0.7 * fwidth(r.y);
   float seam = (1.0 - smoothstep(0.0004, 0.0008 + w, abs(r.z + 0.004))) * min(1.0, 0.0012 / w);
-  float thread = smoothstep(0.25, 0.3, abs(fract(r.y / 0.0042) - 0.5)) * (1.0 - smoothstep(0.0021, 0.0024 + w, abs(r.z + 0.004))) * smoothstep(0.0024, 0.0008, w);
+  float thread = smoothstep(0.25, 0.3, abs(fract(r.y / 0.0042) - 0.5)) * (1.0 - smoothstep(0.0021, 0.0024 + w, abs(r.z + 0.004))) * (1.0 - smoothstep(0.0008, 0.0024, w));
   k *= 1.0 - 0.42 * max(seam, 0.55 * thread);
   if (piece == 0 && r.z > 0.0) {
     // The lines of its palm: the heart's, the head's, and a long life.
-    float folds = max(ppFold(r.xy, vec3(-0.030, 0.200, 0.112), r.x, -0.064, 0.026), ppFold(r.xy, vec3(0.020, -0.060, 0.135), r.x, -0.036, 0.052));
-    folds = max(folds, ppFold(r.xy, vec3(0.062, 0.034, 0.047), r.y, 0.010, 0.076) * step(r.x, 0.062));
+    float folds = max(ppFold(r.xy, line, vec3(-0.030, 0.200, 0.112), r.x, -0.064, 0.026), ppFold(r.xy, line, vec3(0.020, -0.060, 0.135), r.x, -0.036, 0.052));
+    folds = max(folds, ppFold(r.xy, line, vec3(0.062, 0.034, 0.047), r.y, 0.010, 0.076) * step(r.x, 0.062));
     k *= 1.0 - folds;
   }
   return k;

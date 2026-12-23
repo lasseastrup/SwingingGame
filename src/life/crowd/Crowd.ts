@@ -1075,9 +1075,14 @@ export class Crowd implements CrowdSystem {
     c.calm -= dt;
     if (c.joy > 0) c.joy -= dt * 0.08;
     if (c.pop < 1 || c.popV !== 0) {
-      // Popping up like toast.
-      c.popV += ((1 - c.pop) * 190 - c.popV * 15) * dt;
-      c.pop += c.popV * dt;
+      // Popping up like toast. (In small steps: at one of 86 ms and more the spring throws them further past
+      // their size every time, and the street is full of giants in every second frame.)
+      const n = max(1, Math.ceil(dt / 0.02));
+      const s = dt / n;
+      for (let i = 0; i < n; i++) {
+        c.popV += ((1 - c.pop) * 190 - c.popV * 15) * s;
+        c.pop += c.popV * s;
+      }
       if (abs(1 - c.pop) < 0.004 && abs(c.popV) < 0.05) {
         c.pop = 1;
         c.popV = 0;

@@ -161,7 +161,8 @@ vec4 cloudsBefore(vec3 q, float r, vec3 dir, float len, float far) {
 }
 
 void main() {
-  vec4 scene = textureLod(uScene, vUv, 0.0);
+  // (Everything in it was asked already, but the GPU has mixed the samples of a pixel since.)
+  vec4 scene = sane(textureLod(uScene, vUv, 0.0));
   float d = textureLod(uDepth, vUv, 0.0).r;
   bool sky = d >= 1.0;
   float z = viewDepth(d);
@@ -224,7 +225,7 @@ void main() {
     if (uHaze.z > 0.0) {
       // Fog drifts in banks; what light it has is the whole sky's, and the sun's where it gets in.
       vec3 at = (q + dir * min(far, 70.0 * uMetre)) * 2.6 + uCloudDrift * 6.0;
-      float bank = 0.55 + 0.9 * texture(uNoise, at).a;
+      float bank = 0.55 + 0.9 * textureLod(uNoise, at, 0.0).a;
       vec3 grey = skyShade(up, up, mu, s);
       vec3 sunlit = uSunColor * airTransmittance(s) * ((0.12 + 0.5 * max(mu, 0.0)) * (1.0 - 0.94 * uOvercast));
       vec3 fog = grey * 0.85 + (toward * 1.2 + sunlit) * (0.25 + 0.75 * beam) + lamps * 1.6;
@@ -242,7 +243,7 @@ void main() {
     vec4 cloud = cloudsBefore(q, r, dir, len, sky ? 3.0 : far);
     col = col * cloud.a + cloud.rgb;
   }
-  gl_FragColor = vec4(min(col * uExposure, vec3(200.0)), 1.0);
+  gl_FragColor = sane(vec4(col * uExposure, 1.0));
 }
 `;
 

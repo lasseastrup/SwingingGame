@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SANE_GLSL } from '../../../../render/shaders/sane'; // SWING
 import { COMMON_GLSL } from '../shaders/common';
 import { NOISE_GLSL } from '../shaders/noise';
 import { PROP_COLORS } from '../propGeometry';
@@ -84,7 +85,8 @@ void main() {
   else if (part == 6) base = uStoneColor;
   else base = uAccentColor;
 
-  float ao = vAO * mix(0.62, 1.0, smoothstep(0.0, 0.3, vHeight));
+  // SWING: clamped. A leaf thinner than a pixel is asked for its shade far beside itself.
+  float ao = clamp(vAO, 0.0, 1.2) * mix(0.62, 1.0, smoothstep(0.0, 0.3, vHeight));
   weatherOn(base, vWorldPos, N, up, light.open); // SWING
   float NdotL = dot(N, L);
   float diff = max(NdotL, 0.0);
@@ -107,7 +109,7 @@ void main() {
   }
   if (part == 3) {
     // Glass reflects the sky and catches the sun; it glows warm at night.
-    float fres = 0.06 + 0.94 * pow(1.0 - max(dot(N, V), 0.0), 4.0);
+    float fres = 0.06 + 0.94 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0); // SWING: clamped, a hair over 1 has no such power
     col = mix(col, skyRadiance(reflect(-V, N), up, 0.0), fres * 0.8); // SWING: the sky itself
     col += sunLight * pow(max(dot(N, H), 0.0), 140.0) * 0.9;
     float night = 1.0 - smoothstep(-0.18, 0.04, sunDot);
@@ -115,7 +117,8 @@ void main() {
   }
 
   // SWING: alpha is the share of the light that is fill, for the ambient occlusion (litMaterial.ts).
-  gl_FragColor = vec4(col, clamp(dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4), 0.0, 1.0));
+  // SWING: and nothing that is not a colour leaves here (src/render/shaders/sane.ts).
+  gl_FragColor = sane(vec4(col, clamp(dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4), 0.0, 1.0)));
 }
 `;
 
@@ -143,12 +146,13 @@ void main() {
 `;
 
 const SHADOW_FRAG = /* glsl */ `
+${SANE_GLSL}
 uniform float uStrength;
 varying float vShade;
 varying float vDay;
 
 void main() {
-  gl_FragColor = vec4(0.0, 0.0, 0.0, smoothstep(0.0, 0.4, vShade) * uStrength * (0.35 + 0.65 * vDay));
+  gl_FragColor = sane(vec4(0.0, 0.0, 0.0, smoothstep(0.0, 0.4, vShade) * uStrength * (0.35 + 0.65 * vDay))); // SWING: sane
 }
 `;
 

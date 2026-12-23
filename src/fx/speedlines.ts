@@ -5,6 +5,7 @@
  * one draw call, nothing uploaded.
  */
 import * as THREE from 'three';
+import { SANE_GLSL } from '../render/shaders/sane';
 
 export const MAX_SPEED_LINES = 72;
 
@@ -46,6 +47,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+${SANE_GLSL}
 uniform float uIntensity;
 uniform vec3 uColor;
 varying float vAlong;
@@ -53,7 +55,7 @@ varying float vFade;
 void main() {
   // Tapered at both ends, brightest at the head.
   float a = smoothstep(0.0, 0.35, vAlong) * (1.0 - smoothstep(0.75, 1.0, vAlong));
-  gl_FragColor = vec4(uColor, a * vFade * uIntensity * 0.7);
+  gl_FragColor = sane(vec4(uColor, a * vFade * uIntensity * 0.7));
   #include <colorspace_fragment>
 }
 `;

@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import type { TargetFrame } from '../character/frame';
 import { HERO_COLORS } from '../character/model';
+import { SANE_GLSL } from '../render/shaders/sane';
 
 const VERT = /* glsl */ `
 attribute vec2 corner;
@@ -35,6 +36,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+${SANE_GLSL}
 uniform vec3 uLeft;
 uniform vec3 uRight;
 uniform vec3 uRim;
@@ -57,7 +59,7 @@ void main() {
   float a = max(rim * 0.8, fill);
   c = mix(c, col, glow / max(a + glow, 1e-3));
   a = max(a, glow);
-  gl_FragColor = vec4(c, a * vAlpha);
+  gl_FragColor = sane(vec4(c, a * vAlpha));
   #include <colorspace_fragment>
 }
 `;

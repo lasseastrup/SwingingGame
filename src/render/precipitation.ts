@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { NOISE_GLSL } from '../vendor/tinyplanet/render/shaders/noise';
 import { LIGHT_GLSL, type LightUniforms } from './shaders/light';
+import { SANE_GLSL } from './shaders/sane';
 
 const VERT = /* glsl */ `
 ${NOISE_GLSL}
@@ -116,6 +117,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+${SANE_GLSL}
 varying vec2 vAt;
 varying vec4 vTint;
 varying float vKind;
@@ -135,7 +137,7 @@ void main() {
   } else {
     a = (1.0 - vAt.x * vAt.x) * (1.0 - vAt.y * vAt.y) * 0.55;
   }
-  gl_FragColor = vec4(vTint.rgb, a * vTint.a);
+  gl_FragColor = sane(vec4(vTint.rgb, a * vTint.a));
 }
 `;
 

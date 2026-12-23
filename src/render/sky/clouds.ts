@@ -40,9 +40,16 @@ uniform vec4 uShell;
 uniform sampler2D uDepth;
 uniform float uUseDepth;
 uniform vec2 uAirOver; // x: what is left of the air overhead
+uniform highp sampler3D uHeaps; // uNoise, one level at a time
 
 // The lumps the last look at the clouds came upon: light pools between them.
 float lumpAt = 0.5;
+// How coarse the noise is to be where the ray has got to: a pixel's width there, as a level of the broadest
+// one's mipmaps. What is finer than a pixel would come and go with every frame. Blending two levels makes every
+// look twice as dear, and a ray looks up to a hundred times: so each reads a single one, the finer or the
+// coarser, and a tile of 4x4 pixels has as many of either as it takes (as with where the rays begin). The four
+// pixels of a quad read the same: they are in each other's cache.
+float level = 0.0;
 // How far the tide of clouds is out along this ray: before the Moon's face only what stands highest is left,
 // and there the hole has the clouds' own shapes for an edge.
 float ebb = 0.0;
@@ -53,18 +60,20 @@ float ebb = 0.0;
 float heapAt(vec3 q, float r, out float h) {
   h = (r - uShell.x) / (uShell.y - uShell.x);
   if (h <= 0.0 || h >= 1.0) return -0.3;
-  return min(cloudField(q / r) - ebb, 1.0) - pow(h, 1.6) * 0.95;
+  vec3 d = q / r;
+  return min(cloudsMade(textureLod(uHeaps, d * 1.5 + uCloudDrift, level).r, d) - ebb, 1.0) - pow(h, 1.6) * 0.95;
 }
 // How much cloud there is at q: 0…1. Coarse skips the frayed edges.
 float cloudIn(float d, vec3 q, float h, bool coarse) {
   if (d <= 0.0) return 0.0;
   d *= smoothstep(0.0, 0.14, h);
+  // (Three and a half times as fine as the field, and the wisps nine times: two levels up, and three.)
   vec3 at = q * 5.2 + uCloudDrift * 2.6;
-  float lumps = textureLod(uNoise, at, 0.0).g;
+  float lumps = textureLod(uHeaps, at, level + 2.0).g;
   if (!coarse) lumpAt = lumps;
   d -= (1.0 - lumps) * (0.4 - 0.16 * d) * (1.0 - 0.7 * uOvercast);
   if (coarse || d <= 0.0) return smoothstep(0.0, 0.5, d);
-  float wisps = textureLod(uNoise, at * 2.6 + uTime * 0.002, 0.0).b;
+  float wisps = textureLod(uHeaps, at * 2.6 + uTime * 0.002, level + 3.0).b;
   d -= (1.0 - wisps) * 0.16 * (1.0 - d) * (0.4 + 0.6 * h);
   return smoothstep(0.0, 0.5, d);
 }
@@ -75,6 +84,8 @@ float cloudAt(vec3 q) {
 }
 
 void main() {
+  // How far two pixels are apart, a unit away from here; 96: the field's texels to a unit.
+  float spread = max(length(dFdx(vRay)), length(dFdy(vRay))) / length(vRay) * 96.0;
   vec3 dir = normalize(vRay);
   vec3 q = uEye - uPlanetCenter;
   float r0 = length(q);
@@ -101,7 +112,7 @@ void main() {
   }
   if (ground > 0.0 && -b - sqrt(ground) > 0.0) t1 = min(t1, -b - sqrt(ground));
   if (uUseDepth > 0.5) {
-    float d = texture(uDepth, vUv).r;
+    float d = textureLod(uDepth, vUv, 0.0).r;
     if (d < 1.0) t1 = min(t1, viewDepth(d) * length(vRay));
   }
   if (t1 <= t0) return;
@@ -112,6 +123,8 @@ void main() {
   float least = (3.5 + 110.0 / uShell.w) * uMetre;
   float dt = clamp(t0 * 0.006, least, 1.8 * least);
   float jitter = tileNoise(gl_FragCoord.xy);
+  vec2 quad = floor(gl_FragCoord.xy * 0.5);
+  float mixed = fract(quad.x * 0.5 + quad.y * quad.y * 0.75) + 0.125;
   // A closed ceiling has no shapes to leave: round the Moon's face it wears thin, unevenly.
   float worn = 0.0;
   if (uMoonWay.x > 0.0) {
@@ -155,8 +168,8 @@ void main() {
   // Forward: silver linings, twice as bright as the cloud right by the sun. Backward: a soft glow.
   float phase = 0.72 + 0.28 * toKey * toKey + 0.036 / pow(1.4225 - 1.3 * toKey, 1.5);
 
-  // Overcast, the ceiling is broad folds instead of lumps.
-  float fold = mix(1.0, 0.62 + 0.76 * texture(uNoise, mid * 0.8 + uCloudDrift).a, uOvercast);
+  // Overcast, the ceiling is broad folds instead of lumps (half as fine as the field).
+  float fold = mix(1.0, 0.62 + 0.76 * textureLod(uNoise, mid * 0.8 + uCloudDrift, log2(max((t0 + 0.35 * span) * spread, 1e-3)) - 0.91).a, uOvercast);
   above *= fold;
   below *= fold;
   float light = 1.0;
@@ -171,6 +184,7 @@ void main() {
   for (int i = 0; i < most; i++) {
     if (t > end) break;
     float way = t > dip ? t + jump : t;
+    level = floor(log2(max(way * spread, 1e-3)) + mixed);
     vec3 p = q + dir * way;
     float r = length(p), h;
     float d = heapAt(p, r, h);
@@ -221,7 +235,7 @@ void main() {
   }
   // A star is so bright that it would shine through a cloud's last wisps: what little is let through is not.
   float open = mix(max(light - 0.12, 0.0) / 0.88, 1.0, worn);
-  gl_FragColor = vec4(sum * ((1.0 - open) / max(1.0 - light, 1e-3)), open);
+  gl_FragColor = sane(vec4(sum * ((1.0 - open) / max(1.0 - light, 1e-3)), open));
 }
 `;
 

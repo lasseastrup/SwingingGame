@@ -12,6 +12,7 @@
  * paint, the set, the floor, the canvas and the air.
  */
 import * as THREE from 'three';
+import { SANE_GLSL } from '../render/shaders/sane';
 
 /** Softboxes on a set. */
 export const LAMPS = 6;
@@ -154,6 +155,7 @@ uniform float uSetTime;
 
 /** What the lamps do; P in the set's metres, directions unit and in the world. */
 export const LIGHT_GLSL = /* glsl */ `
+${SANE_GLSL}
 // The room itself, the way a surface this rough mirrors it.
 vec3 roomAt(vec3 d, float rough) {
   vec3 c = mix(uFill[1], uFill[0], smoothstep(-0.1, 0.75, d.y));
@@ -175,9 +177,9 @@ vec3 lampSeen(int i, vec3 P, vec3 d, float rough) {
   vec3 h = d * t - to;
   vec2 size = vec2(dot(x, x), dot(y, y));
   vec2 u = vec2(dot(h, x), dot(h, y)) / size;
-  vec2 s = uLampAt[i].w + rough * t * 0.8 / sqrt(size);
+  vec2 s = max(uLampAt[i].w + rough * t * 0.8 / sqrt(size), vec2(1e-4));
   // Spread over more than its own size, it is that much weaker.
-  vec2 k = smoothstep(1.0 + s, 1.0 - min(s, vec2(1.0)), abs(u)) / max(vec2(1.0), 0.45 + 0.6 * s);
+  vec2 k = (1.0 - smoothstep(1.0 - min(s, vec2(1.0)), 1.0 + s, abs(u))) / max(vec2(1.0), 0.45 + 0.6 * s);
   // Hot in the middle, and dimmer to one side if it was hung that way.
   vec2 side = mix(vec2(1.0), clamp(0.5 + 0.5 * u * sign(vec2(uLampX[i].w, uLampY[i].w)), 0.0, 1.0), abs(vec2(uLampX[i].w, uLampY[i].w)));
   float hot = 1.0 - 0.3 * min(dot(u, u), 1.0);
@@ -206,7 +208,7 @@ float beamAt(vec3 P) {
   vec3 r = q - uBeamDir * t;
   vec2 u = vec2(dot(r, uBeamSide), dot(r, cross(uBeamDir, uBeamSide))) / (uBeamAt.w * (1.0 + 0.016 * t));
   float soft = 0.03 + 0.012 * t;
-  vec2 e = smoothstep(1.0 + soft, 1.0 - soft, abs(u));
+  vec2 e = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, abs(u));
   vec2 bar = smoothstep(0.035 - soft * 0.4, 0.035 + soft * 0.75, abs(u));
   return e.x * e.y * mix(0.35, 1.0, bar.x * bar.y);
 }

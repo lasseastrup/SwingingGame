@@ -164,6 +164,18 @@ const VERTEX_WORLD = /* glsl */ `#include <worldpos_vertex>
   vLitWorldPos = (modelMatrix * litWorld).xyz;
 }`;
 
+// The stock normal, and what to do where there is none: of a flat face it is worked out from how the surface
+// moves from one pixel to the next, and right before the lens it does not always move. Then it faces us.
+const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_begin>
+{
+  #ifdef FLAT_SHADED
+    vec3 across = cross(dFdx(vViewPosition), dFdy(vViewPosition));
+  #else
+    vec3 across = vNormal;
+  #endif
+  if (dot(across, across) <= 0.0) normal = normalize(vViewPosition + vec3(0.0, 0.0, 1e-9));
+}`;
+
 // The light chunk defines PI its own way; take its definition.
 const FRAGMENT_DECL = /* glsl */ `#include <common>
 #undef PI
@@ -173,6 +185,9 @@ varying vec3 vLitWorldPos;`;
 
 // The same light as the planet's terrain and props (vendor render/materials/terrain.ts).
 const FRAGMENT_LIGHT = /* glsl */ `{
+  // Paint gives back no more than it gets. A triangle thinner than a pixel is asked for its colour far beside
+  // itself, and what its corners say, carried on that far, is a thousand times white, or below black: a sparkle.
+  diffuseColor.rgb = clamp(diffuseColor.rgb, 0.0, 2.0);
   vec3 litN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
   float litShadow = sunShadowMap(vLitWorldPos, litN);
   Light lit = lightAt(vLitWorldPos, litN, litShadow);
@@ -213,7 +228,10 @@ function applyPlanetLighting(shader: THREE.WebGLProgramParametersWithUniforms, l
     .replace('#include <lights_fragment_begin>', FRAGMENT_LIGHT)
     .replace('#include <lights_fragment_maps>', '')
     .replace('#include <lights_fragment_end>', '')
-    .replace('#include <opaque_fragment>', FRAGMENT_SHARE);
+    .replace('#include <normal_fragment_begin>', FRAGMENT_NORMAL)
+    .replace('#include <opaque_fragment>', FRAGMENT_SHARE)
+    // (After whatever the caller's hook has put before it.)
+    .replace('#include <tonemapping_fragment>', 'gl_FragColor = sane(gl_FragColor);\n#include <tonemapping_fragment>');
   for (const [k, u] of Object.entries(l.uniforms)) shader.uniforms[k] = u;
   shader.defines = { ...(shader.defines ?? {}), ...l.defines };
 }

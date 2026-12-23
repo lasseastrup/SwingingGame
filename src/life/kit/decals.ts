@@ -7,6 +7,7 @@
  * three centimetres up, pulled towards the camera a little more so that no road marking fights it.
  */
 import * as THREE from 'three';
+import { SANE_GLSL } from '../../render/shaders/sane';
 
 /** What a mark looks like: a box's shade, a round thing's shade, headlights, a glow. */
 export const MARK = { box: 0, round: 1, beams: 2, glow: 3 } as const;
@@ -35,6 +36,7 @@ void main() {
 }`;
 
 const FRAGMENT = /* glsl */ `
+${SANE_GLSL}
 varying vec2 vAt;
 varying vec4 vInk;
 varying float vKind;
@@ -54,7 +56,7 @@ void main() {
     float d = 1.0 - min(1.0, length(vAt));
     f = d * d;
   }
-  gl_FragColor = vInk * f;
+  gl_FragColor = sane(vInk * f);
 }`;
 
 export class Decals extends THREE.Mesh {

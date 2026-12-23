@@ -20,6 +20,7 @@
 import * as THREE from 'three';
 import type { GameEvent } from '../contracts/game';
 import type { Vec3 } from '../contracts/world';
+import { SANE_GLSL } from '../render/shaders/sane';
 import type { CityContent, Course, Spark } from '../world/content/types';
 import { ChallengeMode } from './challenge';
 import { FreeSwingMode } from './free';
@@ -193,6 +194,7 @@ void main() {
 `;
 
 const GLOW_FRAG = /* glsl */ `
+${SANE_GLSL}
 uniform vec3 uCore;
 uniform vec3 uRim;
 uniform float uTime;
@@ -201,10 +203,10 @@ varying vec3 vNormalV;
 varying vec3 vViewDir;
 varying float vPop;
 void main() {
-  float facing = abs(dot(normalize(vNormalV), normalize(vViewDir)));
+  float facing = min(abs(dot(normalize(vNormalV), normalize(vViewDir))), 1.0);
   float rim = pow(1.0 - facing, uRimPower);
   vec3 c = mix(uCore, uRim, rim) * (1.0 + 1.5 * vPop);
-  gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = sane(vec4(c, 1.0));
   #include <colorspace_fragment>
 }
 `;
@@ -315,6 +317,7 @@ void main() {
 `;
 
 const RING_FRAG = /* glsl */ `
+${SANE_GLSL}
 uniform vec3 uCore;
 uniform vec3 uRim;
 uniform vec3 uLater;
@@ -324,12 +327,12 @@ varying vec3 vViewDir;
 varying float vPop;
 varying float vNext;
 void main() {
-  float facing = abs(dot(normalize(vNormalV), normalize(vViewDir)));
+  float facing = min(abs(dot(normalize(vNormalV), normalize(vViewDir))), 1.0);
   float rim = pow(1.0 - facing, 1.2);
   vec3 next = mix(uCore, uRim, rim) * (1.0 + 0.25 * sin(uTime * 6.0));
   vec3 later = uLater * (0.7 + 0.6 * rim);
   vec3 c = mix(later, next, max(vNext, vPop)) * (1.0 + 2.0 * vPop);
-  gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = sane(vec4(c, 1.0));
   #include <colorspace_fragment>
 }
 `;

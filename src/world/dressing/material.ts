@@ -117,8 +117,10 @@ vec2 dressAdvert(float i, float famous, vec2 p) {
 const FRAGMENT_MAIN = /* glsl */ `
 {
   int kind = int(vKind + 0.5);
-  float glow = vPaint.a;
-  vec3 paint = vPaint.rgb;
+  // (Held to what a corner can say: a thing thinner than a pixel is asked for its colour far beside itself.)
+  vec4 own = clamp(vPaint, 0.0, 1.0);
+  float glow = own.a;
+  vec3 paint = own.rgb;
   vec3 shine = vec3(0.0);
   vec2 gx = dFdx(vPic), gy = dFdy(vPic);
 #ifdef DRESS_SUN
@@ -145,8 +147,8 @@ const FRAGMENT_MAIN = /* glsl */ `
     vec2 at = photo ? vPic * vec2(1.0, 0.8) : dressAdvert(floor(vPaint.r * 255.0 + 0.5), step(vPaint.g, uFame), vPic);
     vec2 k = photo ? vec2(1.0, 0.8) : vec2(${f(A.board.w)}, ${f(A.board.h)});
     paint = photo ? textureGrad(uBoard, at, gx * k, gy * k).rgb : dressSign(at, gx * k, gy * k);
-    float lamps = 0.55 + 0.45 * cos(vPic.x * 18.85 + 3.1416);
-    shine = paint * (night * (0.5 + 1.1 * lamps * vPic.y * vPic.y + 0.35 * vPic.y));
+    float lamps = 0.55 + 0.45 * cos(vPic.x * 18.85 + 3.1416), foot = clamp(vPic.y, 0.0, 1.0);
+    shine = paint * (night * (0.5 + 1.1 * lamps * foot * foot + 0.35 * foot));
   } else if (kind == 4 || kind == 11) {
     // Lights in a grid: the picture is one colour to a lamp, and close by the lamps can be seen.
     vec2 grid = kind == 4 ? vec2(176.0, 88.0) : vec2(glow * 64.0 * 14.0, 13.0);
@@ -172,7 +174,7 @@ const FRAGMENT_MAIN = /* glsl */ `
       }
     }
     vec2 q = fract(lamp) - 0.5;
-    pic *= mix(1.0, 0.25 + 1.5 * smoothstep(0.5, 0.28, length(q)), close);
+    pic *= mix(1.0, 0.25 + 1.5 * (1.0 - smoothstep(0.28, 0.5, length(q))), close);
     shine = pic * mix(1.7, 1.25, night) + 0.004;
     paint = vec3(0.012);
   } else if (kind == 5) {
@@ -185,7 +187,7 @@ const FRAGMENT_MAIN = /* glsl */ `
       vec2 bed = vec2(vDress.x + vDress.z * 0.71, vDress.y * 1.1 + vDress.z * 0.36 - vDress.x * 0.23) * 6.2;
       float px = length(fwidth(bed));
       float h = dressHash(floor(bed.x), floor(bed.y));
-      float bud = step(h, vPic.x) * smoothstep(0.40, 0.40 - max(px, 0.06), length(fract(bed) - 0.5 - 0.22 * vec2(h - 0.5, fract(h * 7.31) - 0.5)));
+      float bud = step(h, vPic.x) * (1.0 - smoothstep(0.40 - max(px, 0.06), 0.40, length(fract(bed) - 0.5 - 0.22 * vec2(h - 0.5, fract(h * 7.31) - 0.5))));
       bud = mix(bud, vPic.x * 0.42, smoothstep(0.6, 1.3, px));
       paint = mix(paint, DRESS_PETALS[int(vPic.y * 8.0)] * (0.8 + 0.4 * fract(h * 13.7)), bud);
     }
@@ -194,15 +196,15 @@ const FRAGMENT_MAIN = /* glsl */ `
   } else if (kind == 8) {
     // Five blades turning behind rings of wire.
     vec2 q = vPic * 2.0 - 1.0;
-    float r = length(q), px = max(length(gx), length(gy)) * 2.0;
+    float r = length(q), px = max(max(length(gx), length(gy)) * 2.0, 1e-4);
     float blade = 0.5 + 0.5 * cos((atan(q.y, q.x) + vClock * 5.0 + r * 0.9) * 5.0);
-    float disc = smoothstep(0.86 + px, 0.86 - px, r);
+    float disc = 1.0 - smoothstep(0.86 - px, 0.86 + px, r);
     float wire = mix(0.35, smoothstep(0.42, 0.5, abs(fract(r * 7.0) - 0.5)), 1.0 - smoothstep(0.03, 0.12, px));
     vec3 inside = mix(vec3(0.02), vec3(0.24, 0.25, 0.25), smoothstep(0.45, 0.75, blade) * step(0.2, r));
     paint = mix(paint, mix(inside, paint * 0.7, wire * 0.6), disc);
   } else if (kind == 9) {
     vec4 w = texture2D(uGround, vPic * 4.0 + vec2(vClock * 0.021, vClock * 0.013)), v = texture2D(uGround, vPic * 6.0 - vec2(vClock * 0.017, vClock * 0.027));
-    float caustic = smoothstep(0.06, 0.0, abs(w.g - v.g));
+    float caustic = 1.0 - smoothstep(0.0, 0.06, abs(w.g - v.g));
     paint *= 0.85 + 0.45 * caustic;
     // Lit from under the water, where it is lit; and the sky in it, the more so the flatter it is looked at.
     shine = paint * (0.12 * (1.0 - night) + 0.5 * night * glow);

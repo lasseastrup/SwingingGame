@@ -6,6 +6,8 @@
  * The first ten are light, air and water: they fade. The rest are things: they cover what is behind
  * them, take the light of the place they are in, and shrink away at the end rather than turn to ghosts.
  */
+import { SANE_GLSL } from '../render/shaders/sane';
+
 export const LOOK = {
   puff: 0,
   spark: 1,
@@ -64,6 +66,7 @@ export const POSE = {
 export type Pose = (typeof POSE)[keyof typeof POSE];
 
 export const LOOKS_FRAGMENT = /* glsl */ `
+${SANE_GLSL}
 uniform float uPrinted;
 varying vec2 vUv;
 flat varying vec4 vInk;     // colour, opacity (its fading in it)
@@ -167,7 +170,7 @@ void main() {
     a *= 0.86;
   } else if (look == ${LOOK.ring}) {
     // Thick when it starts, a thread when it ends; soft on the inside, as if it had wiped the air.
-    float w = mix(0.17, 0.018, pow(t, 0.45));
+    float w = mix(0.17, 0.018, pow(max(t, 0.0), 0.45));
     float outer = 1.0 - smoothstep(1.0 - 2.5 * pr - 0.01, 1.0, r);
     float line_ = smoothstep(1.0 - 1.5 * w - pr, 1.0 - w, r);
     a = outer * (0.85 * line_ + 0.13 * smoothstep(1.0 - 4.0 * w, 1.0 - w, r));
@@ -369,6 +372,6 @@ void main() {
   a *= vInk.a;
   // What is written into the depth ends where it is seen to end.
   if (uPrinted > 0.5 && a < 0.12) discard;
-  gl_FragColor = vec4(col * a, a * (1.0 - light));
+  gl_FragColor = sane(vec4(col * a, a * (1.0 - light)));
 }
 `;
