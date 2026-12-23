@@ -145,32 +145,72 @@ describe('camera rig (DESIGN §8)', () => {
     expect(outOfTheWay).toBeGreaterThan(5);
   });
 
-  it('follows a chain of swings without pitching the view with every arc', () => {
-    // Down an avenue at 25 m/s, rising and falling 6 m every 2 s: the vertical speed swings
-    // between ±19 m/s like a pendulum's. The horizon may drift, not nod with each swing.
+  /** Down an avenue at 25 m/s, rising and falling 6 m every 2 s: the vertical speed swings between ±19 m/s like a pendulum's. */
+  const chain = (calm: boolean) => {
     const rig = new CameraRig(openWorld());
+    rig.reduceMotion = calm;
     const s = newPlayerSnapshot();
-    const pitches: number[] = [];
-    const heroY: number[] = [];
+    const seen: { t: number; pitch: number; y: number; climb: number }[] = [];
     const w = Math.PI;
     for (let i = 0; i <= 6 * 60; i++) {
       const t = i / 60;
-      place(s, 300 + 25 * t, 25 + 6 * Math.sin(w * t), 0, 25, 6 * w * Math.cos(w * t), 0, 'swinging');
+      const climb = 6 * w * Math.cos(w * t);
+      place(s, 300 + 25 * t, 25 + 6 * Math.sin(w * t), 0, 25, climb, 0, 'swinging');
       if (i === 0) rig.reset(s);
       const pose = rig.update(1 / 60, s, s, 1, []);
-      if (t < 2) continue;
-      pitches.push(viewPitch(pose));
-      heroY.push(project(pose, s.position).y);
+      if (t >= 2) seen.push({ t, pitch: viewPitch(pose), y: project(pose, s.position).y, climb });
     }
     const range = (a: number[]) => Math.max(...a) - Math.min(...a);
-    expect(range(pitches)).toBeLessThan(8);
     let fastest = 0;
-    for (let i = 1; i < pitches.length; i++) fastest = Math.max(fastest, Math.abs(pitches[i] - pitches[i - 1]) * 60);
+    for (let i = 1; i < seen.length; i++) fastest = Math.max(fastest, Math.abs(seen[i].pitch - seen[i - 1].pitch) * 60);
+    return { seen, pitches: range(seen.map((x) => x.pitch)), fastest, ys: seen.map((x) => x.y), range };
+  };
+
+  it('goes along with every arc of a chain of swings: down into it, up out of it, the hero moving in the view', () => {
+    const { seen, pitches, fastest, ys, range } = chain(false);
+    // It looks up on the way up and down on the way down, close behind the hero, and gently.
+    expect(pitches).toBeGreaterThan(10);
+    expect(pitches).toBeLessThan(18);
+    expect(fastest).toBeLessThan(35);
+    const highest = seen.filter((x) => x.t < 4).reduce((a, b) => (b.pitch > a.pitch ? b : a));
+    const steepest = seen.filter((x) => x.t < 4).reduce((a, b) => (b.climb > a.climb ? b : a));
+    expect(Math.abs(((highest.t - steepest.t + 1) % 2) - 1)).toBeLessThan(0.42);
+    // The hero rises in the view as it climbs and drops as it falls, and stays below the middle.
+    expect(range(ys)).toBeGreaterThan(0.05);
+    expect(range(ys)).toBeLessThan(0.3);
+    expect(Math.max(...ys)).toBeLessThan(0);
+    expect(Math.min(...ys)).toBeGreaterThan(-0.45);
+  });
+
+  it('keeps the horizon and the hero still through the same arcs with reduced motion', () => {
+    const { pitches, fastest, ys, range } = chain(true);
+    expect(pitches).toBeLessThan(8);
     expect(fastest).toBeLessThan(12);
-    // And the hero stays put on screen, a little below the middle.
-    expect(range(heroY)).toBeLessThan(0.05);
-    expect(Math.max(...heroY)).toBeLessThan(0);
-    expect(Math.min(...heroY)).toBeGreaterThan(-0.4);
+    expect(range(ys)).toBeLessThan(0.06);
+    expect(Math.max(...ys)).toBeLessThan(0);
+    expect(Math.min(...ys)).toBeGreaterThan(-0.4);
+  });
+
+  it('looks into a turn before the hero has gone round it', () => {
+    // 30 m round at 22 m/s: the view leads the way the hero is going at each moment, a little.
+    const rig = new CameraRig(openWorld());
+    const s = newPlayerSnapshot();
+    const w = 22 / 30;
+    let behind = 0;
+    for (let i = 0; i <= 4 * 60; i++) {
+      const a = (w * i) / 60;
+      place(s, 300 + 30 * Math.sin(a), 20, 30 - 30 * Math.cos(a), 22 * Math.cos(a), 0, 22 * Math.sin(a), 'swinging');
+      if (i === 0) rig.reset(s);
+      const pose = rig.update(1 / 60, s, s, 1, []);
+      const to = new THREE.Vector3(pose.target.x - pose.position.x, pose.target.y - pose.position.y, pose.target.z - pose.position.z);
+      const up = new THREE.Vector3(s.up.x, s.up.y, s.up.z);
+      const v = new THREE.Vector3(s.velocity.x, s.velocity.y, s.velocity.z);
+      to.addScaledVector(up, -to.dot(up)).normalize();
+      v.addScaledVector(up, -v.dot(up)).normalize();
+      behind = (Math.acos(Math.min(1, to.dot(v))) * 180) / Math.PI;
+    }
+    // Trailing by a spring alone it would be more than twenty degrees behind.
+    expect(behind).toBeLessThan(12);
   });
 
   it('passes through a tree and a lamp post without a pop, but not through a wall', () => {

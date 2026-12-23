@@ -12,8 +12,8 @@
  * - **Which way it faces** (one rotation spring, stiff on the ground, loose and cartoonish in the
  *   air): driving, its up is the contact normal and its nose the heading (a drift leads the travel);
  *   on a wall its wheels are on the wall; in the air the nose pitches toward the velocity (nose
- *   down in a dive); swinging, the nose follows the velocity and the car rolls its window up toward
- *   the arm's anchor, hanging from it; on two lines its roof turns toward them; zipping, the nose
+ *   down in a dive); swinging, the nose follows the velocity and the car hangs from the arm's window,
+ *   that side up; on two lines its roof turns toward them; zipping, the nose
  *   points at the anchor; a hard landing is a barrel roll.
  * - **The body on its springs** (in the car's frame): it rolls out of turns and more in a drift,
  *   squats on the throttle and dives under braking, bobs on its suspension, squashes on landings and
@@ -46,10 +46,27 @@ export const DEFAULT_BODY_RADIUS = 0.45;
 
 /** How far the car hangs below its centre of mass on a line (its window near the line's end). */
 const HANG = 0.5;
+/**
+ * Hanging from one arm: how far from the middle of the roof toward the arm's window the pull comes in (rad).
+ * All the way to the window (a right angle) the car lay on its side and showed its belly at every swing.
+ */
+const SHOULDER = 40 * (Math.PI / 180);
 /** A barrel roll after a hard landing lasts this long (the simulation's roll time). */
 const ROLL_TIME = 0.55;
-/** A trick after a perfect release: a corkscrew (or a front flip, released rising steeply) this long. */
+/** A flourish after a perfect release takes this long (s), and half as long again for the second turn. */
 const TRICK_TIME = 0.65;
+/**
+ * The flourishes, one after the other for perfect releases in a row: about which of the car's axes, which
+ * way (0: away from the arm that let go), how many turns.
+ */
+const FLOURISHES: readonly (readonly [axis: number, way: number, turns: number])[] = [
+  [2, 0, 1], // a corkscrew
+  [0, -1, 1], // a backflip
+  [1, 0, 1], // a flat spin
+  [2, 0, 2], // two corkscrews
+  [0, 1, 1], // a front flip
+  [1, 0, 2],
+];
 const MAX_STEER = 0.45;
 /** Which of the car's axes a trick turns about (0 left, 1 up, 2 forward), and which way. */
 const TRICK_AXIS: Record<TrickId, number> = { frontflip: 0, backflip: 0, rollLeft: 2, rollRight: 2, spinLeft: 1, spinRight: 1, jazz: 1 };
@@ -154,9 +171,9 @@ export class CarPose {
   private latSign = 1;
   /** A trick in progress: seconds into it (−1: none), about which axis and which way. */
   private trickT = -1;
-  private trickFlip = false;
+  private trickAxis = 2;
   private trickDir = 1;
-  private rising = 0;
+  private trickTime = TRICK_TIME;
   private first = true;
 
   constructor(o: CarPoseOptions = {}) {
@@ -225,12 +242,13 @@ export class CarPose {
         this.squash.v -= 0.5;
         break;
       case 'lineReleased':
-        // A perfect release throws in a trick: a corkscrew away from the arm that let go, or a
-        // front flip when the release sends the car up steeply.
+        // A perfect release throws in a flourish, another one for each in a row.
         if (e.perfect && !this.grounded && this.trickT < 0 && !this.lastTrick) {
+          const [axis, way, turns] = FLOURISHES[(Math.max(1, e.streak) - 1) % FLOURISHES.length];
           this.trickT = 0;
-          this.trickFlip = this.rising > 0.6;
-          this.trickDir = e.hand === 'left' ? -1 : 1;
+          this.trickAxis = axis;
+          this.trickDir = (way || (e.hand === 'left' ? -1 : 1)) * turns;
+          this.trickTime = TRICK_TIME * (0.5 + 0.5 * turns);
         }
         break;
       default:
@@ -278,18 +296,26 @@ export class CarPose {
       if (wall && Math.abs(fwdT.dot(upT)) > 0.95) fwdT.copy(f.heading);
       orthonormalTo(fwdT, upT);
     } else if (mode === 'zipping' && (L || R || f.left.active || f.right.active)) {
+      // Being pulled: the nose is drawn off its way toward the hand that pulls, and no further, or it
+      // whips round and back at every tap.
       const rope = f.left.active ? f.left : f.right;
-      fwdT.subVectors(rope.anchor, f.position);
+      tmp.subVectors(rope.anchor, f.position);
+      fwdT.copy(f.velDir);
+      if (tmp.lengthSq() > 1e-6) fwdT.addScaledVector(tmp.normalize(), 0.6);
       if (!(fwdT.lengthSq() > 1e-6)) fwdT.copy(f.velDir);
       fwdT.normalize();
       upT.copy(f.up);
       orthonormalTo(upT, fwdT);
       if (lines > 0) hang = 0.6;
     } else if (lines > 0) {
-      // Swinging: nose along the velocity, the arm's window rolled up toward its anchor (one
-      // line), or the roof toward the anchors (two).
+      // Swinging: nose along the velocity, and the car hangs from the arm's window (one line), or
+      // from the roof (two).
       if (this.facing) fwdT.set(this.facing.x, this.facing.y, this.facing.z);
-      else fwdT.copy(f.velDir);
+      else {
+        // (Not on its tail: a car hauled straight up off the road, or slow at the top, keeps its nose lower.)
+        const a = clampN(Math.atan2(f.verticalSpeed, Math.max(f.horizontalSpeed, 4)), -1.05, 0.87);
+        fwdT.copy(f.forward).multiplyScalar(Math.cos(a)).addScaledVector(f.up, Math.sin(a));
+      }
       upT.copy(f.up);
       if (Math.abs(upT.dot(fwdT)) > 0.97) upT.copy(f.heading);
       orthonormalTo(upT, fwdT);
@@ -297,21 +323,28 @@ export class CarPose {
       if (L) anchorDir.add(tmp.subVectors(f.left.anchor, f.position).normalize());
       if (R) anchorDir.add(tmp.subVectors(f.right.anchor, f.position).normalize());
       anchorDir.addScaledVector(fwdT, -anchorDir.dot(fwdT));
+      // An anchor straight ahead, or under the nose of a car hauled up steeply, is no side to hang from.
+      const over = smoothstep(-0.25, 0.35, anchorDir.dot(upT));
       if (anchorDir.lengthSq() > 1e-6) {
         anchorDir.normalize();
         leftT.crossVectors(upT, fwdT);
-        // The axis that should turn toward the anchor: the arm's side, or the roof for two arms.
-        let axis = upT;
-        if (lines === 1) axis = L ? leftT : tmp2.copy(leftT).negate();
-        const angle = Math.atan2(tmp.crossVectors(axis, anchorDir).dot(fwdT), axis.dot(anchorDir));
-        const amount = (lines === 1 ? 0.78 : 0.6) * clampN(angle, -1.9, 1.9);
-        upT.applyAxisAngle(fwdT, amount);
+        // How far round the nose the pull is from the roof: + to the car's right.
+        const angle = Math.atan2(tmp.crossVectors(upT, anchorDir).dot(fwdT), upT.dot(anchorDir));
+        let amount = 0.6 * angle;
+        if (lines === 1) {
+          // From one arm it hangs by the edge of the roof over that arm's window, which the arm comes
+          // round. Held from the other side, the arm lies over the roof, and the car hangs from that.
+          const side = L ? -1 : 1;
+          amount = 0.8 * (angle - side * SHOULDER * smoothstep(-1.1, 0.1, angle * side));
+        }
+        upT.applyAxisAngle(fwdT, over * clampN(amount, -1.25, 1.25));
       }
       hang = HANG;
     } else {
-      // Free flight: the nose pitches toward the velocity, all the way in a dive.
-      const k = mode === 'diving' ? 0.95 : 0.35;
-      const a = clampN(Math.atan2(f.verticalSpeed, Math.max(f.horizontalSpeed, 2)) * k, -1.35, 0.5);
+      // Free flight: the nose goes with the way the car flies, up, over the top and down again; all the
+      // way down in a dive.
+      const dive = mode === 'diving';
+      const a = clampN(Math.atan2(f.verticalSpeed, Math.max(f.horizontalSpeed, dive ? 2 : 6)) * (dive ? 0.95 : 0.6), -1.35, 0.5);
       fwdT.copy(f.heading).multiplyScalar(Math.cos(a)).addScaledVector(f.up, Math.sin(a));
       upT.copy(f.up).multiplyScalar(Math.cos(a)).addScaledVector(f.heading, -Math.sin(a));
     }
@@ -339,7 +372,6 @@ export class CarPose {
     else this.orient.step(qT, dt);
     if (!Number.isFinite(this.orient.q.x + this.orient.q.y + this.orient.q.z + this.orient.q.w)) this.orient.snap(qT);
     this.carQ.copy(this.orient.q);
-    this.rising = f.speed > 1 ? f.verticalSpeed / f.speed : 0;
     this.turnTricks(f, dt, snap, grounded);
     this.left.set(1, 0, 0).applyQuaternion(this.carQ);
     this.up.set(0, 1, 0).applyQuaternion(this.carQ);
@@ -560,7 +592,7 @@ export class CarPose {
     if (this.trickT >= 0) {
       this.trickT += dt;
       this.flourish(this.trickT);
-      if (this.trickT >= TRICK_TIME || snap) this.trickT = -1;
+      if (this.trickT >= this.trickTime || snap) this.trickT = -1;
       else if (grounded) {
         // Landed mid-trick: the spring takes the car the rest of the way upright from where it is.
         this.orient.q.copy(this.carQ);
@@ -569,11 +601,10 @@ export class CarPose {
     }
   }
 
-  /** Our own trick after a perfect release: about the car's nose (a corkscrew) or its left (a front flip). */
+  /** Our own trick after a perfect release, `t` seconds into it. */
   private flourish(t: number): void {
-    const u = Math.min(1, t / TRICK_TIME);
-    const angle = Math.PI * 2 * u * u * (3 - 2 * u);
-    this.spinAbout(this.trickFlip ? 0 : 2, this.trickFlip ? angle : this.trickDir * angle);
+    const u = Math.min(1, t / this.trickTime);
+    this.spinAbout(this.trickAxis, this.trickDir * Math.PI * 2 * u * u * (3 - 2 * u));
   }
 
   /** Turn `carQ` about one of its own axes (0 left, 1 up, 2 forward). */

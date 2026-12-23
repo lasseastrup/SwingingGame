@@ -182,6 +182,9 @@
 .hb.is-down .hb__body { transform: translateY(.35rem) scale(.97); }
 .hb--slap.is-down .hb__body { transform: scale(1.1); }
 .hb.is-line .hb__fill { opacity: 1; }
+/* Let go now: the whole button lights up under the thumb. */
+.hb.is-now .hb__fill { background: #ffe27a; opacity: 1; transition: none; }
+.hb.is-now .hb__glow { border-color: #ffe27a; opacity: 1; transform: scale(1.06); transition: none; }
 /* Something to hold on to: the hand goes up for it. */
 .hb.is-near .hb__glove--up { transform: translateY(-.55rem) scale(1.06); }
 .hb__glow { position: absolute; inset: -.75rem; border-radius: 50%; border: .3rem solid var(--c); opacity: 0; transform: scale(.9); transition: opacity .15s linear, transform .25s var(--spring); }

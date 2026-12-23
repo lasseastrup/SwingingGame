@@ -5,11 +5,15 @@
  * and buildings, drawn on top of everything, a constant size on screen whatever the distance, with
  * a gentle pulse. A marker that jumps to a new anchor pops, so the change is noticed.
  *
+ * With the stick there is one button, and so one marker: the anchor its next press goes to. While the car
+ * still hangs from the last one it keeps back, faint and small, until it is time to let go.
+ *
  * Both markers are one quad each in a single mesh, shaped in the fragment shader by signed
  * distance functions: one draw call, eight vertices updated per frame.
  */
 import * as THREE from 'three';
 import type { TargetFrame } from '../character/frame';
+import type { Hand } from '../contracts/game';
 import { HERO_COLORS } from '../character/model';
 import { SANE_GLSL } from '../render/shaders/sane';
 
@@ -66,6 +70,9 @@ void main() {
 
 const DYNAMIC: readonly string[] = ['position', 'alpha', 'scale'];
 
+/** How much of the next hand's marker is there while the other still swings. */
+const WAITING = 0.42;
+
 interface MarkerState {
   alpha: number;
   pop: number;
@@ -86,6 +93,10 @@ export class AnchorMarkers {
   enabled = true;
   /** Dimmer and steadier pulse (reduce motion). */
   calm = false;
+  /** One button for both hands: the only hand whose marker is shown. Null: both are. */
+  only: Hand | null = null;
+  /** The car hangs from a line and it is not yet time to let go of it. */
+  waiting = false;
 
   constructor() {
     const g = new THREE.BufferGeometry();
@@ -144,7 +155,8 @@ export class AnchorMarkers {
       const t = i === 0 ? left : right;
       const att = i === 0 ? attachedL : attachedR;
       const s = this.states[i];
-      const show = this.enabled && t.valid && !(att && att.distanceToSquared(t.point) < 0.5);
+      const mine = this.only === null || (this.only === 'left') === (i === 0);
+      const show = this.enabled && mine && t.valid && !(att && att.distanceToSquared(t.point) < 0.5);
       if (show) {
         // A new anchor (or the first): pop.
         if (!s.had || t.point.distanceToSquared(s.point) > 1.0) s.pop = 1;
@@ -152,10 +164,11 @@ export class AnchorMarkers {
         s.objectId = t.objectId;
       }
       s.had = show;
-      s.alpha += ((show ? 1 : 0) - s.alpha) * Math.min(1, dt * (show ? 14 : 10));
+      const most = this.waiting && this.only !== null ? WAITING : 1;
+      s.alpha += ((show ? most : 0) - s.alpha) * Math.min(1, dt * (show ? 14 : 10));
       s.pop = Math.max(0, s.pop - dt / 0.18);
       const pulse = this.calm ? 0.03 : 0.08;
-      const scale = (1 + pulse * Math.sin(this.time * 2 * Math.PI * 1.4 + i * 1.7)) * (1 + 0.45 * s.pop * s.pop);
+      const scale = (1 + pulse * Math.sin(this.time * 2 * Math.PI * 1.4 + i * 1.7)) * (1 + 0.45 * s.pop * s.pop) * (0.62 + 0.38 * Math.max(s.alpha, this.only === null ? 1 : 0));
       for (let k = 0; k < 4; k++) {
         const v = i * 4 + k;
         this.pos[v * 3] = s.point.x;
@@ -168,6 +181,11 @@ export class AnchorMarkers {
     }
     this.mesh.visible = any;
     for (const name of DYNAMIC) (this.geometry.getAttribute(name) as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  /** Look here: the marker that is there jumps, as if it were new. */
+  pop(): void {
+    for (const s of this.states) if (s.had) s.pop = 1;
   }
 
   dispose(): void {

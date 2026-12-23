@@ -222,6 +222,19 @@ export const THROWS = {
   /** A clean release: the air stands in a ring where it happened. */
   hoop: [{ look: LOOK.ring, pose: POSE.hoop, n: 1, size: [0.55, 0.55], grow: 5.6, life: [0.46, 0.46], inks: inks(0xfff2c4), alpha: 0.9, own: 1, exact: true, speed: [1, 1], cone: 0.001, swell: 1 }],
   glints: [{ look: LOOK.twinkle, n: 5, speed: [1, 5], cone: 1.5, from: 0.5, size: [0.12, 0.26], life: [0.3, 0.7], delay: [0, 0.18], inks: [WHITE, GOLD[2]], drag: 2, carry: 0.9 }],
+  /** Now: a star at the shoulder the car hangs from. */
+  now: [
+    { look: LOOK.twinkle, n: 1, size: [0.62, 0.62], grow: 1.25, life: [0.34, 0.34], inks: [WHITE], carry: 1, exact: true, swell: 0.6 },
+    { look: LOOK.twinkle, n: 3, speed: [1.5, 4], cone: 1.2, from: 0.15, size: [0.12, 0.2], life: [0.25, 0.5], delay: [0, 0.08], inks: [WHITE, GOLD[2]], drag: 2, carry: 0.95 },
+  ],
+  /** What a car that sweeps low over a street pulls up behind it: dust, always, and whatever lay about. */
+  wake: [
+    { look: LOOK.puff, n: 1, speed: [0.6, 2.4], cone: 1.3, from: 0.5, size: [0.16, 0.3], grow: 3.6, life: [0.55, 1.1], inks: DUST, alpha: 0.42, drag: 2.6, fall: -0.4, carry: 0.32, swell: 0.7 },
+  ],
+  litter: [
+    { look: LOOK.leaf, pose: POSE.tumbles, n: 1, speed: [2, 6.5], cone: 0.9, from: 0.6, size: [0.05, 0.1], life: [1.4, 2.8], inks: GREENS, fall: 3.6, drag: 2.4, sway: 1.2, lands: 0, spin: 7, carry: 0.55, swell: 0.3 },
+    { look: LOOK.paper, pose: POSE.tumbles, n: 1, speed: [2, 6], cone: 0.8, from: 0.6, size: [0.11, 0.17], life: [1.8, 3.2], inks: inks(0xffffff, 0xfdf2d6, 0xf4f7ff), fall: 3.6, drag: 2.6, sway: 1.6, lands: 0, spin: 5, carry: 0.55, swell: 0.25 },
+  ],
   /** Birds round the head are a matter of taste. These are stars. */
   dizzy: [{ look: LOOK.star, pose: POSE.orbits, n: 5, size: [0.1, 0.12], life: [1.9, 1.9], inks: GOLD, own: 0.85, spin: 5.2, exact: true }],
   bail: [

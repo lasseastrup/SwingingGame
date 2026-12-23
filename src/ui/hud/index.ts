@@ -337,7 +337,11 @@ export class Hud {
         this.controls.press(e.hand);
         this.controls.fizzle(e.hand);
         break;
+      case 'swingSweet':
+        this.controls.now(e.hand, true);
+        break;
       case 'lineReleased':
+        this.controls.now(e.hand, false);
         if (!e.perfect) break;
         this.controls.perfect(e.hand);
         this.edge.animate?.([{ opacity: this.reduced ? 0.5 : 1 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });

@@ -1,6 +1,7 @@
 /**
- * Speed lines (DESIGN §14): thin streaks at the edges of the screen above about 30 m/s, radiating
- * from the point the hero is heading for, denser with each flow level. Drawn in clip space by the
+ * Speed lines (DESIGN §14): thin streaks at the edges of the screen from about 24 m/s, so that they come
+ * with the bottom of a good swing and go with the top of it, radiating from the point the hero is heading
+ * for, denser with each flow level. Drawn in clip space by the
  * vertex shader from a fixed set of seeded quads, so the CPU only sets a few uniforms per frame:
  * one draw call, nothing uploaded.
  */
@@ -155,7 +156,7 @@ export class SpeedLines {
    */
   update(camera: THREE.PerspectiveCamera, worldDir: THREE.Vector3, speed: number, flowLevel: number, reduce: boolean, dt: number, frame?: THREE.Matrix4): void {
     this.time += dt * (1 + 1.5 * this.jolt);
-    const want = (this.force ?? smoothstep(26, 38, speed)) * (reduce ? 0.4 : 1);
+    const want = (this.force ?? smoothstep(22, 36, speed)) * (reduce ? 0.4 : 1);
     this.intensity += (want - this.intensity) * Math.min(1, dt * 5);
     this.jolt = Math.max(0, this.jolt - dt * 4.2);
     const u = this.material.uniforms;

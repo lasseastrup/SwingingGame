@@ -7,7 +7,7 @@
  * fall back to something sensible, so no pose ever sees a degenerate frame.
  */
 import { Vector3 } from 'three';
-import type { DriftLevel, FlowLevel, PlayerMode, PlayerSnapshot, RopeSnapshot, TargetSnapshot, TrickId } from '../contracts/game';
+import type { DriftLevel, FlowLevel, Hand, PlayerMode, PlayerSnapshot, RopeSnapshot, TargetSnapshot, TrickId } from '../contracts/game';
 import type { AnchorKind, SurfaceKind, Vec3 } from '../contracts/world';
 
 export interface RopeFrame {
@@ -55,6 +55,8 @@ export class FrameState {
   readonly right = newRope();
   readonly targetLeft = newTarget();
   readonly targetRight = newTarget();
+  /** The hand the next press throws, when one button does for both. */
+  nextHand: Hand | null = null;
   swingAngle = 0;
   speed = 0;
   flow = 0;
@@ -62,6 +64,8 @@ export class FrameState {
   slingshotCooldown = 0;
   /** Metres above the ground or sea below. */
   altitude = 0;
+  /** What lies straight below: street, countryside or sea. */
+  over: SurfaceKind = 'ground';
   supported = false;
   /** Driving (DESIGN §3.10): throttle 0…1, the front wheels' steer −1…1 (+ left), the slide −1…1. */
   throttle = 0;
@@ -120,12 +124,14 @@ export class FrameState {
     lerpRope(prev.right, next.right, a, this.right);
     lerpTarget(prev.targetLeft, next.targetLeft, a, this.targetLeft);
     lerpTarget(prev.targetRight, next.targetRight, a, this.targetRight);
+    this.nextHand = next.nextHand ?? null;
     this.swingAngle = finite(prev.swingAngle * b + next.swingAngle * a);
     this.speed = this.velocity.length();
     this.flow = finite(prev.flow * b + next.flow * a);
     this.flowLevel = next.flowLevel;
     this.slingshotCooldown = finite(next.slingshotCooldown);
     this.altitude = finite(prev.altitude * b + next.altitude * a);
+    this.over = next.over ?? 'ground';
     this.supported = next.supported === true;
     this.throttle = clamp(finite(prev.throttle * b + next.throttle * a), 0, 1);
     this.steer = clamp(finite(prev.steer * b + next.steer * a), -1, 1);

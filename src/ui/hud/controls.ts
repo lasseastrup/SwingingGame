@@ -56,6 +56,11 @@ const SWAT = sample((t, p) => {
   p.sx = p.sy = 1 + ring(t, 0.02, 0.22, 3, 9);
 }, 0.5, { unit: '%' });
 
+/** It opens a little by itself: it is about to be let go. */
+const NOW = sample((t, p) => {
+  p.sx = p.sy = 1 + release(t, 0, 0.16, 4.6, 9);
+}, 0.4);
+
 /** The way it is going to go. */
 const SWISH = (() => {
   const d = 'M12 20C1 34 -1 52 5 68M-1 30C-7 40 -8 50 -5 60';
@@ -81,6 +86,7 @@ class RoundButton {
   private down = false;
   private reach = false;
   private line = false;
+  private now = false;
   /** Last cooldown sweep drawn, in 1/240ths of a turn; −1 when none. */
   private sweep = -1;
   private cooldownMax = 0;
@@ -157,6 +163,14 @@ class RoundButton {
     if (on === this.reach) return;
     this.reach = on;
     this.el.classList.toggle('is-near', on);
+  }
+
+  /** The best moment to let go is here, or gone. */
+  setNow(on: boolean, reduced: boolean): void {
+    if (on === this.now) return;
+    this.now = on;
+    this.el.classList.toggle('is-now', on);
+    if (on && !reduced) kick(this.body, NOW);
   }
 
   setLine(on: boolean): void {
@@ -304,11 +318,18 @@ export class Controls {
     (this.scheme === 'hands' ? this.buttons[hand] : this.buttons.hand).pop(this.reduced);
   }
 
+  /** The hand that holds could let go now, or no longer. */
+  now(hand: Hand, on: boolean): void {
+    (this.scheme === 'hands' ? this.buttons[hand] : this.buttons.hand).setNow(on, this.reduced);
+  }
+
   update(s: PlayerSnapshot, cooldown: number): void {
     const b = this.buttons;
     if (this.scheme === 'stick') {
       b.hand.setReach(s.targetLeft.valid || s.targetRight.valid);
-      b.hand.setLine(attached(s.left) || attached(s.right));
+      const line = attached(s.left) || attached(s.right);
+      b.hand.setLine(line);
+      if (!line) b.hand.setNow(false, this.reduced);
       return;
     }
     this.hand(b.left, s.left, s.targetLeft, s.slingshotCooldown, cooldown);
@@ -318,6 +339,7 @@ export class Controls {
   private hand(b: RoundButton, rope: RopeSnapshot, target: TargetSnapshot, cooldown: number, full: number): void {
     b.setReach(target.valid);
     b.setLine(attached(rope));
+    if (!attached(rope)) b.setNow(false, this.reduced);
     b.setDown(rope.active, this.reduced);
     b.setCooldown(cooldown, full);
   }

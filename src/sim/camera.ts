@@ -8,16 +8,23 @@
  * Deterministic for a given sequence of frames (the shake is a sum of sines of the rig's own clock,
  * not random).
  *
- * A calm follow camera that frames the hero, not the anchors. Three critically damped springs carry
- * everything that turns or zooms the view: the chase direction (yaw), the look-down (pitch) and the
- * speed that sets distance, height, look-ahead and field of view. The hero's velocity jumps (a line
- * catching, a wall, a zip, a landing); through a second-order spring the view's angular velocity
- * stays continuous anyway, and the pendulum of a swing is too quick for the pitch spring to follow.
- * The rig turns rigidly about the hero, so the hero keeps its place on screen (a little below the
- * middle, lower at speed). Two more springs get it out of the way of walls, both seen coming by
- * rays a fraction of a second ahead: it climbs over the hero where there is no room behind, and
- * slides in toward the hero along the line of sight, which keeps the hero's place and the view's
- * direction. Trees and street furniture it passes through.
+ * A camera that swings along. It frames the hero, not the anchors, and everything that turns or zooms
+ * the view is a critically damped spring, so the view's own motion stays smooth whatever jumps (a line
+ * catching, a wall, a landing). What the springs chase is where the hero will be a moment from now, so
+ * the view leads into a turn and into a fall instead of trailing after them:
+ *
+ * - it looks down into a fall, and up at the sky on the way out of an arc;
+ * - it widens and falls back as the hero gathers speed down the arc, and closes in again at the top;
+ * - it comes a little after the hero's climb and fall, so the hero moves in the picture as it does in
+ *   the street, and sinks toward the road when the hero sweeps low over it;
+ * - it leans into a turn, and toward the side of the line the hero hangs from.
+ *
+ * With reduced motion most of that is gone and the view stays level (`CALM`).
+ *
+ * Two more springs get it out of the way of walls, both seen coming by rays a fraction of a second
+ * ahead: it climbs over the hero where there is no room behind, and slides in toward the hero along the
+ * line of sight, which keeps the hero's place and the view's direction. Trees and street furniture it
+ * passes through.
  */
 import type { GameEvent, PlayerSnapshot, Settings } from '../contracts/game';
 import type { RayHit, SphereContact, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
@@ -49,15 +56,36 @@ export const CAMERA = {
   heightFast: 2.5,
   /** "Top speed" for the camera's speed-dependent values (m/s). */
   topSpeed: 45,
+  /** The field of view from this speed to that one (m/s): an arc runs through most of it. */
   fovRest: 62,
   fovFast: 80,
+  fovFrom: 8,
+  fovTo: 36,
   /** Look-ahead along the chase direction: seconds of travel at the smoothed speed, capped (m). */
   lookAheadTime: 0.3,
   lookAheadMax: 10,
   /** The look target sits this far above the centre of mass (m). */
   lookUp: 0.6,
-  /** Speed spring (rad/s, critically damped): distance, height, look-ahead and FOV follow it. */
+  /** Speed spring (rad/s, critically damped): distance, height and look-ahead follow it. */
   speedRate: 2,
+  /**
+   * And a quicker one, for what an arc is felt by: the field of view, and how far the camera falls back
+   * as the hero speeds up and closes in as it slows (m per m/s between the two), at most so far (m).
+   */
+  surgeRate: 5,
+  surgeBack: 0.14,
+  surgeMost: 1.1,
+  /** What the hero does is looked at this far ahead (s), from its acceleration, eased at this rate (1/s). */
+  lead: 0.28,
+  leadRate: 10,
+  /** The camera comes this long after the hero's climb and fall (s), at most so far (m), on this spring (rad/s). */
+  sinkTime: 0.06,
+  sinkMost: 1,
+  sinkRate: 6,
+  /** Low over the road and fast it comes down by this much (m), from this height above the road to that (m). */
+  lowDrop: 0.9,
+  lowFrom: 16,
+  lowTo: 4,
   /**
    * Chase direction: the horizontal velocity plus the hero's heading at this speed (m/s). Slow, at
    * the top of a swing or dropping straight down, the hero keeps facing where it was going.
@@ -66,24 +94,26 @@ export const CAMERA = {
   /** Yaw spring (rad/s, critically damped): how fast the chase direction follows the travel. */
   followRate: 4,
   /** Look down this much per m/s of falling (deg per m/s), up to `pitchDownMax`; up at most `pitchUpMax`. */
-  pitchPerSpeed: 0.8,
+  pitchPerSpeed: 0.85,
   pitchDownMax: 35,
-  pitchUpMax: 8,
+  pitchUpMax: 13,
   /**
-   * Pitch spring (rad/s): well below a swing's pendulum (about 3 rad/s), so arcs barely pitch the
-   * view; quicker in a dive (the simulation's `diving`: no line, nose down, falling fast).
+   * Pitch spring (rad/s): about a swing's pendulum (2 to 3 rad/s), so the view goes with the arc and
+   * takes the top off it; quicker in a dive (the simulation's `diving`: no line, nose down, falling fast).
    */
-  pitchRate: 1.6,
-  pitchRateDive: 3,
+  pitchRate: 2.8,
+  pitchRateDive: 3.4,
   /** Bank: up to this roll (deg) into a turn of `bankTurnRate` (rad/s) or more. */
-  bankMax: 6,
+  bankMax: 7,
   bankTurnRate: 1.6,
-  bankRate: 3,
+  bankRate: 3.5,
+  /** Hanging from a line: this much roll toward it (deg) if it went out level. */
+  hangRoll: 8,
   /** FOV kicks (deg) on perfect releases and slingshots, decaying at `kickDecay` (1/s). */
   kickPerfect: 4,
   kickSlingshot: 7,
   kickDecay: 3,
-  fovRate: 4,
+  fovRate: 9,
   /**
    * Collision (never inside a wall). Rays from the hero's centre of mass, which the simulation keeps
    * out of every solid, toward the camera: where it is now, where the hero's climb or fall will
@@ -125,10 +155,19 @@ export const CAMERA = {
   shakeDecay: 1.6,
   shakeOffset: 0.35,
   shakeRoll: 2.5,
+  /** The air tears at it: trauma that is always there from this speed to that one (m/s). */
+  buffet: 0.26,
+  buffetFrom: 25,
+  buffetTo: 42,
+  /** A line that catches hard: trauma. */
+  shakeCatch: 0.2,
   /** Reduce motion: what share of the roll and shake remain. */
   reducedRoll: 0.4,
   reducedShake: 0.5,
 } as const;
+
+/** Reduced motion: the view hardly pitches with an arc, neither falls back nor sinks, and keeps its width. */
+const CALM = { pitchPerSpeed: 0.8, pitchUpMax: 8, pitchRate: 1.6, share: 0.2 } as const;
 
 /** One spring step's result: the offset from the target and its rate. */
 interface SpringState {
@@ -155,6 +194,9 @@ function damp(x: number, v: number, omega: number, dt: number, out: SpringState)
  */
 const NEAR_PER_ALTITUDE = 0.002;
 const NEAR_CORNER = 2.5;
+
+/** The most of the hero's acceleration that counts for where it is going (m/s²). */
+const MOST_ACCEL = 45;
 
 /** A wall right behind the hero brings the camera this close to its centre of mass (m), not into the wall. */
 const CLOSEST = 0.3;
@@ -190,9 +232,20 @@ export class CameraRig {
   /** Look-down (rad, positive down) and its rate. */
   private pitch = 0;
   private pitchVel = 0;
-  /** Smoothed speed and its rate. */
+  /** Smoothed speed and its rate, and the quicker one. */
   private speed = 0;
   private speedVel = 0;
+  private quick = 0;
+  private quickVel = 0;
+  /** The hero's velocity a frame ago, its acceleration, eased (m/s²), and its velocity `lead` from now. */
+  private readonly was = v3();
+  private readonly accel = v3();
+  private readonly soon = v3();
+  /** How far the camera is behind the hero's climb (m, + above it), and its rate. */
+  private sink = 0;
+  private sinkVel = 0;
+  /** The pull to the side of the line it hangs from (−1..1, + to the left), eased. */
+  private hang = 0;
   /** The share of the wanted distance the camera is at (collision pull-in), 0–1, and its rate. */
   private reach = 1;
   private reachVel = 0;
@@ -294,21 +347,41 @@ export class CameraRig {
     for (const e of events) this.onEvent(e);
     const sp = this.spring;
 
-    // Speed: one spring for everything that zooms, so a boost or a landing eases in.
+    const calm = this.reduceMotion;
+    const lively = calm ? CALM.share : 1;
+
+    // Speed: springs for everything that zooms, so a boost or a landing eases in.
     const speedNow = Math.sqrt(dot(this.vel, this.vel));
     if (first) {
-      this.speed = speedNow;
-      this.speedVel = 0;
+      this.speed = this.quick = speedNow;
+      this.speedVel = this.quickVel = 0;
     } else {
       damp(this.speed - speedNow, this.speedVel, C.speedRate, dt, sp);
       this.speed = Math.max(0, speedNow + sp.x);
       this.speedVel = sp.v;
+      damp(this.quick - speedNow, this.quickVel, C.surgeRate, dt, sp);
+      this.quick = Math.max(0, speedNow + sp.x);
+      this.quickVel = sp.v;
     }
+
+    // Where the hero is going a moment from now, by how its velocity changes: round a corner, over the
+    // top, out of a fall. (A jolt is no direction: more than a hard swing pulls is left out.)
+    const soon = this.soon;
+    if (first) set(this.accel, 0, 0, 0);
+    else if (dt > 0) {
+      const a = this.a;
+      sub(a, this.vel, this.was);
+      const jolt = Math.sqrt(dot(a, a)) / dt;
+      const k = (jolt > MOST_ACCEL ? MOST_ACCEL / jolt : 1) / dt;
+      lerpV(this.accel, this.accel, set(a, a.x * k, a.y * k, a.z * k), 1 - Math.exp(-C.leadRate * dt));
+    }
+    copy(this.was, this.vel);
+    addScaled(soon, this.vel, this.accel, C.lead * (cur.mode === 'running' || cur.mode === 'waterRun' ? 0 : 1));
 
     // Yaw: the chase direction follows the travel direction on a spring, in the tangent plane.
     // Weighting the heading in keeps it steady when little horizontal speed is left.
     const want = this.a;
-    projectOnPlane(want, this.vel, up);
+    projectOnPlane(want, soon, up);
     projectOnPlane(this.b, cur.heading, up);
     addScaled(want, want, this.b, C.headingWeight);
     projectOnPlane(this.fwd, this.fwd, up);
@@ -332,22 +405,37 @@ export class CameraRig {
     if (this.lookYaw !== 0) rotateAround(fwd, this.fwd, up, this.lookYaw);
     else copy(fwd, this.fwd);
 
-    // Pitch: look down into a fall, up a little on a climb, on a spring slower than any swing.
-    const wantPitch = clamp(-dot(this.vel, up) * C.pitchPerSpeed, -C.pitchUpMax, C.pitchDownMax) * DEG;
+    // Pitch: down into a fall, up on the way out of an arc.
+    const climbNow = dot(this.vel, up);
+    const wantPitch = (calm ? clamp(-climbNow * CALM.pitchPerSpeed, -CALM.pitchUpMax, C.pitchDownMax) : clamp(-dot(soon, up) * C.pitchPerSpeed, -C.pitchUpMax, C.pitchDownMax)) * DEG;
     if (first) {
       this.pitch = wantPitch;
       this.pitchVel = 0;
     } else {
-      damp(this.pitch - wantPitch, this.pitchVel, cur.mode === 'diving' ? C.pitchRateDive : C.pitchRate, dt, sp);
+      damp(this.pitch - wantPitch, this.pitchVel, cur.mode === 'diving' ? C.pitchRateDive : calm ? CALM.pitchRate : C.pitchRate, dt, sp);
       this.pitch = wantPitch + sp.x;
       this.pitchVel = sp.v;
+    }
+
+    // The camera comes a little after the hero's climb and fall.
+    const wantSink = clamp(-climbNow * C.sinkTime, -C.sinkMost, C.sinkMost) * lively;
+    if (first) {
+      this.sink = wantSink;
+      this.sinkVel = 0;
+    } else {
+      damp(this.sink - wantSink, this.sinkVel, C.sinkRate, dt, sp);
+      this.sink = wantSink + sp.x;
+      this.sinkVel = sp.v;
     }
 
     // The rig's size by the smoothed speed.
     const s = clamp(this.speed / C.topSpeed, 0, 1);
     this.zoomNow = first ? this.zoom : this.zoomNow + (this.zoom - this.zoomNow) * (1 - Math.exp(-C.zoomRate * dt));
-    const back = lerp(C.distanceRest, C.distanceFast, s) * this.zoomNow;
-    const height = lerp(C.heightRest, C.heightFast, s) * this.zoomNow;
+    const surge = clamp((this.quick - this.speed) * C.surgeBack, -C.surgeMost, C.surgeMost) * lively;
+    const back = (lerp(C.distanceRest, C.distanceFast, s) + surge) * this.zoomNow;
+    // Low over the road and fast, it comes down to the road as well.
+    const low = C.lowDrop * lively * (1 - smoothstep(C.lowTo, C.lowFrom, cur.altitude)) * smoothstep(14, 28, this.speed);
+    const height = (lerp(C.heightRest, C.heightFast, s) - low) * this.zoomNow + this.sink;
     const ahead = Math.min(C.lookAheadMax, this.speed * C.lookAheadTime);
     const altitude = Math.sqrt(dot(this.pos, this.pos)) - GROUND_RADIUS + height;
     this.margin = Math.max(C.collisionMargin, NEAR_CORNER * clamp(altitude * NEAR_PER_ALTITUDE, 0.1, 2));
@@ -411,7 +499,8 @@ export class CameraRig {
     const fp = this.fp;
     const upP = this.upP;
     const look = this.look;
-    set(look, fp.x * ahead + upP.x * C.lookUp, fp.y * ahead + upP.y * C.lookUp, fp.z * ahead + upP.z * C.lookUp);
+    const lookUp = C.lookUp + this.sink;
+    set(look, fp.x * ahead + upP.x * lookUp, fp.y * ahead + upP.y * lookUp, fp.z * ahead + upP.z * lookUp);
 
     // Never behind a wall: the share of the offset the camera may use, eased in quickly and out
     // slowly toward what the probes allow, and never more than the direct line allows now.
@@ -437,21 +526,31 @@ export class CameraRig {
     addScaled(p, this.pos, off, k);
     addScaled(t, this.pos, look, k);
 
-    // Bank into turns: roll by the yaw spring's own rate, which is smooth.
-    const maxRoll = C.bankMax * (this.reduceMotion ? C.reducedRoll : 1);
-    const wantRoll = -clamp(this.yawVel / C.bankTurnRate, -1, 1) * maxRoll;
+    // Bank into turns: roll by the yaw spring's own rate, which is smooth; and toward the line it hangs from.
+    cross(this.b, up, this.fwd); // left
+    let hang = 0;
+    for (let i = 0; i < 2; i++) {
+      const rope = i === 0 ? cur.left : cur.right;
+      if (!rope.active || rope.phase !== 'attached' || rope.elastic) continue;
+      sub(this.a, rope.anchor, this.pos);
+      normalize(this.a, this.a);
+      hang += dot(this.a, this.b) * smoothstep(0.08, 0.3, rope.tension);
+    }
+    this.hang = first ? hang : lerp(this.hang, hang, 1 - Math.exp(-C.bankRate * dt));
+    const wantRoll = (-clamp(this.yawVel / C.bankTurnRate, -1, 1) * C.bankMax - clamp(this.hang, -1, 1) * C.hangRoll) * (calm ? C.reducedRoll : 1);
     this.roll = first ? wantRoll : lerp(this.roll, wantRoll, 1 - Math.exp(-C.bankRate * dt));
 
-    // FOV by the smoothed speed, plus kicks.
+    // FOV by speed, plus kicks.
     this.kick *= Math.exp(-C.kickDecay * dt);
-    const wantFov = lerp(C.fovRest, C.fovFast, smoothstep(0, 1, s)) + (this.reduceMotion ? 0 : this.kick);
+    const wantFov = lerp(C.fovRest, C.fovFast, smoothstep(C.fovFrom, C.fovTo, calm ? this.speed : this.quick)) + (calm ? 0 : this.kick);
     this.fov = first ? wantFov : lerp(this.fov, wantFov, 1 - Math.exp(-C.fovRate * dt));
 
     // Shake: trauma squared drives a smooth pseudo-noise offset and roll.
     this.trauma = Math.max(0, this.trauma - C.shakeDecay * dt);
     let shakeRoll = 0;
-    if (this.shakeEnabled && this.trauma > 0) {
-      const amount = this.trauma * this.trauma * (this.reduceMotion ? C.reducedShake : 1);
+    const trauma = Math.max(this.trauma, calm ? 0 : C.buffet * smoothstep(C.buffetFrom, C.buffetTo, this.quick));
+    if (this.shakeEnabled && trauma > 0) {
+      const amount = trauma * trauma * (calm ? C.reducedShake : 1);
       const tc = this.clock;
       const nx = Math.sin(tc * 37.1) * 0.6 + Math.sin(tc * 23.7 + 1.3) * 0.4;
       const ny = Math.sin(tc * 31.3 + 2.1) * 0.6 + Math.sin(tc * 19.9 + 0.7) * 0.4;
@@ -554,6 +653,9 @@ export class CameraRig {
 
   private onEvent(e: GameEvent): void {
     switch (e.type) {
+      case 'lineAttached':
+        this.addTrauma(CAMERA.shakeCatch * smoothstep(10, 28, this.quick));
+        break;
       case 'lineReleased':
         if (e.perfect) this.kick = Math.max(this.kick, CAMERA.kickPerfect);
         break;

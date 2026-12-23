@@ -131,6 +131,8 @@ export class FxView implements EffectsView {
   };
   /** Seconds left of a slap's swish off each hand, of the marks a hard landing leaves. */
   private readonly swish: [number, number] = [0, 0];
+  /** The car hangs from a line and it is not yet time to let go of it. */
+  private hanging = false;
   private scuff = 0;
   /** How much of the shade it stands in is there (0 … 1), and the ground that lies on. */
   private stood = 0;
@@ -140,7 +142,7 @@ export class FxView implements EffectsView {
   private lastSpeed = 0;
   private braking = 0;
   /** What is owed of each steady stream: fractions of a particle. */
-  private readonly owed = { mote: 0, wall: 0, spark: 0, glow: 0, smoke: 0, flame: 0, dirt: 0, spray: 0, wet: 0, rain: 0, putt: 0, shed: 0 };
+  private readonly owed = { mote: 0, wall: 0, spark: 0, glow: 0, smoke: 0, flame: 0, dirt: 0, spray: 0, wet: 0, rain: 0, putt: 0, shed: 0, wake: 0, litter: 0 };
   private readonly owedTrail = [0, 0, 0];
   /** The weather here: rain, snow, wet ground (0 … 1). */
   private readonly sky = { rain: 0, snow: 0, wet: 0 };
@@ -177,6 +179,9 @@ export class FxView implements EffectsView {
     const attR = f.right.active && f.right.phase === 'attached' ? f.right.anchor : null;
     this.markers.enabled = this.settings.anchorMarkers;
     this.markers.calm = reduce;
+    this.markers.only = f.nextHand;
+    if (!attL && !attR) this.hanging = false;
+    this.markers.waiting = this.hanging;
     this.markers.update(f.targetLeft, f.targetRight, attL, attR, dt);
 
     // Speed lines, toward where the velocity points on screen.
@@ -269,6 +274,13 @@ export class FxView implements EffectsView {
         if (e.normal) tB.set(e.normal.x, e.normal.y, e.normal.z);
         else tB.subVectors(f.position, tA).normalize();
         thrower.throw(THROWS.smack, tA.addScaledVector(tB, 0.12), tB, 1);
+        this.hanging = true;
+        break;
+      case 'swingSweet':
+        // Now would be good.
+        this.hanging = false;
+        this.markers.pop();
+        thrower.throw(THROWS.now, this.handPoint(e.hand, tA), f.up, 1);
         break;
       case 'lineFizzled':
         thrower.throw(THROWS.fizzle, this.handPoint(e.hand, tA), f.up, 1);
@@ -456,11 +468,12 @@ export class FxView implements EffectsView {
   // -------------------------------------------------------------------------------------------
   // Steady streams
 
-  /** Off the ground: motes, the threads off the hands, flames, rain on the roof. */
+  /** Off the ground: motes, the wake, the threads off the hands, flames, rain on the roof. */
   private air(dt: number, reduce: boolean): void {
     const f = this.frame;
     const { owed, ribbons, thrower } = this;
     if (!reduce) this.motes(dt);
+    this.wake(dt);
     if (f.mode === 'wallrun') {
       // Dust kicked off the wall a few times a second.
       for (owed.wall += dt * 9; owed.wall >= 1; owed.wall--) thrower.throw(THROWS.wheelDust, this.footPoint(this.rand() < 0.5 ? 'left' : 'right', tB), f.normal, 0.4);
@@ -495,6 +508,30 @@ export class FxView implements EffectsView {
         thrower.throw(THROWS.patter, tA, f.up, 1);
       }
     } else owed.rain = 0;
+  }
+
+  /** Sweeping low over a street, the car stirs it up: dust and litter off the road under it, more the lower and the faster. */
+  private wake(dt: number): void {
+    const f = this.frame;
+    const { owed, rand, thrower } = this;
+    const high = f.altitude - this.standHeight;
+    const much = f.inContact || f.over !== 'ground' || this.away ? 0 : (1 - smooth01((high - 2) / 9)) * smooth01((f.horizontalSpeed - 12) / 12);
+    if (much < 0.02) {
+      owed.wake = owed.litter = 0;
+      return;
+    }
+    // Wet, or under snow, nothing flies about.
+    const dry = 1 - Math.max(this.sky.wet, this.sky.snow);
+    owed.wake += dt * 34 * much * (0.3 + 0.7 * dry);
+    owed.litter += dt * 7 * much * dry;
+    for (; owed.wake >= 1; owed.wake--) {
+      this.groundPoint(tA).addScaledVector(f.leftDir, (rand() - 0.5) * 3.4).addScaledVector(f.forward, -2.5 * rand());
+      thrower.throw(THROWS.wake, tA, tB.copy(f.up).addScaledVector(f.forward, 0.5), 0.8 + 0.7 * much);
+    }
+    for (; owed.litter >= 1; owed.litter--) {
+      this.groundPoint(tA).addScaledVector(f.leftDir, (rand() - 0.5) * 4).addScaledVector(f.forward, -2 * rand());
+      thrower.throw(THROWS.litter, tA, tB.copy(f.up).addScaledVector(f.forward, 0.8), 1);
+    }
   }
 
   /** On it: sparks and smoke in a drift, rubber, dirt, spray, the exhaust's putt-putt, the lamps on the road. */
