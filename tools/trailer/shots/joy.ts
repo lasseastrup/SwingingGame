@@ -320,6 +320,7 @@ export const JOY: Record<string, FilmShot> = {
     *play(k) {
       const now = clock(k, -60);
       const { gate, place } = herGate(k, { people: true });
+      heard(k, 60, [[1, 'crowdCheer', 0.8], [16, 'crowdClap', 0.7]]);
       light(k, gate, 17.8);
       const mark = place(2.2, 0.1);
       const stand = k.places.stand(mark, 0.05);
