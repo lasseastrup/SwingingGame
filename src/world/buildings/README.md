@@ -116,7 +116,7 @@ standing along the local up. `sink` lowers it so its front door meets the curved
 storey's outer wall line down to `sagitta(half-diagonal) + 0.3 m` below the origin, below the ground under
 every corner, drawn with the massing in the plinth's colour.
 
-## Measured (the game's city, 319 buildings, on the shared 4-core build machine)
+## Measured (the game's city, 321 buildings, on the shared 4-core build machine)
 
 | | |
 | --- | --- |

@@ -7,8 +7,10 @@ import { newPlayerSnapshot } from '../../src/contracts/game';
 import type { ChallengeDescriptor } from '../../src/contracts/modes';
 import type { Vec3 } from '../../src/contracts/world';
 import { chartToLocal, frameAt, newFrame } from '../../src/world/chart';
+import { CoursePath } from '../../src/modes/bot/path';
 import { buildHeadlessCity, type HeadlessCity } from '../../src/modes/bot/world';
-import type { Placement } from '../../src/world/content/types';
+import { ringReached } from '../../src/modes/crossing';
+import type { Placement, RingCourse } from '../../src/world/content/types';
 import { DEFAULT_PLANET_SEED } from '../../src/world/planet/config';
 
 /** The game's own city: the default planet's seed, as the layout seed too. */
@@ -45,6 +47,38 @@ export function snapAt(x: number, h: number, z: number, t: number, extra: Partia
   s.speed = 20;
   s.mode = 'airborne';
   return Object.assign(s, extra);
+}
+
+/**
+ * Somebody who follows a ring course from end to end, `high` metres above its line and `aside` metres to its left:
+ * the rings they are said to have reached, in the order that was said.
+ */
+export function ringsAlong(course: RingCourse, high: number, aside: number): number[] {
+  const path = new CoursePath(course.path);
+  const p = { x: 0, y: 0, z: 0 };
+  const q = { x: 0, y: 0, z: 0 };
+  const here = (along: number): Vec3 => {
+    path.pointAt(along, p);
+    path.pointAt(Math.min(path.length, along + 1), q);
+    const r = Math.hypot(p.x, p.y, p.z);
+    const up = { x: p.x / r, y: p.y / r, z: p.z / r };
+    const f = { x: q.x - p.x, y: q.y - p.y, z: q.z - p.z };
+    const l = Math.hypot(f.x, f.y, f.z) || 1;
+    const left = { x: (up.y * f.z - up.z * f.y) / l, y: (up.z * f.x - up.x * f.z) / l, z: (up.x * f.y - up.y * f.x) / l };
+    return { x: p.x + up.x * high + left.x * aside, y: p.y + up.y * high + left.y * aside, z: p.z + up.z * high + left.z * aside };
+  };
+  const out: number[] = [];
+  let next = 0;
+  for (let a = 0, from = here(0); a < path.length - 1 && next < course.rings.length; a += 2) {
+    const to = here(a + 2);
+    const at = ringReached(course.rings, next, from, to);
+    if (at >= 0) {
+      out.push(at);
+      next = at + 1;
+    }
+    from = to;
+  }
+  return out;
 }
 
 export function descriptor(id: string, kind: ChallengeDescriptor['kind'], gold = 30): ChallengeDescriptor {

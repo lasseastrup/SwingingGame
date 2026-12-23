@@ -10,7 +10,7 @@ import type { Vec3 } from '../../contracts/world';
 import { GROUND_RADIUS } from '../../world/chart';
 import type { Course, FlowCourse, LapCourse, RingCourse, SummitCourse } from '../../world/content/types';
 import { RING_PENALTY } from '../challenge';
-import { crossGate, NONE, reachSphere, ringCrossed } from '../crossing';
+import { crossGate, crossingAt, reachSphere, ringReached } from '../crossing';
 import { CoursePath, newProjection } from './path';
 
 export interface Reward {
@@ -76,12 +76,12 @@ export class RingGoal implements PlanGoal {
   advance(state: number, p0: Vec3, p1: Vec3, _events: readonly GameEvent[], t: number, reward: Reward): number {
     const rings = this.course.rings;
     if (state >= rings.length) return state;
-    const at = ringCrossed(rings, state, p0, p1);
-    if (at === NONE) return state;
+    const at = ringReached(rings, state, p0, p1);
+    if (at < 0) return state;
     // Either way it is on to the next; the ones that were left out on the way to this one count as missed.
-    const to = at < 0 ? state + 1 : at + 1;
-    reward.value += (to - state) * (PASS - PER_SECOND * t) - (at < 0 ? 1 : at - state) * MISS;
-    return to;
+    const missed = at - state + (crossingAt.through ? 0 : 1);
+    reward.value += (at + 1 - state) * (PASS - PER_SECOND * t) - missed * MISS;
+    return at + 1;
   }
 
   /**

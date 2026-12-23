@@ -163,7 +163,7 @@ paving's vertices add a brighter middle under each lamp and light spilt at the f
   3.06 km.
 - 321 lots (residential 125, midtown 98, old town 54, downtown 30, harbour 14), among them the
   Needle, 3 cranes and 1 water tower. Seed 1: 342.
-- 561 street lamps and 34 in the squares; 472 trees.
+- 561 street lamps and 34 in the squares; 476 trees.
 - 44 chunks: 270k paving (the yards among it) + 25k paint triangles, at most 19 255 in one chunk.
 - The layout in 0.4–0.7 s and the roads in 0.3–0.45 s in Node, single-threaded, on a shared 4-core
   machine. `tests/roads/meshes.test.ts` logs it on every run.

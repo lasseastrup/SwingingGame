@@ -13,7 +13,7 @@ import { kerbWidth } from '../../src/world/content/route';
 import { SPARK_TARGETS } from '../../src/world/content/sparks';
 import type { RingCourse } from '../../src/world/content/types';
 import { buildHeadlessCity } from '../../src/modes/bot/world';
-import { CITY_SEED, realCity } from './helpers';
+import { CITY_SEED, realCity, ringsAlong } from './helpers';
 
 const city = realCity();
 const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query });
@@ -131,6 +131,10 @@ describe('ring runs', () => {
     const turns = Object.fromEntries(runs.map((c) => [c.id, c.rings.filter((r) => r.turnBefore).length]));
     expect(turns).toMatchObject({ 'rings-avenue': 0, 'rings-corners': 4, 'rings-ring': 4, 'rings-slalom': 4 });
     expect(turns['rings-oldtown']).toBeGreaterThanOrEqual(1);
+  });
+
+  it('come one after the other: on the way to one, down the street or over the roofs, nobody passes a later one', () => {
+    for (const c of runs) for (const [high, aside] of [[0, 0], [0, 12], [0, -12], [60, 0]]) expect(ringsAlong(c, high, aside), `${c.id} ${high} m up, ${aside} m aside`).toEqual(c.rings.map((r) => r.index));
   });
 
   it('start the Ring run on its carriageway, off the trees of its median', () => {

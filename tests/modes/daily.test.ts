@@ -6,7 +6,7 @@ import { challengesFor, createChallenge } from '../../src/modes';
 import { addDaily, dailyId, dailyPick, dayOf, DAYS, forgetDays } from '../../src/modes/daily';
 import { isChallengeUnlocked, nextChallenge } from '../../src/ui/progress';
 import { generateContent } from '../../src/world/content/generate';
-import { CITY_SEED, realCity } from './helpers';
+import { CITY_SEED, realCity, ringsAlong } from './helpers';
 
 const city = realCity();
 const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query });
@@ -37,6 +37,8 @@ describe('The course of the day', () => {
       if (course.kind !== 'rings') throw new Error('not a ring run');
       expect(course.rings.length).toBeGreaterThanOrEqual(6);
       expect(d.medalTimes.gold).toBeGreaterThan(14);
+      // However often it turns, nobody on the way to a ring is taken for somebody who has passed it.
+      for (const high of [0, 60]) expect(ringsAlong(course, high, 0), `day ${day}, ${high} m up`).toEqual(course.rings.map((r) => r.index));
       // Yesterday's has been taken down.
       expect(Object.keys(content.courses).filter((k) => k.startsWith('daily:'))).toEqual([d.id]);
       expect(challengesFor(content, d)[0]).toBe(d);

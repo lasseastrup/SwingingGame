@@ -100,7 +100,7 @@ window one is standing in front of, how far it is to the pavement · `gardens.ts
 `roofs.ts`, `things.ts` rooftops · `yards.ts`, `squares.ts` squares · `beam.ts` the lighthouse's light ·
 `assemble.ts` all of it together · `index.ts`.
 
-## Measured (the game's city, 319 lots)
+## Measured (the game's city, 321 lots)
 
 | | |
 | --- | --- |

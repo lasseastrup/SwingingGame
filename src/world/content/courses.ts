@@ -183,9 +183,10 @@ export const RING_RUNS: readonly RingRunSpec[] = [
     exit: 40,
     entry: 18,
     last: 15,
-    radius: 6.5,
-    // As high as an arc between towers goes when it is let go well, and as low as the next one sweeps.
-    height: wave(17, 4, [0, 1, -0.5, 1.5, 0.5, -1, 1, 0]),
+    radius: 7,
+    // About half way up an arc, where the car comes through twice in every swing: the thumb has enough to do with the
+    // corners and the weaving. (At twenty metres, only the very top of a good one got there.)
+    height: wave(12, 2, [0, 1, -0.5, 1.5, 0.5, -1, 1, 0]),
     offset: (i) => [3.5, -3.5][i % 2],
   },
 ];
@@ -416,10 +417,10 @@ export function ringCourse(spec: RingRunSpec, layout: CityLayout, graph: StreetG
   return { id: spec.id, kind: 'rings', start, path: path.local, length: path.along[path.along.length - 1], rings };
 }
 
-/** Heights and offsets to try for a ring, the asked-for one first, then nearby, then centred. */
+/** Heights and offsets to try for a ring, the asked-for one first, then nearby and centred, and a good deal higher or lower last. */
 function clearanceTries(h: number, off: number): [number, number][] {
   const out: [number, number][] = [];
-  for (const o of off === 0 ? [0] : [off, off * 0.5, 0]) for (const dh of [0, 2, -2, 4, -4, 7]) if (h + dh >= 6) out.push([h + dh, o]);
+  for (const high of [[0, 2, -2], [4, -4, 7]]) for (const o of off === 0 ? [0] : [off, off * 0.5, 0]) for (const dh of high) if (h + dh >= 6) out.push([h + dh, o]);
   return out;
 }
 

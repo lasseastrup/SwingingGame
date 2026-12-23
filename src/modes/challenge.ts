@@ -10,7 +10,7 @@
  * **Rings** count in order, only when crossed the right way within their radius. A ring that was missed
  * is gone: `RING_PENALTY` seconds go on the clock, `ringMissed` tells the HUD, and the next one lights
  * up. Nobody has to turn round for one, because what a run is made of is not stopping. Going round a
- * ring altogether is the same thing, noticed as soon as one of the next two is flown through, and
+ * ring altogether is the same thing, noticed as soon as one of the next two is reached, and
  * three seconds is more than any way round saves. **The City Circuit**
  * counts its gates (the start line, a hidden checkpoint in the middle of every side of the Ring, the
  * start line again) in order, crossed the way the circuit runs near the Ring, so it cannot be cut
@@ -34,7 +34,7 @@ import type { ChallengeDescriptor, ModeRuntime, ModeStatus } from '../contracts/
 import type { Vec3 } from '../contracts/world';
 import type { Course, Placement } from '../world/content/types';
 import { medalFor } from './challenges';
-import { crossGate, crossingAt, NONE, reachSphere, ringCrossed } from './crossing';
+import { crossGate, crossingAt, reachSphere, ringReached } from './crossing';
 
 /** What a missed ring costs (s): more than cutting any corner saves, less than going back for it. */
 export const RING_PENALTY = 3;
@@ -154,21 +154,21 @@ export class ChallengeMode implements ModeRuntime {
       case 'rings': {
         const total = c.rings.length;
         if (this.next >= total) return 0;
-        const at = ringCrossed(c.rings, this.next, p0, p1);
-        if (at === NONE) return -1;
-        const passed = at >= 0;
-        // Whatever comes before the one flown through was flown round.
-        for (const to = passed ? at : this.next + 1; this.next < to; this.next++) {
+        const at = ringReached(c.rings, this.next, p0, p1);
+        if (at < 0) return -1;
+        const { through, fraction } = crossingAt;
+        // Whatever comes before the one reached was flown round.
+        for (; this.next < (through ? at : at + 1); this.next++) {
           this.misses++;
           out.push({ type: 'ringMissed', index: this.next, penalty: RING_PENALTY });
         }
-        if (passed) {
+        if (through) {
           out.push({ type: 'ringPassed', index: this.next, total });
           this.next++;
         }
         if (this.status.rings) this.status.rings.passed = this.next - this.misses;
         this.updateObjective();
-        return this.next >= total ? crossingAt.fraction : -1;
+        return this.next >= total ? fraction : -1;
       }
       case 'lap': {
         const gates = c.gates;

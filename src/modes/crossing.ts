@@ -15,24 +15,25 @@ export interface RingLike {
 }
 
 /**
- * Going past a ring this close to it or closer (m) is missing it: from here the way through it leads back. As far as
- * the roofs over a street and the next street along, so that it does not matter how wide a corner was taken.
+ * Going past a ring no further than this to the side of it (m) is missing it, however high above it: from here the way
+ * through it leads back. Half way to the next street, so that it does not matter how wide a corner was taken, or
+ * whether it was taken over the roofs.
  */
 const MISS_REACH = 45;
-/** Flying through one of this many after the next ring says that the ones before it were left out. */
+/** Going through or past one of this many after the next ring says that the ones before it were left out. */
 const SKIP = 2;
 
 /**
  * - `pass`: crossed the ring's plane along its normal, within its radius;
- * - `miss`: crossed the plane along the normal outside the radius, but not so far off that it is
- *   somebody else's business (`MISS_REACH`);
+ * - `miss`: crossed the plane along the normal outside the radius, but not so far to the side that it
+ *   is somebody else's business (`MISS_REACH`);
  * - `back`: crossed the plane against the normal within the radius (does not count);
  * - `none`: anything else.
  */
 export type RingCrossing = 'pass' | 'miss' | 'back' | 'none';
 
-/** Where along the last segment the last crossing happened (0 at p0, 1 at p1). */
-export const crossingAt = { fraction: 0, offset: 0 };
+/** Where along the last segment the last crossing happened (0 at p0, 1 at p1), how far off the ring's middle, and whether that was through it. */
+export const crossingAt = { fraction: 0, offset: 0, through: false };
 
 export function crossRing(ring: RingLike, p0: Vec3, p1: Vec3): RingCrossing {
   const c = ring.center;
@@ -49,25 +50,25 @@ export function crossRing(ring: RingLike, p0: Vec3, p1: Vec3): RingCrossing {
   const off = Math.sqrt(x * x + y * y + z * z);
   crossingAt.fraction = f;
   crossingAt.offset = off;
-  if (off <= ring.radius) return forward ? 'pass' : 'back';
-  return forward && off <= MISS_REACH ? 'miss' : 'none';
+  crossingAt.through = off <= ring.radius;
+  if (crossingAt.through) return forward ? 'pass' : 'back';
+  if (!forward) return 'none';
+  // Up is away from the planet's middle.
+  const high = (x * c.x + y * c.y + z * c.z) / Math.sqrt(c.x * c.x + c.y * c.y + c.z * c.z);
+  return off * off - high * high <= MISS_REACH * MISS_REACH ? 'miss' : 'none';
 }
 
-/** What `ringCrossed` says if nothing happened, or if the next ring was missed. */
-export const NONE = -2;
-export const MISSED = -1;
-
 /**
- * Which ring this step decided, when `next` is the one to go through: its index if it, or one of the
- * `SKIP` after it, was flown through; `MISSED` if the next one was only just not; `NONE` otherwise.
- * `crossingAt` says where.
+ * How far this step brought somebody whose next ring is `next`: the index of the ring they went through or
+ * past, that one or one of the `SKIP` after it, or −1. Whatever they left out on the way to it is gone.
+ * `crossingAt` says where it was, and whether it was through.
  */
-export function ringCrossed(rings: readonly RingLike[], next: number, p0: Vec3, p1: Vec3): number {
-  const r = crossRing(rings[next], p0, p1);
-  if (r === 'pass') return next;
-  if (r === 'miss') return MISSED;
-  for (let k = next + 1; k <= next + SKIP && k < rings.length; k++) if (crossRing(rings[k], p0, p1) === 'pass') return k;
-  return NONE;
+export function ringReached(rings: readonly RingLike[], next: number, p0: Vec3, p1: Vec3): number {
+  for (let k = next; k <= next + SKIP && k < rings.length; k++) {
+    const r = crossRing(rings[k], p0, p1);
+    if (r === 'pass' || r === 'miss') return k;
+  }
+  return -1;
 }
 
 /**
