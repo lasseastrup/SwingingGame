@@ -31,7 +31,6 @@ const { hand, slap } = ui.hud.buttons;
 input.setButtons(hand.x, hand.y, slap.x, slap.y);
 
 // every frame
-ui.hud.setInput(input.lastDevice);             // thumbs, keys or pad: which glyphs to show
 ui.hud.setStick(input.stickView, frame.action.down);
 ui.hud.setSlap(frame.slap.down);
 ui.meta.hud(view);                             // fame, bolts, the chain (contracts/meta.ts)
@@ -52,7 +51,8 @@ right of the screen to the planet, right of `.ps-menu__col`; the garage leaves t
 | `story.speaking` | somebody has a line up |
 | `meta.photo(state, info?)` | `info` is what the frames print (`PhotoInfo`: title, line, date) |
 | `menu.setContinue(on, next?)`, `setSeed`, `setFinished(on)` | the big button, "CAR WITH HAT?" on it; the question mark is gone for good |
-| `hud.setControls`, `setStick`, `setSlap`, `setInput`, `buttons`, `press` | the controls |
+| `hud.setControls`, `setStick`, `setSlap`, `buttons`, `press` | the controls |
+| `hud.setInput('touch' \| 'keys' \| 'pad')` | which glyphs hints show. The interface finds out by itself (`device.ts`) until this is called |
 | `show`, `back`, `screen` | screens by name; `garage`, `album`, `map`, `photo` ask the app (`onGarageOpen` …), which answers through `ui.meta` |
 | `pause.open`, `results.finish`, `results.open`, `challenges`, `tutorial`, `loader`, `rotate`, `settings`, `progress`, `offerUpdate`, `toast`, `rearmGesture` | as documented in `index.ts` |
 
