@@ -57,7 +57,7 @@ export type LightUniforms = ShadowUniforms & {
   uMoonGap: THREE.IUniform<THREE.Vector4>;
   uCityMap: THREE.IUniform<THREE.Texture | null>;
   uRoofMap: THREE.IUniform<THREE.Texture | null>;
-  uCityOn: THREE.IUniform<THREE.Vector2>;
+  uCityOn: THREE.IUniform<THREE.Vector3>;
   uHeroLamp: THREE.IUniform<number>;
   uAway: THREE.IUniform<THREE.Vector4>;
 };
@@ -86,7 +86,7 @@ export function lightUniforms(): LightUniforms {
     uMoonGap: { value: new THREE.Vector4(0, 1, 0, 0) },
     uCityMap: { value: null },
     uRoofMap: { value: null },
-    uCityOn: { value: new THREE.Vector2() },
+    uCityOn: { value: new THREE.Vector3(0, 0, 1) },
     uHeroLamp: { value: 0 },
     uAway: { value: new THREE.Vector4(0, 0, 0, 0) },
     ...shadowUniforms(),
@@ -127,10 +127,11 @@ uniform vec4 uCloudGap;
 uniform vec4 uMoonGap;
 
 // Chart-space map of the city: rgb the lamps' glow on the ground (square-rooted), a the height of
-// the roofs round about. On: x the lamps' brightness, y the map itself.
+// the roofs round about. On: x the lamps' brightness, y the map itself, z how much of the lamps' light
+// lies on the streets (all of it hangs in the air, under the clouds and in the wet).
 uniform sampler2D uCityMap;
 uniform sampler2D uRoofMap;
-uniform vec2 uCityOn;
+uniform vec3 uCityOn;
 // By night the hero has a little light of its own, so that one sees what colour it is in the darkest
 // street (0: by day). It is for the hero's material alone: a lantern would put a halo round it.
 uniform float uHeroLamp;
@@ -356,7 +357,7 @@ float lampsOn(vec3 up) {
 // The lamps' light by night on a surface: map from the city map there, metres above the ground.
 vec3 cityGlow(vec4 map, vec3 n, vec3 up, float metres) {
   float fall = exp(-max(metres, 0.0) * 0.085);
-  return map.rgb * map.rgb * (lampsOn(up) * fall * (0.72 + 0.28 * dot(n, up)));
+  return map.rgb * map.rgb * (lampsOn(up) * uCityOn.z * fall * (0.72 + 0.28 * dot(n, up)));
 }
 // The light of what shines on the roofs, on a surface up there: nothing under the floor it lies on, less the higher over it.
 vec3 roofGlow(vec3 n, vec3 up, float metres) {
