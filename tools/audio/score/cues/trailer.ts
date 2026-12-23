@@ -53,8 +53,10 @@ const EDIT = {
   last: 6,
   /** H. The phone, and nobody plays. The film goes on for longer than this; its last note, the wrong one, is button.ts. */
   tag: 2,
-  /** What may still be ringing at the end (s). */
-  tail: 2,
+  /** … and for so long after it (s) there is only the room the car stands in: until after the end of the film (94 s). */
+  tail: 8,
+  /** Where the picture goes back to that room: so many beats into the tag, when the car picks up. */
+  picksUp: 3,
   /**
    * Where the picture changes: bar.beat of the film, an eighth later with a `+`. Everybody hits each of
    * them, in the harmony of the moment: `!` hard, with a breath drawn in before; `?` lightly.
@@ -688,6 +690,8 @@ const E = EDIT;
 {
   const at = lay('H  the phone', E.tag, 'C', 'it rings on beats 1 and 2 of its first bar; no music');
   for (const beat of [0, 1]) parts.push({ name: 'the phone', group: 'extras', at: at + beat * BEAT, sound: (r) => phone(0.31, r), lufs: -19 });
+  // The same set as in the commercial, and the same quiet.
+  parts.push({ name: 'the room again', group: 'extras', at: at + E.picksUp * BEAT, sound: (r) => roomTone(E.tag * BAR + E.tail - E.picksUp * BEAT, r), lufs: -54 });
 }
 // The cuts
 {
