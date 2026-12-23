@@ -65,6 +65,8 @@ export function dressNeedle(s: Site, spec: SpireSpec): void {
     for (const t of [0, 0.5]) string(near, far, [x, hook, z], [p.x + (q.x - p.x) * t, tie, p.z + (q.z - p.z) * t]);
   }
 
+  for (let i = 0; i < 4; i++) far.light(x + [3.4, 0, -3.4, 0][i], roofY(b) + 2.6, z + [0, 3.4, 0, -3.4][i], LAMP, 0.55, 2.6);
+
   // What there is to say up here, a side of the plinth each.
   const side = (radius + 0.8) * Math.SQRT1_2;
   NEEDLE_WORDS.forEach((text, i) => {

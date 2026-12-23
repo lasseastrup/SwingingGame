@@ -267,6 +267,7 @@ export class PlanetWorld {
     this.lightingUniforms = { ...(this.view.uniforms as unknown as Record<string, THREE.IUniform>) };
     this.shadows = new SunShadows(this.view.uniforms, shadowSettings(quality));
     this.view.uniforms.uCityMap.value = this.cityGlow.texture;
+    this.view.uniforms.uRoofMap.value = this.cityGlow.roofTexture;
     this.precipitation = new Precipitation(this.view.uniforms);
     this.scene.add(this.view.root, this.precipitation.mesh);
     this.gameGroup.name = 'game';

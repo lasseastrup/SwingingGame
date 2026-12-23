@@ -85,4 +85,22 @@ describe("the city's light", () => {
     expect(glow.heightAt(5000, 0)).toBe(0);
     glow.dispose();
   });
+
+  it('keeps what shines on a roof off the street under it', () => {
+    const glow = new CityGlow();
+    glow.addLights([{ x: 0, z: 0, height: 6, color: [1, 0.7, 0.4] }, { x: 101, z: 1, height: 2, color: [0.5, 0.4, 0.2], floor: 50 }]);
+    glow.finish();
+    const at = (t: { image: unknown }, x: number, z: number) => {
+      const i = ((x + 1) / 2 + 319 + 640 * ((z + 1) / 2 + 319)) * 4;
+      return [...(t.image as { data: Uint8Array }).data.slice(i, i + 4)];
+    };
+    expect(at(glow.texture, 1, 1)[0]).toBeGreaterThan(100);
+    expect(at(glow.texture, 101, 1)[0]).toBe(0);
+    expect(at(glow.roofTexture, 1, 1)).toEqual([0, 0, 0, 0]);
+    const up = at(glow.roofTexture, 101, 1);
+    expect(up[0]).toBeGreaterThan(80);
+    // And how high the floor is it lies on, to a metre.
+    expect((up[3] / 255) * 200).toBeCloseTo(50, 0);
+    glow.dispose();
+  });
 });
