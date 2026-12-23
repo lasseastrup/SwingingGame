@@ -49,7 +49,8 @@ const triangles = (o: Object3D): { calls: number; tris: number } => {
   let tris = 0;
   o.traverseVisible((x) => {
     const mesh = x as Mesh;
-    if (!mesh.isMesh) return;
+    // (What is on no layer of a camera's is there for its shadow only.)
+    if (!mesh.isMesh || !(mesh.layers.mask & 1)) return;
     const n = (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position')?.count ?? 0) / 3;
     if (n === 0) return;
     calls++;
@@ -209,6 +210,30 @@ describe('arms that were gone', () => {
     expect(longest).toBeGreaterThan(1.1);
     expect(when).toBeLessThan(0.5);
     expect(car.arms.arms.left.out.x).toBeCloseTo(1, 1);
+  });
+
+  it('are what the car looks at when they come out, and nothing else begins for a while', () => {
+    const { car, acting, step } = stand();
+    // (Long enough without any for it to have thought of something to do with them.)
+    acting.arms = 0;
+    step(undefined, 6);
+    acting.arms = 1;
+    acting.rightGone = true;
+    step(undefined, 0.5);
+    const palm = new Vector3();
+    const toHand = (): number => {
+      car.palm('left', palm);
+      palm.sub(car.pose.carPos).applyQuaternion(car.pose.carQ.clone().invert()).sub(new Vector3(0, 0.62, 1.05));
+      return car.actor.look.angleTo(palm);
+    };
+    expect(car.actor.hold).toBe(1);
+    expect(toHand()).toBeLessThan(0.1);
+    step(undefined, 0.6);
+    expect(toHand()).toBeLessThan(0.1);
+    // Told to wave, it looks where it waves.
+    acting.gesture = 'wave';
+    step(undefined, 0.1);
+    expect(car.actor.hold).toBe(0);
   });
 
   it('are nowhere to be seen in a car that has none yet', () => {
