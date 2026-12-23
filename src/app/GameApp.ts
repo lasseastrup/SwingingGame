@@ -1456,6 +1456,8 @@ export class GameApp {
       this.robot = on && story && sim ? new Robot(story, { ...o, teleport: (p, a) => sim.teleport(p, a) }) : null;
       return this.robot !== null;
     };
+    /** Spoken lines take as long in fast-forward as they do in the game. */
+    h.gameClock = () => (this.views.audio?.voice as { follow?(clock: () => number): void } | undefined)?.follow?.(() => this.time);
     h.robotLog = () => this.robot?.log.slice() ?? [];
     h.storyState = () => {
       const st = this.story;
