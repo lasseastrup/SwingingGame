@@ -103,7 +103,8 @@ screen's light is kept in bytes, and no target needs more than half floats (iOS 
 - A target's depth texture gets its new size when the target is next bound. The clouds read it before that, so
   `sizeTargets()` sets it by hand; without it every resize blackens the street.
 - A shadow sampler that nothing is bound to fails the draw: `shadows.ts` always binds a map that has been drawn.
-- `smoothstep(a, b, x)` with a > b is undefined in GLSL: some phones give 0.
+- `smoothstep(a, b, x)` with a > b is undefined in GLSL: some phones give 0. Write `1.0 - smoothstep(b, a, x)`; a test
+  reads the shaders for it.
 
 What made the picture go black for a frame, on graphics cards and not in the harness:
 
@@ -112,12 +113,19 @@ What made the picture go black for a frame, on graphics cards and not in the har
 - **One pixel of the scene that is not a number is a black square over everything**: the glow halves the picture down to
   a dozen pixels high and doubles it up again. So whatever draws into the scene ends in `sane()`, which a test asks of
   every shader, and the usual ways to such a pixel are closed where they start. At a triangle's edge a pixel's middle
-  can lie beside it, and what is interpolated runs past its corners there: a cosine over 1, a colour below 0. No `pow`
-  of what can be negative, no `sqrt` either; a floor under every `fwidth` that something is divided by; no direction
-  made of something without a length.
-- **No derivatives in a loop or behind a `continue`** (`fwidth`, `dFdx`, and `texture()` of anything with mipmaps): the
-  pixel next door may be somewhere else, and the answer is anything. Ask before the loop, or say which level is meant
-  with `textureLod`. A ray that looks noise up at whatever level comes out flickers for good: that was the clouds.
+  can lie beside it, and what is interpolated runs past its corners there: a cosine over 1, a colour below 0, and on a
+  triangle thinner than the pixel a street lamp's light of 46 where no corner has more than 1. No `pow` of what can be
+  negative, no `sqrt` either; a clamp round whatever is interpolated and then squared; a floor under every `fwidth` that
+  something is divided by; no direction made of something without a length. A triangle seen from the very side is where
+  that happens: it has no size for the card, and nothing on it changes from one pixel to the next. At the planet's rim
+  one came round every hundred frames or so, the ground's bumps asked it which way it leans (`perturbNormal`), and the
+  planet in the menu went black.
+- **Nobody asks how something changes to the pixel next door where that pixel may not be.** `fwidth`, `dFdx` and
+  `texture()` of anything with mipmaps do. In a loop, in a branch that only some pixels take, after a `return`, a
+  `continue` or a `discard`, what comes back is whatever the card held there: a speck that is another one in every
+  frame, or no number at all. Ask before the branch and use it inside, or say which level is meant with `textureLod`.
+  That was the flicker of the clouds (a ray looking its noise up), of the clouds mirrored in windows (along the edge of
+  every pane) and of the sea at the waterline.
 - **A corner that is no place** can lay its triangle across the whole screen. Whoever is not there is a row of noughts,
   and the shader has to make a point of them, not a division by them.
 - **`invalidateFramebuffer`** was used on the multisamples, to spare tile-based GPUs some traffic. Safari 18 flashed
@@ -133,6 +141,7 @@ milliseconds, `moon.mjs` walks the Moon.
 The renderer the harness draws with forgives more than graphics cards do, and no screenshot catches a single frame.
 `tools/device/strictGl.js` makes it a card that takes the language at its word and keeps what it is given, and
 `tools/scripts/invalid.mjs` then looks for pixels that are no colour (`&raw=1` in `--query` takes `sane()` away, so that
-one sees what it holds back; `&vertices=1` looks for corners that are nowhere). `tools/device/shown.js` keeps every frame
-the canvas is left with, and `tools/scripts/flash.mjs` plays with it and tells of those that are darker or lighter than
-the ones round them. After a change to a shader or to when things are drawn, both.
+one sees what it holds back; `&lookups=1` counts textures that are asked behind a branch among them; `&slivers=1` puts
+triangles without a size everywhere; `&vertices=1` looks for corners that are nowhere). `tools/device/shown.js` keeps
+every frame the canvas is left with, and `tools/scripts/flash.mjs` plays with it and tells of those that are darker or
+lighter than the ones round them. After a change to a shader or to when things are drawn, both.

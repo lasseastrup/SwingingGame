@@ -872,7 +872,7 @@ The whole game is measured by hand, before and after a change:
 | the same with `--init tools/device/phoneGl.js` | what lies in GPU memory on each tier, what is sent to it per frame, and everything that asks more of WebGL 2 than its smallest device must give |
 | the same with `tools/scripts/load.mjs`, on a production build | every stage of loading, long tasks on the main thread |
 | `--init tools/device/shown.js --script tools/scripts/flash.mjs` | every frame that is darker or lighter than those round it |
-| `--init tools/device/strictGl.js --script tools/scripts/invalid.mjs` | pixels that are no colour, and corners that are nowhere, on a graphics card that forgives nothing |
+| `--init tools/device/strictGl.js --script tools/scripts/invalid.mjs` | pixels that are no colour, answers the shading language leaves open, and corners that are nowhere, on a graphics card that forgives nothing |
 | `node tools/bots/bench.mjs` | the cost of a simulation step |
 | `?stats=1` in the game | frame rate, main-thread time, draws, tier, pixel ratio, load times, on any device |
 
