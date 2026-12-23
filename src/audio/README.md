@@ -122,11 +122,12 @@ their ids (`thwip`, `stepGround`, …; `tools/audio/check.mjs` balances by them)
 | `flowLevel` (rising) | a crash into the next bar |
 | `collect` | a quick bell arpeggio up the current chord (longer for the last spark) |
 | `ringPassed` | a whoosh and the current chord; the last ring plays the tonic and the music resolves to it on the next beat |
+| `ringMissed` | the interface's own soft "never mind", once: it is gone, and the next one lights up |
 | `challengeStart` | "go": a rising whoosh into a tonic stab |
 | `challengeEnd` | a fanfare by medal (gold, silver, bronze, none) over a music duck; a best time adds a sparkle |
 | `ui` | soft clicks and swishes (tap, open, close, back, toggle), never muffled by pause |
 | `diveEnd` | nothing of its own: the wind and the music's filter follow the state |
-| `respawned`, `ringMissed` | nothing (see `SILENT_EVENTS`) |
+| `respawned` | nothing (see `SILENT_EVENTS`) |
 
 The game's newer events (what they weigh in the mix is in `foley.ts`, which take is played and when in
 `eventmap.ts`). Whatever has a `position` is heard from there, when `update` is told where the ears are:

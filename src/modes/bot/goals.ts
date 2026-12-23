@@ -9,7 +9,8 @@ import type { GameEvent, PlayerSnapshot } from '../../contracts/game';
 import type { Vec3 } from '../../contracts/world';
 import { GROUND_RADIUS } from '../../world/chart';
 import type { Course, FlowCourse, LapCourse, RingCourse, SummitCourse } from '../../world/content/types';
-import { crossGate, crossRing, reachSphere } from '../crossing';
+import { RING_PENALTY } from '../challenge';
+import { crossGate, NONE, reachSphere, ringCrossed } from '../crossing';
 import { CoursePath, newProjection } from './path';
 
 export interface Reward {
@@ -58,7 +59,8 @@ function heightOf(p: Vec3): number {
 /** Reward for passing a ring or reaching a goal, less a little for every second it took. */
 const PASS = 300;
 const PER_SECOND = 4;
-const MISS = 100;
+/** What a missed ring takes off it: the way it could have got in the time that costs, at a good pace (m), and its pride. */
+const MISS = RING_PENALTY * 25 + 45;
 
 export class RingGoal implements PlanGoal {
   readonly name = 'rings';
@@ -74,13 +76,23 @@ export class RingGoal implements PlanGoal {
   advance(state: number, p0: Vec3, p1: Vec3, _events: readonly GameEvent[], t: number, reward: Reward): number {
     const rings = this.course.rings;
     if (state >= rings.length) return state;
-    const r = crossRing(rings[state], p0, p1);
-    if (r === 'pass') {
-      reward.value += PASS - PER_SECOND * t;
-      return state + 1;
-    }
-    if (r === 'miss') reward.value -= MISS;
-    return state;
+    const at = ringCrossed(rings, state, p0, p1);
+    if (at === NONE) return state;
+    // Either way it is on to the next; the ones that were left out on the way to this one count as missed.
+    const to = at < 0 ? state + 1 : at + 1;
+    reward.value += (to - state) * (PASS - PER_SECOND * t) - (at < 0 ? 1 : at - state) * MISS;
+    return to;
+  }
+
+  /**
+   * The ring to go for with `state` as the next, `along` metres down the path: that one, or the one after it if
+   * this one was flown round so wide that nobody has noticed yet. Only the last is worth turning round for.
+   */
+  private ahead(state: number, along: number, p: Vec3): number {
+    const rings = this.course.rings;
+    if (state + 1 >= rings.length) return state;
+    const { center: c, normal: n } = rings[state];
+    return along > rings[state].along && (p.x - c.x) * n.x + (p.y - c.y) * n.y + (p.z - c.z) * n.z >= 0 ? state + 1 : state;
   }
 
   value(s: PlayerSnapshot, state: number, hint: number): number {
@@ -88,7 +100,8 @@ export class RingGoal implements PlanGoal {
     const rings = this.course.rings;
     let v: number;
     if (state < rings.length) {
-      const ring = rings[state];
+      const next = this.ahead(state, pr.along, s.position);
+      const ring = rings[next];
       const c = ring.center;
       const n = ring.normal;
       const p = s.position;
@@ -96,8 +109,8 @@ export class RingGoal implements PlanGoal {
       const ty = c.y - p.y;
       const tz = c.z - p.z;
       const dist = Math.hypot(tx, ty, tz);
-      // Signed distance past the ring's plane: past it (without passing), the way to it is round the
-      // back, to a point 25 m before it.
+      // Signed distance past the ring's plane: past the last one (without passing), the way to it is round
+      // the back, to a point 25 m before it.
       const past = -(tx * n.x + ty * n.y + tz * n.z);
       let detour: number;
       let dx: number;
@@ -135,6 +148,7 @@ export class RingGoal implements PlanGoal {
       }
       const w = 0.3 + 1.5 * Math.max(0, 1 - dist / 80);
       v -= w * Math.abs(heightOf(p) - heightOf(c));
+      v -= (next - state) * MISS;
     } else {
       v = pr.along + 0.8 * (s.velocity.x * pr.tangent.x + s.velocity.y * pr.tangent.y + s.velocity.z * pr.tangent.z);
     }
@@ -144,13 +158,13 @@ export class RingGoal implements PlanGoal {
   }
 
   lead(s: PlayerSnapshot, state: number, hint: number, out: Vec3): Vec3 {
-    const ring = this.course.rings[state];
+    const p = s.position;
+    const ring = this.course.rings[this.ahead(state, this.path.project(p, hint, 40, proj).along, p)];
     if (!ring) return down(this.path, s, hint, out);
     const { center: c, normal: n } = ring;
-    const p = s.position;
     const past = (p.x - c.x) * n.x + (p.y - c.y) * n.y + (p.z - c.z) * n.z;
     const away = Math.hypot(p.x - c.x, p.y - c.y, p.z - c.z);
-    // Through it when it is near; round the back when it has been missed.
+    // Through it when it is near; round the back when it was the last and has been missed.
     const k = past > -1 ? -25 : away < 55 ? 6 : NaN;
     if (Number.isNaN(k)) return down(this.path, s, hint, out);
     out.x = c.x + n.x * k;

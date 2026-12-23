@@ -42,7 +42,7 @@ const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
   driftEnd: { type: 'driftEnd', level: 1 },
   boost: { type: 'boost', level: 1, duration: 0.6 },
   respawned: { type: 'respawned' },
-  ringMissed: { type: 'ringMissed', index: 3 },
+  ringMissed: { type: 'ringMissed', index: 3, penalty: 3 },
   trickStart: { type: 'trickStart', trick: 'backflip' },
   trickTurn: { type: 'trickTurn', trick: 'backflip', turns: 1 },
   trickEnd: { type: 'trickEnd', trick: 'backflip', turns: 2 },

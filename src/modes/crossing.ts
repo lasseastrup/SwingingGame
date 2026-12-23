@@ -15,9 +15,17 @@ export interface RingLike {
 }
 
 /**
+ * Going past a ring this close to it or closer (m) is missing it: from here the way through it leads back. As far as
+ * the roofs over a street and the next street along, so that it does not matter how wide a corner was taken.
+ */
+const MISS_REACH = 45;
+/** Flying through one of this many after the next ring says that the ones before it were left out. */
+const SKIP = 2;
+
+/**
  * - `pass`: crossed the ring's plane along its normal, within its radius;
- * - `miss`: crossed the plane along the normal outside the radius but within three radii (it was
- *   meant for this ring and went wide);
+ * - `miss`: crossed the plane along the normal outside the radius, but not so far off that it is
+ *   somebody else's business (`MISS_REACH`);
  * - `back`: crossed the plane against the normal within the radius (does not count);
  * - `none`: anything else.
  */
@@ -42,7 +50,24 @@ export function crossRing(ring: RingLike, p0: Vec3, p1: Vec3): RingCrossing {
   crossingAt.fraction = f;
   crossingAt.offset = off;
   if (off <= ring.radius) return forward ? 'pass' : 'back';
-  return forward && off <= ring.radius * 3 ? 'miss' : 'none';
+  return forward && off <= MISS_REACH ? 'miss' : 'none';
+}
+
+/** What `ringCrossed` says if nothing happened, or if the next ring was missed. */
+export const NONE = -2;
+export const MISSED = -1;
+
+/**
+ * Which ring this step decided, when `next` is the one to go through: its index if it, or one of the
+ * `SKIP` after it, was flown through; `MISSED` if the next one was only just not; `NONE` otherwise.
+ * `crossingAt` says where.
+ */
+export function ringCrossed(rings: readonly RingLike[], next: number, p0: Vec3, p1: Vec3): number {
+  const r = crossRing(rings[next], p0, p1);
+  if (r === 'pass') return next;
+  if (r === 'miss') return MISSED;
+  for (let k = next + 1; k <= next + SKIP && k < rings.length; k++) if (crossRing(rings[k], p0, p1) === 'pass') return k;
+  return NONE;
 }
 
 /**

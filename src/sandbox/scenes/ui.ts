@@ -19,7 +19,7 @@
  *
  * Hooks: `state()`, `show(screen)`, `results(medal)`, `seek(t)`, `tutorialStart()`, `info(patch)` (merge
  * into the HUD data: progress, stats, rings; a `target` in it pins the objective arrow there), `event(e)`
- * (a game event to the UI, e.g. `{ type: 'ringMissed', index: 2 }`).
+ * (a game event to the UI, e.g. `{ type: 'ringMissed', index: 2, penalty: 3 }`).
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';

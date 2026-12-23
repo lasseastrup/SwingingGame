@@ -512,6 +512,9 @@ the countryside; each is found once per planet.
 
 Each opens when the one before it has been finished once, however slowly. The clock starts with the first move.
 
+**A missed ring is gone:** it costs three seconds, and the next one lights up. Flying through a later ring counts the ones
+before it as missed. Nobody has to turn round, which was the least enjoyable thing one could do in a city like this.
+
 | Course | Kind | Gold / silver / bronze |
 | --- | --- | --- |
 | Avenue Run | rings along a radial, 319 m | 23 / 29 / 39 s |

@@ -7,8 +7,11 @@
  * move, a press of either side (or any movement at all), so the player starts when ready and the
  * time measures only the run. `challengeStart` is emitted then.
  *
- * **Rings** count in order, only when crossed the right way within their radius; a missed ring stays
- * the next one (the arrow points back to it) and emits `ringMissed` for the HUD. **The City Circuit**
+ * **Rings** count in order, only when crossed the right way within their radius. A ring that was missed
+ * is gone: `RING_PENALTY` seconds go on the clock, `ringMissed` tells the HUD, and the next one lights
+ * up. Nobody has to turn round for one, because what a run is made of is not stopping. Going round a
+ * ring altogether is the same thing, noticed as soon as one of the next two is flown through, and
+ * three seconds is more than any way round saves. **The City Circuit**
  * counts its gates (the start line, a hidden checkpoint in the middle of every side of the Ring, the
  * start line again) in order, crossed the way the circuit runs near the Ring, so it cannot be cut
  * short across downtown. **The Summit** ends within the goal's radius of the
@@ -31,7 +34,10 @@ import type { ChallengeDescriptor, ModeRuntime, ModeStatus } from '../contracts/
 import type { Vec3 } from '../contracts/world';
 import type { Course, Placement } from '../world/content/types';
 import { medalFor } from './challenges';
-import { crossGate, crossRing, crossingAt, reachSphere } from './crossing';
+import { crossGate, crossingAt, NONE, reachSphere, ringCrossed } from './crossing';
+
+/** What a missed ring costs (s): more than cutting any corner saves, less than going back for it. */
+export const RING_PENALTY = 3;
 
 /** Moving this fast (m/s) or this far from the start (m) counts as the first move. */
 const MOVE_SPEED = 1;
@@ -47,13 +53,13 @@ export interface ChallengeOptions {
 export class ChallengeMode implements ModeRuntime {
   readonly status: ModeStatus;
   phase: ChallengePhase = 'ready';
-  /** Index of the next ring or gate (rings passed, gates crossed). */
+  /** Index of the next ring or gate (rings passed or missed, gates crossed). */
   next = 0;
   /** Simulation time the clock started at (s). */
   startTime = 0;
-  /** The finishing time (s), once finished. */
+  /** The finishing time (s), once finished; what was missed is in it. */
   time = 0;
-  /** Rings missed (crossed outside their radius) so far, for feedback. */
+  /** Rings missed so far: `RING_PENALTY` seconds each. */
   misses = 0;
   /** Perfect releases in a row, from the latest release event. */
   streak = 0;
@@ -131,7 +137,7 @@ export class ChallengeMode implements ModeRuntime {
     }
     const finishAt = this.advance(snap, out);
     if (finishAt >= 0) this.finish(this.prevTime + (snap.time - this.prevTime) * finishAt, out);
-    else this.status.timer = snap.time - this.startTime;
+    else this.status.timer = snap.time - this.startTime + this.misses * RING_PENALTY;
     this.setPrev(p, snap.time);
   }
 
@@ -148,15 +154,19 @@ export class ChallengeMode implements ModeRuntime {
       case 'rings': {
         const total = c.rings.length;
         if (this.next >= total) return 0;
-        const r = crossRing(c.rings[this.next], p0, p1);
-        if (r === 'miss') {
+        const at = ringCrossed(c.rings, this.next, p0, p1);
+        if (at === NONE) return -1;
+        const passed = at >= 0;
+        // Whatever comes before the one flown through was flown round.
+        for (const to = passed ? at : this.next + 1; this.next < to; this.next++) {
           this.misses++;
-          out.push({ type: 'ringMissed', index: this.next });
+          out.push({ type: 'ringMissed', index: this.next, penalty: RING_PENALTY });
         }
-        if (r !== 'pass') return -1;
-        out.push({ type: 'ringPassed', index: this.next, total });
-        this.next++;
-        if (this.status.rings) this.status.rings.passed = this.next;
+        if (passed) {
+          out.push({ type: 'ringPassed', index: this.next, total });
+          this.next++;
+        }
+        if (this.status.rings) this.status.rings.passed = this.next - this.misses;
         this.updateObjective();
         return this.next >= total ? crossingAt.fraction : -1;
       }
@@ -183,7 +193,7 @@ export class ChallengeMode implements ModeRuntime {
   }
 
   private finish(at: number, out: GameEvent[]): void {
-    const time = Math.max(0, at - this.startTime);
+    const time = Math.max(0, at - this.startTime) + this.misses * RING_PENALTY;
     const medal = medalFor(time, this.descriptor.medalTimes);
     const best = this.best === undefined || time < this.best;
     this.phase = 'finished';

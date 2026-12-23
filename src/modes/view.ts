@@ -11,11 +11,11 @@
  *   const view = new ModesView(content);
  *   gameGroup.add(view.root);
  *   view.setMode(mode);                       // whenever the mode changes (or null for none)
- *   for (const e of events) view.onEvent(e);  // collect and ringPassed pop their spark or ring
+ *   for (const e of events) view.onEvent(e);  // collect and ringPassed pop their spark or ring; a missed one goes red
  *   view.update(dt);                          // every frame
  *
  * A frame writes a few uniforms and nothing else; instance data changes only when a spark is
- * collected or a ring passed.
+ * collected or a ring passed or missed.
  */
 import * as THREE from 'three';
 import type { GameEvent } from '../contracts/game';
@@ -30,9 +30,10 @@ const SPARK_CORE = new THREE.Vector3(2.6, 2.1, 0.95);
 const SPARK_RIM = new THREE.Vector3(2.0, 0.55, 0.05);
 const RING_NEXT = new THREE.Vector3(0.75, 2.4, 2.8);
 const RING_LATER = new THREE.Vector3(0.25, 0.75, 0.95);
+const RING_LOST = new THREE.Vector3(2.4, 0.4, 0.22);
 const LINE = new THREE.Vector3(2.4, 2.1, 1.2);
 
-/** Seconds a collected spark or a passed ring takes to pop. */
+/** Seconds a collected spark or a passed ring takes to pop, and a missed ring to be gone. */
 const POP = 0.35;
 /** A spark is never drawn smaller than this angle across (rad), so it reads from far off. */
 const SPARK_MIN_ANGLE = 0.008;
@@ -108,6 +109,7 @@ export class ModesView {
   onEvent(e: GameEvent): void {
     if (e.type === 'collect' && this.mode instanceof FreeSwingMode) this.sparks.pop(e.id, this.time);
     else if (e.type === 'ringPassed') this.rings.pop(e.index, this.time);
+    else if (e.type === 'ringMissed') this.rings.lose(e.index, this.time);
   }
 
   update(dt: number): void {
@@ -301,17 +303,21 @@ varying vec3 vNormalV;
 varying vec3 vViewDir;
 varying float vPop;
 varying float vNext;
+varying float vLost;
 void main() {
-  // aState: 0 still to come, 1 to 2 popping (passed), 2 gone.
-  float pop = clamp(aState - 1.0, 0.0, 1.0);
+  // aState: 0 still to come, 1 to 2 popping (passed), 2 gone, 3 to 4 shrinking away (missed), 4 gone.
+  float missed = step(2.5, aState);
+  float pop = clamp(aState - 1.0, 0.0, 1.0) * (1.0 - missed);
+  float lost = clamp(aState - 3.0, 0.0, 1.0);
   float next = 1.0 - step(0.5, abs(float(gl_InstanceID) - uNext));
   float pulse = 1.0 + next * 0.04 * sin(uTime * 6.0);
-  vec3 p = position * (1.0 + 0.6 * pop) * pulse * (1.0 - step(1.999, aState));
+  vec3 p = position * (1.0 + 0.6 * pop) * pulse * mix(1.0 - step(1.999, aState), 1.0 - lost * lost, missed);
   vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.0);
   vNormalV = normalize(normalMatrix * mat3(instanceMatrix) * normal);
   vViewDir = normalize(-mv.xyz);
   vPop = pop;
   vNext = next;
+  vLost = missed;
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -321,17 +327,19 @@ ${SANE_GLSL}
 uniform vec3 uCore;
 uniform vec3 uRim;
 uniform vec3 uLater;
+uniform vec3 uLost;
 uniform float uTime;
 varying vec3 vNormalV;
 varying vec3 vViewDir;
 varying float vPop;
 varying float vNext;
+varying float vLost;
 void main() {
   float facing = min(abs(dot(normalize(vNormalV), normalize(vViewDir))), 1.0);
   float rim = pow(1.0 - facing, 1.2);
   vec3 next = mix(uCore, uRim, rim) * (1.0 + 0.25 * sin(uTime * 6.0));
   vec3 later = uLater * (0.7 + 0.6 * rim);
-  vec3 c = mix(later, next, max(vNext, vPop)) * (1.0 + 2.0 * vPop);
+  vec3 c = mix(mix(later, next, max(vNext, vPop)) * (1.0 + 2.0 * vPop), uLost * (0.7 + 0.6 * rim), vLost);
   gl_FragColor = sane(vec4(c, 1.0));
   #include <colorspace_fragment>
 }
@@ -369,6 +377,7 @@ class RingMesh {
         uCore: { value: RING_NEXT },
         uRim: { value: RING_NEXT.clone().multiplyScalar(0.55) },
         uLater: { value: RING_LATER },
+        uLost: { value: RING_LOST },
       },
       toneMapped: false,
     });
@@ -417,9 +426,18 @@ class RingMesh {
   }
 
   pop(index: number, time: number): void {
+    this.leave(index, time, 1);
+  }
+
+  /** It was missed: it turns red and shrinks to nothing. */
+  lose(index: number, time: number): void {
+    this.leave(index, time, 3);
+  }
+
+  private leave(index: number, time: number, from: 1 | 3): void {
     if (index < 0 || index >= this.mesh.count) return;
     this.popStart[index] = time;
-    this.state[index] = 1.001;
+    this.state[index] = from + 0.001;
     this.popping++;
     this.stateAttr.needsUpdate = true;
   }
@@ -429,10 +447,10 @@ class RingMesh {
     const t = this.material.uniforms.uTime.value as number;
     let still = 0;
     for (let i = 0; i < this.mesh.count; i++) {
-      const s = this.state[i];
-      if (s <= 1 || s >= 2) continue;
-      this.state[i] = Math.min(2, 1 + Math.max(0.001, (t - this.popStart[i]) / POP));
-      if (this.state[i] < 2) still++;
+      const from = this.state[i] > 3 ? 3 : 1;
+      if (this.state[i] <= from || this.state[i] >= from + 1) continue;
+      this.state[i] = Math.min(from + 1, from + Math.max(0.001, (t - this.popStart[i]) / POP));
+      if (this.state[i] < from + 1) still++;
     }
     this.popping = still;
     this.stateAttr.needsUpdate = true;

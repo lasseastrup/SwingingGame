@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { newProgress, type GameEvent, type PlayerSnapshot, type Progress } from '../../src/contracts/game';
-import { ChallengeMode } from '../../src/modes/challenge';
+import { ChallengeMode, RING_PENALTY } from '../../src/modes/challenge';
 import { CHALLENGES, MEDAL_BASIS, medalFor, medalTimesFrom } from '../../src/modes/challenges';
 import { challengesFor, createChallenge, createFreeSwing } from '../../src/modes/index';
 import { medalFor as uiMedalFor } from '../../src/ui/progress';
@@ -89,43 +89,76 @@ describe('ring runs', () => {
     expect(mode.status.rings).toEqual({ passed: 3, total: 3 });
   });
 
-  it('does not count a ring flown round, a later ring first, or a ring crossed backwards', () => {
-    const mode = new ChallengeMode(descriptor('r', 'rings'), ringCourse());
+  it('a ring flown past is gone: three seconds on the clock, and the next one lights up', () => {
+    const mode = new ChallengeMode(descriptor('r', 'rings', 20), ringCourse());
     const out: GameEvent[] = [];
-    mode.update(1 / 60, snapAt(-150, 1, 0, 0, STANDING), [{ type: 'lineFired', hand: 'left', target: at(-140, 30, -10) }], out);
-    // Over the first ring (40 m up), then down through the second: neither counts, the first is next.
-    fly(mode, range(-150, 0, 5), 40, 0, 0.1);
-    fly(mode, range(0, 100, 5), 15, 0, 10);
-    expect(mode.next).toBe(0);
-    expect(mode.misses).toBe(0);
-    expect(mode.status.objective).toEqual(ringCourse().rings[0].center);
-    // Back through the first ring westward: backwards, no count.
-    fly(mode, range(100, -100, -5), 15, 0, 20);
-    expect(mode.next).toBe(0);
-    // Turn round and through it eastward: now it counts.
-    fly(mode, range(-100, -40, 5), 15, 0, 30);
+    mode.update(1 / 60, snapAt(-150, 1, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], out);
+    // Over the first ring, 25 m up …
+    const { out: over, t } = fly(mode, range(-150, 0, 5), 40, 0, 0);
+    expect(over).toEqual([{ type: 'ringMissed', index: 0, penalty: RING_PENALTY }]);
     expect(mode.next).toBe(1);
-    expect(out.filter((e) => e.type === 'ringPassed')).toHaveLength(0); // events went to fly()'s own list
+    expect(mode.misses).toBe(1);
+    expect(mode.status.objective).toEqual(ringCourse().rings[1].center);
+    expect(mode.status.rings).toEqual({ passed: 0, total: 3 });
+    expect(mode.status.timer).toBeCloseTo(t + RING_PENALTY, 6);
+    // … and through the other two: the run is over, and the three seconds are in its time.
+    const { out: rest } = fly(mode, range(0, 160, 5), 15, 0, t + 1 / 60);
+    expect(mode.phase).toBe('finished');
+    expect(mode.time).toBeCloseTo(300 / 25 + 1 / 60 + RING_PENALTY, 3);
+    expect(mode.status.rings).toEqual({ passed: 2, total: 3 });
+    expect(rest.find((e) => e.type === 'challengeEnd')).toMatchObject({ time: mode.time });
   });
 
   it('counts a graze just outside the radius as a miss, not a pass', () => {
     const mode = new ChallengeMode(descriptor('r', 'rings'), ringCourse());
-    const out: GameEvent[] = [];
-    mode.update(1 / 60, snapAt(-150, 1, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], out);
-    const { out: flown } = fly(mode, range(-150, -30, 5), 15, 6.4, 0.1);
-    expect(mode.next).toBe(0);
+    mode.update(1 / 60, snapAt(-150, 1, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], []);
+    const { out } = fly(mode, range(-150, -30, 5), 15, 6.4, 0.1);
     expect(mode.misses).toBe(1);
-    // The HUD hears of it; the ring stays the next one.
-    expect(flown.filter((e) => e.type === 'ringMissed')).toEqual([{ type: 'ringMissed', index: 0 }]);
-    expect(mode.status.rings).toEqual({ passed: 0, total: 3 });
+    expect(out).toEqual([{ type: 'ringMissed', index: 0, penalty: RING_PENALTY }]);
   });
 
-  it('says nothing of a ring flown well wide of it', () => {
+  it('missing the last one is an end too', () => {
     const mode = new ChallengeMode(descriptor('r', 'rings'), ringCourse());
     mode.update(1 / 60, snapAt(-150, 1, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], []);
-    const { out } = fly(mode, range(-150, -30, 5), 15, 40, 0.1);
-    expect(out.filter((e) => e.type === 'ringMissed')).toEqual([]);
-    expect(mode.status.progress).toBeUndefined();
+    const { t } = fly(mode, range(-150, 100, 5), 15, 0, 0);
+    expect(mode.next).toBe(2);
+    fly(mode, range(100, 160, 5), 30, 0, t);
+    expect(mode.phase).toBe('finished');
+    expect(mode.time).toBeCloseTo(300 / 25 + RING_PENALTY, 3);
+  });
+
+  it('a ring gone round altogether is missed as soon as a later one is flown through, and no more than two may be', () => {
+    const mode = new ChallengeMode(descriptor('r', 'rings'), ringCourse());
+    mode.update(1 / 60, snapAt(-150, 1, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], []);
+    // A block to the side of the first two, which is nothing at all, and back for the third.
+    const { out: aside, t } = fly(mode, range(-150, 100, 5), 15, 70, 0);
+    expect(aside).toEqual([]);
+    expect(mode.next).toBe(0);
+    const { out } = fly(mode, range(100, 160, 5), 15, 0, t);
+    expect(out.slice(0, 3)).toEqual([
+      { type: 'ringMissed', index: 0, penalty: RING_PENALTY },
+      { type: 'ringMissed', index: 1, penalty: RING_PENALTY },
+      { type: 'ringPassed', index: 2, total: 3 },
+    ]);
+    expect(mode.phase).toBe('finished');
+    expect(mode.time).toBeCloseTo(300 / 25 + 2 * RING_PENALTY, 3);
+  });
+
+  it('costs more than it saves: three seconds are longer than the way round any ring', () => {
+    // Twenty metres up and down again, the way round a ring over a street, is well over a second at any speed.
+    expect(RING_PENALTY).toBeGreaterThan(40 / 25);
+  });
+
+  it('does not count a ring crossed backwards', () => {
+    const mode = new ChallengeMode(descriptor('r', 'rings'), ringCourse());
+    mode.update(1 / 60, snapAt(0, 15, 0, 0, STANDING), [{ type: 'zip', hand: 'left' }], []);
+    const { out } = fly(mode, range(0, -100, -5), 15, 0, 0);
+    expect(out).toEqual([]);
+    expect(mode.next).toBe(0);
+    // Turned round, and through it the right way: now it counts.
+    fly(mode, range(-100, -40, 5), 15, 0, 10);
+    expect(mode.next).toBe(1);
+    expect(mode.misses).toBe(0);
   });
 
   it('ignores the jump of a respawn', () => {

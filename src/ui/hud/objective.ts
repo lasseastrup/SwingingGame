@@ -90,6 +90,12 @@ export class ObjectiveCard {
     }
   }
 
+  /** Seconds went on the clock that nobody drove: it says so itself. */
+  late(): void {
+    if (!this.reduced) kick(this.timeEl, NOD);
+    this.timeEl.animate?.([{ color: '#c21f38' }, { color: '#c21f38', offset: 0.7 }, {}], { duration: 1100 });
+  }
+
   private setCount(value: number, total: number, fresh: boolean): void {
     const L = this.last;
     if (value === L.value && total === L.total) return;

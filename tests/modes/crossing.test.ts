@@ -2,7 +2,7 @@
  * When the hero has gone through a ring, a City Circuit gate or the Summit's goal (src/modes/crossing.ts).
  */
 import { describe, expect, it } from 'vitest';
-import { crossGate, crossRing, crossingAt, reachSphere, segmentDistanceSq } from '../../src/modes/crossing';
+import { crossGate, crossRing, crossingAt, MISSED, NONE, reachSphere, ringCrossed, segmentDistanceSq } from '../../src/modes/crossing';
 import { at, east } from './helpers';
 
 // A ring 15 m over the street at x = 300, facing east, radius 6.
@@ -17,10 +17,11 @@ describe('crossRing', () => {
     expect(crossingAt.offset).toBeLessThan(6);
   });
 
-  it('does not count a graze outside the radius (a near one is a miss)', () => {
+  it('is missed by whoever flies past it, and is no business of anybody a block away', () => {
     expect(crossRing(ring, at(299, 22, 0), at(301, 22, 0))).toBe('miss');
     expect(crossRing(ring, at(299, 15, 6.5), at(301, 15, 6.5))).toBe('miss');
-    expect(crossRing(ring, at(299, 15, 40), at(301, 15, 40))).toBe('none');
+    expect(crossRing(ring, at(299, 50, 0), at(301, 50, 0))).toBe('miss');
+    expect(crossRing(ring, at(299, 15, 60), at(301, 15, 60))).toBe('none');
   });
 
   it('does not count a crossing the wrong way', () => {
@@ -36,6 +37,26 @@ describe('crossRing', () => {
   it('counts a crossing that starts exactly on the plane once, from behind', () => {
     expect(crossRing(ring, at(299, 15, 0), ring.center)).toBe('pass');
     expect(crossRing(ring, ring.center, at(301, 15, 0))).toBe('none');
+  });
+});
+
+describe('ringCrossed', () => {
+  const rings = [100, 200, 300, 400].map((x) => ({ center: at(x, 15, 0), normal: east(x, 0), radius: 6 }));
+  const through = (x: number, h = 15, z = 0) => [at(x - 2, h, z), at(x + 2, h, z)] as const;
+
+  it('says which ring was flown through, the next one or one of the two after it', () => {
+    expect(ringCrossed(rings, 0, ...through(100))).toBe(0);
+    expect(ringCrossed(rings, 0, ...through(200))).toBe(1);
+    expect(ringCrossed(rings, 0, ...through(300))).toBe(2);
+    expect(ringCrossed(rings, 0, ...through(400))).toBe(NONE);
+    expect(ringCrossed(rings, 1, ...through(400))).toBe(3);
+  });
+
+  it('misses only the next one: flying past those after it, or back past those before it, is nothing', () => {
+    expect(ringCrossed(rings, 0, ...through(100, 40))).toBe(MISSED);
+    expect(ringCrossed(rings, 0, ...through(200, 40))).toBe(NONE);
+    expect(ringCrossed(rings, 1, ...through(100, 40))).toBe(NONE);
+    expect(ringCrossed(rings, 3, ...through(100))).toBe(NONE);
   });
 });
 

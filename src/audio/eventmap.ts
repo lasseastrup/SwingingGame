@@ -75,7 +75,6 @@ export const MAX_CUES = 6;
 export const SILENT_EVENTS: Readonly<Partial<Record<GameEventType, string>>> = {
   diveEnd: 'the wind falls with the speed and the music reopens its filter',
   respawned: 'the views snap to the new place; nothing happened that makes a sound',
-  ringMissed: 'the interface shows the miss; a sound for failing would nag on every pass',
 };
 
 /**
@@ -371,6 +370,8 @@ export function cuesForEvent(e: GameEvent, out: Cue[], few = false): number {
     case 'respawned':
       break;
     case 'ringMissed':
+      // Once for each ring, and no more than the interface's own "never mind".
+      sfx('uiBack', 2);
       break;
     case 'nearMiss':
       sfx('whoosh', mapClamp(e.speed, 20, 45, -6, 0) + mapClamp(e.distance, 1.5, 0.3, 0, 2));

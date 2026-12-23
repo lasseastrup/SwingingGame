@@ -184,7 +184,8 @@ export const RING_RUNS: readonly RingRunSpec[] = [
     entry: 18,
     last: 15,
     radius: 6.5,
-    height: wave(20, 6, [0, 1, -0.5, 1.5, 0.5, -1, 1, 0]),
+    // As high as an arc between towers goes when it is let go well, and as low as the next one sweeps.
+    height: wave(17, 4, [0, 1, -0.5, 1.5, 0.5, -1, 1, 0]),
     offset: (i) => [3.5, -3.5][i % 2],
   },
 ];

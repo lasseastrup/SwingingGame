@@ -342,6 +342,10 @@ export class Hud {
         this.controls.perfect(e.hand);
         this.edge.animate?.([{ opacity: this.reduced ? 0.5 : 1 }, { opacity: 0 }], { duration: 650, easing: 'ease-out' });
         break;
+      case 'ringMissed':
+        this.objective.late();
+        this.shouts.shout(`+${e.penalty} s`, 'bad');
+        break;
       case 'chainBanked':
         this.bank(e.fans);
         break;
