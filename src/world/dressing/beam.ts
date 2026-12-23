@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { planetLighting } from '../../render/litMaterial';
+import { SANE_GLSL } from '../../render/shaders/sane';
 import type { V3 } from './builder';
 
 /** How far a beam can be seen, m, and how wide it has become there. */
@@ -53,6 +54,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+${SANE_GLSL}
 varying vec2 vAt;
 varying float vGain;
 void main() {
@@ -65,7 +67,7 @@ void main() {
     a = max(1.0 - r, 0.0);
     a *= a * a;
   }
-  gl_FragColor = vec4(vec3(1.0, 0.86, 0.60) * abs(vGain), a);
+  gl_FragColor = sane(vec4(vec3(1.0, 0.86, 0.60) * abs(vGain), a));
 }
 `;
 

@@ -221,7 +221,7 @@ void main() {
   }
   // A star is so bright that it would shine through a cloud's last wisps: what little is let through is not.
   float open = mix(max(light - 0.12, 0.0) / 0.88, 1.0, worn);
-  gl_FragColor = vec4(sum * ((1.0 - open) / max(1.0 - light, 1e-3)), open);
+  gl_FragColor = sane(vec4(sum * ((1.0 - open) / max(1.0 - light, 1e-3)), open));
 }
 `;
 

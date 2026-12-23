@@ -4,12 +4,14 @@
  */
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
+import { SANE_GLSL } from '../render/shaders/sane';
 import { LIGHT_GLSL, LIGHT_UNIFORMS, type StudioLight } from './light';
 
 /** The planet as seen from the set: where its middle is and how big it is (m). */
 export const PLANET = { x: 150, y: -960, z: -1130, r: 700 } as const;
 
 const SKY = /* glsl */ `
+${SANE_GLSL}
 varying vec3 vDir;
 uniform float uDay; // 0: not lit yet … 1
 uniform vec4 uPlanet;
@@ -33,7 +35,7 @@ void main() {
   float up = d.y;
   // Night overhead, morning where the sun is about to be, and all the colours on the way.
   vec3 zenith = vec3(0.035, 0.075, 0.24), mid_ = vec3(0.15, 0.27, 0.58), low = vec3(0.92, 0.42, 0.24), under = vec3(0.075, 0.105, 0.27);
-  float side = 0.35 + 0.65 * pow(0.5 + 0.5 * dot(normalize(d.xz + 1e-4), normalize(uDawnDir.xz)), 1.5);
+  float side = 0.35 + 0.65 * pow(max(0.5 + 0.5 * dot(normalize(d.xz + 1e-4), normalize(uDawnDir.xz)), 0.0), 1.5);
   vec3 c = mix(mid_, zenith, smoothstep(0.1, 0.6, up));
   c = mix(c, mix(vec3(0.42, 0.3, 0.55), low, side), smoothstep(0.34, 0.06, abs(up - 0.01)) * 0.8);
   c = mix(c, low * vec3(1.05, 1.15, 1.1), smoothstep(0.13, 0.0, abs(up - 0.01)) * side);
@@ -80,11 +82,11 @@ void main() {
     col += vec3(1.0, 0.75, 0.5) * (1.0 - shore) * pow(max(dot(r, uDawnDir), 0.0), 40.0) * 0.9;
     float cl = smoothstep(0.55, 0.72, f3(n * 4.6 + vec3(0.012 * uSetTime, 2.0, 0.0)));
     col = mix(col, vec3(1.0, 0.86, 0.78) * (0.42 + 0.8 * lit), cl * 0.85);
-    float rim = pow(1.0 - max(-dot(d, n), 0.0), 3.0);
+    float rim = pow(1.0 - clamp(-dot(d, n), 0.0, 1.0), 3.0);
     col = mix(col, vec3(0.5, 0.68, 1.0) * (0.5 + 0.6 * side), clamp(rim * 1.1 + 0.12, 0.0, 0.9));
     c = mix(c, col, smoothstep(0.0, 3.0, -miss));
   }
-  gl_FragColor = vec4(c * uDay, 1.0);
+  gl_FragColor = sane(vec4(c * uDay, 1.0));
 }
 `;
 
@@ -170,12 +172,13 @@ void main() {
 }
 `,
       fragmentShader: /* glsl */ `
+${SANE_GLSL}
 varying float vOn;
 uniform vec3 uBeamLight;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
   float d = dot(q, q);
-  gl_FragColor = vec4((uBeamLight * 0.5 + 0.12 * dot(uBeamLight, vec3(0.333))) * vOn * max(1.0 - d, 0.0), 1.0);
+  gl_FragColor = sane(vec4((uBeamLight * 0.5 + 0.12 * dot(uBeamLight, vec3(0.333))) * vOn * max(1.0 - d, 0.0), 1.0));
 }
 `,
       blending: THREE.CustomBlending,

@@ -82,7 +82,9 @@ float gHash(vec2 p) {
 float gLines(float x, float period, float width, float w) {
   float a = x + 0.5 * (width - w), b = a + w;
   float ca = floor(a / period), cb = floor(b / period);
-  return ((cb - ca) * width + min(b - cb * period, width) - min(a - ca * period, width)) / w;
+  // (Held to what a share can be: where a pixel's middle lies far off the triangle's edge, what is left of
+  // the digits is divided by next to nothing.)
+  return clamp(((cb - ca) * width + min(b - cb * period, width) - min(a - ca * period, width)) / w, 0.0, 1.0);
 }
 
 /** 1 inside |x| < half, filtered over w. */
@@ -140,7 +142,7 @@ vec3 groundShade(vec3 base, out vec2 tilt) {
       float u = a - (n + 0.5) * lane.y;
       float inLane = step(0.0, a) * (1.0 - smoothstep(lane.z - lane.x - 0.7, lane.z - lane.x - 0.3, a));
       // Tyres polish two tracks a lane, and drip between them.
-      float track = exp(-pow((abs(u) - 0.8) / 0.27, 2.0));
+      float rut = (abs(u) - 0.8) / 0.27, track = exp(-rut * rut);
       tone -= inLane * (track * 0.10 * (0.5 + mid.g) + exp(-u * u / 0.09) * 0.10 * smoothstep(0.35, 0.75, mid.g));
       tone -= gLines(p.x + seed * 9.0, 16.5, 0.05, w.x) * 0.30;
       // Somebody dug a hole and filled it in again. Somebody always does.

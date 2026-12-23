@@ -12,6 +12,7 @@
  * paint, the set, the floor, the canvas and the air.
  */
 import * as THREE from 'three';
+import { SANE_GLSL } from '../render/shaders/sane';
 
 /** Softboxes on a set. */
 export const LAMPS = 6;
@@ -154,6 +155,7 @@ uniform float uSetTime;
 
 /** What the lamps do; P in the set's metres, directions unit and in the world. */
 export const LIGHT_GLSL = /* glsl */ `
+${SANE_GLSL}
 // The room itself, the way a surface this rough mirrors it.
 vec3 roomAt(vec3 d, float rough) {
   vec3 c = mix(uFill[1], uFill[0], smoothstep(-0.1, 0.75, d.y));

@@ -60,6 +60,10 @@ float hash13(vec3 p) {
 float villageGround(vec3 dir, vec3 grass, float nd, out vec3 ground) {
   float best = 0.0;
   ground = vec3(0.0);
+  // SWING: how far apart two pixels are is asked here, once. In the loop the pixel next door may be done
+  // with this village, or not have come to it: what the GPU answers then can be anything, no number
+  // included, and the fields' outlines had black specks that the bloom blew up into squares.
+  vec3 dirX = dFdx(dir), dirY = dFdy(dir);
   for (int i = 0; i < 16; i++) {
     if (i >= uVillageCount) break;
     vec4 v = uVillages[i];
@@ -69,7 +73,8 @@ float villageGround(vec3 dir, vec3 grass, float nd, out vec3 ground) {
     vec3 t1 = normalize(cross(v.xyz, abs(v.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
     vec3 t2 = cross(v.xyz, t1);
     float a = float(i) * 1.7;
-    vec2 uv = mat2(cos(a), -sin(a), sin(a), cos(a)) * vec2(dot(dir, t1), dot(dir, t2)) / R;
+    mat2 turn = mat2(cos(a), -sin(a), sin(a), cos(a));
+    vec2 uv = turn * vec2(dot(dir, t1), dot(dir, t2)) / R;
     float dn = d / R + nd * 0.25;
     float plaza = 1.0 - smoothstep(0.42, 0.62, dn);
     vec2 g = uv * vec2(2.3, 3.2);
@@ -84,7 +89,7 @@ float villageGround(vec3 dir, vec3 grass, float nd, out vec3 ground) {
     else if (r < 0.86) crop = vec3(0.3, 0.21, 0.13);
     else crop = vec3(0.78, 0.66, 0.08);
     // Furrows and hedgerows fade out before they get too small to see.
-    vec2 fw = fwidth(g);
+    vec2 fw = (abs(turn * vec2(dot(dirX, t1), dot(dirX, t2))) + abs(turn * vec2(dot(dirY, t1), dot(dirY, t2)))) * vec2(2.3, 3.2) / R; // SWING: fwidth(g)
     float px = max(max(fw.x, fw.y), 1e-5);
     float furrow = sin((r > 0.55 ? f.x : f.y) * 42.0) * 0.09 * clamp(1.0 - px * 30.0, 0.0, 1.0);
     float edgeDist = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
@@ -200,7 +205,8 @@ void main() {
     float c1 = 1.0 - abs(snoise(cp + vec3(t * 0.31, -t * 0.22, t * 0.17)));
     float c2 = 1.0 - abs(snoise(cp * 1.31 + vec3(-t * 0.27, t * 0.33, -t * 0.12) + 7.1));
     float visible = clamp(2.0 - length(fwidth(cp)) * 2.5, 0.0, 1.0);
-    caustic = pow(c1 * c2, 3.0) * exp(elev * 16.0) * visible;
+    float c3 = c1 * c2; // SWING: no power of what can be negative
+    caustic = c3 * c3 * c3 * exp(elev * 16.0) * visible;
 #endif
   }
   albedo = mix(albedo, uSnowColor, snow);
@@ -257,7 +263,8 @@ void main() {
   }
 
   // SWING: alpha is the share of the light that is fill, for the ambient occlusion (litMaterial.ts).
-  gl_FragColor = vec4(col, clamp(dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4), 0.0, 1.0));
+  // SWING: and nothing that is not a colour leaves here (src/render/shaders/sane.ts).
+  gl_FragColor = sane(vec4(col, clamp(dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4), 0.0, 1.0)));
 }
 `;
 

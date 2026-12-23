@@ -194,7 +194,7 @@ const FRAGMENT_MAIN = /* glsl */ `
   } else if (kind == 8) {
     // Five blades turning behind rings of wire.
     vec2 q = vPic * 2.0 - 1.0;
-    float r = length(q), px = max(length(gx), length(gy)) * 2.0;
+    float r = length(q), px = max(max(length(gx), length(gy)) * 2.0, 1e-4);
     float blade = 0.5 + 0.5 * cos((atan(q.y, q.x) + vClock * 5.0 + r * 0.9) * 5.0);
     float disc = smoothstep(0.86 + px, 0.86 - px, r);
     float wire = mix(0.35, smoothstep(0.42, 0.5, abs(fract(r * 7.0) - 0.5)), 1.0 - smoothstep(0.03, 0.12, px));

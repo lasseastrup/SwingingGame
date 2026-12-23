@@ -141,7 +141,7 @@ void main() {
         if (cm.w > viewDepth(textureLod(uDepth, um, 0.0).r)) { b = mid; hit = um; } else a = mid;
       }
       vec2 edge = smoothstep(vec2(0.0), vec2(0.08), hit) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit);
-      seen = mix(sky * 0.5, min(textureLod(uScene, hit, 0.0).rgb, vec3(5.0)), edge.x * edge.y);
+      seen = mix(sky * 0.5, min(sane(textureLod(uScene, hit, 0.0)).rgb, vec3(5.0)), edge.x * edge.y);
       break;
     }
     before = reach;
@@ -149,14 +149,14 @@ void main() {
   // The sun and the Moon in the water, as long as nothing shades them.
   vec3 H = normalize(uKeyDir - V);
   float nh = max(dot(n, H), 0.0);
-  float a2 = pow(rough * 2.2 + 0.03, 2.0);
-  float lobe = a2 / max(PI * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0), 1e-4);
+  float a2 = (rough * 2.2 + 0.03) * (rough * 2.2 + 0.03), dd = nh * nh * (a2 - 1.0) + 1.0;
+  float lobe = a2 / max(PI * dd * dd, 1e-4);
   vec3 key = uKeyMoon > 0.5 ? uMoonlight * (1.0 - smoothstep(-0.16, -0.02, s)) : uSunColor * airTransmittance(s);
   seen += key * min(lobe * 0.09, 6.0) * sunShadowMap(uEye + P, up) * (1.0 - uOvercast);
 
-  float fresnel = 0.03 + 0.97 * pow(1.0 - max(-dot(V, up), 0.0), 5.0);
+  float fresnel = 0.03 + 0.97 * pow(1.0 - clamp(-dot(V, up), 0.0, 1.0), 5.0);
   float amount = wet * mix(fresnel * 0.8 + 0.04, fresnel + 0.05, puddle);
-  gl_FragColor = vec4(seen * amount, amount * 0.9);
+  gl_FragColor = sane(vec4(seen * amount, amount * 0.9));
 }
 `;
 

@@ -7,6 +7,7 @@ runs the chain. `src/app/world.ts` feeds it the camera and the hero.
 | File | What |
 | --- | --- |
 | `shaders/light.ts` | `LIGHT_GLSL`: the light every surface is lit by, the shadow lookups, the weather on surfaces. |
+| `shaders/sane.ts` | `sane()`: the last thing done to every colour that goes into the scene. |
 | `litMaterial.ts` | The material factory for everything that is not the planet itself. |
 | `air.ts` | What the air does to light, worked out once into two small tables (in a worker) and read everywhere. |
 | `look.ts`, `sunClock.ts`, `grade.ts` | What the look asks for, on its way there; what time it is; how that is exposed and coloured. Plain numbers, tested in Node. |
@@ -70,7 +71,7 @@ Light light = lightAt(p, n, sunShadowMap(p, n));          // p: world space
 float shine = weatherOn(albedo, p, n, groundUp(p), light.open);
 vec3 fill = albedo * light.fill;
 vec3 col = albedo * directOn(light, n) + fill;
-gl_FragColor = vec4(col, dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4));
+gl_FragColor = sane(vec4(col, dot(fill, vec3(0.333)) / max(dot(col, vec3(0.333)), 1e-4)));
 ```
 
 `skyRadiance(dir, up, horizon)` is the sky for a reflection, `sunLightAt(p, n)` the sun for a highlight, `cityGlow(…)` the
@@ -93,8 +94,8 @@ The same programs everywhere: a tier is uniforms, counts and sizes, so changing 
 Passes of a dry street: clouds, scene, composite and film on Low; on the others two more at half size for the contact
 shadows and the beams, and nine to eleven ever smaller ones for the bloom. Rain adds one at half size, depth of field
 another while something is blurred. Before them come the shadow maps: the hero's every frame, a slice of the planet's
-while the sun moves. Phones pay for every change of target in memory traffic, so the multisamples are thrown away as soon
-as they are resolved, the screen's light is kept in bytes, and no target needs more than half floats (iOS has no others).
+while the sun moves. Phones pay for every change of target in memory traffic, so the scene is drawn in one go, the
+screen's light is kept in bytes, and no target needs more than half floats (iOS has no others).
 
 ## Things that bite
 
@@ -104,8 +105,34 @@ as they are resolved, the screen's light is kept in bytes, and no target needs m
 - A shadow sampler that nothing is bound to fails the draw: `shadows.ts` always binds a map that has been drawn.
 - `smoothstep(a, b, x)` with a > b is undefined in GLSL: some phones give 0.
 
+What made the picture go black for a frame, on graphics cards and not in the harness:
+
+- **The canvas changes its size right before a frame is drawn, and at no other time** (`app/viewSize.ts`): giving it a
+  size wipes it, and wiped after the frame it goes on the screen that way.
+- **One pixel of the scene that is not a number is a black square over everything**: the glow halves the picture down to
+  a dozen pixels high and doubles it up again. So whatever draws into the scene ends in `sane()`, which a test asks of
+  every shader, and the usual ways to such a pixel are closed where they start. At a triangle's edge a pixel's middle
+  can lie beside it, and what is interpolated runs past its corners there: a cosine over 1, a colour below 0. No `pow`
+  of what can be negative, no `sqrt` either; a floor under every `fwidth` that something is divided by; no direction
+  made of something without a length.
+- **No derivatives in a loop or behind a `continue`** (`fwidth`, `dFdx`, and `texture()` of anything with mipmaps): the
+  pixel next door may be somewhere else, and the answer is anything. Ask before the loop, or say which level is meant
+  with `textureLod`. A ray that looks noise up at whatever level comes out flickers for good: that was the clouds.
+- **A corner that is no place** can lay its triangle across the whole screen. Whoever is not there is a row of noughts,
+  and the shader has to make a point of them, not a division by them.
+- **`invalidateFramebuffer`** was used on the multisamples, to spare tile-based GPUs some traffic. Safari 18 flashed
+  with it on another project's page until it was mended in November 2024 (WebKit bug 280799); three.js itself uses it in
+  one browser only. It is not worth that.
+
 ## Looking at it
 
 `tools/scripts/look.mjs` shoots fixed views at any hour, weather and tier (its header has the options), `quality.mjs`
 switches tiers, sizes and orientation in play and checks the picture after every change, `perf.mjs` counts draws and
 milliseconds, `moon.mjs` walks the Moon.
+
+The renderer the harness draws with forgives more than graphics cards do, and no screenshot catches a single frame.
+`tools/device/strictGl.js` makes it a card that takes the language at its word and keeps what it is given, and
+`tools/scripts/invalid.mjs` then looks for pixels that are no colour (`&raw=1` in `--query` takes `sane()` away, so that
+one sees what it holds back; `&vertices=1` looks for corners that are nowhere). `tools/device/shown.js` keeps every frame
+the canvas is left with, and `tools/scripts/flash.mjs` plays with it and tells of those that are darker or lighter than
+the ones round them. After a change to a shader or to when things are drawn, both.

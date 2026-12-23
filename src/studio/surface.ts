@@ -129,6 +129,7 @@ export function studioMaterial(uniforms: HeroUniforms, light: StudioLight, onSet
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, light, { uOnSet: onSet });
     patchHero(shader, SHADE, COMPOSE);
+    shader.fragmentShader = swap(shader.fragmentShader, '#include <tonemapping_fragment>', 'gl_FragColor = sane(gl_FragColor);\n#include <tonemapping_fragment>');
     shader.vertexShader = swap(swap(shader.vertexShader, '#include <common>', 'varying vec3 vAt;\n#include <common>'), '#include <project_vertex>', '#include <project_vertex>\n  vAt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
   };
   material.customProgramCacheKey = () => 'studio-surface';

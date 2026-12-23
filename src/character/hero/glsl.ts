@@ -1221,8 +1221,8 @@ void surface() {
   gFoot = max(max(length(dFdx(vRest)), length(dFdy(vRest))), 1e-6);
   across(n);
   float uvFoot = max(length(dFdx(vMat.yz)), length(dFdy(vMat.yz))) / 255.0;
-  S.color = pow(vTint.rgb, vec3(2.2));
-  // (Clamped: a varying that is 255 at every corner can come out a hair above it.)
+  // (Clamped: at the edge of a triangle a varying can come out beyond what it is at every corner.)
+  S.color = pow(clamp(vTint.rgb, 0.0, 1.0), vec3(2.2));
   S.gloss = clamp(vMat.y / 255.0, 0.0, 1.0);
   S.metal = clamp(vMat.z / 255.0, 0.0, 1.0);
   S.coat = 0.0;
@@ -1230,7 +1230,7 @@ void surface() {
   S.inner = vec3(0.0);
   S.height = 0.0;
   S.tilt = vec3(0.0);
-  S.ao = vTint.a;
+  S.ao = clamp(vTint.a, 0.0, 1.0);
   S.soft = 0.0;
   S.flake = 0.0;
   if (kind == K_SHELL) shell(vRest, n);

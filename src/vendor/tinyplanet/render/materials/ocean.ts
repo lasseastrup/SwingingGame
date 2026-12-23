@@ -83,7 +83,8 @@ void main() {
       float age = (float(i) + k) / float(${WAKE_POINTS} - 1);
       float d = length(ap - ab * k) / uMetre;
       float width = 0.5 + 5.5 * sqrt(age);
-      float arm = exp(-pow((d - width) / (0.35 + 0.9 * age), 2.0)) + 0.8 * exp(-pow(d / (0.6 + 1.2 * age), 2.0)) * (1.0 - age);
+      float off = (d - width) / (0.35 + 0.9 * age), in_ = d / (0.6 + 1.2 * age);
+      float arm = exp(-off * off) + 0.8 * exp(-in_ * in_) * (1.0 - age);
       wakeFoam = max(wakeFoam, arm * strength * (1.0 - age));
     }
     wakeFoam *= uWakeOn;
@@ -116,7 +117,7 @@ void main() {
   col += uShallow * light.key * through * (1.0 - 0.6 * body);
 
   // What the surface mirrors: the sky as it is in that direction, and the light on the clouds.
-  float nv = max(dot(N, V), 0.0);
+  float nv = clamp(dot(N, V), 0.0, 1.0);
   float fresnel = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
   // Far waves are tilted toward the eye on average: they mirror higher sky and less of it.
   fresnel *= mix(1.0, 0.55, smoothstep(60.0, 500.0, dist) * min(uWaves * 2.0, 1.0));
@@ -132,7 +133,7 @@ void main() {
   float rough = mix(0.2, 0.34, smoothstep(10.0, 420.0, dist)) + 0.1 * uWeather.x;
   float a2 = rough * rough * rough * rough;
   float dd = nh * nh * (a2 - 1.0) + 1.0;
-  float spark = a2 / (PI * dd * dd) * (0.02 + 0.98 * pow(1.0 - max(dot(H, V), 0.0), 5.0)) / (4.0 * max(nv, 0.25));
+  float spark = a2 / (PI * dd * dd) * (0.02 + 0.98 * pow(1.0 - clamp(dot(H, V), 0.0, 1.0), 5.0)) / (4.0 * max(nv, 0.25));
   col += light.key * min(spark * max(dot(N, uKeyDir), 0.0), 6.0);
   // And the glitter: here and there a ripple too small to draw stands just right for a moment. Its
   // points keep their size on the screen: they come from ever larger noise with distance, patch by patch
@@ -164,7 +165,7 @@ void main() {
   float alpha = max(1.0 - exp(-deep * mix(1.5, 0.42, uClarity)), fresnel);
   alpha = max(alpha, foam);
 
-  gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+  gl_FragColor = sane(vec4(col, clamp(alpha, 0.0, 1.0)));
 }
 `;
 

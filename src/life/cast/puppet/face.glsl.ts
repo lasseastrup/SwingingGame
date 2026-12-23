@@ -20,7 +20,11 @@ float ppSegment(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a, ba = b - a;
   return length(pa - ba * clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0));
 }
-float ppFill(float d, float aa) { return clamp(0.5 - d / aa, 0.0, 1.0); }
+// How wide a pixel is on whatever is measured by x. Never nothing: over the end of a sleeve the way along
+// the arm is the same from one pixel to the next, and what is divided by that, or asked to run smoothly from
+// an edge to the same edge, is not a number (on some cards; others say black, or white).
+float ppWide(float x) { return max(fwidth(x), 1e-5); }
+float ppFill(float d, float aa) { return clamp(0.5 - d / max(aa, 1e-6), 0.0, 1.0); }
 
 // Patches: a few big blots, no two cows' the same (k says which cow).
 float ppPatches(vec3 r, float k) {
@@ -153,7 +157,7 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
     float th = max(0.0175, aa * 0.5);
     float dTop = p.y - smile - hTop, dBot = smile - hBot - p.y;
     // Slope-correct so the stroke keeps its width up the ends of a grin.
-    float slope = inversesqrt(1.0 + pow(curve * 0.21 * kx / max(wide, 0.02), 2.0));
+    float lean = curve * 0.21 * kx / max(wide, 0.02), slope = inversesqrt(1.0 + lean * lean);
     float d = max(max(dTop, dBot) * slope, (abs(kx) - 1.0) * wide);
     float line = ppFill(d - th, aa);
     vec3 inside = lip * vec3(0.33, 0.16, 0.2);
@@ -198,12 +202,13 @@ vec3 ppFace(vec3 skin, vec3 q, int row) {
 export const PRINT_GLSL = /* glsl */ `
 float ppBand(float x, float w) {
   // An anti-aliased square wave that fades to grey-half when the stripes are finer than the pixels.
+  w = max(w, 1e-4);
   float s = smoothstep(0.25 - w, 0.25 + w, abs(fract(x) - 0.5));
   return mix(s, 0.5, smoothstep(0.35, 0.9, w));
 }
 vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
   if (id == 0) return a;
-  float px = length(fwidth(r));
+  float px = max(length(fwidth(r)), 1e-5);
   float ang = atan(r.x, r.z);
   float u = ang * 0.2, v = r.y;
   float n = 0.0;
@@ -276,7 +281,7 @@ vec3 ppPrint(int id, float k, vec3 r, vec3 a, vec3 b) {
   } else if (id == 17) {
     // A coupé (r: from the middle of its belly): glass between the pillars, a bright line along the flank, two doors.
     float w = px * 1.4, out_ = abs(r.x);
-    float roof = 0.5 + 0.385 * sqrt(max(0.0, 1.0 - pow((r.z + 0.16) / (r.z > -0.16 ? 0.8 : 1.2), 2.0)));
+    float along = (r.z + 0.16) / (r.z > -0.16 ? 0.8 : 1.2), roof = 0.5 + 0.385 * sqrt(max(0.0, 1.0 - along * along));
     float pillarA = abs((r.z - 0.47) * 0.6 + (r.y - 0.54) * 0.8) - 0.026;
     float pillarC = abs((r.z + 0.93) * -0.55 + (r.y - 0.54) * 0.835) - 0.05;
     float glass = max(max(0.555 - r.y, r.y - roof + 0.062), max(-pillarA, -pillarC));
@@ -326,7 +331,7 @@ float ppCotton(int piece, vec3 r, float away) {
   float k = (1.0 - 0.17 * dark) * mix(0.7, 1.0, smoothstep(0.25, 0.9, away));
   if (piece == 2) return k;
   // Two halves of cloth, sewn together all the way round.
-  float w = fwidth(r.z);
+  float w = ppWide(r.z);
   float seam = (1.0 - smoothstep(0.0004, 0.0008 + w, abs(r.z + 0.004))) * min(1.0, 0.0012 / w);
   float thread = smoothstep(0.25, 0.3, abs(fract(r.y / 0.0042) - 0.5)) * (1.0 - smoothstep(0.0021, 0.0024 + w, abs(r.z + 0.004))) * smoothstep(0.0024, 0.0008, w);
   k *= 1.0 - 0.42 * max(seam, 0.55 * thread);

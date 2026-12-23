@@ -15,6 +15,7 @@
  * mapped, so a glow stays as bright as it was made; values above 1 are fine (bloom, later).
  */
 import * as THREE from 'three';
+import { SANE_GLSL } from '../render/shaders/sane';
 
 const VERT = /* glsl */ `
 attribute vec3 tangent;
@@ -44,6 +45,7 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+${SANE_GLSL}
 uniform float uCore;
 varying vec4 vColor;
 varying float vSide;
@@ -52,7 +54,7 @@ void main() {
   float core = 1.0 - smoothstep(0.0, 0.5, d);
   float edge = 1.0 - smoothstep(0.35, 1.0, d);
   vec3 c = mix(vColor.rgb, vec3(1.0), core * uCore);
-  gl_FragColor = vec4(c, vColor.a * edge);
+  gl_FragColor = sane(vec4(c, vColor.a * edge));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }

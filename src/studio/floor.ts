@@ -216,7 +216,7 @@ void main() {
   col += seen * f * mix(1.0, ao, 0.35);
   // The void: beyond the light there is not even a floor.
   if (uFloorKind == 0 && uReveal < 0.5) col *= smoothstep(9.0, 2.2, length(p * vec2(0.9, 1.0)));
-  gl_FragColor = vec4(col, 1.0);
+  gl_FragColor = sane(vec4(col, 1.0));
 }
 `;
 

@@ -65,6 +65,9 @@ uniform float uCloudsOn;
 varying vec3 vRay;
 varying vec2 vScreen;
 
+float bell(float x) {
+  return exp(-x * x);
+}
 // Stars of one size: each cell of a grid the sky cuts through holds at most one.
 vec3 starField(vec3 dir, float grid, float chance, float size) {
   vec3 cell = floor(dir * grid);
@@ -88,9 +91,9 @@ vec3 starrySky(vec3 dir) {
   float across = dot(dir, pole) + bend.x * 0.1;
   float soft = texture(uNoise, dir * 0.47 + 0.13).a, cloud = texture(uNoise, dir * 1.1 + bend * 0.2 + 0.4).a;
   float grain = texture(uNoise, dir * 2.9 + bend * 0.3).a;
-  float band = exp(-pow(across / 0.2, 2.0));
+  float band = bell(across / 0.2);
   float bank = texture(uNoise, dir * 0.66 + bend * 0.35 + 0.2).a;
-  float lane = smoothstep(0.5, 1.12, bank * 0.6 + (cloud - 0.5) * 0.24 + (grain - 0.5) * 0.3 + 0.55 * exp(-pow(across / 0.085, 2.0)));
+  float lane = smoothstep(0.5, 1.12, bank * 0.6 + (cloud - 0.5) * 0.24 + (grain - 0.5) * 0.3 + 0.55 * bell(across / 0.085));
   float river = band * (0.3 + 0.42 * soft + 0.3 * cloud + 0.36 * (grain - 0.5)) * (1.0 - 0.85 * lane);
   // Blue at its edges, old gold and rose in its heart.
   vec3 milk = mix(vec3(0.2, 0.27, 0.46), vec3(0.56, 0.42, 0.38), smoothstep(0.35, 1.0, band * (0.6 + 0.6 * soft)));
@@ -199,14 +202,14 @@ void main() {
     // 40.5° (violet) to 42.4° (red) round the point opposite the sun, and paler inside.
     float a = degrees(acos(clamp(-dot(dir, uSunDir), -1.0, 1.0)));
     float x = (a - 40.3) / 2.4;
-    vec3 bow = vec3(exp(-pow((x - 0.86) * 4.4, 2.0)) + 0.35 * exp(-pow((x - 0.06) * 7.0, 2.0)), exp(-pow((x - 0.52) * 4.2, 2.0)), exp(-pow((x - 0.22) * 4.4, 2.0)));
+    vec3 bow = vec3(bell((x - 0.86) * 4.4) + 0.35 * bell((x - 0.06) * 7.0), bell((x - 0.52) * 4.2), bell((x - 0.22) * 4.4));
     float y = (54.0 - a) / 3.2;
-    vec3 second = vec3(exp(-pow((y - 0.9) * 4.0, 2.0)), exp(-pow((y - 0.5) * 4.0, 2.0)), exp(-pow((y - 0.12) * 4.0, 2.0)));
+    vec3 second = vec3(bell((y - 0.9) * 4.0), bell((y - 0.5) * 4.0), bell((y - 0.12) * 4.0));
     float inside = (1.0 - smoothstep(38.0, 41.0, a)) * 0.05;
     col += uSunColor * airTransmittance(max(s, 0.0)) * (bow * 0.24 + second * 0.05 + inside * open) * (uRainbow * mix(0.6, 1.0, open));
   }
   // Nothing here for ambient occlusion to darken (alpha: the share of the light that is fill).
-  gl_FragColor = vec4(min(col, vec3(60.0)), 0.0);
+  gl_FragColor = sane(vec4(min(col, vec3(60.0)), 0.0));
 }
 `;
 

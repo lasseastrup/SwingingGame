@@ -37,7 +37,7 @@ const GLOW = /* glsl */ `#include <emissivemap_fragment>
 {
   vec2 cell = vBulb * vec2(${COLUMNS.toFixed(1)}, ${ROWS.toFixed(1)});
   vec2 wide = fwidth(cell);
-  float w = max(wide.x, wide.y);
+  float w = max(max(wide.x, wide.y), 1e-4);
   vec2 id = floor(cell);
   float column = id.x + floor(uRun.x);
   float on = column >= 0.0 && column < uRun.y ? texelFetch(uText, ivec2(int(column), int(id.y)), 0).r : 0.0;

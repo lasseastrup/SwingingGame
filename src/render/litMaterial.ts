@@ -164,6 +164,18 @@ const VERTEX_WORLD = /* glsl */ `#include <worldpos_vertex>
   vLitWorldPos = (modelMatrix * litWorld).xyz;
 }`;
 
+// The stock normal, and what to do where there is none: of a flat face it is worked out from how the surface
+// moves from one pixel to the next, and right before the lens it does not always move. Then it faces us.
+const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_begin>
+{
+  #ifdef FLAT_SHADED
+    vec3 across = cross(dFdx(vViewPosition), dFdy(vViewPosition));
+  #else
+    vec3 across = vNormal;
+  #endif
+  if (dot(across, across) <= 0.0) normal = normalize(vViewPosition + vec3(0.0, 0.0, 1e-9));
+}`;
+
 // The light chunk defines PI its own way; take its definition.
 const FRAGMENT_DECL = /* glsl */ `#include <common>
 #undef PI
@@ -213,7 +225,10 @@ function applyPlanetLighting(shader: THREE.WebGLProgramParametersWithUniforms, l
     .replace('#include <lights_fragment_begin>', FRAGMENT_LIGHT)
     .replace('#include <lights_fragment_maps>', '')
     .replace('#include <lights_fragment_end>', '')
-    .replace('#include <opaque_fragment>', FRAGMENT_SHARE);
+    .replace('#include <normal_fragment_begin>', FRAGMENT_NORMAL)
+    .replace('#include <opaque_fragment>', FRAGMENT_SHARE)
+    // (After whatever the caller's hook has put before it.)
+    .replace('#include <tonemapping_fragment>', 'gl_FragColor = sane(gl_FragColor);\n#include <tonemapping_fragment>');
   for (const [k, u] of Object.entries(l.uniforms)) shader.uniforms[k] = u;
   shader.defines = { ...(shader.defines ?? {}), ...l.defines };
 }
