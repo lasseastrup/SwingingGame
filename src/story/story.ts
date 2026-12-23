@@ -96,6 +96,10 @@ export class Story {
   get next(): Mission | null {
     return this.script.missions.find((m) => !this.host.progress.done.includes(m.id)) ?? null;
   }
+  /** The one furthest on that is done: what the papers are still full of. */
+  get last(): Mission | null {
+    return this.script.missions.filter((m) => this.isDone(m.id)).at(-1) ?? null;
+  }
   isDone(id: string): boolean {
     return this.host.progress.done.includes(id);
   }
