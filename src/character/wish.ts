@@ -27,6 +27,8 @@ export interface HandWish {
   slack: number;
   /** 1 out of the window … 0 still inside (on top of what the story says about both arms). */
   out: number;
+  /** How much it matters (0 … 1): with no arm there, what is left in the socket tries this hard. */
+  eager: number;
 }
 
 export function newHandWish(): HandWish {
@@ -42,6 +44,7 @@ export function newHandWish(): HandWish {
     root: new Vector3(),
     slack: 0,
     out: 1,
+    eager: 0,
   };
 }
 
@@ -54,6 +57,7 @@ export function resetHandWish(h: HandWish): void {
   h.root.set(0, 0, 0);
   h.slack = 0;
   h.out = 1;
+  h.eager = 0;
 }
 
 /**

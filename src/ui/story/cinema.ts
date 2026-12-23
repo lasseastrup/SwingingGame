@@ -18,6 +18,8 @@ export class Cinema {
   private held = false;
   private quiet = 0;
   private on = false;
+  /** The scene is asking for a button: the screen is the game's, and the way out only its own size. */
+  private shared = false;
 
   constructor(private readonly changed: (on: boolean) => void) {
     this.halves = [h('i'), h('i')];
@@ -28,6 +30,7 @@ export class Cinema {
       h('div', { class: 'cn__ring' }, h('b', { class: 'cn__track' }), h('div', { class: 'cn__half cn__half--r' }, this.halves[0]), h('div', { class: 'cn__half cn__half--l' }, this.halves[1]), icon('skip')),
     );
     this.el = h('div', { class: 'cn' }, h('div', { class: 'cn__bar cn__bar--t' }), h('div', { class: 'cn__bar cn__bar--b' }), this.button);
+    this.button.setAttribute(UI_ATTR, '');
     this.el.addEventListener('pointerdown', () => this.press());
     for (const t of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(t, this.up);
     window.addEventListener('keydown', this.down);
@@ -36,9 +39,8 @@ export class Cinema {
 
   set(on: boolean, skip?: () => void): void {
     this.skip = on ? (skip ?? null) : null;
-    this.el.toggleAttribute(UI_ATTR, this.skip !== null);
-    this.el.classList.toggle('can-skip', this.skip !== null);
     this.let();
+    this.claim();
     if (this.skip) this.show(3200);
     if (on === this.on) return;
     this.on = on;
@@ -46,9 +48,28 @@ export class Cinema {
     this.changed(on);
   }
 
+  /**
+   * "Give a hand", says the scene, and waits for a touch: it must reach the game, so while something is
+   * asked for only the button itself is a way out, and no key or pad button is.
+   */
+  share(on: boolean): void {
+    if (on === this.shared) return;
+    this.shared = on;
+    this.let();
+    this.claim();
+    if (this.skip) this.show(3200);
+  }
+
+  private claim(): void {
+    const all = this.skip !== null && !this.shared;
+    this.el.toggleAttribute(UI_ATTR, all);
+    this.el.classList.toggle('can-skip', this.skip !== null);
+    this.el.classList.toggle('is-shared', this.shared);
+  }
+
   /** Every frame: a pad has no events of its own. */
   update(): void {
-    if (!this.skip || typeof navigator === 'undefined' || !navigator.getGamepads) return;
+    if (!this.skip || this.shared || typeof navigator === 'undefined' || !navigator.getGamepads) return;
     let any = false;
     for (const p of navigator.getGamepads()) if (p?.connected) for (const b of p.buttons) any ||= b.pressed;
     if (any && !this.held) {
@@ -69,7 +90,7 @@ export class Cinema {
   }
 
   private down = (e: KeyboardEvent): void => {
-    if (this.skip && !e.repeat && !e.metaKey && !e.ctrlKey) this.press();
+    if (this.skip && !this.shared && !e.repeat && !e.metaKey && !e.ctrlKey) this.press();
   };
   private up = (): void => this.let();
 

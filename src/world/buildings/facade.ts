@@ -13,17 +13,17 @@
  * - the **room** behind the glass: a box per window (or per two), its back wall a picture from the rooms atlas
  *   (rooms.ts), furniture or somebody standing in front of it, curtains and blinds at the glass, daylight falling
  *   off with depth, the sun's patch on the floor, and at night the lamp of windows.ts, which says which are lit;
- * - the **glass**: a reflection of an analytic sky and of a made-up street across the way (a plane at street
- *   width with houses on it, so it slides as the car moves), by Fresnel, each pane tilted a hair on its own, and
- *   the sun's glint where the sun reaches the wall.
+ * - the **glass**: a reflection of the planet's own sky with its clouds and the glow round the sun, and of a
+ *   made-up street across the way (a plane at street width with houses on it, so it slides as the car moves), by
+ *   Fresnel, each pane tilted a hair on its own, and the sun's glint where the sun reaches the wall.
  *
  * Wall materials are patterns filtered by the pixel's footprint in metres (`fcLines` integrates a line pattern over
  * the pixel), and everything small fades to its own average before it is smaller than a pixel: nothing shimmers,
  * and nothing is discarded.
  *
  * The lit material does the lighting. The facade hands it an albedo and a normal, and keeps what the lighting works
- * out about the sun (its colour here, and whether it is in shadow) by standing in front of the two functions the
- * lighting calls for them; reflections, glints and sun patches in rooms are added with those at the end.
+ * out about the sun (whether it is in shadow here) by standing in front of the function the lighting calls for it;
+ * reflections, glints and sun patches in rooms are added with that at the end.
  */
 
 /** Wall materials, `FacadeLook.material`. */
@@ -134,10 +134,9 @@ vec3 fcSunBehind;              // what the sun lights behind the glass: times th
 vec2 fcAt;                     // metres along the wall, metres above the ground (for the street in the glass)
 float fcFoot;                  // the pixel's footprint on the wall (m)
 // What the lighting tells back: the share of the sun that reaches a point set back in the wall, and then its answer.
-float fcSunIn; float fcSunVis; vec3 fcSunFilter;
+float fcSunIn; float fcSunVis;
 
 float fcKeepShadow(float s) { fcSunVis = s; return s * fcSunIn; }
-vec3 fcKeepFilter(vec3 t) { fcSunFilter = t; return t; }
 
 float fcHash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -281,11 +280,14 @@ void fcRoof(int mat, vec2 q, float f, inout vec3 c, inout vec2 lean) {
     c *= 1.0 - 0.3 * max(fcLines(q.x, S, 0.03, f), fcLines(q.y, S, 0.03, f));
     c *= 0.93 + 0.12 * mid;
   } else if (mat == 4) {
-    // A planted roof: sedum in drifts.
-    float n = fcNoise(q * 2.3);
-    c = mix(vec3(0.10, 0.20, 0.055), vec3(0.24, 0.27, 0.075), smoothstep(0.3, 0.7, mid * 0.6 + n * 0.4));
-    c = mix(c, vec3(0.34, 0.12, 0.12), smoothstep(0.70, 0.86, fcNoise(q * 0.6 + 31.0)) * 0.55);
-    lean += clamp(0.2 / f - 0.3, 0.0, 1.0) * 0.5 * (vec2(n, fcNoise(q * 2.9 + 5.0)) - 0.5);
+    // A planted roof: sedum in trays, each a shade of its own, one in seven in flower, a gravel edge to every bay.
+    const float S = 1.8;
+    vec2 tray = floor(q / S);
+    float n = fcNoise(q * 2.3), id = fcHash(tray), sharp = clamp(S / f * 0.12 - 0.3, 0.0, 1.0);
+    c = mix(vec3(0.105, 0.185, 0.062), vec3(0.165, 0.235, 0.080), 0.5 + sharp * (0.45 * (id - 0.5) + 0.7 * (n - 0.5)) + 0.5 * (big - 0.5));
+    c = mix(c, vec3(0.42, 0.24, 0.26), sharp * step(0.86, id) * smoothstep(0.35, 0.75, n) * 0.6);
+    c *= 1.0 - 0.32 * sharp * max(fcLines(q.x, S, 0.07, f), fcLines(q.y, S, 0.07, f));
+    lean += clamp(0.2 / f - 0.3, 0.0, 1.0) * 0.4 * (vec2(n, fcNoise(q * 2.9 + 5.0)) - 0.5);
   } else {
     // Felt under gravel: strips, patches where it was mended, puddle marks.
     float fine = clamp(0.05 / f - 0.25, 0.0, 1.0);
@@ -296,7 +298,7 @@ void fcRoof(int mat, vec2 q, float f, inout vec3 c, inout vec2 lean) {
     float patchy = step(0.8, pr) * fcIn(pg.x, 0.2, 0.2 + 0.6 * fract(pr * 7.0), f / 3.8) * fcIn(pg.y, 0.25, 0.8, f / 5.7);
     c *= 1.0 + patchy * (fract(pr * 13.0) > 0.5 ? 0.16 : -0.20);
     c *= 1.0 - 0.13 * smoothstep(0.60, 0.72, mid);
-    if (fine > 0.0) c *= 1.0 + fine * 0.35 * (fcHash(floor(q * 22.0)) - 0.5);
+    if (fine > 0.0) c *= 1.0 + fine * (0.30 * (fcNoise(q * 19.0) - 0.5) + 0.22 * (fcNoise(q * 43.0 + 3.0) - 0.5));
   }
 }
 
@@ -336,6 +338,10 @@ vec3 fcRoom(vec2 o, vec3 v, vec3 size, vec4 win, vec3 s, float h1, float h2, flo
   if (t >= tz) {
     vec4 pic = fcPicture(back, vec2(p.x / size.x + 0.5, p.y / size.y), lod);
     a = mix(paint * pic.rgb, pic.rgb, pic.a);
+  } else if (tx < ty && size.z < 3.0) {
+    // A shop's shelves go on round the corner: seen along the street, its window is all side.
+    vec4 pic = fcPicture(back, vec2(0.5 + sign(v.x) * (0.5 - (size.z - p.z) / size.x), p.y / size.y), lod);
+    a = mix(paint * pic.rgb, pic.rgb, pic.a) * (0.55 + 0.35 * p.z / size.z);
   } else if (tx < ty) {
     a = paint * 0.86;
     // A picture on the side wall, or a door in it.
@@ -388,7 +394,7 @@ vec3 fcRoom(vec2 o, vec3 v, vec3 size, vec4 win, vec3 s, float h1, float h2, flo
 /** The colour the lighting gets, for a fragment with normal N seen along V (both unit, world). */
 vec3 facadeShade(vec3 N, vec3 V) {
   fcN = N; fcEmit = vec3(0.0); fcGlass = 0.0; fcGlassN = N; fcMirror = 0.0; fcSunBehind = vec3(0.0);
-  fcSunIn = 1.0; fcSunVis = 1.0; fcSunFilter = vec3(1.0); fcTint = vec3(1.0);
+  fcSunIn = 1.0; fcSunVis = 1.0; fcTint = vec3(1.0);
   // Derivatives first: they need every fragment of a quad.
   vec2 f = max(fwidth(vFac.xy), 1e-4);
   vec3 dx = dFdx(vFacP), dy = dFdy(vFacP);
@@ -522,8 +528,9 @@ vec3 facadeShade(vec3 N, vec3 V) {
       // The ray in the wall's frame.
       vec3 vr = vec3(dot(V, T), dot(V, U), max(-dot(V, N), 0.03));
       vec3 s = vec3(dot(FC_SUN, T), dot(FC_SUN, U), dot(FC_SUN, N));
-      float detail = smoothstep(9.0, 24.0, min(pxBay, pxStorey)) * step(0.5, uFacadeDetail);
-      float deep = curtain ? 0.07 : (shops ? 0.24 : 0.22);
+      // A shop front is seen along its street more than from across it, so it keeps its depth for longer.
+      float detail = smoothstep(shops ? 5.0 : 9.0, shops ? 13.0 : 24.0, min(pxBay, pxStorey)) * step(0.5, uFacadeDetail);
+      float deep = max(curtain ? 0.07 : (shops ? 0.24 : 0.22), 0.01) * max(detail, 0.02);
       vec2 g = vec2(x, lv) + vr.xy * (deep / vr.z);
       float fx = f.x * 1.2, fy = f.y * 1.2;
       float gx = hw - abs(g.x), gy = min(g.y - y0, y1 - g.y);
@@ -551,7 +558,7 @@ vec3 facadeShade(vec3 N, vec3 V) {
       else if (cut == 3) bars = max(bars, max(fcBox(g.x, 0.03, f.x), fcBox(my - wh * 0.62, 0.03, f.y)));
       else if (cut == 4) bars = max(bars, max(fcLines(g.x, ww / 3.0, 0.045, f.x), fcLines(my, wh / 4.0, 0.045, f.y)));
       else if (cut == 5) bars = max(bars, fcIn(my, wh * 0.74, wh * 0.74 + 0.07, f.y));
-      bars *= detail;
+      bars *= shops ? near : detail;
       vec3 roller = frame;
       if (gates) {
         // Roller doors: most of them down, some up, one or two stuck half way.
@@ -581,8 +588,15 @@ vec3 facadeShade(vec3 N, vec3 V) {
       // From afar a window is one colour: dark by day, its lamp at night.
       float occ = windowOccupancy(seed, fl);
       vec3 farLamp = mix(windowMean(share), mix(windowMean(share * occ), lamp, sharpU), sharpV);
-      if (shops) { lamp = vec3(1.0, 0.72, 0.42) * (0.20 + 0.75 * night) * (0.75 + 0.5 * hq); farLamp = lamp * 0.75; }
+      if (shops) { lamp = vec3(1.0, 0.72, 0.42) * (0.20 + 0.58 * night) * (0.75 + 0.5 * hq); farLamp = lamp * 0.75; }
       vec3 farSeen = dim * (0.10 + 0.14 * day) + farLamp * 0.95;
+      if (shops) {
+        // From afar the display is a flat picture of itself: every shop keeps its own colours down the whole street.
+        float over = (x + (inUnit + 0.5 - 0.5 * bays) * bay) / (bays * bay) + 0.5;
+        float blur = clamp(log2(max(f.x / (bays * bay), f.y / h) * 128.0), 0.0, 5.0);
+        vec4 pic = fcPicture(fcTile(${range(R.shop)}, fract(hr * 83.0)), vec2(over, lv / (h - 0.3)), blur);
+        farSeen = mix(FC_PAINTS[int(hr * 7.99)] * pic.rgb, pic.rgb, pic.a) * (day * vec3(0.16, 0.18, 0.21) + farLamp);
+      }
       if (detail > 0.0 && glass > 0.0) {
         float bigW = shops ? bays * bay : (wide ? 2.0 * bay : bay);
         float mid = shops ? (inUnit + 0.5 - 0.5 * bays) * bay : (wide ? (mod(bi, 2.0) - 0.5) * bay : 0.0);
@@ -646,23 +660,23 @@ vec3 facadeShade(vec3 N, vec3 V) {
       float wob = clamp(min(pxBay, pxStorey) * 0.12 - 0.1, 0.0, 1.0);
       fcGlassN = normalize(N + (T * tilt.x + U * tilt.y) * (curtain ? 0.022 : 0.03) * wob);
       fcMirror = shops ? 0.05 : more.w;
-      fcTint = mix(vec3(1.0), dim / max(max(dim.r, max(dim.g, dim.b)), 1e-3), 0.72 * smoothstep(0.08, 0.2, fcMirror)) * 1.12;
+      fcTint = mix(vec3(1.0), dim / max(max(dim.r, max(dim.g, dim.b)), 1e-3), 0.42 * smoothstep(0.08, 0.2, fcMirror)) * 1.12;
     } else fcN = normalize(N + T * lean.x + U * lean.y);
   } else fcN = normalize(N + T * lean.x + U * lean.y);
 
   // The string course at a storey's head, over everything, and its shadow.
   if (fl < run.y - 0.5) {
-    float band = clamp((lv - (h - 0.22)) / f.y + 0.5, 0.0, 1.0);
+    float band = fcLines(v + 0.11, h, 0.22, f.y);
     float under = fcIn(lv, h - 0.40, h - 0.22, f.y) * smoothstep(3.0, 9.0, pxStorey);
     c = mix(c * (1.0 - 0.30 * under), trim * shade * (0.94 + 0.10 * fcNoise(vec2(u * 0.9, fl))), band);
     fcEmit *= (1.0 - band) * (1.0 - 0.3 * under);
     fcSunBehind *= 1.0 - band;
     fcGlass *= 1.0 - band;
     fcSunIn = mix(fcSunIn, 1.0, band);
-    fcN = normalize(mix(fcN, N + U * (0.55 * smoothstep(h - 0.07, h, lv)), band));
+    fcN = normalize(mix(fcN, N + U * (0.55 * smoothstep(h - 0.07, h, lv) * clamp(0.07 / f.y - 0.4, 0.0, 1.0)), band));
   }
-  // By night the street lights the walls from below: lamps, headlights, windows across the way.
-  fcEmit += c * vec3(1.0, 0.60, 0.30) * (night * (1.0 - fcGlass) * (0.30 * exp(-max(H, 0.0) * 0.13) + (shops ? 0.22 : 0.0)));
+  // By night a shop's own light falls on its front (the street's is the lighting's affair).
+  if (shops) fcEmit += c * vec3(1.0, 0.60, 0.30) * (night * (1.0 - fcGlass) * 0.24);
   return c;
 }
 
@@ -672,28 +686,41 @@ vec3 facadeShade(vec3 N, vec3 V) {
 vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
   if (fcGlass <= 0.002) return vec3(0.0);
   vec3 N = fcGlassN;
-  float facing = clamp(-dot(V, N), 0.0, 1.0);
-  float edge = pow(1.0 - facing, 5.0);
-  vec3 fres = mix(fcMirror * fcTint, vec3(1.0), edge);
+  float m = 1.0 - clamp(-dot(V, N), 0.0, 1.0), m2 = m * m;
+  vec3 fres = mix(fcMirror * fcTint, vec3(1.0), m2 * m2 * m);
   vec3 r = reflect(V, N);
-  float sunUp = dot(up, FC_SUN);
+  float sunUp = dot(up, FC_SUN), y = dot(r, up);
   float day = smoothstep(-0.16, 0.22, sunUp);
-  float low = 1.0 - smoothstep(0.12, 0.60, abs(sunUp));
-  float y = dot(r, up), to = 0.5 + 0.5 * dot(r, FC_SUN);
-  vec3 zenith = mix(vec3(0.010, 0.016, 0.042), vec3(0.10, 0.25, 0.60), day);
-  vec3 horizon = mix(vec3(0.045, 0.050, 0.105), vec3(0.70, 0.86, 1.02), day);
-  horizon = mix(horizon, vec3(1.55, 0.78, 0.38) * (0.10 + 0.90 * day), low * (0.12 + 0.80 * to * to * to));
-  vec3 sky = mix(horizon, zenith, pow(clamp(y, 0.0, 1.0), 0.55));
+  // The sky the ray meets once it has cleared the roofs. Steeper than life, and more so the higher the pane: a flat
+  // wall far off reflects one spot of the sky, which would leave it one flat blue from its foot to its head.
+  float lift = smoothstep(4.0, 120.0, fcAt.y);
+  vec3 d = normalize(r + up * (0.5 * max(y, 0.0) + max(0.03 - y, 0.0) + 0.55 * lift * lift));
+#ifdef WINDOW_SUN
+  float high = airHorizon(length(vLitWorldPos - uPlanetCenter)), s = airSunSine(sunUp, high);
+  vec3 sky = skyAt(d, up, skyHeight(d, up, high), sunUp, s) + sunHaze(d, max(y, 0.0), s) * 1.6;
+  vec3 shade = skyShade(-N, up, sunUp, s);
+  // Coated glass takes some of the blue out of it; and while the sun is low its light hangs in the haze all round.
+  sky = mix(vec3(dot(sky, vec3(0.3, 0.5, 0.2))), sky, 0.72);
+  float low = smoothstep(0.55, 0.12, sunUp) * smoothstep(-0.12, 0.03, sunUp) * (1.0 - uOvercast);
+  sky += sun * (low * 0.26 * exp(-3.4 * max(dot(d, up), 0.0)));
+#else
+  vec3 sky = mix(vec3(0.70, 0.86, 1.02), vec3(0.10, 0.25, 0.60), pow(clamp(dot(d, up), 0.0, 1.0), 0.55));
+  vec3 shade = vec3(0.24, 0.27, 0.33);
+#endif
   if (uFacadeDetail > 0.5) {
     vec3 U = vFacUp, T = normalize(cross(N, U));
     float rt = dot(r, T), rz = max(dot(r, N), 0.05);
-    // Clouds over the roofs, on a ceiling of their own: they slide across a tower as the car goes by.
-    if (y > 0.05) {
-      float tc = (300.0 - fcAt.y) / y;
-      vec2 cp = vec2(fcAt.x + rt * tc, rz * tc) / 150.0;
-      float cloud = smoothstep(0.50, 0.78, 0.62 * fcNoise(cp) + 0.38 * fcNoise(cp * 2.3 + 7.0)) * smoothstep(0.05, 0.22, y);
-      sky = mix(sky, horizon * 1.25 + 0.02, cloud * 0.75);
+#ifdef WINDOW_SUN
+    // The clouds that are up there: they slide across a tower as the car goes by. Lit on the side the sun is.
+    if (y > 0.0 && uCloudShade.y > 0.001) {
+      vec3 q = vLitWorldPos - uPlanetCenter;
+      float b = dot(q, d);
+      vec3 at = normalize(q + d * (sqrt(max(b * b - dot(q, q) + uCloudShade.x * uCloudShade.x, 0.0)) - b));
+      float cloud = smoothstep(0.0, 0.55, cloudField(at)) * smoothstep(0.0, 0.12, y);
+      vec3 white = shade * 1.15 + sun * (0.16 + 0.30 * max(dot(d, FC_SUN), 0.0));
+      sky = mix(sky, white, cloud * 0.85);
     }
+#endif
     // The street across the way: houses on a plane at the street's width.
     const float WIDE = 27.0;
     float t = WIDE / rz;
@@ -704,18 +731,18 @@ vec3 facadeGlass(vec3 V, vec3 up, vec3 sun) {
     float there = smoothstep(-foot, foot, tall - p.y) * smoothstep(0.0, foot + 0.2, 9.8 - abs(fract(p.x / 21.0) - 0.5) * 21.0);
     if (there > 0.0) {
       float lit = max(-dot(FC_SUN, N), 0.0);
-      vec3 paint = mix(vec3(0.55, 0.40, 0.30), vec3(0.42, 0.46, 0.46), fract(ph * 9.0));
-      vec3 wall = paint * (sun * lit * 0.65 + day * vec3(0.24, 0.27, 0.33) + vec3(0.010, 0.013, 0.024));
+      vec3 paint = mix(vec3(0.58, 0.40, 0.29), vec3(0.44, 0.47, 0.46), fract(ph * 9.0));
+      vec3 wall = paint * (sun * lit * 0.65 + shade * 0.75);
       vec2 cell = vec2(p.x / 2.6, p.y / 3.4), g = fract(cell) - 0.5;
       float sharp = clamp(1.2 / foot - 0.6, 0.0, 1.0);
       float pane = fcBox(g.x, 0.24, foot / 2.6 + 0.04) * fcBox(g.y, 0.26, foot / 3.4 + 0.04);
       float on = step(0.78, fcHash(floor(cell) + 0.5));
-      vec3 inside = wall * 0.45 + vec3(1.0, 0.58, 0.27) * (0.42 * on * (1.0 - day) * (1.0 - day));
+      vec3 inside = wall * 0.45 + vec3(1.0, 0.58, 0.27) * (0.62 * on * (1.0 - day) * (1.0 - day));
       sky = mix(sky, mix(wall, inside, mix(0.25, pane, sharp)), there);
     }
-    // Below the street's level: the road, sunlit or not.
-    sky = mix(sky, sun * max(sunUp, 0.0) * 0.12 + day * vec3(0.10, 0.12, 0.15) + vec3(0.010, 0.012, 0.020), smoothstep(foot, -foot, p.y));
-  } else sky = mix(sky, vec3(0.16, 0.17, 0.19) * day + 0.01, smoothstep(0.05, -0.15, y));
+    // Below the street's level: the road, sunlit or not, and by night the lamps along it.
+    sky = mix(sky, sun * max(sunUp, 0.0) * 0.12 + shade * 0.3 + vec3(0.09, 0.05, 0.022) * (1.0 - day), smoothstep(foot, -foot, p.y));
+  } else sky = mix(sky, shade * 0.4, smoothstep(0.05, -0.15, y));
   float glint = max(dot(r, FC_SUN), 0.0);
   vec3 star = sun * (pow(glint, 1800.0) * 30.0 + pow(glint, 120.0) * 0.9) * fcSunVis;
   return (sky * fres + star * (0.12 + 0.88 * fres)) * fcGlass;

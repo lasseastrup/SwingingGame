@@ -9,7 +9,7 @@
 import type { CityLayout, DistrictId, LandmarkKind, Lot, Point2, StreetLine } from '../contracts/city';
 import { STAND_HEIGHT } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
-import { newGroundSample, newRayHit } from '../contracts/world';
+import { newAnchorFeature, newGroundSample, newRayHit } from '../contracts/world';
 import { chartToLocal, frameAt, localToChart, newFrame } from '../world/chart';
 import { chartDirection, chartLength, pointAlong, subRoute } from '../world/content/route';
 import { roofAt } from '../world/content/sparks';
@@ -50,6 +50,7 @@ export class Places {
   private readonly ground = newGroundSample();
   private readonly hit = newRayHit();
   private readonly frame = newFrame();
+  private readonly anchors = Array.from({ length: 48 }, newAnchorFeature);
 
   constructor(
     readonly layout: CityLayout,
@@ -243,11 +244,20 @@ export class Places {
       const down = { x: -this.frame.up.x, y: -this.frame.up.y, z: -this.frame.up.z };
       if (!this.query.raycast(above, down, 599, this.hit)) continue;
       bestD = d;
-      const p = this.hit.point;
+      // A spire stands where its builder put it, not quite over the middle: its tip is something to hold on to.
+      const p = this.spire(this.hit.point) ?? this.hit.point;
       const g = this.query.groundAt(p, this.ground).radius;
-      best = { lot, x, z, top: { x: p.x, y: p.y, z: p.z }, height: Math.hypot(p.x, p.y, p.z) - g };
+      const c = localToChart(p.x, p.y, p.z, { x: 0, y: 0, z: 0 });
+      best = { lot, x: c.x, z: c.z, top: { x: p.x, y: p.y, z: p.z }, height: Math.hypot(p.x, p.y, p.z) - g };
     }
     return best;
+  }
+
+  /** The tip of the spire at a point on a roof, if there is one. */
+  private spire(roof: Vec3): Vec3 | null {
+    const n = this.query.anchorFeaturesNear(roof, 45, this.anchors);
+    for (let i = 0; i < n; i++) if (this.anchors[i].kind === 'spire') return this.anchors[i].position;
+    return null;
   }
 
   /** Open ground for a crowd: the middle of the park or square nearest a chart point, and how much room there is round it (m). */

@@ -1,6 +1,7 @@
 /** What a mission is: a title, somebody with a question mark over their head, and a script. */
 import type { Actor, ActorOptions, CastId, TitleCard } from '../contracts/story';
 import type { Flow } from './flow';
+import type { PieceKind } from './pieces';
 import type { Places, Spot } from './places';
 import type { Stage } from './stage';
 
@@ -20,6 +21,8 @@ export interface Mission {
   front: { headline: string; subhead: string };
   /** The scenes of the script it speaks, to have their voices ready. */
   scenes: readonly string[];
+  /** Its stage furniture, to be built before the curtain goes up. */
+  furniture?: readonly PieceKind[];
   play(k: Stage, giver: Actor | null): Flow;
   /** The next one follows at once: no front page between them, and no city to go home to. */
   leadsOn?: boolean;

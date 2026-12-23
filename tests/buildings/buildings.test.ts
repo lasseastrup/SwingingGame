@@ -218,7 +218,7 @@ describe('city massing, colliders and anchors', () => {
         ).getNormal(n);
         const dot = n.dot(ray.direction);
         // A back face first means a hole: allow only grazing slivers.
-        if (dot > 0.1) {
+        if (dot > 0.1 && !within(bvh, eye)) {
           back++;
           const id = data.colliders.objectId[hit.face.a];
           const local = hit.point.clone().applyMatrix4(new THREE.Matrix4().fromArray(data.records[id].matrix).invert());
@@ -386,6 +386,21 @@ function colliderGeometry(data: CityData): THREE.BufferGeometry {
   return g;
 }
 
+/**
+ * Whether a point is inside something solid (a tank on a neighbour's roof, say): the ways out of it are back faces.
+ * All but one or two of them, as one solid may stand on another; through a hole one sees a single one.
+ */
+function within(bvh: MeshBVH, p: THREE.Vector3): boolean {
+  const ray = new THREE.Ray();
+  let out = 0;
+  for (const d of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+    ray.set(p, new THREE.Vector3(...d));
+    const hit = bvh.raycastFirst(ray, THREE.DoubleSide);
+    if (hit?.face && hit.face.normal.dot(ray.direction) > 0) out++;
+  }
+  return out >= 4;
+}
+
 /** Whether a planet-local point lies inside any building's box (above its ground floor). */
 function insideAny(data: CityData, p: THREE.Vector3): boolean {
   const m = new THREE.Matrix4();
@@ -414,11 +429,13 @@ describe('several workers', () => {
   it('builds the same city in shares as whole', async () => {
     const { shares, mergeCityData } = await import('../../src/world/buildings/city');
     const lots = layout.lots.filter((_, i) => i % 3 === 0);
-    const whole = buildCityData({ lots }).data;
+    const { data: whole, plans, roofs } = buildCityData({ lots });
     const groups = shares(lots, 3);
     expect(groups.flat().sort((a, b) => a - b)).toEqual(lots.map((_, i) => i));
     const limit = Math.floor(16384 / groups.length);
-    const parts = groups.map((g, w) => buildCityData({ lots: g.map((i) => lots[i]) }, { indices: g, slotBase: w * limit, slotLimit: limit }).data);
+    // What goes on whose roof is decided for the whole city; the shares only build it.
+    const share = <T>(all: readonly T[], g: readonly number[]) => g.map((i) => all[i]);
+    const parts = groups.map((g, w) => buildCityData({ lots: share(lots, g) }, { plans: share(plans, g), roofs: share(roofs, g), indices: g, slotBase: w * limit, slotLimit: limit }).data);
     const merged = mergeCityData(parts, lots.length);
     expect(merged.records.length).toBe(whole.records.length);
     // Per building: the same massing vertices, each drawing from a parameter row with the same contents.

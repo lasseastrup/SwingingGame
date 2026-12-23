@@ -340,9 +340,48 @@ export function setNode(node: number, x: number, y: number, z: number, yaw = 0, 
   nodes[o + 11] = z;
 }
 
+/** Stretch a node along its own axes (before it is hung on another). */
+export function stretchNode(node: number, x: number, y: number, z: number): void {
+  const o = node * 12;
+  for (let r = 0; r < 12; r += 4) {
+    nodes[o + r] *= x;
+    nodes[o + r + 1] *= y;
+    nodes[o + r + 2] *= z;
+  }
+}
+
 /** Hang a node on another (both already set). */
 export function hangNode(node: number, parent: number): void {
   under(nodes, node * 12, nodes, parent * 12);
+}
+
+/** Turn a node about a point of another it hangs on, both in that other's space (hats, jaws, ears, bells). */
+export function pivotNode(node: number, parent: number, px: number, py: number, pz: number, yaw = 0, pitch = 0, roll = 0, k = 1): void {
+  const o = node * 12;
+  euler(nodes, o, yaw, pitch, roll);
+  if (k !== 1) for (let r = 0; r < 12; r += 4) for (let i = 0; i < 3; i++) nodes[o + r + i] *= k;
+  pivot(nodes, o, px, py, pz, px, py, pz);
+  under(nodes, o, nodes, parent * 12);
+}
+
+/** A free hose's four control points (body space), and its radius at either end. */
+export function writeHose(out: Float32Array, row: number, limb: number, p: ArrayLike<number>, r0: number, r1: number): void {
+  const l = (row * POSE_TEXELS + T_LIMBS + limb * 4) * 4;
+  for (let i = 0; i < 4; i++) {
+    out[l + i * 4] = p[i * 3];
+    out[l + i * 4 + 1] = p[i * 3 + 1];
+    out[l + i * 4 + 2] = p[i * 3 + 2];
+  }
+  out[l + 3] = r0;
+  out[l + 7] = r1;
+  out[l + 11] = 1;
+  out[l + 15] = 0;
+}
+
+/** The face alone (for heads that are not on a person's shoulders). */
+export function writeFace(out: Float32Array, row: number, p: Float32Array, at: number): void {
+  const f = (row * POSE_TEXELS + T_FACE) * 4;
+  for (let i = 0; i < 16; i++) out[f + i] = p[at + P.lookX + i];
 }
 
 /** The root alone, for things that are not people (dogs, prams left standing): stand, lean and size. */

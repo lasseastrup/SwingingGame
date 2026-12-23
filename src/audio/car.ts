@@ -11,14 +11,18 @@
  * - **Tyres**: a scrub and a squeal while the car slides, panned to the outside of the turn.
  * - **Sparks**: a crackle while a drift has charge, denser and brighter blue → orange → purple.
  *
+ * Another engine from the catalogue (`setEngine`: a kazoo, a purr) is one loop that takes the petrol
+ * pair's place under the same revs.
+ *
  * `CarModel` works out every level, rate and cutoff from the listener (pure, allocation-free,
  * tested in Node); `CarLayers` owns the nodes and moves their parameters through `SmoothParam`,
  * so a frame costs a few comparisons and at most a handful of automation events. Everything is
  * scaled by the scene's level: silent in the menu, paused or on the results.
  */
+import type { EngineId } from '../contracts/cosmetics';
 import type { AudioListenerState } from '../contracts/systems';
 import { Rng } from '../core/rng';
-import { CAR_MIX, dbToGain, smoothstep } from './mix';
+import { CAR_MIX, ENGINE_LOOPS, dbToGain, smoothstep } from './mix';
 import { SmoothParam } from './params';
 import type { SoundBank } from './synth/bank';
 import { kRate } from './synth/kit';
@@ -190,10 +194,21 @@ interface Graph {
   highHz: number;
 }
 
+/** An engine that is not petrol. */
+interface Novelty {
+  src: AudioBufferSourceNode;
+  out: GainNode;
+  gain: SmoothParam;
+  rate: SmoothParam;
+  cutoff: SmoothParam;
+  kind: Exclude<EngineId, 'petrol'>;
+}
+
 /** The car's nodes: six looping sources, three filters, a panner and their gains, made once. */
 export class CarLayers {
   readonly model = new CarModel();
   private graph: Graph | null = null;
+  private novelty: Novelty | null = null;
   private readonly rng: Rng;
 
   constructor(
@@ -282,6 +297,38 @@ export class CarLayers {
     };
   }
 
+  /** Which engine it has: null (or no loop yet) is petrol. */
+  setEngine(kind: EngineId, loop: AudioBuffer | null, now: number): void {
+    if ((this.novelty?.kind ?? 'petrol') === kind) return;
+    const old = this.novelty;
+    if (old) {
+      old.out.gain.cancelScheduledValues(now);
+      old.out.gain.setTargetAtTime(0, now, 0.05);
+      old.src.stop(now + 0.4);
+      this.novelty = null;
+    }
+    if (kind !== 'petrol' && loop) {
+      const ctx = this.ctx;
+      const out = ctx.createGain();
+      out.gain.value = 0;
+      out.connect(this.dest);
+      const lp = kRate(ctx.createBiquadFilter());
+      lp.type = 'lowpass';
+      lp.frequency.value = 2000;
+      lp.Q.value = 0.5;
+      lp.connect(out);
+      const src = this.source(loop, lp);
+      this.novelty = {
+        src,
+        out,
+        kind,
+        gain: new SmoothParam(out.gain, 0.05, 0.03, 0.01, 0.0002),
+        rate: new SmoothParam(src.playbackRate, 0.05, 0.03, 0.003, 0.0005),
+        cutoff: new SmoothParam(lp.frequency, 0.06, 0.04, 0.02, 1),
+      };
+    }
+  }
+
   /**
    * @param level the scene's car level: 1 in play, 0 elsewhere
    * @param clock the system's own clock (s)
@@ -295,8 +342,16 @@ export class CarLayers {
     const a = m.blend * Math.PI * 0.5;
     g.lowGain.set(Math.cos(a), now, clock);
     g.highGain.set(Math.sin(a), now, clock);
-    g.engineGain.set(m.engineGain, now, clock);
+    // The petrol pair keeps turning under another engine, unheard: it may be wanted back.
+    g.engineGain.set(this.novelty ? 0 : m.engineGain, now, clock);
     g.engineCutoff.set(m.engineCutoff, now, clock);
+    const other = this.novelty;
+    if (other) {
+      const e = ENGINE_LOOPS[other.kind];
+      other.rate.set(e.from * Math.pow(e.to / e.from, m.rpm), now, clock);
+      other.gain.set(m.engineGain * dbToGain(e.gainDb), now, clock);
+      other.cutoff.set(Math.min(16000, m.engineCutoff * e.open), now, clock);
+    }
     g.roarGain.set(m.roarGain, now, clock);
     g.roarRate.set(m.roarRate, now, clock);
     g.scrubGain.set(m.scrubGain, now, clock);

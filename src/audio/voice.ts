@@ -25,7 +25,7 @@ const LINES = manifest.lines as unknown as Record<string, Entry | undefined>;
 const ENVELOPE_RATE = manifest.rate;
 
 /** Decoded speech kept in memory, in seconds of sound (128 KB each at `DECODE_RATE`). */
-const KEEP_SECONDS = 60;
+const KEEP_SECONDS = 45;
 /** Speech needs no more than this, and memory is short on a phone. */
 const DECODE_RATE = 32000;
 /** How long a line waits for its recording before it is shown as text only (s). */
@@ -110,7 +110,7 @@ export class SpeechPlayer implements VoicePlayer {
   private isRunning: () => boolean = () => false;
   private volume = 1;
 
-  private readonly wall: () => number;
+  private wall: () => number;
   private readonly fetcher: ((url: string) => Promise<Response>) | null;
   private readonly offlineClass: OfflineContextClass | null;
   private readonly base: string;
@@ -149,6 +149,16 @@ export class SpeechPlayer implements VoicePlayer {
     this.audioNow = now;
     this.isRunning = isRunning;
     this.pump();
+  }
+
+  /**
+   * While nothing is audible, go by this clock (s) instead of the wall's: a harness that plays a minute
+   * of the game in a second, or a film of it a frame at a time, still hears every line out.
+   */
+  follow(clock: () => number): void {
+    this.tick();
+    this.wall = clock;
+    this.raw = clock();
   }
 
   /** The voice setting, 0–1. */

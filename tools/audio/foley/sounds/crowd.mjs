@@ -66,9 +66,10 @@ const whistle = (r, path, sec) => gain(mix([tone(sec, path), 0, 1], [band(noise(
 
 /**
  * CAR! WITH! ARMS! on the beat, in the key: everybody's three words cut apart, pulled towards the
- * notes of the hook (a crowd is only ever near a note), and laid on the grid.
+ * notes of the hook (a crowd is only ever near a note, and sags; a choir does neither), and laid on
+ * the grid.
  */
-export async function chantWord(r, kit, w, { midi, copies = 2, near = 0.55, long = 1 } = {}) {
+export async function chantWord(r, kit, w, { midi, copies = 2, near = 0.55, long = 1, sag = 1.4 } = {}) {
   const seats = [];
   for (const who of CHORUS) {
     const x = await kit.take(`chant.${who}`);
@@ -82,7 +83,7 @@ export async function chantWord(r, kit, w, { midi, copies = 2, near = 0.55, long
     // To the nearest octave of the note, most of the way.
     const want = hz(midi) * 2 ** Math.round(Math.log2(own / hz(midi)));
     const to = own * (want / own) ** near;
-    y = ends(sing(y, (t) => to * 2 ** ((-1.4 * Math.max(0, t - 0.12)) / 12), long), 0.002, 0.06);
+    y = ends(sing(y, (t) => to * 2 ** ((-sag * Math.max(0, t - 0.12)) / 12), long), 0.002, 0.06);
     for (let c = 0; c < copies; c++) seats.push([low(speed(y, 1 + (r.next() * 2 - 1) * 0.025 * c), c ? 5200 : 10000), r.range(-0.95, 0.95), Math.abs(r.next() - 0.5) * (c ? 0.05 : 0.024), c ? 0.55 : 1]);
   }
   return stage(...seats);
@@ -143,6 +144,7 @@ export const crowd = {
   shout: { n: 2, make: async (r, v, kit) => finish(street(await gather(r, kit, 'hey', { sec: 0.9, late: 0.03, copies: 3, spread: 0.06 }), 0.25), 0.85, 0.3) },
   chant: {
     n: 1,
+    keep: true,
     make: async (r, v, kit) => {
       // Twice, with a stamp on every word and a clap where the fourth word would be.
       const words = [await chantWord(r, kit, 0, { midi: 62 }), await chantWord(r, kit, 1, { midi: 62 }), await chantWord(r, kit, 2, { midi: 57, long: 1.15 })];

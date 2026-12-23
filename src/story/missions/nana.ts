@@ -32,6 +32,7 @@ export const nana: Mission = {
   reward: { fans: 500_000, bolts: 1000 },
   front: { headline: 'CAR WITH ARMS.', subhead: 'Question mark found; cat sitting on it' },
   scenes: ['fall', 'home', 'homeRadio', 'homeCall', 'stinger'],
+  furniture: ['nanasHouse', 'questionMark', 'sunglasses'],
   *play(k) {
     const street = highStreet(k.places);
     const home = homeOf(k.places);
