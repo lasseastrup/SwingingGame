@@ -579,9 +579,10 @@ function buildHalo(m: HeroMesh, b: HatBones, S: number): void {
 }
 
 function buildUmbrella(m: HeroMesh, b: HatBones, S: number): void {
-  const R = 0.72;
+  // (A short stick: from the chase camera a tall one hangs exactly where the road is going.)
+  const R = 0.68;
   const n = 8;
-  const top = 1.12;
+  const top = 0.76;
   const at = (a: number, v: number, o: THREE.Vector3): void => {
     const f = Math.abs(((a / (Math.PI * 2)) * n + 100.5) % 1 - 0.5) * 2;
     // Tight along the ribs, scooped out between them.
@@ -602,8 +603,8 @@ function buildUmbrella(m: HeroMesh, b: HatBones, S: number): void {
     at(a0, 1, p);
     m.stock(new THREE.SphereGeometry(0.014, 6, 5), b.tip, steel, placed(p.x, p.y, p.z));
   }
-  m.stock(new THREE.CylinderGeometry(0.013, 0.013, 1.12, 7), byHeight(b.base, b.tip, 0, 0.8), steel, placed(0, 0.57, 0));
-  m.stock(new THREE.ConeGeometry(0.02, 0.09, 8), b.tip, steel, placed(0, 1.16, 0));
+  m.stock(new THREE.CylinderGeometry(0.013, 0.013, top, 7), byHeight(b.base, b.tip, 0, 0.55), steel, placed(0, top / 2 + 0.01, 0));
+  m.stock(new THREE.ConeGeometry(0.02, 0.09, 8), b.tip, steel, placed(0, top + 0.04, 0));
   // Strapped to a sandbag, because it says rain.
   m.stock(new THREE.SphereGeometry(0.16, 12 * S, 8 * S), b.base, cloth(0xc9a56a, 5), placed(0, 0.05, 0, 0, 0, 0, 1.25, 0.5, 1));
 }
@@ -718,7 +719,8 @@ function buildTinfoil(m: HeroMesh, b: HatBones, S: number): void {
   }
   const flat = g.toNonIndexed();
   flat.computeVertexNormals();
-  const foil = plain(0xe6ebf0, 0.8, 1);
+  // (Not all metal: it is crumpled too finely to mirror anything but its own whiteness.)
+  const foil = plain(0xf4f3f0, 0.68, 0.7);
   m.stock(flat, b.base, foil);
   // A brim pinched out of the same sheet, and an aerial for good measure.
   const rim = new THREE.TorusGeometry(0.405, 0.035, 5, 22 * S).rotateX(Math.PI / 2);
