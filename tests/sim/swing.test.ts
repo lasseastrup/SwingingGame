@@ -651,6 +651,121 @@ describe('wheels follow a wall wherever it goes (DESIGN §3.7)', () => {
     ride(sim, 1.2, () => false);
     expect(sim.snapshot.altitude).toBeLessThan(18.1);
   });
+
+  it('with HAND held it goes hand over hand, all the way up and over the edge; the wheels alone soon let go', () => {
+    const climber = onTheWall([wall], 0, 8, 0, 12, 90 * DEG);
+    press(climber);
+    const speeds: number[] = [];
+    const told = run(climber, 9, [], (s) => {
+      if (s.player.mode === 'wallrun') speeds.push(s.snapshot.speed);
+      return s.snapshot.supported;
+    });
+    // On the roof, and it never let go of the wall on the way.
+    expect(climber.snapshot.supported).toBe(true);
+    expect(climber.snapshot.altitude).toBeGreaterThan(55);
+    expect(count(told, 'wallrunEnd')).toBe(1);
+    expect(count(told, 'wallJump')).toBe(0);
+    // Every step of it is a hand's, left and right in turn.
+    const hands = told.filter((e) => e.type === 'footstep' && e.climb).map((e) => (e as { foot: Hand }).foot);
+    expect(hands.length).toBeGreaterThan(15);
+    expect(hands.every((h, i) => i === 0 || h !== hands[i - 1])).toBe(true);
+    // Quick at first, then its arms get tired, and swinging is the faster way up.
+    expect(speeds[100]).toBeGreaterThan(11);
+    expect(speeds.at(-1)).toBeLessThan(8.5);
+    expect(Math.min(...speeds)).toBeGreaterThan(5);
+
+    const driver = onTheWall([wall], 0, 8, 0, 12, 90 * DEG);
+    const alone = run(driver, 9, [], (_, now) => now.some((e) => e.type === 'wallrunEnd'));
+    expect(alone.at(-1)!.at).toBeLessThan(1.6);
+    expect(driver.snapshot.altitude).toBeLessThan(35);
+  });
+
+  it('a press with the thumb at the wall takes hold of it, and a tap is one pull up; with the thumb elsewhere it jumps off', () => {
+    const { up } = axes(0, 0);
+    const climb = (s: Simulation) => s.player.v.x * up.x + s.player.v.y * up.y + s.player.v.z * up.z;
+    const sim = onTheWall([wall], 0, 8, 0, 12, 90 * DEG);
+    run(sim, 0.5);
+    const before = climb(sim);
+    press(sim);
+    const told = run(sim, 0.06);
+    release(sim);
+    run(sim, 0.02, told);
+    expect(count(told, 'zip')).toBe(1);
+    expect(count(told, 'wallJump') + count(told, 'lineFired') + count(told, 'lineFizzled')).toBe(0);
+    expect(climb(sim)).toBeGreaterThan(before + 3);
+    expect(sim.player.mode).toBe('wallrun');
+    // Tapping on gets it up as well, and no quicker for ever: its arms tire of that too.
+    for (let i = 0; i < 6; i++) {
+      press(sim);
+      run(sim, 0.06);
+      release(sim);
+      run(sim, 0.34);
+      expect(sim.player.mode).toBe('wallrun');
+    }
+    expect(climb(sim)).toBeLessThan(13);
+
+    for (const thumb of [0, null]) {
+      const off = onTheWall([wall], 0, 8, 8, 8, 0);
+      if (thumb === null) off.setStick(null, 0);
+      press(off);
+      expect(count(run(off, 0.05), 'wallJump')).toBe(1);
+      expect(off.player.mode).not.toBe('wallrun');
+    }
+  });
+
+  it('its arms stay tired from one wall to the next, until a swing or the ground has rested them', () => {
+    const tower = box(-60, 60, 0, 140, -20, 0);
+    const sim = onTheWall([tower], 0, 8, 0, 12, 90 * DEG);
+    press(sim);
+    run(sim, 6);
+    expect(sim.player.mode).toBe('wallrun');
+    expect(sim.snapshot.speed).toBeLessThan(6.6);
+    // Off it, and straight back on with some way on: no fresher for that.
+    const { south, up } = axes(0, 0);
+    release(sim);
+    run(sim, 0.1);
+    expect(sim.player.mode).not.toBe('wallrun');
+    setVelocity(sim.player, south.clone().multiplyScalar(-6).addScaledVector(up, 6));
+    run(sim, 0.4, [], (s) => s.player.mode === 'wallrun');
+    expect(sim.player.mode).toBe('wallrun');
+    press(sim);
+    run(sim, 1);
+    expect(sim.player.mode).toBe('wallrun');
+    expect(sim.snapshot.speed).toBeLessThan(6.6);
+  });
+
+  it('drives where the thumb points: what came along the wall goes up it, and hardly any of it is lost', () => {
+    const sim = onTheWall([wall], -20, 10, 18, 2, 90 * DEG);
+    const { east, up } = axes(0, 0);
+    const before = energy(sim.player.p, sim.player.v, 0.5 * sim.tuning.gravity);
+    run(sim, 0.75);
+    expect(sim.player.mode).toBe('wallrun');
+    const v = sim.player.v;
+    const climb = v.x * up.x + v.y * up.y + v.z * up.z;
+    expect(climb).toBeGreaterThan(11);
+    expect(Math.abs(v.x * east.x + v.y * east.y + v.z * east.z)).toBeLessThan(3);
+    // (Its own weight on a wall is half; the engine may have helped, a carve gives nothing.)
+    expect(energy(sim.player.p, sim.player.v, 0.5 * sim.tuning.gravity)).toBeLessThan(before + 20 * 0.75 * 13);
+  });
+
+  it('holds on to a mast no thicker than itself, right to its tip', () => {
+    const mast = box(-0.5, 0.5, 0, 45, -1, 0);
+    const { east, south, up } = axes(0, 0);
+    const sim = new Simulation(openWorld([mast]), { spawn: { position: at(0.2, 12, 1.2), heading: axes(0, 0).east } });
+    sim.setControls('stick');
+    sim.player.standing = false;
+    setVelocity(sim.player, east.clone().multiplyScalar(4).addScaledVector(up, 6).addScaledVector(south, -8));
+    press(sim);
+    let highest = 0;
+    run(sim, 7, [], (s) => {
+      // The thumb at the mast, wherever the car has got to.
+      const c = localToChart(s.player.p.x, s.player.p.y, s.player.p.z, { x: 0, y: 0, z: 0 });
+      s.setStick(toward(c.x, c.z, Math.atan2(c.z + 0.5, -c.x)), 1);
+      highest = Math.max(highest, s.snapshot.altitude, c.y);
+      return highest > 45;
+    });
+    expect(highest).toBeGreaterThan(45);
+  });
 });
 
 describe('what the hand reaches for (DESIGN §5.2)', () => {

@@ -184,6 +184,18 @@ export interface Tuning {
   wallAccel: number;
   wallSpeed: number;
   wallTake: number;
+  /** How hard its wheels can turn it there toward where the thumb points (m/s²): what speed it has goes up the wall with it. */
+  wallTurn: number;
+  /**
+   * With HAND held and the thumb at the wall the arms have it too, and the car climbs for as long as they do: when the
+   * wheels alone would have let go (`wallRunTime`) it loses this much of its pace every second (m/s²), down to this
+   * (m/s), until a swing or the ground has rested its arms.
+   */
+  climbTire: number;
+  climbSpeed: number;
+  /** A press there is one pull of the arms: this much quicker up (m/s) for a moment, for so much more tiring (s of climbing). */
+  wallHeave: number;
+  wallHeaveTire: number;
   /** Letting go of a line that does not throw the car up yet: the arm pulls it up this much (m/s). */
   hop: number;
 
@@ -492,6 +504,11 @@ const STANDARD: Tuning = {
   wallAccel: 20,
   wallSpeed: 13,
   wallTake: 11,
+  wallTurn: 32,
+  climbTire: 2,
+  climbSpeed: 6,
+  wallHeave: 5,
+  wallHeaveTire: 0.4,
   hop: 4,
 
   releaseBoost: 6,

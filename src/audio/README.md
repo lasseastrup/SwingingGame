@@ -111,7 +111,7 @@ their ids (`thwip`, `stepGround`, …; `tools/audio/check.mjs` balances by them)
 | `slingshotFired` / `slingshotLaunched` | stretching twang / thoom, twang and a whoosh across, a wind gust, a short music duck |
 | `leap` | the hop: the suspension squats with a thunk and springs, "boi-oing" |
 | `landed` | by `impact`: a bump, a short spring wobble and a squeak; harder, a deep thud, the chassis clanking and "boyoyoing"; a tumble (three bonks and a skid) for a roll; a splash on water |
-| `footstep` | the tyres' texture per surface, soft swells that blend at four to six a second: asphalt's road roll (every other one catches a seam), gravel's crunch on roofs, dirt and grass, spray on water, rubber scrubbing a wall, a deck's planks; brighter with speed |
+| `footstep` | the tyres' texture per surface, soft swells that blend at four to six a second: asphalt's road roll (every other one catches a seam), gravel's crunch on roofs, dirt and grass, spray on water, rubber scrubbing a wall, a deck's planks; brighter with speed. While the car climbs a wall by its arms (`climb`), a glove pats on with every one of them, on that hand's side |
 | `wallrunStart` / `wallrunEnd` / `wallJump` | the tyres catching on the wall (a thump and a chirp) / letting go / a spring's boing and a chirp off it |
 | `stumble` | a cartoon crash: a hollow "BONK", bits of the car tinkling, a grind |
 | `diveStart` | an air rush |

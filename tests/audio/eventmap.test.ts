@@ -356,6 +356,15 @@ describe('event → sound map', () => {
     }
   });
 
+  it('pats a glove on the wall at every step up it, on the side of that hand and well under a grab', () => {
+    const [step, pat] = cues({ type: 'footstep', foot: 'left', surface: 'wall', speed: 10, climb: true });
+    expect(step.sfx).toBe('stepWall');
+    expect(pat.sfx).toBe('attach');
+    expect(pat.pan).toBeLessThan(-0.2);
+    expect(pat.gainDb).toBeLessThan(-8);
+    expect(cues({ type: 'footstep', foot: 'left', surface: 'wall', speed: 10, climb: false })).toHaveLength(1);
+  });
+
   it('splashes when landing on water', () => {
     expect(cues({ type: 'landed', impact: 12, surface: 'water', roll: false })[0].sfx).toBe('splashBig');
   });

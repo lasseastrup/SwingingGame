@@ -98,6 +98,16 @@ export const CAMERA = {
   pitchDownMax: 35,
   pitchUpMax: 13,
   /**
+   * Going up a wall it looks up it (deg) and stands back from it (a share more), all the way from this climb on
+   * (m/s), eased at this rate (1/s). Climbing hand over hand it turns to face the wall that many times harder: what
+   * is up on the stick is up the wall then, and a slanting climb straightens out.
+   */
+  wallPitch: 38,
+  wallBack: 0.4,
+  wallClimb: 6,
+  wallRate: 3,
+  wallFace: 2.5,
+  /**
    * Pitch spring (rad/s): about a swing's pendulum (2 to 3 rad/s), so the view goes with the arc and
    * takes the top off it; quicker in a dive (the simulation's `diving`: no line, nose down, falling fast).
    */
@@ -246,6 +256,8 @@ export class CameraRig {
   private sinkVel = 0;
   /** The pull to the side of the line it hangs from (−1..1, + to the left), eased. */
   private hang = 0;
+  /** How much of a wall there is to look up, 0 … 1. */
+  private wall = 0;
   /** The share of the wanted distance the camera is at (collision pull-in), 0–1, and its rate. */
   private reach = 1;
   private reachVel = 0;
@@ -382,6 +394,10 @@ export class CameraRig {
     // Weighting the heading in keeps it steady when little horizontal speed is left.
     const want = this.a;
     projectOnPlane(want, soon, up);
+    // A wall is a road folded up: going up it is going at it, and so the view turns to face it, and up on
+    // the stick goes on meaning up the wall.
+    const onWall = cur.mode === 'wallrun' ? Math.max(0, dot(this.vel, up)) : 0;
+    if (onWall > 0) addScaled(want, want, cur.contactNormal, -onWall * (cur.climbing ? C.wallFace : 1));
     projectOnPlane(this.b, cur.heading, up);
     addScaled(want, want, this.b, C.headingWeight);
     projectOnPlane(this.fwd, this.fwd, up);
@@ -407,7 +423,10 @@ export class CameraRig {
 
     // Pitch: down into a fall, up on the way out of an arc.
     const climbNow = dot(this.vel, up);
-    const wantPitch = (calm ? clamp(-climbNow * CALM.pitchPerSpeed, -CALM.pitchUpMax, C.pitchDownMax) : clamp(-dot(soon, up) * C.pitchPerSpeed, -C.pitchUpMax, C.pitchDownMax)) * DEG;
+    let wantPitch = (calm ? clamp(-climbNow * CALM.pitchPerSpeed, -CALM.pitchUpMax, C.pitchDownMax) : clamp(-dot(soon, up) * C.pitchPerSpeed, -C.pitchUpMax, C.pitchDownMax)) * DEG;
+    const facing = smoothstep(1, C.wallClimb, onWall);
+    this.wall = first ? facing : lerp(this.wall, facing, 1 - Math.exp(-C.wallRate * dt));
+    if (facing > 0) wantPitch = lerp(wantPitch, -C.wallPitch * (calm ? 0.5 : 1) * DEG, facing);
     if (first) {
       this.pitch = wantPitch;
       this.pitchVel = 0;
@@ -432,7 +451,7 @@ export class CameraRig {
     const s = clamp(this.speed / C.topSpeed, 0, 1);
     this.zoomNow = first ? this.zoom : this.zoomNow + (this.zoom - this.zoomNow) * (1 - Math.exp(-C.zoomRate * dt));
     const surge = clamp((this.quick - this.speed) * C.surgeBack, -C.surgeMost, C.surgeMost) * lively;
-    const back = (lerp(C.distanceRest, C.distanceFast, s) + surge) * this.zoomNow;
+    const back = (lerp(C.distanceRest, C.distanceFast, s) + surge) * this.zoomNow * (1 + C.wallBack * this.wall);
     // Low over the road and fast, it comes down to the road as well.
     const low = C.lowDrop * lively * (1 - smoothstep(C.lowTo, C.lowFrom, cur.altitude)) * smoothstep(14, 28, this.speed);
     const height = (lerp(C.heightRest, C.heightFast, s) - low) * this.zoomNow + this.sink;

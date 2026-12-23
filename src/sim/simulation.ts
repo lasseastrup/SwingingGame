@@ -343,6 +343,7 @@ export class Simulation {
     s.gaitPhase = p.gaitCycle();
     s.perfectStreak = p.perfectStreak;
     s.supported = p.supported;
+    s.climbing = p.climbing;
     s.throttle = p.throttle;
     s.steer = p.wheelSteer;
     s.drift = p.driftAmount();

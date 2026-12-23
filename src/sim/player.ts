@@ -145,6 +145,18 @@ const FLOOR_UP = 0.6;
 const CEILING_UP = -0.5;
 /** Wall-run: pull into the wall so the contact holds (m/s²), and steps without contact before it ends. */
 const WALL_ADHESION = 4;
+/** And with a hand on it: enough to stay on a mast no thicker than the car's own wheels. */
+const HAND_ADHESION = 45;
+/** A small error of course on a wall is steered out over this long (s). */
+const WALL_STRAIGHTEN = 0.12;
+/**
+ * Climbing, it feels this far to either side (m) whether there is wall there too, and that deep (m), and keeps
+ * away from where the wall ends by leaning so far the other way (rad), which it makes up its mind to at this rate (1/s).
+ */
+const CORNER_SIDE = 0.9;
+const CORNER_DEEP = 1.2;
+const CORNER_LEAN = 0.3;
+const CORNER_RATE = 10;
 const WALL_LOST_STEPS = 4;
 /** Letting go this long after the arm did so by itself still counts as in time (s). */
 const LATE = 0.15;
@@ -336,6 +348,10 @@ export class Player {
   private lastZipTime = -1e9;
   private runTime = 0;
   private wallRunTime = 0;
+  /** How long it has been on walls since its arms last had a rest (s). */
+  private climbTime = 0;
+  /** Which way there is more wall to climb on, −1 … 1 (`mindCorners`). */
+  private wallSide = 0;
   private wallLost = 0;
   private wallClimb = false;
   /** The stick's car on a wall (`rideWall`): the wall it was on a step ago, and the way it is asked to go on it. */
@@ -558,7 +574,7 @@ export class Player {
     this.slingTime = 0;
     this.slingArmed = false;
     this.diveTime = 0;
-    this.wallRunTime = 0;
+    this.wallRunTime = this.climbTime = 0;
     this.runTime = 0;
     this.stillTime = 0;
     this.standing = true;
@@ -983,11 +999,10 @@ export class Player {
     // Every landing has its own rest.
     if (!this.supported) this.downSince = -1;
     if (this.mode === 'wallrun') {
-      // Up or along the wall for as long as the thumb pushes that way, then off it into the next swing.
-      const at = this.stickAmount > 0 && this.stickAlong() ? -dot(this.stickHere, this.wallNormal) : 0;
+      // Up the wall for as long as the thumb is at it, along it for a moment, then off it into the next swing.
       this.eager = false;
       this.againSince = this.time;
-      if (this.wallRunTime < 0.4 || (at > 0.5 && this.wallRunTime < T.wallRunTime - 0.05)) return;
+      if (this.wallRunTime < 0.4 || this.climbs()) return;
     } else if (this.supported) {
       // Down on the road: it gets its wheels under it, and is off again.
       this.eager = false;
@@ -1006,6 +1021,32 @@ export class Player {
     this.setOff(this.time);
     // The thumb has been down for longer than this arm: letting go of it is no tap.
     if (this.actionHand) this.hand(this.actionHand).pressTime = this.actionSince;
+  }
+
+  /** On a wall with HAND held and the thumb at it: the arms have it, and up it goes. (Under a ledge too deep to get round, no more.) */
+  private climbs(): boolean {
+    if (!this.stickMode || !this.actionHand || this.stickAmount < 0.3 || !this.stickAlong() || dot(this.stickHere, this.wallNormal) > -0.5) return false;
+    return this.wallRunTime < this.tuning.wallRunTime || dot(this.v, this.up) > 2;
+  }
+
+  /** On a wall by its hands as well as its wheels, as the snapshot says it. */
+  get climbing(): boolean {
+    return this.mode === 'wallrun' && this.climbs();
+  }
+
+  /** How fast it gets up a wall now (m/s). Fresh on it it drives; later on it is climbing, and the arms get tired. */
+  private climbPace(): number {
+    const T = this.tuning;
+    return Math.max(T.climbSpeed, T.wallSpeed - T.climbTire * Math.max(0, this.climbTime - T.wallRunTime));
+  }
+
+  /** One pull of the arms up the wall: what a tap is anywhere else. They are the more tired for it, and the wheels start afresh. */
+  private heave(hand: Hand): void {
+    const T = this.tuning;
+    addScaled(this.v, this.v, this.up, clamp(this.climbPace() + T.wallHeave - dot(this.v, this.up), 0, T.wallHeave));
+    this.wallRunTime = 0;
+    this.climbTime += T.wallHeaveTire;
+    this.emit({ type: 'zip', hand });
   }
 
   /** What the thumb asks for now, along the ground here. */
@@ -1036,6 +1077,11 @@ export class Player {
       // From a perch a press is a leap, line or not (DESIGN §3.5).
       this.leap();
       h.fired = true;
+    } else if (this.mode === 'wallrun' && this.climbs()) {
+      // The thumb is at the wall: its hands take hold there, and nothing jumps off.
+      this.heave(hand);
+      h.fired = true;
+      return;
     } else if (this.mode === 'wallrun' && this.isAwayFromWall(hand)) {
       this.wallJump(hand);
       h.fired = true;
@@ -1651,7 +1697,7 @@ export class Player {
   /**
    * The stick's zip: one long pull of the arm. It goes where the thumb points, as far as that is where the
    * line goes too, it takes a fall out and throws the car a little up, and it never takes speed away that
-   * goes the right way. What it gives comes over a quarter of a second (`pullStep`), so it is felt as an
+   * goes the right way. What it gives comes over `zipTime` (`pullStep`), so it is felt as an
    * arm that pulls and not as a kick.
    */
   private pull(rope: Rope, strength: number): void {
@@ -1918,7 +1964,7 @@ export class Player {
       this.mark('run');
     }
     if (this.throttle === 0) this.wheelSteer *= Math.exp(-8 * dt);
-    if (wallrun) this.wallDrive(a);
+    if (wallrun) this.wallDrive(a, dt);
   }
 
   /**
@@ -2163,9 +2209,9 @@ export class Player {
   }
 
   /** Wall-run: stick to the wall and keep running along it, or up it on Relaxed (DESIGN §3.7). */
-  private wallDrive(a: Vec3): void {
+  private wallDrive(a: Vec3, dt: number): void {
     if (this.stickMode) {
-      this.wallSteer(a);
+      this.wallSteer(a, dt);
       return;
     }
     const T = this.tuning;
@@ -2183,17 +2229,60 @@ export class Player {
   }
 
   /** The stick on a wall: toward the wall is up it, along the wall is along it, away is off it. */
-  private wallSteer(a: Vec3): void {
+  private wallSteer(a: Vec3, dt: number): void {
     const T = this.tuning;
     const n = this.wallNormal;
-    addScaled(a, a, n, -WALL_ADHESION);
+    const climbs = this.climbs();
+    addScaled(a, a, n, climbs ? -HAND_ADHESION : -WALL_ADHESION);
     set(this.wallWay, 0, 0, 0);
     if (this.stickAmount <= 0 || !this.stickAlong()) return;
     const at = -dot(this.stickHere, n);
     const d = this.wallWay;
     addScaled(d, this.stickHere, n, at);
-    addScaled(d, d, this.up, Math.max(0, at));
-    if (normalize(d, d) > 0.1 && dot(this.v, d) < T.wallSpeed) addScaled(a, a, d, T.wallAccel * this.stickAmount);
+    const along = normalize(d, d);
+    if (at > 0) {
+      // Roughly at the wall means straight up it, as roughly along a street means the street.
+      const off = Math.atan2(along, at);
+      const means = off * smoothstep(0.4 * T.stickSnap * DEG, 1.5 * T.stickSnap * DEG, off);
+      set(d, d.x * Math.sin(means), d.y * Math.sin(means), d.z * Math.sin(means));
+      addScaled(d, d, this.up, Math.cos(means));
+      if (climbs) this.mindCorners(d, 1 - smoothstep(20 * DEG, 45 * DEG, means), dt);
+      normalize(d, d);
+    } else if (along < 0.1) {
+      set(d, 0, 0, 0);
+      return;
+    }
+    if (dot(this.v, d) < this.climbPace()) addScaled(a, a, d, T.wallAccel * this.stickAmount);
+    // Its wheels turn it that way, as they would on a road, and what speed it has comes round with it.
+    const way = this.t2;
+    projectOnPlane(way, this.v, n);
+    const speed = normalize(way, way);
+    const same = dot(way, d);
+    if (same < -0.3 || same > 0.9995) return;
+    const across = this.t3;
+    addScaled(across, d, way, -same);
+    normalize(across, across);
+    addScaled(a, a, across, Math.min(T.wallTurn, (speed * Math.acos(clamp(same, -1, 1))) / WALL_STRAIGHTEN) * this.stickAmount);
+  }
+
+  /**
+   * The walls of a house stand parallel, and on a planet this small up does not: a climb straight up leans toward
+   * one end of the wall, and would be round the corner before it was on the roof. So near the end of a wall `way`
+   * goes away from it, as much as the thumb leaves open (`free`, 0 … 1).
+   */
+  private mindCorners(way: Vec3, free: number, dt: number): void {
+    const n = this.wallNormal;
+    const side = this.t2;
+    const from = this.t0;
+    cross(side, this.up, n);
+    set(this.t1, -n.x, -n.y, -n.z);
+    const deep = this.tuning.bodyRadius + this.wallGap + CORNER_DEEP;
+    addScaled(from, this.p, side, CORNER_SIDE);
+    const one = this.world.raycast(from, this.t1, deep, this.hit) ? 1 : 0;
+    addScaled(from, this.p, side, -CORNER_SIDE);
+    const other = this.world.raycast(from, this.t1, deep, this.hit) ? 1 : 0;
+    this.wallSide += (one - other - this.wallSide) * (1 - Math.exp(-CORNER_RATE * dt));
+    addScaled(way, way, side, this.wallSide * CORNER_LEAN * free);
   }
 
   // --- Line constraints (DESIGN §3.3) -------------------------------------------------------
@@ -3168,10 +3257,13 @@ export class Player {
     }
     if (this.mode === 'wallrun') {
       this.wallRunTime += dt;
+      this.climbTime += dt;
       if (this.supported) this.endWallRun(false);
-      else if (this.wallRunTime >= T.wallRunTime) this.endWallRun(true);
+      else if (this.wallRunTime >= T.wallRunTime && !this.climbs()) this.endWallRun(true);
       else if (this.stickMode && this.stickAmount > 0.3 && this.stickAlong() && dot(this.stickHere, this.wallNormal) > 0.7) this.endWallRun(true);
     }
+
+    if (this.supported || this.left.attached || this.right.attached) this.climbTime = 0;
 
     // Slingshot: let go on passing through the gap (DESIGN §3.6).
     if (this.mode === 'slingshot' && this.slingArmed) {
@@ -3236,6 +3328,7 @@ export class Player {
   private startWallRun(climb: boolean): void {
     this.wallClimb = climb;
     this.wallRunTime = 0;
+    this.wallSide = 0;
     this.wallLost = 0;
     this.wallGap = 0;
     this.wallRise = 0;
@@ -3358,6 +3451,8 @@ export class Player {
       // In the air the hero faces where they are going. Just off a bus, that would whip the car round
       // to face the bus's way in every hop on the spot: it holds, then comes round.
       projectOnPlane(this.t0, this.v, up);
+      // (A wall is a road folded up: going up it is going at it.)
+      if (this.mode === 'wallrun' && this.stickMode) addScaled(this.t0, this.t0, this.wallNormal, -Math.max(0, dot(this.v, up)));
       if (normalize(this.t0, this.t0) > 2) {
         if (this.offRide < 0) copy(this.heading, this.t0);
         else if (this.offRide > RIDE_HOLD) {
@@ -3483,7 +3578,7 @@ export class Player {
     if (Math.floor(this.gaitPhase) !== before) {
       this.footIndex ^= 1;
       const surface: SurfaceKind = this.mode === 'wallrun' ? this.wallSurface : this.supportWater ? 'water' : this.supportSurface;
-      this.emit({ type: 'footstep', foot: this.footIndex === 0 ? 'left' : 'right', surface, speed });
+      this.emit({ type: 'footstep', foot: this.footIndex === 0 ? 'left' : 'right', surface, speed, climb: this.climbing });
     }
   }
 

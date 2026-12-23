@@ -28,7 +28,7 @@ export const TIPS: readonly string[] = Object.freeze([
   'Mister Business is not lost. He is in a meeting.',
   'You are holding this with two hands. The car is proud of you.',
   'Swing low, let go high, apologise later.',
-  'Every building has stairs. You need not know where.',
+  'Every building has stairs. Hold HAND at a wall and you need not know where.',
   'The city is built fresh every time. Please do not lean on it.',
   'In the air, tap HAND for a quick pull. The buildings are used to it.',
   'Water is not a road, but at speed it can be talked into it.',

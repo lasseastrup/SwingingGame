@@ -342,6 +342,8 @@ export function cuesForEvent(e: GameEvent, out: Cue[], few = false): number {
       // The car has no feet: the simulation's steps are the tyres' texture on each surface, a
       // little brighter and busier with speed.
       sfx(FOOTSTEP[e.surface], mapClamp(e.speed, 2, 21, -10, 0), handPan(e.foot, 0.1), mapClamp(e.speed, 2, 21, 0.94, 1.06));
+      // Up a wall it goes hand over hand, and a glove pats on at every step.
+      if (e.climb) sfx('attach', -11, handPan(e.foot, 0.3), 1.12);
       break;
     case 'wallrunStart':
       sfx('wallrunStart');

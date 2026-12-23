@@ -261,8 +261,8 @@ export default function movement(ctx: SandboxContext): void {
       line: ['lineSpeed', 'softCatchTime', 'maxStretch', 'catchStiffness', 'catchDamping', 'reelSpeed', 'stretchTakeUp', 'minLength'],
       assists: ['clearance', 'pump', 'swingSoftCap', 'capBand', 'liftOffJump', 'liftOffReel', 'attachCarry', 'pivotShift', 'pivotLift', 'airSteer'],
       swing: ['pullMax', 'pullHard', 'reelCap', 'tug', 'tugSlow', 'tugTime', 'tugRest', 'pumpSlow', 'pumpFast', 'swingCap', 'flySpeed', 'swingOver', 'lean', 'leanGain', 'leanEase', 'stickSnap', 'stickSide', 'swingLow', 'aimSweep'],
-      hold: ['holdEnd', 'holdSweet', 'holdSlow', 'holdFall', 'holdDrop', 'holdRest', 'hop'],
-      wall: ['wallGravity', 'wallAccel', 'wallSpeed', 'wallTake'],
+      hold: ['holdEnd', 'holdSweet', 'sweetTime', 'holdSlow', 'holdFall', 'holdDrop', 'holdRest', 'hop'],
+      wall: ['wallGravity', 'wallAccel', 'wallSpeed', 'wallTake', 'wallTurn', 'climbTire', 'climbSpeed', 'wallHeave', 'wallHeaveTire'],
       steering: ['streetSteer', 'streetSnap', 'streetCentre', 'turnDelay', 'turnRamp', 'turnGuide', 'turnRadius', 'turnAccel', 'turnSettle'],
       release: ['releaseBoost', 'windowMin', 'windowMax', 'perfectMin', 'perfectMax', 'minSwingTime', 'boostFloor'],
       zip: ['tapTime', 'zipTime', 'zipAdd', 'zipTop', 'zipLift', 'zipMost', 'zipAim', 'zipSpeed', 'zipUp', 'zipRepeatWindow', 'zipRepeatFactor', 'perchRange', 'leapForward', 'leapUp'],
@@ -270,7 +270,7 @@ export default function movement(ctx: SandboxContext): void {
       driving: ['driveSpeed', 'driveAccel', 'driveBrake', 'driveTurn', 'driveTurnSpeed', 'driveGrip', 'driveWaterGrip', 'driftAngle', 'driftMinSpeed', 'driftTurn', 'driftGrip', 'driftExit', 'boostSpeed', 'boostAccel', 'stickJump', 'stickLeap', 'airPush', 'airSpeed'],
       ground: ['runSpeed', 'sprintSpeed', 'turnRate', 'wallRunAngle', 'wallRunTime', 'wallRunGravity', 'rollImpact', 'diveDragFactor', 'diveBonus'],
       aim: ['aimCone', 'aimRange', 'aimSideFast', 'aimSideSlow', 'aimElevationFast', 'aimElevationSlow', 'aimDistMin', 'aimDistMax', 'aimMinTime', 'aimHysteresis', 'aimCornerBonus'],
-      flow: ['flowSwing', 'flowPerfect', 'flowDecayAir', 'flowDecayGround', 'flowLevelBonus'],
+      flow: ['flowSwing', 'flowPerfect', 'flowDecayAir', 'flowDecayGround', 'flowStickDecay', 'flowStickHold', 'flowLevelBonus'],
     };
     for (const [name, keys] of Object.entries(groups)) {
       const folder = gui.addFolder(name);

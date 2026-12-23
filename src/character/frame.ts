@@ -67,6 +67,7 @@ export class FrameState {
   /** What lies straight below: street, countryside or sea. */
   over: SurfaceKind = 'ground';
   supported = false;
+  climbing = false;
   /** Driving (DESIGN §3.10): throttle 0…1, the front wheels' steer −1…1 (+ left), the slide −1…1. */
   throttle = 0;
   steer = 0;
@@ -133,6 +134,7 @@ export class FrameState {
     this.altitude = finite(prev.altitude * b + next.altitude * a);
     this.over = next.over ?? 'ground';
     this.supported = next.supported === true;
+    this.climbing = next.climbing === true;
     this.throttle = clamp(finite(prev.throttle * b + next.throttle * a), 0, 1);
     this.steer = clamp(finite(prev.steer * b + next.steer * a), -1, 1);
     this.drift = clamp(finite(prev.drift * b + next.drift * a), -1, 1);

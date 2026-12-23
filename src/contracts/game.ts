@@ -196,6 +196,8 @@ export interface PlayerSnapshot {
   perfectStreak: number;
   /** Standing on something: ground, a roof, a ledge, a perch. */
   supported: boolean;
+  /** On a wall by its hands as well: HAND is held and the thumb is at the wall (DESIGN §3.7). */
+  climbing: boolean;
   /**
    * Driving (DESIGN §3.10): how hard the car is driven, 0…1 (the stick's push on the ground; the
    * hands' run counts as 1). 0 in the air.
@@ -254,6 +256,7 @@ export function newPlayerSnapshot(): PlayerSnapshot {
     gaitPhase: 0,
     perfectStreak: 0,
     supported: false,
+    climbing: false,
     throttle: 0,
     steer: 0,
     drift: 0,
@@ -290,6 +293,7 @@ export function copyPlayerSnapshot(src: PlayerSnapshot, dst: PlayerSnapshot): Pl
   dst.gaitPhase = src.gaitPhase;
   dst.perfectStreak = src.perfectStreak;
   dst.supported = src.supported;
+  dst.climbing = src.climbing;
   dst.throttle = src.throttle;
   dst.steer = src.steer;
   dst.drift = src.drift;
@@ -339,7 +343,8 @@ export type Medal = 'bronze' | 'silver' | 'gold';
  * - `swingLow`: a moment before the car goes through the bottom of its arc, `altitude` metres above the
  *   street and about as fast as this swing gets; `swingSweet`: it has come round to where letting go pays best.
  * - `landed.impact`: speed into the surface along its normal (m/s).
- * - `side` on `wallrunStart` and `nearMiss`: which side of the hero the wall is on.
+ * - `side` on `wallrunStart` and `nearMiss`: which side of the hero the wall is on. `footstep.climb`: going up
+ *   a wall, where each step is a hand's.
  * - `leap`: a jump off a roof edge or a perch; `respawned`: the hero was put somewhere new (views
  *   should snap rather than blend).
  * - `highFive.chain`: how many in a row, this one included; `quality`: 0–1, how square the hands met
@@ -362,7 +367,7 @@ export type GameEvent =
   | { type: 'slingshotFired' }
   | { type: 'slingshotLaunched'; speed: number }
   | { type: 'landed'; impact: number; surface: SurfaceKind; roll: boolean }
-  | { type: 'footstep'; foot: Hand; surface: SurfaceKind; speed: number }
+  | { type: 'footstep'; foot: Hand; surface: SurfaceKind; speed: number; climb?: boolean }
   | { type: 'wallrunStart'; surface: SurfaceKind; side?: Hand }
   | { type: 'wallrunEnd' }
   | { type: 'wallJump'; hand: Hand }

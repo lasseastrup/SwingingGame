@@ -216,7 +216,7 @@ function* climb(k: Stage, steps: readonly Loose[]): Flow {
   const top = (s: Loose) => addScaled(v3(), s.body.position, s.body.up, s.body.half.y);
   const next = () => steps.find((s) => s.height > hero.now.altitude + 3) ?? last;
   k.marker(() => above(top(next()), 0.8), { label: 'Up' });
-  k.hint({ button: 'hand', action: 'tap', text: 'Tap HAND to pull yourself up' }, () => hero.now.altitude < 26 && !hero.swinging);
+  k.hint({ button: 'hand', action: 'hold', text: 'Hold HAND at a wall and climb' }, () => hero.now.altitude < 26 && !hero.swinging && !hero.now.climbing);
   // What pulls at everything pulls at the car as well: nobody falls far tonight.
   let kept = 0;
   let lifting = false;

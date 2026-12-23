@@ -518,7 +518,8 @@ export class Actor {
         const a = p * 2.1 + (s > 0 ? 0 : Math.PI);
         hand(g, s, 'flat', 0.96, 1.42 + 0.22 * Math.sin(a), 0.32 + 0.34 * Math.cos(a), 0.05, 0.8, 0.6, -0.6, 0, 0.5, 8, 0.5);
         w.lift = 0.02;
-      } else if (f.inContact) this.groundArm(s, f, pose, p);
+      } else if (f.climbing) this.climbArm(s, f);
+      else if (f.inContact) this.groundArm(s, f, pose, p);
       else if (f.mode === 'diving') hand(g, s, 'flat', 0.8, 0.88 + 0.02 * wave(t, 9, s), -0.95, 0.02, -0.06, -1, -1, 0, 0, 6, 0.6);
       else if (other.active) {
         // Hanging by the other one: this one is out for balance, and up on the way up.
@@ -603,6 +604,21 @@ export class Actor {
       w.roll += 0.022 * sw * (1 - stream);
       w.yaw += 0.03 * sw * (1 - stream);
     }
+  }
+
+  /** Up a wall, hand over hand: each glove slaps on far ahead, stays where it is while the car drives past it, and lets go. */
+  private climbArm(s: number, f: FrameState): void {
+    // The simulation's two steps to a cycle: the left hand's lands at 0, the right one's half way.
+    const u = (f.gaitPhase + (s > 0 ? 0 : 0.5)) % 1;
+    const far = 1.95;
+    const near = far - Math.min(2.6, 1.2 + 0.1 * f.speed);
+    if (u < 0.5) {
+      const h = hand(this.stage, s, 'flat', 0.94, 0.1, lerp(far, near, u * 2), 0, 0.1, 1, 0, -1, 0, 11, 0.7);
+      h.slack = 0.05;
+      return;
+    }
+    const k = (u - 0.5) * 2;
+    hand(this.stage, s, 'spread', 0.94 + 0.2 * Math.sin(Math.PI * k), 0.1 + 0.85 * Math.sin(Math.PI * k), lerp(near, far, k * k * (3 - 2 * k)), 0, 0.5, 1, 0, -1, 0.5 * k, 10, 0.6);
   }
 
   private airArm(s: number, f: FrameState, vs: number): void {
