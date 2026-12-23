@@ -100,6 +100,9 @@ screen's light is kept in bytes, and no target needs more than half floats (iOS 
 ## Things that bite
 
 - Under the clouds they are drawn before the scene, above them after it (`PostChain.render`): check a change from both.
+- A ray through the clouds looks into the noise up to a hundred times, so each look reads one level of its mipmaps
+  (`uHeaps`), the same for the four pixels of a quad. Two blended ones (`uNoise`) made the whole frame dearer by a fifth
+  in the harness, and by a third in the rain. `tools/scripts/cost.mjs` tells; a screenshot does not.
 - A target's depth texture gets its new size when the target is next bound. The clouds read it before that, so
   `sizeTargets()` sets it by hand; without it every resize blackens the street.
 - A shadow sampler that nothing is bound to fails the draw: `shadows.ts` always binds a map that has been drawn.
