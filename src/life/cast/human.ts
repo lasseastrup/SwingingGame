@@ -125,6 +125,13 @@ export class Human implements Part {
         for (let i = 0; i < 10; i++) p[P.flx + i] = legs[i];
       }
     } else act(p, 0, c);
+    if (g === 'talk') {
+      // Everybody explains things in their own temper.
+      const open = p[P.open];
+      mood(p, 0, style.mood, 0.7);
+      p[P.lidU] = max(p[P.lidU], style.lids ?? 0);
+      p[P.open] = open;
+    }
 
     const free = FREE[g] ?? 1;
     // Something high overhead is worth it whatever one was told to do with one's head.
