@@ -4,7 +4,7 @@
  * them turns out to be a man with wheels, which everybody but him has always known he was.
  */
 import { newRayHit, type SphereContact } from '../../contracts/world';
-import type { Actor, SpeakerId } from '../../contracts/story';
+import type { Actor, ActorOptions, BystanderId } from '../../contracts/story';
 import type { Vec3 } from '../../contracts/world';
 import { addScaled, copy, dot, len, lerpV, normalize, projectOnPlane, scale, sub, v3 } from '../../sim/vec';
 import { around, beside, dolly, smooth } from '../camera';
@@ -14,9 +14,6 @@ import type { Places, Spot, Stretch } from '../places';
 import type { Stage } from '../stage';
 import { above, facing, hourAt, meet, skyward, titleShot, Track, upAt } from './kit';
 
-/** Before the Inspector, and after him. */
-const FIRST = 5;
-const REST = 5;
 /** What things weigh here now; each friend takes a little more off. */
 const GRAVITY = 0.5;
 const LIGHTER = 0.018;
@@ -60,7 +57,7 @@ export const friends: Mission = {
     yield* k.part((k) => catchThem(k, tail, track, from + 44, FIRST, pip));
     const norm = k.actor('norm', track.spot(k.places, from + 240));
     yield* k.part((k) => manWithWheels(k, tail, track, from + 250, norm, pip));
-    yield* k.part((k) => catchThem(k, tail, track, from + 292, REST, null));
+    yield* k.part((k) => catchThem(k, tail, track, from + 292, REST, pip));
     // He knows what holds a thing to the ground. He has vans full of it.
     for (const [along, right] of [[4, -LANE], [12, -LANE], [20, -LANE]] as const) k.hire('dnv', track.spot(k.places, from + 520 + along, 0, right));
     yield* k.part((k) => clamped(k, tail, track, from + 520, norm));
@@ -73,6 +70,9 @@ export const friends: Mission = {
 
 interface Friend {
   actor: Actor;
+  readonly who: UpThere['who'];
+  /** What they have to say about being caught, once. */
+  thanks: string | undefined;
   state: 'loose' | 'coming' | 'held' | 'down';
   /** Feet, and how they move. */
   readonly at: Vec3;
@@ -87,8 +87,8 @@ interface Friend {
   readonly up: Vec3;
 }
 
-function friend(actor: Actor, home: Spot, height: number): Friend {
-  return { actor, state: 'loose', at: above(home.point, height), v: v3(), home, h: height, top: height + 13, t: 0, from: v3(), up: upAt(home.point) };
+function friend(actor: Actor, { who, thanks }: UpThere, home: Spot, height: number): Friend {
+  return { actor, who, thanks, state: 'loose', at: above(home.point, height), v: v3(), home, h: height, top: height + 13, t: 0, from: v3(), up: upAt(home.point) };
 }
 
 /** Everybody who holds on: the car by its bumper, and each other by the feet. A string of balloons with opinions. */
@@ -112,8 +112,8 @@ class Tail {
   }
 
   /** Somebody in the air. They belong to the whole mission: whoever is held is held until they are down. */
-  person(s: Spot, seed: number): Actor {
-    return this.k.actor('person', s, { seed });
+  person(s: Spot, o: ActorOptions): Actor {
+    return this.k.actor('person', s, o);
   }
 
   /** One more. They were somewhere in the air; now they are the end of it. */
@@ -214,9 +214,8 @@ function* loose(k: Stage, perigee: Actor, at: Spot): Flow {
     function* (k) {
       k.music('dialogue');
       const across = (forward: number, right: number) => k.places.floor(beside(at.point, at.ahead, forward, 0, right, v3()), scale(v3(), at.ahead, -1));
-      const man = k.actor('person', across(9, 5.5), { seed: 12 });
+      const man = k.actor('person', across(9, 5.5), { as: 'crowd1' });
       const other = k.actor('person', across(8, 7.6), { seed: 31 });
-      k.cast('crowd1', man);
       const mayor = k.actor('mayor', across(7, -5));
       perigee.play('lookUp');
       k.cue('gust', at.point);
@@ -267,28 +266,37 @@ function normalizeTo(p: Vec3): Vec3 {
   return p;
 }
 
-/** What they say when somebody has hold of them, in the order in which they are held. */
-const THANKS: readonly { line: string; who: SpeakerId }[] = [
-  { line: 'friends.myHouse', who: 'crowd2' },
-  { line: 'friends.queue', who: 'crowd3' },
-  { line: 'friends.grabThem', who: 'pip' },
-  { line: 'friends.foot', who: 'crowd4' },
+/** Somebody up there, and what they say when somebody has hold of them. */
+interface UpThere {
+  who: BystanderId | 'pip' | 'norm' | number;
+  thanks?: string;
+}
+/** From the first gap between the houses to the last, before the Inspector and after him. The third is nine years old and has been doing somersaults. */
+const FIRST: readonly UpThere[] = [
+  { who: 'crowd2', thanks: 'friends.myHouse' },
+  { who: 'crowd3', thanks: 'friends.queue' },
+  { who: 'pip', thanks: 'friends.grabThem' },
+  // These two have something to say later on, upside down.
+  { who: 'crowd5' },
+  { who: 'crowd6' },
 ];
+const REST: readonly UpThere[] = [{ who: 81 }, { who: 'crowd4', thanks: 'friends.foot' }, { who: 'crowd1' }, { who: 87 }, { who: 90 }];
 const GOT = ['GOT YOU', 'ME TOO', 'HOLD TIGHT', 'AND YOU', 'ROOM FOR ONE MORE'];
 
-function* catchThem(k: Stage, tail: Tail, track: Track, from: number, count: number, pip: Actor | null): Flow {
+function* catchThem(k: Stage, tail: Tail, track: Track, from: number, them: readonly UpThere[], pip: Actor): Flow {
   k.music('float');
   const before = tail.length;
+  const count = them.length;
   const all: Friend[] = [];
-  for (let i = 0; i < count; i++) {
+  them.forEach((one, i) => {
     // One in every other gap between the houses, high and low by turns.
     const height = 11 + ((i * 11 + before * 3) % 19);
     const s = track.spot(k.places, from + i * 38, 0, i % 2 ? 3.4 : -3.4);
-    // The third is nine years old and has been doing somersaults.
-    const a = pip && i === 2 ? pip : tail.person(s, 40 + before * 7 + i * 3);
+    const { who } = one;
+    const a = who === 'pip' || who === 'norm' ? pip : tail.person(s, typeof who === 'number' ? { seed: who } : { as: who });
     a.play('float');
-    all.push(friend(a, s, height));
-  }
+    all.push(friend(a, one, s, height));
+  });
   const o = k.objective(before ? 'Catch the rest' : 'Hold on to people', before + count);
   o.add(before);
   drifting(k, all);
@@ -306,7 +314,6 @@ function* catchThem(k: Stage, tail: Tail, track: Track, from: number, count: num
       slapped: () => caught(f),
     });
   }
-  let said = 0;
   const caught = (f: Friend): void => {
     if (f.state !== 'loose') return;
     tail.take(f);
@@ -316,10 +323,8 @@ function* catchThem(k: Stage, tail: Tail, track: Track, from: number, count: num
     k.shout(GOT[tail.length % GOT.length], 'good');
     k.hero.feel('happy', 1.2);
     if (tail.length === 4) k.photograph();
-    const t = THANKS[before ? THANKS.length : said++];
-    if (!t) return;
-    if (t.who !== 'pip') k.cast(t.who, f.actor);
-    k.fork(k.speech.say(t.line, { at: t.who === 'pip' ? undefined : () => f.actor.head(v3()), patience: 2 }));
+    if (f.thanks) k.fork(k.speech.say(f.thanks, { at: () => f.actor.head(v3()), patience: 2 }));
+    f.thanks = undefined;
   };
   // Near enough is near enough: they have hands as well.
   k.each(() => {
@@ -364,7 +369,7 @@ function drifting(k: Stage, all: readonly Friend[]): void {
 
 /** This is not normal. Neither is he. */
 function* manWithWheels(k: Stage, tail: Tail, track: Track, s: number, norm: Actor, pip: Actor): Flow {
-  const him = friend(norm, track.spot(k.places, s), 24);
+  const him = friend(norm, { who: 'norm' }, track.spot(k.places, s), 24);
   yield* k.part(function* (k) {
     k.objective('Catch the Inspector');
     norm.play('float');
@@ -435,16 +440,10 @@ function* manWithWheels(k: Stage, tail: Tail, track: Track, s: number, norm: Act
       yield* k.say('friends.explain');
       yield* k.wait(0.6);
       // Two of the chain, upside down and very kind.
-      const [first, second] = tail.people.map((f) => f.actor).filter((a) => a !== pip);
-      if (first) {
-        k.cast('crowd5', first);
-        k.camera.cut(k.closeUp(first, 1, { distance: 3.4, distanceTo: 3 }));
-      }
+      const [first, second] = (['crowd5', 'crowd6'] as const).map((who) => tail.people.find((f) => f.who === who)?.actor);
+      if (first) k.camera.cut(k.closeUp(first, 1, { distance: 3.4, distanceTo: 3 }));
       yield* k.say('friends.weKnow');
-      if (second) {
-        k.cast('crowd6', second);
-        k.camera.cut(k.closeUp(second, -1, { distance: 3.4, distanceTo: 3 }));
-      }
+      if (second) k.camera.cut(k.closeUp(second, -1, { distance: 3.4, distanceTo: 3 }));
       yield* k.say('friends.forty');
       yield* k.wait(0.5);
       k.camera.cut(k.closeUp(open, -1, { distance: 2.4, distanceTo: 1.9 }));
