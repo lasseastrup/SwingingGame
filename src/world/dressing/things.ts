@@ -74,7 +74,7 @@ export function lights(d: Dresser, p: Readonly<V3>, q: Readonly<V3>, sag: number
 
 // ------------------------------------------------------------------------------------------------ furniture
 
-function chair(d: Dresser, x: number, z: number, turn: number, colour: number): void {
+export function chair(d: Dresser, x: number, z: number, turn: number, colour: number): void {
   // Turned about its own middle: a seat, a back, and a dark gap under it.
   const c = Math.cos(turn), s = Math.sin(turn);
   const p = (a: number, y: number, b: number): V3 => [x + a * c - b * s, y, z + a * s + b * c];
@@ -85,14 +85,14 @@ function chair(d: Dresser, x: number, z: number, turn: number, colour: number): 
   for (const k of [-0.2, 0.2]) d.sheet(p(k, 0, 0.2), p(k, 0, -0.2), p(k, 0.46, -0.2), p(k, 0.46, 0.2));
 }
 
-function table(d: Dresser, x: number, z: number, r: number, colour: number): void {
+export function table(d: Dresser, x: number, z: number, r: number, colour: number): void {
   d.paint(tone(colour, 0.6));
   d.drum(x, z, 0, 0.72, 0.16, 0.05, 5, false);
   d.paint(colour);
   d.drum(x, z, 0.7, 0.76, r, r, 9);
 }
 
-function parasol(d: Dresser, x: number, z: number, r: number, a: number, b: number): void {
+export function parasol(d: Dresser, x: number, z: number, r: number, a: number, b: number): void {
   d.paint(CREAM);
   d.rod([x, 0, z], [x, 2.55, z], 0.035, 4);
   for (let i = 0; i < 8; i++) {
@@ -105,7 +105,7 @@ function parasol(d: Dresser, x: number, z: number, r: number, a: number, b: numb
   }
 }
 
-function deckchair(d: Dresser, x: number, z: number, turn: number, a: number, b: number): void {
+export function deckchair(d: Dresser, x: number, z: number, turn: number, a: number, b: number): void {
   const c = Math.cos(turn), s = Math.sin(turn);
   const p = (u: number, y: number, v: number): V3 => [x + u * c - v * s, y, z + u * s + v * c];
   for (let i = 0; i < 3; i++) {
@@ -393,6 +393,15 @@ export function garden(k: Kit): void {
   k.solid(tx - 0.5, tx + 0.5, 0, 0.88, tz - 0.5, tz + 0.5);
 }
 
+/** Afloat, and in charge. */
+export function duck(d: Dresser, x: number, y: number, z: number): void {
+  d.paint(0xf3cf55);
+  d.ball(x, y + 0.08, z, 0.2, 0.13, 0.15, 6, 2);
+  d.bead(x + 0.13, y + 0.26, z, 0.1, 0.11);
+  d.paint(0xe8763f);
+  d.bead(x + 0.24, y + 0.24, z, 0.045, 0.03);
+}
+
 /** A paddling pool, two deckchairs, and a duck with the pool to itself. */
 export function pool(k: Kit): void {
   const { near: d, rng } = k, r = 1.45;
@@ -404,14 +413,7 @@ export function pool(k: Kit): void {
   d.drum(px, 0, 0.2, 0.42, r + 0.06, r - 0.02, 12, false);
   d.paint(0x63c3d6, 0.5, KIND.water);
   d.disc(px, 0.34, 0, r - 0.02, 12);
-  // The duck.
-  d.small();
-  const dx = px + rng.range(-0.6, 0.6), dz = rng.range(-0.6, 0.6);
-  d.paint(0xf3cf55);
-  d.ball(dx, 0.42, dz, 0.2, 0.13, 0.15, 6, 2);
-  d.bead(dx + 0.13, 0.6, dz, 0.1, 0.11);
-  d.paint(0xe8763f);
-  d.bead(dx + 0.24, 0.58, dz, 0.045, 0.03);
+  duck(d.small(), px + rng.range(-0.6, 0.6), 0.34, rng.range(-0.6, 0.6));
   const [c, e] = [rng.pick(CLOTHS), CREAM];
   deckchair(d, px + r + 0.75, -0.55, 0.25, c, e);
   deckchair(d, px + r + 0.75, 0.75, -0.2, c, e);
@@ -683,7 +685,7 @@ export function giant(k: Kit): void {
   switch (GIANTS[k.which % GIANTS.length]) {
     case 'bagel': return bagel(k);
     case 'hat': return hat(k);
-    case 'duck': return duck(k);
+    case 'duck': return greatDuck(k);
     case 'cup': return cup(k);
     case 'boot': return boot(k);
     default: return observatory(k);
@@ -748,7 +750,7 @@ function hat(k: Kit): void {
 }
 
 /** A duck of a size to match the harbour. */
-function duck(k: Kit): void {
+function greatDuck(k: Kit): void {
   const d = k.far, y = 0.1;
   d.paint(0xf0d478);
   d.ball(-0.4, y + 1.7, 0, 3.0, 1.75, 2.1, 12, 6);

@@ -59,7 +59,7 @@ export function* paintAtlas(c: Ctx, size: number): Generator<void, void> {
       c.save();
       c.translate(w * 0.14, h * 0.14);
       c.scale((w * 0.72) / 100, (h * 0.72) / 100);
-      drawIcon(c, BLADES[i], p[1], p[2], p[0]);
+      drawIcon(c, BLADES[i].icon, p[1], p[2], p[0]);
       c.restore();
     });
   }
