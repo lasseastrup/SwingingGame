@@ -30,6 +30,15 @@ export function promptParts(text: string): { text: string; control?: 'hand' | 's
   return out;
 }
 
+/**
+ * Away from the glass a hint that does not name its control has to say which key it is about, before its
+ * words. To tap, either of two will do; to hold, it takes both of them.
+ */
+export function keysBefore(p: PromptView): ('hand' | 'slap' | 'stick' | 'or' | '+')[] {
+  if (!p.button || /\b(HAND|SLAP|STICK)\b/.test(p.text)) return [];
+  return p.button === 'both' ? ['hand', p.action === 'hold' ? '+' : 'or', 'slap'] : [p.button];
+}
+
 export class PromptBubble {
   readonly el: HTMLElement;
   private readonly bubble: HTMLElement;
@@ -89,18 +98,11 @@ export class PromptBubble {
     const names = this.device === 'touch' ? null : KEY_NAMES[this.device];
     // Beside SLAP it has to stay clear of HAND, which is as likely to be what the thumb is on.
     const text = this.at === 'slap' ? twoLines(p.text, 18) : p.text;
+    const key = (name: string) => h('span', { class: 'key key--in' }, name);
     this.words.replaceChildren(
-      ...promptParts(text).map((w) =>
-        w.control ? h('span', { class: names ? 'key key--in' : `hq__word hq__word--${w.control}` }, names ? names[w.control] : w.text) : document.createTextNode(w.text),
-      ),
+      ...(names ? keysBefore(p).map((k) => (k === 'or' || k === '+' ? k : key(names[k]))) : []),
+      ...promptParts(text).map((w) => (!w.control ? w.text : names ? key(names[w.control]) : h('span', { class: `hq__word hq__word--${w.control}` }, w.text))),
     );
-    // A hint that does not name its control still has to say which one, away from the glass.
-    if (names && p.button && !/\b(HAND|SLAP|STICK)\b/.test(p.text)) {
-      const key = (name: string) => h('span', { class: 'key key--in' }, name);
-      // To tap, either will do; to hold, it takes the two of them.
-      if (p.button === 'both') this.words.prepend(key(names.hand), p.action === 'hold' ? '+' : 'or', key(names.slap));
-      else this.words.prepend(key(names[p.button]));
-    }
     // Room on both sides of a key, but none before the first word (which `:first-child` knows nothing about: words are text).
     const first = this.words.firstChild;
     if (first instanceof HTMLElement) first.classList.add('is-first');
