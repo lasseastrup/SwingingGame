@@ -8,14 +8,14 @@ import { RoundWorld } from '../../src/world/roundWorld';
 /** Metres in a radius of the Moon the story drives on. */
 const R = 60;
 
-function finish<T>(g: Generator<void, T>): { value: T; steps: number; longest: number } {
-  let steps = 0, longest = 0;
+/** Work something off, and how long each of its steps took (ms). */
+function finish<T>(g: Generator<void, T>): { value: T; times: number[] } {
+  const times: number[] = [];
   for (;;) {
     const t = performance.now();
     const r = g.next();
-    longest = Math.max(longest, performance.now() - t);
-    steps++;
-    if (r.done) return { value: r.value, steps, longest };
+    times.push(performance.now() - t);
+    if (r.done) return { value: r.value, times };
   }
 }
 
@@ -102,7 +102,7 @@ describe('the relief', () => {
 });
 
 describe('the mesh', () => {
-  const { value: g, longest } = finish(moonGround());
+  const { value: g, times } = finish(moonGround());
   const p = g.getAttribute('position').array;
   const tone = g.getAttribute('aTone').array;
   const index = g.getIndex()!.array;
@@ -168,8 +168,12 @@ describe('the mesh', () => {
   it('is within its budget, and made in small steps', () => {
     // (While it is there, nothing of the city is drawn: that has 250 000.)
     expect(index.length / 3).toBeLessThan(45_000);
-    expect(longest).toBeLessThan(60);
-    process.stdout.write(`moon: ${ground.length / 3} triangles of ground, ${(index.length - ground.length) / 3} of stones, ${p.length / 3} corners, longest step ${longest.toFixed(1)} ms\n`);
+    // Made three times over, and each step at its best: what it costs, and not what else the machine was doing.
+    const best = times.slice();
+    for (let k = 0; k < 2; k++) finish(moonGround()).times.forEach((t, i) => (best[i] = Math.min(best[i], t)));
+    const longest = Math.max(...best);
+    expect(longest).toBeLessThan(20);
+    process.stdout.write(`moon: ${ground.length / 3} triangles of ground, ${(index.length - ground.length) / 3} of stones, ${p.length / 3} corners, ${best.length} steps, the longest ${longest.toFixed(1)} ms\n`);
   });
 
   it('is the same every time', () => {

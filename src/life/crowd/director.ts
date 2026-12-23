@@ -402,22 +402,31 @@ export class HandDirector {
       }
     }
     if (!best || offering >= 1 + Math.round(hero.fame * 6)) return;
-    // As near as the pavement goes, a little to one side of whoever is there already.
+    // A little to one side of whoever is there already. The first step from the kerb is where bins and hydrants stand:
+    // there only if nothing behind it is near enough.
     const a = Math.atan2(best.x - hero.x, best.z - hero.z) + rng.range(-0.5, 0.5);
+    if (!this.comeUp(best, a, 0.85)) this.comeUp(best, a, 0.35);
+  }
+
+  /** Send somebody to the nearest free place in a direction from the car that is `behind` metres from the kerb, to hold a hand out there. */
+  private comeUp(c: Citizen, a: number, behind: number): boolean {
+    const { crowd } = this;
+    const { hero, rng } = crowd;
     for (let r = 2.5; r <= 6.5; r += 0.5) {
       const x = hero.x + Math.sin(a) * r;
       const z = hero.z + Math.cos(a) * r;
-      if (crowd.net.streets.clearance(x, z) < 0.35 || crowd.blocked(x, z, 0.3) || crowd.crowded(x, z, 0.75, best)) continue;
-      crowd.leaveCompany(best);
-      best.goalX = x;
-      best.goalZ = z;
-      best.goalY = crowd.ground(x, z);
-      best.hurry = 2.6;
-      best.facing = Math.atan2(hero.x - x, hero.z - z);
-      best.begin(DO.offer, 'highFive', rng.range(5, 9));
-      best.cue.right = crowd.freeHand(best, rng.chance(0.5));
-      return;
+      if (crowd.net.streets.clearance(x, z) < behind || crowd.blocked(x, z, 0.3) || crowd.crowded(x, z, 0.75, c)) continue;
+      crowd.leaveCompany(c);
+      c.goalX = x;
+      c.goalZ = z;
+      c.goalY = crowd.ground(x, z);
+      c.hurry = 2.6;
+      c.facing = Math.atan2(hero.x - x, hero.z - z);
+      c.begin(DO.offer, 'highFive', rng.range(5, 9));
+      c.cue.right = crowd.freeHand(c, rng.chance(0.5));
+      return true;
     }
+    return false;
   }
 
   /** No street here: whoever stands near the way ahead holds a hand out. */

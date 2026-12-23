@@ -188,6 +188,42 @@ describe('The crowd', () => {
     expect(events.filter((e) => e.type === 'cue').length).toBeGreaterThan(0);
   });
 
+  it('comes up to a car that has stopped, not in among the bins, and can be seen there by night', () => {
+    const { crowd } = town();
+    const d = new Drive(street('radial-0'), 14, 1, 3);
+    open(crowd, d);
+    run(crowd, d, 6);
+    // At the kerb, where one stops.
+    const stop = new Drive(d.street, 0, 1, 5);
+    stop.s = d.s;
+    let offers = 0, behind = 0;
+    const here = new Set<Citizen>();
+    const wait = (seconds: number, night: number) => {
+      stop.focus.night = night;
+      run(crowd, stop, seconds, () => {
+        for (const c of crowd.people) {
+          if (!c.on || c.do !== DO.offer) here.delete(c);
+          else if (c.raised && c.slot < 0 && !here.has(c)) {
+            // (Those with a slot were waiting for it out in the road when it was still coming.)
+            here.add(c);
+            offers++;
+            // (What people put out stands within three quarters of a metre of the kerb.)
+            if (crowd.net.streets.clearance(c.goalX, c.goalZ) > 0.75) behind++;
+          }
+        }
+      });
+    };
+    wait(12, 0);
+    expect(crowd.people.every((c) => c.lamp === 0)).toBe(true);
+    wait(12, 1);
+    expect(offers).toBeGreaterThan(10);
+    expect(behind / offers).toBeGreaterThan(0.65);
+    const up = crowd.people.filter((c) => c.on && c.do === DO.offer && c.t > 1);
+    expect(up.length).toBeGreaterThan(1);
+    for (const c of up) expect(c.lamp).toBeGreaterThan(0.9);
+    for (const c of crowd.people) if (c.on && c.seen && c.do === DO.walk && c.t > 5) expect(c.lamp).toBeLessThan(0.05);
+  });
+
   it('gets out of the way of a car on the pavement', () => {
     const { crowd } = town();
     // On the sidewalk, all along it.
