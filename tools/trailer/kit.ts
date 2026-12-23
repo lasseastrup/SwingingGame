@@ -29,6 +29,12 @@ export type { Flow, Shot, Spot, Stage };
 export function* frames(n: number): Flow {
   for (let i = 0; i < Math.round(n); i++) yield;
 }
+/** The frame the film is at; the first one that is seen is 0. */
+export function clock(k: Stage, from = 0): () => number {
+  let f = from;
+  k.each(() => void f++);
+  return () => f;
+}
 export const beats = (n: number): Flow => frames(n * BEAT);
 export const bars = (n: number): Flow => frames(n * BAR);
 
@@ -103,13 +109,13 @@ export function fly(k: Stage, f: Flight): { along: (metres: number, right?: numb
   };
 }
 
-/** On the end of a line to something that moves, `length` metres under `point` on it: until `own` says otherwise. */
-export function hang(k: Stage, side: 'left' | 'right', body: DynamicBody, point: Vec3, length: number): void {
+/** On the end of a line to something that moves, `length` metres under `point` on it (or where `from` says): until `own` says otherwise. */
+export function hang(k: Stage, side: 'left' | 'right', body: DynamicBody, point: Vec3, length: number, from?: { at?: Vec3; velocity?: Vec3; ahead?: Vec3 }): void {
   const real = (k.host.sim as unknown as SimAdapter).sim;
   const rope = real.player.rope(side);
   const up = upAt(point);
-  k.host.sim.teleport(addScaled(v3(), point, up, -length), body.forward);
-  k.host.sim.push(body.velocity);
+  k.host.sim.teleport(from?.at ?? addScaled(v3(), point, up, -length), from?.ahead ?? body.forward);
+  k.host.sim.push(from?.velocity ?? body.velocity);
   const d = sub(v3(), point, body.position);
   rope.reset();
   rope.local.x = dot(d, body.right);
@@ -117,6 +123,7 @@ export function hang(k: Stage, side: 'left' | 'right', body: DynamicBody, point:
   rope.local.z = dot(d, body.forward);
   copy(rope.anchor, point);
   copy(rope.tip, point);
+  copy(rope.pivot, point);
   scale(rope.normal, up, -1);
   rope.bodyId = rope.objectId = body.id;
   rope.kind = 'body';
@@ -125,6 +132,35 @@ export function hang(k: Stage, side: 'left' | 'right', body: DynamicBody, point:
   rope.length = rope.targetLength = rope.maxLength = length;
   rope.active = true;
   k.own(() => rope.reset());
+  // It would look where it is being taken.
+  k.play.acts.out.facing = from?.ahead ?? null;
+  k.own(() => void (k.play.acts.out.facing = null));
+}
+
+/** Something to hold on to where there is nothing: `length` metres above the lowest point of a swing. */
+export function hook(k: Stage, at: Vec3): DynamicBody {
+  const b = k.body('crate', { x: 0.1, y: 0.1, z: 0.1 }, { solid: false });
+  copy(b.position, at);
+  copy(b.up, upAt(at));
+  copy(b.forward, k.hero.ahead);
+  cross(b.right, b.forward, b.up);
+  normalize(b.right, b.right);
+  return b;
+}
+
+/**
+ * A swing that is always the same one: from `hook`, through its lowest point `low` along `way`. It
+ * starts `angle` degrees before that, already going at `speed` m/s.
+ */
+export function swing(k: Stage, side: 'left' | 'right', o: { low: Vec3; way: Vec3; length: number; angle: number; speed: number }): void {
+  const up = upAt(o.low);
+  const top = addScaled(v3(), o.low, up, o.length);
+  const a = (o.angle * Math.PI) / 180;
+  const at = addScaled(v3(), top, up, -o.length * Math.cos(a));
+  addScaled(at, at, o.way, -o.length * Math.sin(a));
+  const velocity = scale(v3(), o.way, o.speed * Math.cos(a));
+  addScaled(velocity, velocity, up, -o.speed * Math.sin(a));
+  hang(k, side, hook(k, top), top, o.length, { at, velocity, ahead: o.way });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -199,10 +235,11 @@ export function along(k: Stage, o: { ahead: number; up: number; right: number; t
 // ---------------------------------------------------------------------------------------------
 // People
 
-/** Closed for filming: nobody passes, parks or stands about within `radius`. */
-export function empty(k: Stage, at: Vec3, radius = 12): void {
+/** Closed for filming: nobody passes, parks or stands about within `radius` (or only the people may stay, a crowd of the shot's own among them). */
+export function empty(k: Stage, at: Vec3, radius = 12, o: { people?: boolean } = {}): void {
   k.sweep(at, radius);
   k.clearRoad(at, radius + 8, 60);
+  if (o.people) return;
   const people = k.host.crowd.vacate?.(at, at, radius);
   if (people) k.own(people);
 }
