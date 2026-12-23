@@ -18,6 +18,7 @@ export const DECAL = {
   sign: 12,
   parcel: 13,
   fernanda: 14,
+  nobody: 15,
 } as const;
 
 /** A cartoon glove with its fingers spread: the car's badge. */
@@ -126,10 +127,11 @@ const DRAWINGS: readonly Drawing[] = [
   { name: 'sign', width: 7.4, height: 5, pen: 0.4, strokes: lines(['FREE', 'FIVES'], 1.65, 2.25) },
   { name: 'parcel', width: 7, height: 4.4, pen: 0.24, strokes: [...lines(['TO: NANA', 'NOT A BOMB'], 0.98, 1.5), [[-3, -1.55], [3, -1.6]]] },
   { name: 'fernanda', width: 9.6, height: 2.8, pen: 0.26, strokes: textStrokes('FERNANDA', 1.5) },
+  { name: 'nobody', width: 7.4, height: 5.6, pen: 0.34, strokes: lines(['NOBODY', 'ON', 'BOARD'], 1.25, 1.75) },
 ];
 
 /** Texels each drawing is high on the sheet. */
-const HEIGHT: Record<string, number> = { plate: 72, hand: 80, belly: 100, five: 52, taxi: 46, thisway: 72, boxface: 72, boxside: 76, boxback: 72, mayor: 40, arrows: 44, one: 44, sign: 72, parcel: 56, fernanda: 40 };
+const HEIGHT: Record<string, number> = { plate: 72, hand: 80, belly: 100, five: 52, taxi: 46, thisway: 72, boxface: 72, boxside: 76, boxback: 72, mayor: 40, arrows: 44, one: 44, sign: 72, parcel: 56, fernanda: 40, nobody: 60 };
 
 let sheet: StrokeSheet | null = null;
 
@@ -137,5 +139,8 @@ export function heroDecals(): StrokeSheet {
   sheet ??= strokeSheet(DRAWINGS, 512, (d) => HEIGHT[d.name] ?? 40);
   return sheet;
 }
+
+/** Texels each drawing is high, by index: what tells the shader how sharp it is. */
+export const decalHeights = (): readonly number[] => DRAWINGS.map((d) => HEIGHT[d.name] ?? 40);
 
 export const decalRects = (): readonly (readonly [number, number, number, number])[] => heroDecals().rects;

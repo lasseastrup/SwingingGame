@@ -64,6 +64,9 @@ export class HeroUniforms {
 const WORLD = /* glsl */ `
 struct World { vec3 up; vec3 toSun; vec3 sun; vec3 sky; float s; float night; vec3 at; vec3 ex; vec3 ez; } W;
 
+// What a pixel covers of the world it mirrors (rad): window lights finer than that only sparkle.
+float gSpread = 0.0;
+
 vec3 heroEnv(vec3 d, float rough) {
   float e = dot(d, W.up);
   float day = max(W.s, 0.0);
@@ -91,8 +94,11 @@ vec3 heroEnv(vec3 d, float rough) {
   vec2 sunH = vec2(dot(W.toSun, W.ex), dot(W.toSun, W.ez));
   float lit = max(-dot(dirH, sunH), 0.0);
   vec3 wall = mix(vec3(0.42, 0.33, 0.27), vec3(0.5, 0.48, 0.46), fract(tone * 7.3)) * (W.sun * lit * 0.75 + W.sky * 0.75);
-  // Lit windows at night, run together into warm smears.
-  wall += W.night * vec3(1.0, 0.62, 0.26) * (0.1 + 0.55 * step(0.55, fract(tone * 13.7)) * smoothstep(0.35, 0.1, abs(fract(e * 24.0) - 0.5)) * smoothstep(0.42, 0.2, abs(fract(col * 5.0) - 0.5)));
+  // Lit floors at night, run together into warm streaks.
+  float storey = e * 11.0 + 2.0 * tone;
+  float panes = smoothstep(0.4, 0.12, abs(fract(storey) - 0.5)) * smoothstep(0.35, 0.8, hash1(vec2(floor(storey), mod(id, 28.0) + 5.0))) * smoothstep(0.0, 0.18, u) * smoothstep(1.0, 0.82, u);
+  panes = mix(panes, 0.2, max(smoothstep(0.012, 0.05, gSpread), smoothstep(0.05, 0.3, rough)));
+  wall += W.night * vec3(1.0, 0.6, 0.24) * (0.07 + 0.62 * panes);
   c = mix(wall, c, smoothstep(roofline - 0.05 - 0.2 * rough, roofline + 0.05 + 0.2 * rough, e));
   // The ground, dark where the car's own shadow lies.
   vec3 road = vec3(0.17, 0.165, 0.165) * (W.sun * day + W.sky) + W.night * vec3(0.03, 0.026, 0.03);
@@ -113,6 +119,7 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   vec3 V = normalize((vec4(normalize(vViewPosition), 0.0) * viewMatrix).xyz);
   float nov = clamp(dot(N, V), 0.0, 1.0);
   vec3 R = reflect(-V, N);
+  gSpread = max(length(dFdx(R)), length(dFdy(R)));
   float graze = pow(1.0 - nov, 5.0);
   float ndl = max(dot(N, W.toSun), 0.0);
   const vec3 third = vec3(0.3333);
@@ -127,6 +134,8 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   // A crevice mirrors other bodywork, not sky.
   float open = clamp(ao * 1.25 - 0.12, 0.0, 1.0);
   vec3 light = sunE + skyE * ao;
+  // (And dim orange is brown: by night what is colourful gets a little more light than it should.)
+  light *= 1.0 + 0.7 * W.night * vivid;
 
   // Cloth and rubber: light wraps round the edge and glows through a little.
   float wrap = smoothstep(-0.55, 0.75, dot(N, W.toSun));
@@ -141,14 +150,18 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   float body = mix(S.gloss, 1.0, S.metal);
   vec3 mirrored = heroEnv(R, rough);
   // (Gold mirrors a golden world: a blue sky in it would come out olive.)
-  mirrored = mix(mirrored, vec3(dot(mirrored, third)) * 1.06, 0.8 * S.metal * vivid);
+  // (And it is never brown: it finds some light to shine in wherever it is.)
+  float golden = S.metal * vivid;
+  mirrored = mix(mirrored, vec3(dot(mirrored, third)) * 1.4 + W.sky * 0.34 + W.sun * 0.1, 0.8 * golden);
   c += (mirrored * open + heroSun(R, rough) * shown) * f1 * body;
 
   // Flakes in the paint: tiny mirrors, each its own way, too small to see from afar.
   if (S.flake > 0.0) {
-    float px = fwidth(vRest.x) + fwidth(vRest.y) + fwidth(vRest.z);
-    float seen = smoothstep(0.006, 0.0015, px);
-    vec3 fl = hash3(floor(vRest * 420.0)) - 0.5;
+    float seen = smoothstep(0.0032, 0.0008, gFoot);
+    vec3 cell = vRest * 520.0;
+    vec3 fl = hash3(floor(cell)) - 0.5;
+    // (Round ones, each somewhere in its cell: a grid of them shows.)
+    seen *= smoothstep(0.62, 0.3, length(fract(cell) - 0.5 - 0.4 * fl));
     vec3 rf = reflect(-V, normalize(N + fl * 0.55));
     float s = pow(max(dot(rf, W.toSun), 0.0), 90.0) * 22.0 * shown + pow(max(dot(rf, W.up), 0.0), 12.0) * 0.5;
     c += S.flake * seen * s * (W.sun * 0.35 + W.sky * 0.4) * mix(vec3(1.0), S.color * 1.6, 0.6);
@@ -158,7 +171,8 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
 
   // Behind glass: what the cabin holds, by the light that gets in, and the daylight beyond it.
   if (gGlass > 0.0) {
-    vec3 inLight = skyE * 0.5 + W.sun * (0.12 * max(W.s, 0.0)) + W.night * vec3(0.03, 0.024, 0.02);
+    // By night somebody has left the light on in there.
+    vec3 inLight = skyE * 0.5 + W.sun * (0.12 * max(W.s, 0.0)) + W.night * vec3(0.3, 0.19, 0.1);
     vec3 beyond = heroEnv(-V, 0.25) * 0.5;
     c = mix(c, mix(S.inner * inLight, beyond, gThrough) * mix(1.0, 0.8, gPane), gGlass);
     // The slanting shine every drawn window has, sliding over the pane as it turns.
@@ -168,8 +182,11 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   }
 
   // Clear coat.
-  float fc = (mix(0.075, 0.065, gGlass) + 0.9 * graze) * S.coat;
-  c = c * (1.0 - fc) + (heroEnv(R, 0.02) * open + heroSun(R, 0.03) * shown) * fc;
+  float fc = (mix(0.075, 0.065, gGlass) + 0.68 * graze) * S.coat;
+  vec3 shine = heroEnv(R, 0.02);
+  // (A blue sky over orange paint makes pink. Painters of cars leave it white, and so does this.)
+  shine = mix(shine, vec3(dot(shine, third)) * vec3(1.05, 1.0, 0.94), 0.75 * vivid * warm);
+  c = c * (1.0 - fc) + (shine * open + heroSun(R, 0.03) * shown) * fc;
   return c + S.glow;
 }
 `;
