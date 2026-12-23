@@ -94,12 +94,15 @@ export function createCarried(item: CarryId, count = 1): THREE.Object3D {
   if (item === 'arm') {
     mesh = riggedMesh('carried-arm', handsGeometry(like?.loadout.gloves ?? 'white'), material, limpArm());
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+    mesh.boundingBox = new THREE.Box3(new THREE.Vector3(-0.72, -0.36, -0.2), new THREE.Vector3(0.5, 0.25, 0.2));
   } else {
     const g = loadGeometry(item, loadCount(item, count));
     if (!g.boundingSphere) g.computeBoundingSphere();
+    if (!g.boundingBox) g.computeBoundingBox();
     still ??= new CarRig();
     mesh = riggedMesh(`carried-${item}`, g, material, still);
     mesh.boundingSphere = g.boundingSphere!.clone();
+    mesh.boundingBox = g.boundingBox!.clone();
     const m = MIDDLE[item];
     if (m) mesh.position.set(-m[0], -m[1], -m[2]);
   }

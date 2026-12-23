@@ -162,6 +162,9 @@ export class Workbench {
       release: { button: 'hand', action: 'release', text: 'Let go at the bottom' },
       give: { button: 'hand', action: 'tap', text: 'Give a hand' },
       text: { text: 'Look up' },
+      // The longest that the story has for either button.
+      throw: { button: 'slap', action: 'tap', text: 'SLAP to throw it to them' },
+      grab: { button: 'hand', action: 'hold', text: 'Hold HAND to grab something' },
     };
     this.ui.story.prompt(P[which] ?? null);
   }

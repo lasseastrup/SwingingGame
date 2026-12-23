@@ -7,7 +7,7 @@
  * A moment is written like a mission: a flow on a stage of its own. It returns whether it went well.
  */
 import type { Point2 } from '../contracts/city';
-import type { Actor, HeroGesture, PromptView, SpeakerId } from '../contracts/story';
+import type { Actor, BystanderId, HeroGesture, PromptView } from '../contracts/story';
 import type { Vec3 } from '../contracts/world';
 import { Rng } from '../core/rng';
 import { addScaled, copy, cross, dist, normalize, scale, v3 } from '../sim/vec';
@@ -55,11 +55,7 @@ function back(d: Vec3): Vec3 {
   return scale(v3(), d, -1);
 }
 
-function person(k: Stage, voice: SpeakerId, at: Spot, seed: number): Actor {
-  const a = k.actor('person', at, { seed });
-  k.cast(voice, a);
-  return a;
-}
+const person = (k: Stage, as: BystanderId, at: Spot): Actor => k.actor('person', at, { as });
 
 /** The car has come near, whether it meant to or not. */
 function* passes(k: Stage, at: Vec3 | (() => Vec3), within = HAIL): Flow {
@@ -216,8 +212,8 @@ const photo: Moment = {
   *play(k, at) {
     const side = along(at);
     const beside1 = (d: number): Spot => ({ ...at, point: k.places.floor(addScaled(v3(), at.point, side, d), at.ahead).point });
-    const a = person(k, 'crowd1', beside1(-0.55), 61);
-    const b = person(k, 'crowd5', beside1(0.6), 47);
+    const a = person(k, 'crowd1', beside1(-0.55));
+    const b = person(k, 'crowd5', beside1(0.6));
     a.play('wave');
     yield* passes(k, at.point, 24);
     k.fork(k.say('moment.photo1'));
@@ -228,9 +224,9 @@ const photo: Moment = {
         b.play('wave');
         k.hero.place(k.places.floor(beside(at.point, at.ahead, 5.4, 0, 0, v3()), back(at.ahead)));
         // Through the viewfinder, with the photographer's hand where photographers' hands go.
-        const eye = beside(at.point, at.ahead, 3.2, 1.05, 0.1, v3());
-        const near = beside(at.point, at.ahead, 2.9, 1.02, 0.1, v3());
-        k.camera.cut(dolly(eye, near, above(at.point, 0.78), { seconds: 5, fov: 38 }));
+        const eye = beside(at.point, at.ahead, 4.3, 1.2, 0.1, v3());
+        const near = beside(at.point, at.ahead, 3.9, 1.16, 0.1, v3());
+        k.camera.cut(dolly(eye, near, above(at.point, 1.02), { seconds: 5, fov: 38 }));
         const hand = k.play.acts.out.right;
         const target = v3();
         let creep = 0;
@@ -251,7 +247,7 @@ const photo: Moment = {
         k.ui.flash('#ffffff', 0.4);
         k.photograph();
         yield* k.wait(1.3);
-        k.camera.cut(around(above(at.point, 0.8), at.ahead, { distance: 3.6, distanceTo: 3.1, yaw: -22, yawTo: -14, pitch: 4, fov: 36, seconds: 5 }));
+        k.camera.cut(around(above(at.point, 1), at.ahead, { distance: 4.9, distanceTo: 4.3, yaw: -22, yawTo: -14, pitch: 4, fov: 36, seconds: 5 }));
         a.play('phone');
         b.face(a.head(v3()));
         yield* k.wait(0.5);
@@ -260,7 +256,7 @@ const photo: Moment = {
         k.hero.gesture('shrug', 1.2);
         k.hero.feel('worried', 1.4);
         yield* k.wait(1.3);
-        k.camera.cut(k.closeUp(b, -1));
+        k.camera.cut(k.closeUp(b, 1));
         b.face(k.hero.at);
         b.play('talk');
         yield* k.say('moment.photo3');
@@ -343,7 +339,7 @@ const cleaner: Moment = {
   *play(k, at) {
     const up = upAt(at.point);
     const foot = beside(at.point, at.ahead, 0.42, -1.85, 0, v3());
-    const man = person(k, 'crowd6', { ...at, point: foot }, 52);
+    const man = person(k, 'crowd6', { ...at, point: foot });
     man.place(foot, back(at.ahead));
     man.play('hang');
     let t = 0;

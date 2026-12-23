@@ -358,8 +358,8 @@ describe('robustness', () => {
       if (!finite(car.face.now)) expect.fail(`NaN in the face at step ${i}`);
       const u = car.uniforms;
       for (const v of [u.uGaze, u.uLidL, u.uLidR, u.uMouth, u.uMouth2, u.uTail, u.uCabin, u.uMisc]) if (!finite(v.value.toArray())) expect.fail(`NaN in a uniform at step ${i}`);
-      const iPos = fx.particles.mesh.geometry.getAttribute('iPos').array as Float32Array;
-      if (!finite(iPos, fx.particles.count * 3)) expect.fail(`NaN in particles at step ${i}`);
+      if (!finite(fx.particles.numbers)) expect.fail(`NaN in particles at step ${i}`);
+      if (!finite(fx.marks.mesh.geometry.getAttribute('position').array)) expect.fail(`NaN in the marks at step ${i}`);
       const glow = fx.glow.batch.mesh.geometry.getAttribute('position').array as Float32Array;
       if (!finite(glow, Math.min(glow.length, 4096))) expect.fail(`NaN in the glow at step ${i}`);
     }

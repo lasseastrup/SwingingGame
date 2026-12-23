@@ -292,6 +292,9 @@ export const ROOF_LETTERS: readonly string[] = [
   'HANDOVER', 'NORMAL MOTORS', 'HOTEL PROBABLY', 'THE SECOND BANK', 'SOUP CO.', 'BIG TOAST', 'HELLO', 'MOSTLY LAMPS',
 ];
 
+/** Round the foot of the Needle's spire, a side each, for whoever has climbed that far. */
+export const NEEDLE_WORDS: readonly string[] = ['WELL DONE', 'NOW WHAT', 'YOU ARE HERE', 'MIND THE STEP'];
+
 /** Cut in stone, on the squares: the plinth's while it is empty, and once it is not; two sculptures', the fountain's, the anchor's. */
 export const PLAQUES: readonly { head: string; small: string }[] = [
   { head: 'STATUE TO FOLLOW', small: 'THE COUNCIL REMAINS HOPEFUL' },

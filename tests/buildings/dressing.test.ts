@@ -1,8 +1,10 @@
 /** What stands on the city's walls and roofs and round its houses: the rules of its plan, and of its geometry. */
 import { describe, expect, it, vi } from 'vitest';
 import type { Vec3 } from '../../src/contracts/world';
+import { ROOF_MAP_HEIGHT } from '../../src/render/shaders/light';
 import { GROUND_RADIUS, localToChart } from '../../src/world/chart';
-import { planLot } from '../../src/world/buildings/lot';
+import { planLot, type SpireSpec } from '../../src/world/buildings/lot';
+import { apply, placementOf } from '../../src/world/buildings/massing';
 import { dressCityNow, dressTransfers, type DressingData } from '../../src/world/dressing/assemble';
 import { Dresser, KIND, SMALL, blend, tone, type DressArrays, type V3 } from '../../src/world/dressing/builder';
 import { Ground, PAVEMENT_REACH } from '../../src/world/dressing/ground';
@@ -299,16 +301,23 @@ describe('the city dressed', () => {
   });
 
   it('lights its streets: shop windows, neon in its colours, strings of bulbs, and a lamp for ships', () => {
-    const g = data.glows, n = g.length / 6;
+    const g = data.glows, n = g.length / 7;
     // One a shop window, door, string of bulbs, neon and screen: the light map takes each once (a hundred texels).
     expect(n).toBeGreaterThan(1000);
     expect(n).toBeLessThan(6000);
-    let coloured = 0;
+    let coloured = 0, onRoofs = 0;
     for (let i = 0; i < n; i++) {
-      const [x, z, h, r, gr, b] = g.slice(i * 6, i * 6 + 6);
+      const [x, z, h, r, gr, b, floor] = g.slice(i * 7, i * 7 + 7);
       expect(Math.hypot(x, z)).toBeLessThan(620);
       expect(h).toBeGreaterThan(0.5);
       expect(h).toBeLessThan(14);
+      if (floor) {
+        // Over a roof, not over the street.
+        expect(floor).toBeGreaterThan(2.5);
+        expect(floor).toBeLessThan(ROOF_MAP_HEIGHT);
+        expect(h).toBeLessThan(5);
+        onRoofs++;
+      }
       for (const c of [r, gr, b]) {
         expect(c).toBeGreaterThanOrEqual(0);
         expect(c).toBeLessThan(1);
@@ -318,6 +327,7 @@ describe('the city dressed', () => {
     }
     // Neon and screens are why a street at night is not all one colour.
     expect(coloured).toBeGreaterThan(20);
+    expect(onRoofs).toBeGreaterThan(300);
     const house = furniture.squares.find((q) => q.kind === 'lighthouse')!;
     const p = localToChart(data.beam!.at[0], data.beam!.at[1], data.beam!.at[2], { x: 0, y: 0, z: 0 });
     expect(Math.hypot(p.x - house.x, p.z - house.z)).toBeLessThan(0.01);
@@ -358,6 +368,26 @@ describe('the city dressed', () => {
         expect(a.fold[v * 4 + 3] & 31).toBe(v < s.from + 4 ? KIND.board : KIND.picture);
       }
     });
+  });
+
+  it('lights the Needle from its ledges to its tip, and has a word with whoever gets there', () => {
+    const plan = plans.find((p) => p.landmark?.kind === 'spire')!, spire = plan.landmark as SpireSpec;
+    const { matrix } = placementOf(plan);
+    const tip = apply(matrix, [spire.x, spire.top, spire.z]), foot = apply(matrix, [spire.x, spire.base, spire.z]);
+    const near = (list: readonly DressArrays[], p: readonly number[], r: number) => {
+      const found = new Map<number, number>();
+      for (const a of list) for (let v = 0; v < a.position.length / 3; v++) {
+        if (Math.hypot(a.position[v * 3] + a.origin[0] - p[0], a.position[v * 3 + 1] + a.origin[1] - p[1], a.position[v * 3 + 2] + a.origin[2] - p[2]) < r) {
+          const kind = a.fold[v * 4 + 3] & 31;
+          found.set(kind, (found.get(kind) ?? 0) + 1);
+        }
+      }
+      return found;
+    };
+    expect(near(data.far, tip, 1).get(KIND.bulb)).toBeGreaterThan(10);
+    // Strings of lamps end at the roof's corners: some forty of them hang within reach of the middle.
+    expect(near(data.far, tip, 40).get(KIND.bulb)).toBeGreaterThan(600);
+    expect(near(data.near.map((n) => n.arrays), foot, 5).get(KIND.plain)).toBeGreaterThan(500);
   });
 
   it('puts the statue on its plinth, and something for the time being before that', () => {

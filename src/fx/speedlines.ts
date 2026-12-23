@@ -18,6 +18,7 @@ uniform float uIntensity;
 uniform vec2 uFocus;
 uniform float uAspect;
 uniform float uPixel; // one device pixel in NDC (y)
+uniform float uPunch; // a jolt: from nearer the middle, thicker
 varying float vAlong;
 varying float vFade;
 void main() {
@@ -30,12 +31,12 @@ void main() {
   // Radial distance from the focus, in aspect-corrected units: streaks fly outward and recycle,
   // and only live near the screen's edges.
   float t = fract(seed.y + uTime * (0.9 + 1.4 * seed.z));
-  float r0 = 0.75 + 0.15 * seed.w;
+  float r0 = 0.75 + 0.15 * seed.w - 0.3 * uPunch;
   float r = r0 + t * 1.1;
   float len = (0.12 + 0.3 * seed.w) * (0.6 + 0.6 * uIntensity);
   float rr = r + corner.y * len;
   vec2 p = uFocus * vec2(uAspect, 1.0) + dir * rr;
-  vec2 across = vec2(-dir.y, dir.x) * corner.x * uPixel * (1.0 + 1.6 * seed.z) * 1.6;
+  vec2 across = vec2(-dir.y, dir.x) * corner.x * uPixel * (1.0 + 1.6 * seed.z) * (1.6 + 2.2 * uPunch);
   p += across;
   gl_Position = vec4(p.x / uAspect, p.y, 0.0, 1.0);
   vAlong = corner.y;
@@ -65,6 +66,10 @@ export class SpeedLines {
   private intensity = 0;
   /** Override the speed-based intensity (sandbox and tests). */
   force: number | null = null;
+  /** A jolt (a high five): how much of it is left, and where it came from (the game group's frame). */
+  private jolt = 0;
+  private readonly joltAt = new THREE.Vector3();
+  private cold = true;
   private readonly dirView = new THREE.Vector3();
   private readonly bufSize = new THREE.Vector2();
 
@@ -112,6 +117,7 @@ export class SpeedLines {
         uFocus: { value: new THREE.Vector2() },
         uAspect: { value: 2 },
         uPixel: { value: 0.003 },
+        uPunch: { value: 0 },
         uColor: { value: new THREE.Color(0xf4f8ff) },
       },
       transparent: true,
@@ -126,24 +132,35 @@ export class SpeedLines {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 30;
     this.mesh.visible = false;
+    this.mesh.onAfterRender = () => {
+      this.cold = false;
+    };
     this.mesh.onBeforeRender = (renderer) => {
       renderer.getDrawingBufferSize(this.bufSize);
       this.material.uniforms.uPixel.value = 2 / Math.max(1, this.bufSize.y);
     };
   }
 
+  /** The whole picture jolts away from a point (planet-local metres), for a fifth of a second. */
+  punch(at: { x: number; y: number; z: number }, strength: number): void {
+    this.jolt = Math.max(this.jolt, Math.min(1, strength));
+    this.joltAt.set(at.x, at.y, at.z);
+  }
+
   /**
    * `speed` in m/s, `worldDir` the unit velocity in world (scene) axes, `flowLevel` 0–3. `reduce`
-   * thins and dims the lines (the reduce-motion setting).
+   * thins and dims the lines (the reduce-motion setting). `frame` places the game group in the world.
    */
-  update(camera: THREE.PerspectiveCamera, worldDir: THREE.Vector3, speed: number, flowLevel: number, reduce: boolean, dt: number): void {
-    this.time += dt;
+  update(camera: THREE.PerspectiveCamera, worldDir: THREE.Vector3, speed: number, flowLevel: number, reduce: boolean, dt: number, frame?: THREE.Matrix4): void {
+    this.time += dt * (1 + 1.5 * this.jolt);
     const want = (this.force ?? smoothstep(26, 38, speed)) * (reduce ? 0.4 : 1);
     this.intensity += (want - this.intensity) * Math.min(1, dt * 5);
+    this.jolt = Math.max(0, this.jolt - dt * 4.2);
     const u = this.material.uniforms;
     u.uTime.value = this.time;
-    u.uIntensity.value = this.intensity;
-    const count = (18 + 14 * flowLevel) * (reduce ? 0.4 : 1);
+    u.uIntensity.value = Math.min(1.2, this.intensity + this.jolt);
+    u.uPunch.value = this.jolt;
+    const count = (18 + 14 * flowLevel + 54 * this.jolt) * (reduce ? 0.4 : 1);
     u.uCount.value = Math.min(MAX_SPEED_LINES, Math.round(count));
     u.uAspect.value = camera.aspect;
     // The vanishing point of the velocity: its direction in view space, projected.
@@ -155,13 +172,26 @@ export class SpeedLines {
       const fy = (e[5] * this.dirView.y) / -this.dirView.z;
       focus.set(Math.max(-0.6, Math.min(0.6, fx)), Math.max(-0.6, Math.min(0.6, fy)));
     } else focus.set(0, 0);
-    this.mesh.visible = this.intensity > 0.01;
+    if (this.jolt > 0 && frame) {
+      this.dirView.copy(this.joltAt).applyMatrix4(frame).applyMatrix4(camera.matrixWorldInverse);
+      if (this.dirView.z < 0) {
+        this.dirView.applyMatrix4(camera.projectionMatrix);
+        const w = Math.min(1, this.jolt * 2);
+        focus.set(focus.x + (clamp1(this.dirView.x) - focus.x) * w, focus.y + (clamp1(this.dirView.y) - focus.y) * w);
+      }
+    }
+    // (Drawn once with nothing in it, so that its program is ready when it is wanted.)
+    this.mesh.visible = this.intensity + this.jolt > 0.01 || this.cold;
   }
 
   dispose(): void {
     this.geometry.dispose();
     this.material.dispose();
   }
+}
+
+function clamp1(x: number): number {
+  return Math.min(0.85, Math.max(-0.85, x));
 }
 
 function smoothstep(e0: number, e1: number, x: number): number {

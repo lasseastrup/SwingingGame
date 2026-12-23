@@ -111,7 +111,9 @@ sandbox scenes use with any layout seed; the game passes its planet's own.
 6. **Extras and furniture** (`../roads/extras.ts`, `furniture.ts`). The park's lawns and paths, the
    Ring's median planter, lamps every 26–30 m along both sides of the avenues and the Ring and
    alternating sides of streets (arms over the road), trees on the median every 10 m, on a jittered
-   grid in the park's lawns, and in the yards wherever a crown has room between the walls.
+   grid in the park's lawns, and in the yards wherever a crown has room between the walls. Every other
+   of those has lamps in its crown (`TreePlacement.lit`): points of light the crown's own shader finds
+   (`../roads/tree.ts`), on by night, for no triangles at all.
 7. **Yards** (`../roads/yards.ts`). Everything inside a piece's footways is ground of its own: inlaid
    stone downtown, bricks in midtown, cobbles in the old town, cast slabs in the harbour and on the
    quays, lawns among the houses, a compass round the Needle and another on the statue's square. What

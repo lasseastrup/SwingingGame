@@ -20,16 +20,6 @@ uniform float uTempOffset;
 uniform float uHumidOffset;
 uniform float uSnowLine;
 
-// Soft shadow from a sphere (c, r) for a point p lit along uSunDir.
-float sphereShadow(vec3 p, vec3 c, float r, float softness) {
-  vec3 oc = c - p;
-  float tca = dot(oc, uSunDir);
-  if (tca <= 0.0) return 1.0;
-  float d = sqrt(max(dot(oc, oc) - tca * tca, 0.0));
-  float pen = softness + tca * 0.012;
-  return smoothstep(r - pen, r + pen, d);
-}
-
 // Face normal from screen-space derivatives, robust for (nearly) edge-on triangles.
 vec3 faceNormal(vec3 worldPos, vec3 fallback) {
   vec3 c = cross(dFdx(worldPos), dFdy(worldPos));

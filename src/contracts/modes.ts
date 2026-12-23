@@ -23,6 +23,8 @@ export interface ChallengeDescriptor {
   medalTimes: Record<Medal, number>;
   /** The challenge that must be finished first (any medal), or none. */
   unlockedBy?: string;
+  /** Today's, and only today's: always open, and not part of the row the others open in. */
+  daily?: boolean;
 }
 
 /** What the HUD and the app need from the running mode each frame. */

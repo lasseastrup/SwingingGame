@@ -267,6 +267,7 @@ export class PlanetWorld {
     this.lightingUniforms = { ...(this.view.uniforms as unknown as Record<string, THREE.IUniform>) };
     this.shadows = new SunShadows(this.view.uniforms, shadowSettings(quality));
     this.view.uniforms.uCityMap.value = this.cityGlow.texture;
+    this.view.uniforms.uRoofMap.value = this.cityGlow.roofTexture;
     this.precipitation = new Precipitation(this.view.uniforms);
     this.scene.add(this.view.root, this.precipitation.mesh);
     this.gameGroup.name = 'game';
@@ -572,6 +573,9 @@ export class PlanetWorld {
     this.lastUpdate = now;
     this.time += dt;
     this.glide.update(this.look, this.real);
+    // An evening's play is long, and the shaders count the seconds in 32 bits: rain falling for hours would
+    // begin to stutter. The clock starts over where the picture cuts anyway, or in the end just so.
+    if (this.time > (this.glide.cut ? 1200 : 7200)) this.time = 0;
     this.clock.update(dt, this.real, this.look.hour, this.glide.cut);
     this.placeSun();
     if (!this.built) return;

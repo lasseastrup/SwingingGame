@@ -16,7 +16,8 @@ import { signStreet } from '../signs/place';
 import { buildMural, buildScreen, placeMurals, placeScreens, type WallPanel } from '../signs/walls';
 import { Dresser, type DressArrays, type V3 } from './builder';
 import { dressWalls } from './facades';
-import { dressGround } from './gardens';
+import { dressGround, dressTerraces } from './gardens';
+import { dressNeedle } from './needle';
 import { Ground } from './ground';
 import { buildRoof, type RoofPlan } from './roofs';
 import { outlinesOf, siteOf, type Site } from './site';
@@ -37,7 +38,11 @@ export interface DressingData {
   statue: { before: DressArrays; after: DressArrays; at: V3; up: V3; front: V3 } | null;
   /** The lighthouse's lamp, planet-local metres, and up from there. */
   beam: { at: V3; up: V3 } | null;
-  /** What lights the streets besides their lamps (shop windows, neon, screens, strings of bulbs), six numbers each: chart x and z, height, and the light on the ground under it (linear). */
+  /**
+   * What lights the city besides its street lamps (shop windows, neon, screens, strings of bulbs), seven numbers each:
+   * chart x and z, how high it hangs over what it lights, the light on the ground under it (linear), and how high that
+   * ground is: 0 for the streets, or a roof.
+   */
   glows: Float32Array;
   /** Triangles drawn close by, how many of them are of small things, and those always drawn. */
   stats: { nearTris: number; smallTris: number; farTris: number; bytes: number; ms: number };
@@ -140,8 +145,10 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
     at(s, i);
     dressWalls(s);
     signStreet(s, decks);
+    dressTerraces(s);
     if (input.streets) dressGround(s, sites);
-    const roof = roofs[i];
+    const mark = plans[i].landmark, roof = roofs[i];
+    if (mark?.kind === 'spire') dressNeedle(s, mark);
     if (roof) {
       let fame = 0;
       buildRoof(plans[i], roof, s.near, s.far, null, (spot) => {
@@ -183,9 +190,11 @@ export function* dressCity(input: DressingInput): Generator<void, DressingData> 
 
   const glows: number[] = [], spot = { x: 0, y: 0, z: 0 };
   for (const { glows: g } of [...near.values(), ...far.values()]) {
-    for (let i = 0; i < g.length; i += 6) {
+    for (let i = 0; i < g.length; i += 7) {
       localToChart(g[i], g[i + 1], g[i + 2], spot);
-      if (spot.y < OVER_ROOFS) glows.push(spot.x, spot.z, spot.y, g[i + 3], g[i + 4], g[i + 5]);
+      const over = g[i + 6];
+      if (over >= 0) glows.push(spot.x, spot.z, over, g[i + 3], g[i + 4], g[i + 5], spot.y - over);
+      else if (spot.y < OVER_ROOFS) glows.push(spot.x, spot.z, spot.y, g[i + 3], g[i + 4], g[i + 5], 0);
     }
   }
 

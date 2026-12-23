@@ -68,5 +68,5 @@ export function fakeAlbum(share = 1): AlbumView {
   p.stickers = STICKERS.filter((s) => share >= 2 || s.needs(facts) >= 1).map((s) => s.id);
   let page = '';
   const stickers: (StickerView & { page: string })[] = STICKERS.map((s) => ({ ...stickerView(s, p, facts), page: (page = CHAPTERS[s.id] ?? page) }));
-  return { stickers, stats: NUMBERS };
+  return { stickers, stats: NUMBERS, clippings: [], photos: [] };
 }

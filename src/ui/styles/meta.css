@@ -110,8 +110,8 @@
 
 .al__head small { font: 700 .62em/1 var(--font); color: var(--ink-2); }
 /* Stamped, by somebody who was pleased. */
-.al__head i { display: inline-block; margin-left: .9em; padding: .34em .6em .28em; border: .2em solid currentColor; border-radius: .4em; color: #c93a24; font: 900 .56em/1 var(--font); letter-spacing: .04em; rotate: -5deg; vertical-align: .18em; opacity: .85; }
-.al__no { position: absolute; left: 0; right: 0; bottom: .8em; text-align: center; font: 900 1.2em/1 var(--font); color: #8a7345; }
+.al__head i { display: inline-block; margin-left: .9em; padding: .34em .6em .28em; border: .2em solid currentColor; border-radius: .4em; color: #b02e1a; font: 900 .56em/1 var(--font); letter-spacing: .04em; rotate: -5deg; vertical-align: .18em; opacity: .85; }
+.al__no { position: absolute; left: 0; right: 0; bottom: .8em; text-align: center; font: 900 1.2em/1 var(--font); color: #6e5a32; }
 .al__grid { position: absolute; left: 1.6em; right: 1.6em; top: 4.2em; bottom: 2.3em; display: grid; grid-template: repeat(2, 1fr) / repeat(3, 1fr); }
 .is-tall .al__grid { grid-template-rows: repeat(3, 1fr); }
 .as { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: .1em; color: var(--ink); font-size: 1em; }
@@ -166,9 +166,9 @@
 .al__name svg { height: 4.6em; width: auto; margin-top: .5em; }
 .al__count { position: absolute; right: 1.7em; top: 14.6em; width: 11.2em; text-align: center; font: 800 1.3em/1 var(--font); }
 .is-tall .al__count { top: 27.4em; right: auto; left: 3em; width: 14em; text-align: left; }
-.al__count b { font: 900 2.1em/1 var(--font); color: #c93a24; }
+.al__count b { font: 900 2.1em/1 var(--font); color: #b02e1a; }
 .al__fine { position: absolute; left: 0; right: 0; bottom: 3.9em; text-align: center; font: 700 max(11px, 1.16em)/1.2 var(--font); color: var(--ink-2); }
-.al__fine--2 { bottom: 1.7em; color: #7d6a42; }
+.al__fine--2 { bottom: 1.7em; color: #66552f; }
 
 /* The numbers, and pages without any. */
 .al__numbers { position: absolute; left: 2.6em; right: 2.6em; top: 5em; bottom: 2.6em; }
@@ -176,7 +176,7 @@
 .al__numbers dl { margin: 0; display: flex; flex-direction: column; justify-content: flex-start; }
 .al__numbers dl div { display: flex; align-items: baseline; gap: .8em; height: 2.5em; }
 .al__numbers dt { font: 800 1.3em/1 var(--font); white-space: nowrap; }
-.al__numbers dd { margin: 0; font: 900 1.8em/1 var(--font); color: #c93a24; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.al__numbers dd { margin: 0; font: 900 1.8em/1 var(--font); color: #b02e1a; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .al__numbers i { flex: 1; height: .3em; align-self: center; margin-top: .7em; background: radial-gradient(circle at center, #b49a63 45%, transparent 50%) 0 0 / .8em .3em; }
 /* A small ad, set in the row that is empty. */
 .al__ad { position: absolute; left: 4em; right: 4em; bottom: 4.6em; height: calc((100% - 6.5em) / 2 - 4.2em); display: flex; align-items: center; justify-content: center; }

@@ -48,15 +48,17 @@ export function recordChallengeResult(progress: Progress, challenge: ChallengeDe
 
 /** Challenges unlock one after another: the first is open, each later one once the one before is finished. */
 export function isChallengeUnlocked(list: readonly ChallengeDescriptor[], index: number, progress: Progress): boolean {
-  if (index <= 0) return index === 0;
-  const prev = list[index - 1];
-  return prev !== undefined && progress.bestTimes[prev.id] !== undefined;
+  if (index < 0 || index >= list.length) return false;
+  if (list[index].daily) return true;
+  let prev = index - 1;
+  while (prev >= 0 && list[prev].daily) prev--;
+  return prev < 0 || progress.bestTimes[list[prev].id] !== undefined;
 }
 
 /** The challenge after `id` in the list, or null. */
 export function nextChallenge(list: readonly ChallengeDescriptor[], id: string): ChallengeDescriptor | null {
   const i = list.findIndex((c) => c.id === id);
-  return i >= 0 && i + 1 < list.length ? list[i + 1] : null;
+  return i >= 0 && !list[i].daily && i + 1 < list.length ? list[i + 1] : null;
 }
 
 /** How many of each medal the player holds among `list` (all recorded medals when no list). */

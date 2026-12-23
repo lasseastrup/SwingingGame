@@ -157,7 +157,7 @@ function blimpHull(t: Toy): void {
       out[2] = z;
     },
     (i) => (i < upper ? M.back : M.hull),
-    { ring: true, phase: () => 0.45 },
+    { ring: true },
   );
 }
 
@@ -357,7 +357,9 @@ export function* buildBlimp(detail: number): Generator<void, BufferGeometry> {
   t.shadeLow = 1;
   t.shadeUnder = 0;
   t.move = MOVE.still;
-  t.phase = 0.45;
+  // By night there is a light on inside, over the cabin: the belly glows, nose and tail do so less.
+  const k = BLIMP.scale;
+  t.lamp = (_x, y, z) => Math.min(0.86, 0.75 * ((z * k - 5) / 27) ** 2 + 0.42 * Math.max(0, (y * k + 7) / 15));
   for (const part of [blimpHull, strapsAndWords, face, finsAndEngines, gondola, signBoard, lawn]) {
     t.put(0, 0, 0, () => part(t), { scale: 1 / BLIMP.scale });
     yield;

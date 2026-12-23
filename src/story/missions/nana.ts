@@ -6,7 +6,7 @@
 import type { Actor, CastId } from '../../contracts/story';
 import type { Vec3 } from '../../contracts/world';
 import { newGroundSample } from '../../contracts/world';
-import { addScaled, copy, cross, lerpV, normalize, projectOnPlane, scale, v3 } from '../../sim/vec';
+import { addScaled, copy, cross, lerpV, normalize, projectOnPlane, scale, sub, v3 } from '../../sim/vec';
 import { around, beside, dolly, smooth } from '../camera';
 import type { Flow } from '../flow';
 import type { Mission } from '../mission';
@@ -179,14 +179,20 @@ function* caught(k: Stage, under: Spot, pip: Actor): Flow {
       pip.play('lookUp');
       k.camera.cut(k.closeUp(pip, 1, { distance: 3, distanceTo: 2.5, pitch: -4 }));
       yield* k.wait(1.5);
-      // One hand goes up.
+      // One hand goes up: from down by its owner's shoes, with the car no larger than a crumb above it.
       pip.play('highFive');
-      k.camera.cut((_t, out) => {
-        pip.palm(out.position);
-        beside(out.position, under.ahead, -1.1, -0.9, 0.5, out.position);
-        lerpV(out.target, pip.palm(v3()), hero.at, 0.02);
+      const shoes = pip.position(v3());
+      const crumb = v3();
+      k.camera.cut((t, out) => {
+        beside(shoes, under.ahead, -0.62 - 0.05 * t, 0.42, 0.34, out.position);
+        // Halfway between the palm and the car, whatever the hand is up to.
+        above(shoes, 1.55, out.target);
+        normalize(crumb, sub(crumb, hero.at, out.position));
+        const low = sub(v3(), out.target, out.position);
+        normalize(low, low);
+        addScaled(out.target, out.position, addScaled(low, low, crumb, 0.9), 10);
         copy(out.up, under.ahead);
-        out.fov = 52;
+        out.fov = 64;
       });
       yield* k.wait(1.1);
       // Then all of them.
@@ -551,7 +557,7 @@ function* everybody(k: Stage, home: Home, place: (forward: number, right: number
   });
   const legs = k.actor('legs', place(-15, -7.5));
   legs.play('dance');
-  k.crowd({ center: car.point, count: 26, radius: 13, inner: 7, focus: above(gate.point, 1.5), mood: 'cheer' });
+  const everyone = k.crowd({ center: car.point, count: 26, radius: 13, inner: 7, focus: above(gate.point, 1.5), mood: 'cheer' });
   k.camera.cut((t, out) => {
     const f = smooth(t / 7);
     beside(gate.point, gate.ahead, 9 + 9 * f, 2.2 + 5.6 * f, 3.4 - 1.5 * f, out.position);
@@ -570,11 +576,20 @@ function* everybody(k: Stage, home: Home, place: (forward: number, right: number
   yield* k.wait(1.3);
   // The announcer looks at the title for a long time, and then he makes up his mind.
   yield* k.title({ lead: 'CAR WITH', word: 'ARMS?', colour: 'coral', dropQuestion: 2.4, seconds: 8.4, finePrint: 'Arms by Nana. Hands by everybody.' }, 'title.final', 5.7);
+  // Behind the title they have made room: something is coming down.
+  everyone.disperse();
   yield* k.part((k) => theQuestionMark(k, home, car, cat));
 }
 
+/** Half as thick as a question mark is (m). */
+const FAT = 0.255;
+
 /** It comes down in the road, rolls a little way and lies down. Somebody was looking for a seat. */
 function* theQuestionMark(k: Stage, home: Home, car: Spot, cat: Actor): Flow {
+  const { gate } = home;
+  for (const side of [1, -1]) {
+    k.crowd({ center: beside(gate.point, gate.ahead, 0.6, 0, side * 7.4, v3()), count: 11, radius: 4, inner: 0.3, focus: car.point, mood: 'cheer' });
+  }
   const land = k.places.floor(beside(car.point, home.gate.ahead, 3.2, 0, 3.4, v3()), home.gate.ahead);
   const mark: Piece = k.piece('questionMark', null);
   const to = beside(land.point, land.ahead, 1.6, 0, 1.2, v3());
@@ -602,16 +617,18 @@ function* theQuestionMark(k: Stage, home: Home, car: Spot, cat: Actor): Flow {
     roll = (1 - f) * -Math.PI * 2;
     lies = smooth((t - 1.8) / 0.5);
     lerpV(p, land.point, to, f);
-    mark.place(above(p, h), land.ahead);
+    mark.place(above(p, h + FAT * lies), land.ahead);
     mark.turn((-Math.PI / 2) * lies, 0, roll);
   }
-  mark.place(to, land.ahead);
+  mark.place(above(to, FAT), land.ahead);
   mark.turn(-Math.PI / 2, 0, 0);
   k.cue('splat', to, 0.4);
   yield* k.wait(0.5);
   cat.play('idle');
-  yield* k.walk(cat, { ...land, point: above(to, 0.32) }, 1.1);
-  cat.place(above(to, 0.32), land.ahead);
+  // On the straight bit, where a cat would.
+  const seat = beside(to, land.ahead, -0.72, FAT * 2 - 0.02, 0, v3());
+  yield* k.walk(cat, { ...land, point: seat }, 1.1);
+  cat.place(seat, land.ahead);
   cat.play('sit');
   k.cue('meow', to);
   k.photograph();
