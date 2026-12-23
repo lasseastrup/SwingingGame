@@ -1,6 +1,6 @@
 /**
  * 1. CAR WITH ARMS? The high street has never seen anything unusual. A child puts a hand up, and then
- * so does everybody else. Also a cat. Teaches driving, the two buttons and letting go.
+ * so does everybody else. Also a cat. Teaches driving, the two buttons, letting go, and not letting go.
  */
 import { around, beside } from '../camera';
 import type { BystanderId } from '../../contracts/story';
@@ -257,15 +257,11 @@ function* theCat(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
   yield* k.part(function* (k) {
     k.objective('Fetch Mister Business from the roof');
     k.marker(() => cat.head(v3()), { label: 'Mister Business' });
-    k.fork(k.teach({ button: 'hand', action: 'hold', text: 'Hold HAND to throw an arm and swing' }, () => k.hero.swinging, 0.5));
-    let shown = false;
     k.fork(
       (function* () {
-        yield* k.until(() => k.hero.swinging);
-        yield* k.wait(1.1);
-        if (shown) return;
-        shown = true;
-        yield* k.teach({ button: 'hand', action: 'release', text: 'Let go to fly' }, () => !k.hero.swinging, 0, 4);
+        yield* k.teach({ button: 'hand', action: 'hold', text: 'Hold HAND to throw an arm and swing' }, () => k.hero.swinging, 0.5);
+        yield* k.wait(0.5);
+        yield* k.teach({ button: 'hand', action: 'release', text: 'Let go when HAND lights up' }, () => !k.hero.swinging, 0, 4);
       })(),
     );
     const at = v3();
@@ -295,6 +291,15 @@ function* theCat(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
     k.objective('Bring Mister Business back to Pip');
     k.marker(() => pip.head(v3()), { kind: 'person', label: 'Pip' });
     pip.play('wave');
+    k.fork(
+      (function* () {
+        // He is a passenger, and passengers like an even ride: swing after swing, with nothing to do but say where to.
+        yield* k.teach({ button: 'hand', action: 'hold', text: 'Keep HAND held: the arms take turns' }, () => k.hero.swinging, 1.5, 6);
+        yield* k.until(() => k.hero.swinging);
+        yield* k.wait(0.6);
+        yield* k.teach({ button: 'stick', text: 'You go where the stick points' }, () => k.hero.grounded, 0, 5);
+      })(),
+    );
     const at = v3();
     yield* k.until(() => k.hero.to(pip.position(at)) < 9 && k.hero.grounded && k.hero.speed < 14);
   });

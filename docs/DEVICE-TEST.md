@@ -122,6 +122,10 @@ Without the read-out: the app starts without what was added to the address.
   thumb points. Does the thumb find its way back to the middle without looking?
 - [ ] HAND and SLAP lie under the right thumb without looking. Steer, hold HAND and tap SLAP, all at once:
   nothing sticks, nothing gets lost.
+- [ ] **Swinging** (Free Swing, three minutes). Keep HAND held and only steer: does the car go where you meant it to,
+  round corners too? Then let go each time the button lights up: can the thumb do it without looking, and does it feel
+  like more? Dive off a roof and catch it low. Drive into a wall. Tap in the air. Is there anything the car does that
+  you did not ask for?
 - [ ] The Control Centre and the home bar stay out of the way while you play.
 - [ ] Is a press answered at once? Taps are read as taps, holds as holds?
 
