@@ -1,7 +1,8 @@
 /** What stands on the menus' buttons: each a little scene on the 100 × 100 grid (`ink.ts`), from the prop cupboard. */
 import { gloveParts } from './glove';
 import { area, box, disc, draw, fine, marks, oval, part, placed, poly, star, svg, tube, type Part } from './ink';
-import { camera, carFront, cat, eyes, house, sun, TOY as T, trophy } from './props';
+import { question } from './items';
+import { bench, camera, carFront, cat, eyes, house, sun, TOY as T, trophy } from './props';
 
 /** The garage: somebody inside is lifting the door to see who it is. */
 export function garage(): Part[] {
@@ -76,6 +77,11 @@ export function door(): Part[] {
     marks(tube('M37 30H61', 5, T.coral), area(poly(68, 30, 57, 21, 57, 39), T.coral)),
     fine(area(disc(70, 49, 4.6), T.mustard)),
   ];
+}
+
+/** Not now: a question has sat down on a bench, and waits. */
+export function waiting(): Part[] {
+  return [...bench(), part(...question(46, 32, 1.4, T.coral)), marks(tube('M36 18Q37 10 45 8', 3.4, '#ffa596'))];
 }
 
 /** Round again. */

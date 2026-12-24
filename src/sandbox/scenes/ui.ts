@@ -189,6 +189,10 @@ export default function uiScene(ctx: SandboxContext): void {
         call('restart');
         paused = false;
       },
+      onNotNow: () => {
+        call('notNow');
+        paused = false;
+      },
       onQuit: () => call('quit'),
       onReplayTutorial: () => call('replayTutorial'),
       onResetProgress: () => call('resetProgress'),
@@ -242,6 +246,7 @@ export default function uiScene(ctx: SandboxContext): void {
       case 'pause':
         ui.show('play');
         if (kind === 'challenge' || o.restart) ui.pause.open({ restart: true, subtitle: 'Midtown Weave' });
+        else if (o.mission) ui.pause.open({ mission: true, objective: 'High five Pip' });
         else ui.pause.open({ restart: false, subtitle: 'Free Swing · 23 of 150 sparks' });
         paused = true;
         break;

@@ -63,6 +63,8 @@ export interface HudInfo {
    * the style count beside the sparks. `show` is false when the mode keeps none. Top speed in m/s.
    */
   stats: { show: boolean; style: number; topSpeed: number; longestChain: number; laps: number };
+  /** A mission is on: the pause screen has a way out of it. */
+  mission: boolean;
   /**
    * The world point the off-screen arrow points at (the next ring), projected by the app to CSS
    * pixels in the viewport. `behind` is true when the point is behind the camera (its projection
@@ -87,6 +89,7 @@ export function newHudInfo(): HudInfo {
     progressTotal: 0,
     progressLabel: '',
     stats: { show: false, style: 0, topSpeed: 0, longestChain: 0, laps: 0 },
+    mission: false,
     target: { show: false, x: 0, y: 0, behind: false, distance: 0 },
   };
 }
@@ -161,6 +164,8 @@ export interface UICallbacks extends Partial<MetaCallbacks> {
   onResume?(): void;
   /** Restart the current challenge (pause screen). The UI has already switched to `play`. */
   onRestart?(): void;
+  /** Not now, on the pause screen while a mission is on: out of it, and on in the free city. The UI has already switched to `play`. */
+  onNotNow?(): void;
   /** Quit to the main menu (pause or results). The UI has already switched to `menu`. */
   onQuit?(): void;
   /** Settings → Replay tutorial. `settings.tutorialDone` is already false and saved. */

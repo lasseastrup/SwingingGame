@@ -2,7 +2,7 @@
  * Pause: what you were doing, a big way back, and everything else as stickers. In a free drive the card
  * holds the run's tallies instead of an objective. There is also a button that beeps.
  */
-import { again, albumBook, art, camera, dial, door, horn, mapSheet } from '../art/menuArt';
+import { again, albumBook, art, camera, dial, door, horn, mapSheet, waiting } from '../art/menuArt';
 import { BEEPS, FINE } from '../copy/fine';
 import { blocking, button, h, text } from '../dom';
 import { formatCount, kmh } from '../format';
@@ -21,6 +21,8 @@ export interface PauseStats {
 export interface PauseOptions {
   /** Offer Restart (in a course). */
   restart?: boolean;
+  /** Offer Not now (in a mission): whoever has asked goes on waiting, and the city is the player's again. */
+  mission?: boolean;
   /** A line under the title, e.g. the course's name or the spark count. */
   subtitle?: string;
   /** Free Swing's tallies; none hides the panel. */
@@ -32,7 +34,8 @@ export interface PauseOptions {
 export class PauseScreen {
   readonly el: HTMLElement;
   private readonly restart: HTMLElement;
-  /** Where Restart is not offered. */
+  private readonly notNow = tile('notnow', 'Not now', art(waiting()), 'var(--paper)', { i: 6 });
+  /** Where neither of the two is offered. */
   private readonly album = tile('album', 'Album', art(albumBook()), 'var(--paper)', { i: 6 });
   private readonly sub = h('p', { class: 'pz__sub' });
   private readonly card: HTMLElement;
@@ -68,6 +71,7 @@ export class PauseScreen {
           tile('settings', 'Settings', art(dial()), 'var(--gold)', { i: 5 }),
           this.beep,
           this.restart,
+          this.notNow,
           this.album,
           tile('quit', 'Menu', art(door()), 'var(--sky)', { i: 8 }),
         ),
@@ -77,8 +81,8 @@ export class PauseScreen {
   }
 
   configure(o: PauseOptions): void {
-    this.restart.style.display = o.restart ? '' : 'none';
-    this.album.style.display = o.restart ? 'none' : '';
+    const sixth = o.restart ? this.restart : o.mission ? this.notNow : this.album;
+    for (const t of [this.restart, this.notNow, this.album]) t.style.display = t === sixth ? '' : 'none';
     this.sub.textContent = o.subtitle ?? (o.objective ? 'You were in the middle of' : 'So far');
     this.goal.textContent = o.objective ?? '';
     this.goal.style.display = o.objective ? '' : 'none';

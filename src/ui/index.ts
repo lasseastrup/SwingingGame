@@ -650,6 +650,11 @@ class UIShell implements UI {
         this.show('play');
         this.cb.onRestart?.();
         return;
+      case 'notnow':
+        this.ui('back');
+        this.show('play');
+        this.cb.onNotNow?.();
+        return;
       case 'quit':
         this.ui('back');
         this.tutorialView.stop();
@@ -775,6 +780,7 @@ class UIShell implements UI {
   private pauseOptions(o: PauseOptions = {}): PauseOptions {
     return {
       restart: o.restart ?? this.lastMode() === 'challenge',
+      mission: o.mission ?? this.hudView.lastInfo.mission,
       subtitle: o.subtitle,
       stats: o.stats === undefined ? this.lastStats() : o.stats,
       objective: o.objective === undefined ? this.hudView.goalText : o.objective,

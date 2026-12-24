@@ -20,6 +20,7 @@ const PAGES = [
   ['new planet', 'newplanet', {}, 900],
   ['credits', 'credits', {}, 1200],
   ['pause', 'pause', { restart: 1 }, 1200],
+  ['pause, in a mission', 'pause', { mission: 1 }, 1200],
   ['results', 'results', { medal: 'gold' }, 2600],
   ['results without', 'results', { medal: 'none' }, 2600],
   ['results of the day', 'results', { medal: 'silver', daily: 1 }, 2600],

@@ -259,6 +259,7 @@ export class GameApp {
       onPause: () => this.pause(true),
       onResume: () => this.resume(true),
       onRestart: () => this.restart(),
+      onNotNow: () => this.notNow(),
       onQuit: () => this.quit(true),
       onSettingsChange: (s, key) => {
         // The player's own change of a setting wins over the URL's override of it; the others stay.
@@ -809,8 +810,14 @@ export class GameApp {
   /** `uiDone`: the interface has already opened its pause screen. */
   pause(uiDone = false): void {
     if (this.state !== 'play' && this.state !== 'dive') return;
-    if (!uiDone) this.ui.pause.open();
+    if (!uiDone) this.ui.pause.open({ mission: this.story?.busy ?? false });
     this.enter('pause');
+  }
+
+  /** Pause → Not now: out of the mission and on in the free city, from wherever that is. Whoever has asked will wait. */
+  private notNow(): void {
+    this.story?.leave();
+    this.resume(true);
   }
 
   resume(uiDone = false): void {
@@ -1415,6 +1422,7 @@ export class GameApp {
   private syncHud(sim: SimRuntime): void {
     const info = this.hudInfo;
     this.syncMeta();
+    info.mission = this.story?.busy ?? false;
     const st = this.mode?.status;
     if (!st) return;
     // Sparks, clock, rings, other progress (the Lap's gates) and Free Swing's tallies.

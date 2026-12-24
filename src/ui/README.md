@@ -50,7 +50,8 @@ right of the screen to the planet, right of `.ps-menu__col`; the garage leaves t
 | `story.titleCard(card)` | also returns `TitleTiming`: when each thing on this card happens |
 | `story.speaking` | somebody has a line up |
 | `meta.photo(state, info?)` | `info` is what the frames print (`PhotoInfo`: title, line, date) |
-| `menu.setContinue(on, next?)`, `setSeed`, `setFinished(on)` | the big button, "CAR WITH HAT?" on it; the question mark is gone for good |
+| `menu.setContinue(on, next?)`, `setSeed`, `setFinished(on)` | the big button, "CAR WITH HAT?" on it, which the app says whenever the menu comes up; the question mark is gone for good |
+| `HudInfo.mission` | a mission is on: the pause screen offers *Not now* (`onNotNow`) where the album is otherwise |
 | `hud.setControls`, `setStick`, `setSlap`, `buttons`, `press` | the controls |
 | `hud.setInput('touch' \| 'keys' \| 'pad')` | which glyphs hints show. The interface finds out by itself (`device.ts`) until this is called |
 | `show`, `back`, `screen` | screens by name; `garage`, `album`, `map`, `photo` ask the app (`onGarageOpen` …), which answers through `ui.meta` |

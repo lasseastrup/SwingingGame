@@ -4,8 +4,8 @@
  *   node tools/shoot.mjs ui --touch --no-shot --query "screen=menu&controls=hands&backdrop=none" --script tests/ui/harness/menus.mjs
  *
  * Main menu → Challenges (a locked card stays put) → Settings (switch, segments, slider) → New
- * Planet (roll, generate) → Credits → Play → HUD pause → pause Settings and back → Resume → presses
- * on the play area and on a hand indicator reach the hands → pause → Quit.
+ * Planet (roll, generate) → Credits → Play → HUD pause → pause Settings and back → Resume → Not now, in
+ * a mission → presses on the play area and on a hand indicator reach the hands → pause → Quit.
  */
 import { check, drag, set, state, tap, tapAt, waitFor } from './lib.mjs';
 
@@ -77,6 +77,19 @@ export async function run(h) {
   s = await state(h);
   check(s.screen === 'play' && !s.paused, 'resumed');
   check(s.presses.left === 0 && s.presses.right === 0, `no UI tap reached a hand (${JSON.stringify(s.presses)})`);
+
+  // In the middle of a mission there is a way out of it, where the album is otherwise.
+  const seen = (action) => h.page.isVisible(`[data-screen="pause"] [data-action="${action}"]`);
+  await h.sandbox('info', { mission: true });
+  await tap(h, '.hud__pause');
+  check((await seen('notnow')) && !(await seen('album')) && !(await seen('restart')), 'a mission can be left for later');
+  await tap(h, '[data-action="notnow"]', 500);
+  s = await state(h);
+  check(s.screen === 'play' && !s.paused && s.calls.includes('notNow'), 'Not now goes on in the city');
+  await h.sandbox('info', { mission: false });
+  await tap(h, '.hud__pause');
+  check((await seen('album')) && !(await seen('notnow')), 'and without one there is nothing to leave');
+  await tap(h, '[data-action="resume"]', 500);
 
   // The play area and the hand indicators (which sit under the thumbs) do press the hands.
   const vw = h.page.viewportSize().width;
