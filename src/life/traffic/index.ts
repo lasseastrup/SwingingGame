@@ -850,6 +850,10 @@ export class CityTraffic implements TrafficSystem {
       if (v.role === ROLE.parked) for (let i = 1; i < (this.uproar > 2 ? 2 : 4); i++) this.honkSoon(v, 0.12 + i * 0.42, 0.7);
       if (speed > 14 && this.uproar < 1) this.chord(v, 2);
       this.uproar++;
+    } else if (how === 'glance') {
+      v.comeOff(impulse.x, impulse.y, impulse.z, at.x, at.y, at.z);
+      v.hazards = Math.max(v.hazards, 2);
+      this.sound(v, 0.8);
     } else {
       // A slap is a flick of the wrist, but what a wrist.
       const k = how === 'slap' ? 1.25 : 1;

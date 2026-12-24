@@ -352,8 +352,8 @@ export type Medal = 'bronze' | 'silver' | 'gold';
  * - `highFive.chain`: how many in a row, this one included; `quality`: 0–1, how square the hands met
  *   (≥ 0.8 is a *perfect* one). `who`: one of the cast, when it was not just anybody.
  * - `propHit.speed`: how fast the thing leaves (m/s). `vehicleHit.how`: bumped into, driven through,
- *   slapped, landed on, or grabbed as an anchor; `vehicleDown`: one that was driven through is back on
- *   the road, `speed` m/s downwards.
+ *   come off the hero after running into them, slapped, landed on, or grabbed as an anchor;
+ *   `vehicleDown`: one that was driven through is back on the road, `speed` m/s downwards.
  * - `cue`: a moment of the story or of a system with a sound (and perhaps an effect) of its own;
  *   `position` when it happens somewhere rather than everywhere.
  */

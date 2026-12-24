@@ -3,7 +3,8 @@
  * traffic draws it; this moves its body.
  *
  * What the traffic loses when the hero drives through it, the story cannot spare: somebody may be on the
- * roof, and there is a line to say. So this one hops over the hero, and goes on with what it was doing.
+ * roof, and there is a line to say. So this one hops over the hero, whichever of the two ran into the other, and goes on
+ * with what it was doing.
  */
 import type { Point2 } from '../contracts/city';
 import type { DynamicBody } from '../contracts/life';
@@ -45,7 +46,7 @@ export class Ride {
     const told = body.onTouch;
     body.onTouch = (how, impulse) => {
       told?.(how, impulse);
-      if (how !== 'crash') return;
+      if (how !== 'crash' && how !== 'glance') return;
       this.hopV = HOP;
       this.tip = Math.sign(dot(impulse, body.forward)) || 1;
     };

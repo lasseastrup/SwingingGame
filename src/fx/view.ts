@@ -800,6 +800,11 @@ export class FxView implements EffectsView {
       thrower.throw(THROWS.bump, at, tB, Math.min(1.7, Math.max(0.3, speed / 9)));
       if (speed > 7) thrower.throw(THROWS.pow, at, tB, 0.8);
       if (speed > 11) thrower.throw(BURSTS.glass, at, tB, 0.4);
+    } else if (how === 'glance') {
+      // On the side of the car it came from.
+      this.bodyPoint(tA);
+      tB.set(at.x - tA.x, at.y - tA.y, at.z - tA.z).normalize();
+      thrower.throw(THROWS.bump, tA.addScaledVector(tB, 0.9), tB, Math.min(1.2, Math.max(0.3, speed / 9)));
     } else if (how === 'crash') {
       // At the car's own nose: the middle of a bus is a long way from where it hurts. Up and on with it, the way the car goes.
       const hard = Math.min(1, speed / 21);

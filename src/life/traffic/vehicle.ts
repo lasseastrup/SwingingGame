@@ -43,6 +43,8 @@ const SHOULDER = 0.2;
 /** Half the hero's width and a little air (m); and sticking less than this far into their lane is a corner, not the whole of it. */
 const HERO_WIDE = 0.85;
 const CORNER = 1;
+/** What runs into the hero comes off them: this many times what it takes to stop it. */
+const OFF_HERO = 1.45;
 /** A shove harder than this (m/s, for a family car) tips it out of its seat. */
 const HOLD = 3.4;
 
@@ -260,6 +262,36 @@ export class Vehicle {
     if (room > 0.354 * (length + height) - height / 2) this.turnOver(right / flat, -fore / flat);
     else this.turnOver((Math.abs(right) > 2 ? right > 0 : this.hash < 0.5) ? 1 : -1, 0);
     return true;
+  }
+
+  /**
+   * It ran into the hero, at (px, py, pz), who does not budge: (ix, iy, iz) is what it takes to stop it. It comes off them
+   * like a ball off a wall, however heavy it is, and to one side of them if it came down on their head.
+   */
+  comeOff(ix: number, iy: number, iz: number, px: number, py: number, pz: number): void {
+    const a = this.at, v = this.slide;
+    if (this.role === ROLE.hired) return;
+    this.comeLoose();
+    const up = ix * a.ux + iy * a.uy + iz * a.uz;
+    let dx = (ix - a.ux * up) * OFF_HERO, dy = (iy - a.uy * up) * OFF_HERO, dz = (iz - a.uz * up) * OFF_HERO;
+    if (up > 1) {
+      this.rise = Math.max(this.rise, (OFF_HERO - 1) * up);
+      // Where the most of it is already; across itself if that is nowhere.
+      let sx = a.x - px, sy = a.y - py, sz = a.z - pz;
+      const h = sx * a.ux + sy * a.uy + sz * a.uz;
+      (sx -= a.ux * h), (sy -= a.uy * h), (sz -= a.uz * h);
+      const far = Math.hypot(sx, sy, sz);
+      if (far > 0.2) (sx /= far), (sy /= far), (sz /= far);
+      else (sx = a.rx), (sy = a.ry), (sz = a.rz);
+      const k = Math.min(up, 5);
+      (dx += sx * k), (dy += sy * k), (dz += sz * k);
+    }
+    v.x += dx;
+    v.y += dy;
+    v.z += dz;
+    const fore = dx * a.fx + dy * a.fy + dz * a.fz, right = dx * a.rx + dy * a.ry + dz * a.rz;
+    this.spinBy(this.lever(fore, right, px, py, pz) * this.spec.mass ** -0.3, 0);
+    this.rock(-right * 0.5, 0, fore * 0.5);
   }
 
   /** Out of its seat, going as it went. */

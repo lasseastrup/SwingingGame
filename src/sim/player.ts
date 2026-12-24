@@ -1402,8 +1402,9 @@ export class Player {
   /**
    * The car's nose, or the rest of it, is in something that moves. If that gives way (it has a mass) the car drives
    * on through it, in its line and at hardly less than its speed, and whoever owns the other hears how it was met, and
-   * gets it out of the way (DESIGN §3.11). False when they meet as solid things do after all: it does not give way, the
-   * car stands on it or holds on to it, is coming down on it rather than at it, or is itself the one that is run into.
+   * gets it out of the way (DESIGN §3.11). If the car is itself the one that is run into, the other has the worst of that
+   * too: it comes off the car, which does not feel it. False when they meet as solid things do after all: it does not
+   * give way, the car stands on it or holds on to it, is coming down on it rather than at it, or they only touch.
    */
   private crash(n: Vec3, id: number): boolean {
     this.onto = -1;
@@ -1441,14 +1442,17 @@ export class Player {
     const meant = this.stickMode ? this.stickAmount > 0.3 && this.stickAlong() && dot(this.stickHere, n) < -0.5 : this.mode === 'running' && dot(this.heading, n) < -0.7;
     const met = sub(this.crashV, v, V);
     const closing = -dot(met, n);
-    if (!meant && (own < CRASH_FROM || closing <= 0)) return again;
-
-    // What is met squarely costs a little, what is only brushed nothing.
-    const square = clamp(-dot(way, n), 0, 1);
-    addScaled(this.v, this.v, way, -CRASH_COST * mass ** CRASH_HEAVY * square * Math.min(speed, Math.max(0, closing)));
-    projectOnPlane(met, met, up);
-    if (closing < CRASH_LEAST && meant) addScaled(met, met, n, closing - CRASH_LEAST);
-    this.touch(id, 'crash', met.x, met.y, met.z);
+    if (!meant && (own < CRASH_FROM || closing <= 0)) {
+      if (closing < CRASH_FROM) return again;
+      this.touch(id, 'glance', -n.x * closing, -n.y * closing, -n.z * closing);
+    } else {
+      // What is met squarely costs a little, what is only brushed nothing.
+      const square = clamp(-dot(way, n), 0, 1);
+      addScaled(this.v, this.v, way, -CRASH_COST * mass ** CRASH_HEAVY * square * Math.min(speed, Math.max(0, closing)));
+      projectOnPlane(met, met, up);
+      if (closing < CRASH_LEAST && meant) addScaled(met, met, n, closing - CRASH_LEAST);
+      this.touch(id, 'crash', met.x, met.y, met.z);
+    }
     x.id = id;
     x.left = CRASH_CLEAR;
     x.again = CRASH_AGAIN;

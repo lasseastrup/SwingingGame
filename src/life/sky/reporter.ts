@@ -83,7 +83,7 @@ export class Reporter {
       if (how !== 'bump' && this.fresh('balloon', 30)) this.say('balloon', RANK.remark, INK.mint);
       return;
     }
-    const on = how === 'slap' || how === 'crash' ? 'bump' : how;
+    const on = how === 'land' || how === 'grab' ? how : 'bump';
     if (this.fresh(`blimp.${on}`, 20)) this.say(on, RANK.remark, INK.mint);
   }
 

@@ -84,7 +84,7 @@ async function tell(name) {
       for (const h of hits) (by[h.kind] ??= []).push(h.after / h.before);
       const a = (x) => ((60 * x) / time).toFixed(1);
       console.log(
-        `traffic, ${driver}: ${list.length} drives, ${sum((r) => (r.finished ? 1 : 0))} finished; ${(sum((r) => r.along) / time).toFixed(1)} m/s; into ${a(hits.length)} vehicles a minute (stopped by ${a(sum((r) => r.bumps))}), and keeps ${pc(kept.reduce((k, x) => k + x, 0) / kept.length)} of its speed (a tenth less than ${pc(kept[Math.floor(kept.length / 10)])}); ` +
+        `traffic, ${driver}: ${list.length} drives, ${sum((r) => (r.finished ? 1 : 0))} finished; ${(sum((r) => r.along) / time).toFixed(1)} m/s; into ${a(hits.length)} vehicles a minute (${a(sum((r) => r.bumps))} as into a wall), run into by ${a(sum((r) => r.glances))}, and keeps ${pc(kept.reduce((k, x) => k + x, 0) / kept.length)} of its speed (a tenth less than ${pc(kept[Math.floor(kept.length / 10)])}); ` +
           `stopped ${a(sum((r) => r.stops))} times a minute, getting nowhere ${pc(sum((r) => r.held) / time)} of the time; hidden from the camera by another ${a(sum((r) => r.under))} times a minute, ${(100 * sum((r) => r.hidden) / time).toFixed(1)} % of the time; the camera jumps ${a(sum((r) => r.jumps))} times a minute`,
       );
       if (argv.includes('--kinds')) console.log('  ', Object.entries(by).sort((x, y) => y[1].length - x[1].length).map(([k, l]) => `${k} ${l.length}: ${pc(l.reduce((m, x) => m + x, 0) / l.length)}`).join(', '));
@@ -372,7 +372,7 @@ async function play(name, part, parts) {
       const d = new Drive(world, add(p, unit(p), 1), level(minus(q, p), unit(p)), 15);
       const thumb = new Thumb(driver, rng);
       const at = newProjection();
-      const row = { time: 0, along: 0, finished: false, hits: [], bumps: 0, stops: 0, held: 0, under: 0, hidden: 0, jumps: 0 };
+      const row = { time: 0, along: 0, finished: false, hits: [], bumps: 0, glances: 0, stops: 0, held: 0, under: 0, hidden: 0, jumps: 0 };
       const told = new Map();
       let hint = -1, stuck = 0, best = 0, aside = 0, changes = 0, slow = false, over = false, far = 0;
       const recent = [];
@@ -421,6 +421,7 @@ async function play(name, part, parts) {
           if ((told.get(key) ?? -1) > d.t) continue;
           told.set(key, d.t + 0.3);
           bodies.get(t.id)?.onTouch?.(t.how, t.impulse);
+          if (t.how === 'glance') row.glances++;
           if (t.how !== 'bump' && t.how !== 'crash') continue;
           const v = traffic.vehicles[bodies.get(t.id).tag];
           if (t.how === 'bump') row.bumps++;

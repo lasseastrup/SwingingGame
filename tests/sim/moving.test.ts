@@ -308,18 +308,59 @@ describe('through what gives way', () => {
     expect(seen.on).toBeGreaterThan(30);
   });
 
-  it('is still pushed along by one that comes from behind', () => {
-    const s = scene();
-    const bus = s.bodies.add('vehicle');
-    bus.mass = 5;
-    place(bus, 0, 0, 1.5, BUS);
-    const { east } = axes(0, 0);
-    s.world.beginStep(bus.position, 0);
-    s.player.spawn(at(8, 1, 0), east);
-    s.player.standing = false;
-    let fastest = 0;
-    run(s, bus, 9, 1.2, 0, () => (fastest = Math.max(fastest, V(s.player.v).dot(east))));
-    expect(fastest).toBeGreaterThan(8);
+  it('is not pushed by one that runs into it: that comes off the car, wherever it came from', () => {
+    // The way it comes, seen from the car: forwards, to the right, up.
+    const from: [string, number, number, number][] = [
+      ['behind', 9, 0, 0],
+      ['the left', 0, 7, 0],
+      ['the right', 0, -7, 0],
+      ['behind and beside', 5, -5, 0],
+      ['above', 0, 0, -7],
+    ];
+    for (const own of [0, 21]) for (const mass of [1, 5]) for (const [name, fore, right, up] of from) {
+      const s = scene();
+      const b = s.bodies.add('vehicle');
+      b.mass = mass;
+      const { east, south, up: high } = axes(0, 0);
+      const start = at(0, 1, 0);
+      // It would be in the middle of the car in 0.4 s.
+      const comes = v0(east, fore).addScaledVector(south, right).addScaledVector(high, up);
+      place(b, 0, 0, 1, CAR);
+      let where = start.clone().addScaledVector(comes, -0.4);
+      Object.assign(b.position, { x: where.x, y: where.y, z: where.z });
+      s.world.beginStep(b.position, 0);
+      s.player.spawn(start, east);
+      setVelocity(s.player, v0(east, own));
+      if (own) s.player.setStick(east, 1);
+      s.player.clearTouches();
+      const rel = comes.clone();
+      const told: string[] = [];
+      let shoved = 0;
+      let inside = 0;
+      for (let k = 0; k < 48; k++) {
+        const v = rel.clone().addScaledVector(V(s.player.v), 1);
+        where = V(b.position).addScaledVector(v, 2 * DT);
+        Object.assign(b.velocity, { x: v.x, y: v.y, z: v.z });
+        Object.assign(b.position, { x: where.x, y: where.y, z: where.z });
+        for (let i = 0; i < 2; i++) {
+          s.world.beginStep(s.player.p, (i - 1) * DT);
+          s.player.step(DT);
+        }
+        // What its owner makes of it: a ball that comes off a wall.
+        for (const t of s.player.touches.slice(0, s.player.touchCount)) {
+          told.push(t.how);
+          rel.addScaledVector(V(t.impulse), 1.4);
+        }
+        s.player.clearTouches();
+        const along = V(s.player.v).dot(east);
+        shoved = Math.max(shoved, Math.abs(along - own), Math.abs(V(s.player.v).dot(south)));
+        if (V(b.position).distanceTo(V(s.player.p)) < 0.9) inside++;
+      }
+      const what = `at ${own} m/s, one of ${mass} from ${name}`;
+      expect(told, what).toEqual(['glance']);
+      expect(shoved, what).toBeLessThan(0.3);
+      expect(inside, what).toBe(0);
+    }
   });
 
   it('does not drive into the one it holds on to', () => {

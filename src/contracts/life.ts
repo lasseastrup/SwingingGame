@@ -21,9 +21,10 @@ import type { SurfaceKind, Vec3, WorldQuery } from './world';
 
 /**
  * What the hero does to a moving thing: runs into it and is stopped ('bump'), drives right through it because it gives
- * way ('crash'), lands on it, slaps it, grabs it.
+ * way ('crash'), lands on it, slaps it, grabs it. One that gives way may also run into them: it comes off the hero, who
+ * does not feel it ('glance').
  */
-export type TouchHow = 'bump' | 'crash' | 'land' | 'slap' | 'grab';
+export type TouchHow = 'bump' | 'crash' | 'glance' | 'land' | 'slap' | 'grab';
 
 export type BodyKind = 'vehicle' | 'blimp' | 'balloon' | 'boat' | 'drone' | 'clamp' | 'cow' | 'person' | 'platform' | 'moon' | 'hat' | 'crate';
 
@@ -55,7 +56,7 @@ export interface DynamicBody {
   /**
    * What it weighs, in family cars. `Infinity`: it stays where it is, and whoever drives into it stops. Anything else
    * gives way: the hero drives on through it at hardly less than their speed, and its owner is told ('crash') and gets
-   * it out of the way.
+   * it out of the way. Nor does it push them if it is the one that comes: its owner has it come off them ('glance').
    */
   mass: number;
   surface: SurfaceKind;
@@ -64,7 +65,7 @@ export interface DynamicBody {
   /**
    * Called when the hero runs into it or through it, lands on it, slaps it or grabs it: `impulse` is the
    * push the hero gives it, as a velocity change for something of its size (m/s). In a crash it is how
-   * the hero comes at it: their speed along the ground as it sees that.
+   * the hero comes at it: their speed along the ground as it sees that; at a glance, what it takes to stop it.
    */
   onTouch?: (how: TouchHow, impulse: Vec3) => void;
 }

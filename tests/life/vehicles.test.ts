@@ -263,6 +263,55 @@ describe('the traffic round the hero', () => {
       expect(t.events.filter((e) => e.type === 'vehicleHit')).toMatchObject([{ vehicle: 'van', how: 'crash' }]);
     });
 
+    it('comes off the hero if it tumbles into them', () => {
+      const t = town();
+      const v = t.parked();
+      const b = v.body!;
+      const p = t.focus.position;
+      const toHero = () => {
+        const a = v.at;
+        const d = { x: p.x - a.x, y: p.y - a.y, z: p.z - a.z };
+        const h = d.x * a.ux + d.y * a.uy + d.z * a.uz;
+        const x = d.x - a.ux * h, y = d.y - a.uy * h, z = d.z - a.uz * h, l = Math.hypot(x, y, z);
+        return { x: x / l, y: y / l, z: z / l, l };
+      };
+      // Somebody else runs into it, and it slides off towards the hero, who stands three metres from it.
+      const a = v.at;
+      Object.assign(p, { x: a.x + a.rx * 3 + a.ux, y: a.y + a.ry * 3 + a.uy, z: a.z + a.rz * 3 + a.uz });
+      t.run(FRAME);
+      const way = toHero();
+      t.traffic.push(b.id, { x: way.x * 9, y: way.y * 9, z: way.z * 9 }, { ...v.at });
+      t.run(FRAME);
+      expect(v.state).toBe(STATE.loose);
+      const closing = () => {
+        const d = toHero();
+        return b.velocity.x * d.x + b.velocity.y * d.y + b.velocity.z * d.z;
+      };
+      t.run(0.05);
+      const came = closing();
+      expect(came).toBeGreaterThan(4);
+      const d = toHero();
+      b.onTouch!('glance', { x: -d.x * came, y: -d.y * came, z: -d.z * came });
+      t.run(FRAME * 2);
+      expect(closing()).toBeLessThan(-1);
+      const near = toHero().l;
+      t.run(0.3);
+      expect(toHero().l).toBeGreaterThan(near);
+      // Down on its head: off it goes again, and to one side.
+      v.air = 1.2;
+      b.onTouch!('glance', { x: v.at.ux * 6, y: v.at.uy * 6, z: v.at.uz * 6 });
+      t.run(FRAME);
+      expect(v.air).toBeGreaterThan(1.22);
+      // And so does one that only drives on its way, and a bus as well.
+      const bus = t.of(ROLE.road).filter((x) => x.body && x.state === STATE.seated).sort((x, y) => y.spec.mass - x.spec.mass)[0];
+      const f = bus.at;
+      bus.body!.onTouch!('glance', { x: -f.fx * 7, y: -f.fy * 7, z: -f.fz * 7 });
+      expect(bus.state).toBe(STATE.loose);
+      t.run(FRAME * 2);
+      const on = bus.body!.velocity;
+      expect(on.x * f.fx + on.y * f.fy + on.z * f.fz).toBeLessThan(3);
+    });
+
     it('does not come back into a place the hero is standing in', () => {
       const t = town();
       const v = t.parked();

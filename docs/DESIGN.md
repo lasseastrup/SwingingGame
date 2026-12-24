@@ -364,9 +364,13 @@ flying like a bin does, and the car drives on in its line, at its speed.
   length or two. It is told as a touch, `'crash'`, with how the car came at the other one. The car's nose, 0.85 m ahead of
   the ball that is the car, does the touching: nothing is in the car before it flies.
 - **It is no crash** when the car comes down on a roof (landing there is worth points, §23.4), stands on it, hangs from it
-  or is towed by it, when it is run into from behind, or when it only leans on something. From a standstill the thumb
-  decides: pushed at a parked car, it shoves it aside. A roof less than a step over the wheels is landed on, and its rim is
-  as good as its middle: coming down out of a swing, the car goes over, on or through, and is never thrown back.
+  or is towed by it, or when it only leans on something. From a standstill the thumb decides: pushed at a parked car, it
+  shoves it aside. A roof less than a step over the wheels is landed on, and its rim is as good as its middle: coming
+  down out of a swing, the car goes over, on or through, and is never thrown back.
+- **Nor does it push the car if it is the one that comes**, from behind, from the side or from above, driving or tumbling
+  because another one hit it. It comes off the car like a ball off a wall (`comeOff`), and the car does not feel it: the
+  touch is called `'glance'`, and nobody gets points for it. (A thrown car that hits the next one, which then slides into
+  the player's side, was the last thing on wheels that could spoil a drive: every two or three minutes in full streets.)
 - **The traffic decides how it flies** (`fling` in `vehicle.ts`), because the way out of the car's way is what matters, not
   who weighs what. Met squarely, it goes on ahead, a little faster than the car, and off to its side, turning over once on
   the way: head over heels if it was met at an end, sideways if it was met across. Met at a corner, it is shouldered aside
@@ -386,11 +390,11 @@ use a stick (§3.10):
 
 | | Before | Now |
 | --- | --- | --- |
-| How fast it gets along (m/s) | 14.6, 14.5 | 20.2, 18.8 |
-| What it keeps of its speed when it meets a vehicle | 63 %, 60 % | 99 %, 98 % |
-| The worst tenth of those keep less than | 24 %, 21 % | 99 %, 83 % |
-| Stopped, times a minute | 6.9, 7.4 | 0.1, 0.8, and never by a vehicle |
-| Hidden from the camera by something with wheels | 0.6 %, 1.4 % of the time | 0.8 %, 0.9 % |
+| How fast it gets along (m/s) | 14.6, 14.5 | 20.2, 18.9 |
+| What it has of its speed a third of a second after it met a vehicle | 63 %, 60 % | 100 %, 98 % |
+| The worst tenth of those have less than | 24 %, 21 % | 100 %, 86 % |
+| Stopped, times a minute | 6.9, 7.4 | 0.1, 0.6, and never by a vehicle |
+| Hidden from the camera by something with wheels | 0.6 %, 1.4 % of the time | 0.6 %, 1.1 % |
 | The camera jumps because something is behind the car, times a minute | 0.8, 0.4 | 0.1, 0 |
 
 ## 4. Turning, in practice

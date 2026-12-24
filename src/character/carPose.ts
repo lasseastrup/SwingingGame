@@ -209,9 +209,9 @@ export class CarPose {
         this.floppy = 0.9;
         break;
       case 'vehicleHit':
-        if (e.how === 'bump') {
+        if (e.how === 'bump' || e.how === 'glance') {
           const k = Math.min(1, Math.max(0, (Number.isFinite(e.speed) ? e.speed : 0) / 18));
-          this.crumple.v -= 2.4 * k;
+          this.crumple.v -= (e.how === 'bump' ? 2.4 : 1.2) * k;
           this.bob.v += 1.2 * k;
         } else if (e.how === 'crash') {
           // Nose down into it and out again, on its way all the time.
