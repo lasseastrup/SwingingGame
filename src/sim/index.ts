@@ -5,6 +5,7 @@
 export { Simulation, SIM_HZ, SIM_DT, AIM_EVERY } from './simulation';
 export type { SimulationOptions, SimExtras } from './simulation';
 export type { BodyTouch } from './player';
+export { RoadSteer, ROAD } from './road';
 export { CameraRig, CAMERA, newCameraPose } from './camera';
 export type { CameraPose } from './camera';
 export { TUNING_PROFILES, tuningFor, dragCoefficient } from './tuning';

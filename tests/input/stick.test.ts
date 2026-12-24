@@ -29,8 +29,8 @@ describe('the stick', () => {
 
   it('is pushed all the way out there, in the direction of the thumb', () => {
     land(120, 280);
-    expect(slide(420, 280)).toEqual({ x: expect.closeTo(1, 9), y: expect.closeTo(0, 9) });
-    expect(slide(120, 20)).toEqual({ x: expect.closeTo(0, 9), y: expect.closeTo(1, 9) });
+    expect(slide(420, 280)).toEqual({ x: expect.closeTo(1, 9), y: expect.closeTo(0, 9), keys: false });
+    expect(slide(120, 20)).toEqual({ x: expect.closeTo(0, 9), y: expect.closeTo(1, 9), keys: false });
     const far = slide(320, 80);
     expect(far.x).toBeCloseTo(Math.SQRT1_2, 9);
     expect(far.y).toBeCloseTo(Math.SQRT1_2, 9);
@@ -43,6 +43,20 @@ describe('the stick', () => {
     }
     slide(140, 270);
     expect(p.input.stickView).toMatchObject({ baseX: 120, baseY: 280, dx: 20, dy: -10 });
+  });
+
+  it('says when it is only keys, which know eight ways', () => {
+    send(p.window, 'keydown', { code: 'KeyW' });
+    expect(p.input.poll().stick).toEqual({ x: 0, y: 1, keys: true });
+    send(p.window, 'keydown', { code: 'KeyA' });
+    expect(p.input.poll().stick).toEqual({ x: expect.closeTo(-Math.SQRT1_2, 9), y: expect.closeTo(Math.SQRT1_2, 9), keys: true });
+    // A thumb goes before them, and says so.
+    land(120, 280);
+    expect(slide(420, 280).keys).toBe(false);
+    send(p.glass, 'pointerup', thumb(420, 280));
+    expect(p.input.poll().stick.keys).toBe(true);
+    for (const code of ['KeyW', 'KeyA']) send(p.window, 'keyup', { code });
+    expect(p.input.poll().stick).toEqual({ x: 0, y: 0, keys: false });
   });
 
   it('lets go with the thumb, and is under the next one wherever that lands', () => {

@@ -121,6 +121,8 @@ export class InputController {
   private readonly padHeld = { action: false, slap: false, left: false, right: false, start: false };
   private padX = 0;
   private padY = 0;
+  /** That is its d-pad's. */
+  private padKeys = false;
   private device: InputDeviceKind = 'touch';
   /** Where the player looks round to, as of the last `poll` (read it, do not change it). */
   readonly look: LookView = { x: 0, y: 0, behind: false };
@@ -392,6 +394,7 @@ export class InputController {
   private readStick(f: InputFrame): void {
     let x = 0;
     let y = 0;
+    let keys = false;
     if (this.scheme === 'stick') {
       if (this.stickView.active) {
         x = this.stickView.dx / STICK_RADIUS;
@@ -403,21 +406,25 @@ export class InputController {
         }
         x = Math.sign(x);
         y = Math.sign(y);
+        keys = true;
         if (x === 0 && y === 0) {
           x = this.padX;
           y = this.padY;
+          keys = this.padKeys;
         }
       }
     }
     const r = Math.hypot(x, y);
     if (r <= STICK_DEAD) {
       f.stick.x = f.stick.y = 0;
+      f.stick.keys = false;
       return;
     }
     // Past the dead zone the stick's travel runs from 0 to 1.
     const k = Math.min(1, (r - STICK_DEAD) / (1 - STICK_DEAD)) / r;
     f.stick.x = x * k;
     f.stick.y = y * k;
+    f.stick.keys = keys;
   }
 
   /** Looking round: the mouse if it is dragging, else the pad's right stick. */
@@ -499,7 +506,8 @@ export class InputController {
     const on = (i: number): boolean => (b[i]?.pressed ?? false) || (b[i]?.value ?? 0) > 0.4;
     let x = pad.axes[0] ?? 0;
     let y = -(pad.axes[1] ?? 0);
-    if (Math.hypot(x, y) < PAD_DEAD) {
+    this.padKeys = Math.hypot(x, y) < PAD_DEAD;
+    if (this.padKeys) {
       x = (on(PAD.right) ? 1 : 0) - (on(PAD.left) ? 1 : 0);
       y = (on(PAD.up) ? 1 : 0) - (on(PAD.down) ? 1 : 0);
     }

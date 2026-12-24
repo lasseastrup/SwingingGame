@@ -317,6 +317,37 @@ or looking the other way costs nothing (`drive*`, `drift*`, `boost*` in the tuni
   line, on a wall, in the air or at a crawl gives nothing.
 - **Tricks** pay in the same coin: 1, 2 or 3 whole turns landed on the wheels are 0.4, 0.8 or 1.3 s of boost (§23.3).
 
+**On the road the thumb is a steering wheel** (`RoadSteer`). The camera comes round after the car, so to a thumb that only
+points, straight on is somewhere else at every moment of a corner: the car swings back, and swings again.
+
+- **Straight up is straight on**, wherever the camera looks. The nose comes round to the street it is in, so the car
+  follows its bends and comes back off the footway.
+- **To a side is a turn to that side**, to where the thumb points, and never the other way because the camera is late. The
+  first few degrees are hardly one: no thumb knows exactly where up is.
+- **Down a side street is into that street.** With the thumb 38° or more over and a street about there, the car takes the
+  street, comes out along the middle of it, and stays in it for the 0.7 s a thumb needs to notice. Keys know nothing
+  between straight on and half over, so W and A together mean the side street as well.
+- **Pulled back is one about turn**, and then on that way for as long as it is held; not round and round.
+
+Up on a roof and out on the water all of that holds but the streets: none of them is followed there, and a turn goes to
+where the thumb points.
+
+**What stands beside the road** stops nobody. A house is a road up only for a thumb that is at it (within 50° of straight
+into it); whoever took a corner too wide is turned along the wall and keeps most of the speed. Round the trunk of a tree
+the car swerves by itself, on the side it is on. Other cars give way and hold it up a little.
+
+`node tools/bots/drive.mjs` drives the real city's streets with a thumb that is a quarter of a second late and up to 12°
+askew. For the two ways people use a stick (pointing where they want to go; steering until it goes there), before this
+and since:
+
+| | Before | Now |
+| --- | --- | --- |
+| Corners taken without touching a house | 80 %, 94 % | 99 %, 96 % |
+| Times a house is touched, a minute | 4.3, 0.7 | 0.1, 0.2 |
+| A slower, clumsier thumb (0.4 s, 15°): clean corners | 34 %, 67 % | 90 %, 88 % |
+| With W, A and D: clean corners | 83 % | 95 % |
+| Slides nobody asked for, a minute (with the keys) | 3 to 5 (30) | 0 |
+
 ## 4. Turning, in practice
 
 - **Corners with the stick.** Push it down the side street some 30 to 45 m before the junction, HAND held or pressed
@@ -420,7 +451,7 @@ Bots play the simulation without a screen. They are how movement is tuned, and t
 | --- | --- | --- |
 | *Masher* | `src/sim/bots.ts` | Random sides for random times. It must average at least 15 m/s and spend less than 30 % of its time on the ground, on every assist level. |
 | *Skilled* | `src/sim/bots.ts` | Releases in the window, picks sides towards a waypoint. It must follow the course and be no slower than the masher (5 % of slack). |
-| *Thumbs* | `tools/bots/feel.mjs`, `thumb.mjs` | One thumb on the stick, one on HAND, no better than a person's: a blind rhythm, letting go when told, or never. They are how the stick's swing was tuned (§4). |
+| *Thumbs* | `tools/bots/feel.mjs`, `thumb.mjs`, `drive.mjs` | One thumb on the stick, one on HAND, no better than a person's: a blind rhythm, letting go when told, or never. They are how the stick's swing was tuned (§4), and how the car drives (§3.10). |
 | *Planner* | `src/modes/bot/` | Thinks ahead by simulating its moves. It drives every course with both control schemes, sets the medal times and picks the daily courses (§11). |
 | *Thumb* | `src/modes/bot/thumb.ts` | Does what the game says, a little late: it plays the flow trials for their medals (§11.2). |
 | *Robot* | `src/story/robot.ts` | Plays the story when nobody else does (§19.9). |

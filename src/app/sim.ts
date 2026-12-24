@@ -17,13 +17,14 @@
  *
  * **The stick turns with the camera** (DESIGN §2.4): up on the stick is where the camera looks,
  * along the ground at the hero, right is its right. The simulation gets that direction each frame.
+ * On the road it is more of a steering wheel (`RoadSteer`, DESIGN §3.10).
  */
 import * as THREE from 'three';
-import type { ActionEvent, ControlScheme, GameEvent, Hand, HandState, InputEvent, InputFrame, PlayerSnapshot, Settings } from '../contracts/game';
+import type { ActionEvent, ControlScheme, GameEvent, Hand, HandState, InputEvent, InputFrame, PlayerSnapshot, Settings, StickState } from '../contracts/game';
 import { newInputFrame } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import type { BodyTouch } from '../sim/index';
-import { CameraRig, Simulation } from '../sim/index';
+import { CameraRig, RoadSteer, Simulation } from '../sim/index';
 import type { CameraPose, SimRuntime } from './runtime';
 
 const NO_EVENTS: readonly GameEvent[] = [];
@@ -32,6 +33,7 @@ const HANDS: readonly Hand[] = ['left', 'right'];
 export class SimAdapter implements SimRuntime {
   readonly sim: Simulation;
   readonly rig: CameraRig;
+  private readonly road: RoadSteer;
   private clockMs = 0;
   private lastEventMs = 0;
   private lastSlapMs = 0;
@@ -53,6 +55,7 @@ export class SimAdapter implements SimRuntime {
   ) {
     this.sim = new Simulation(query, { assist: settings.assist, spawn });
     this.rig = new CameraRig(query);
+    this.road = new RoadSteer(query);
     this.rig.applySettings(settings);
     this.rig.reset(this.sim.snapshot);
   }
@@ -101,7 +104,7 @@ export class SimAdapter implements SimRuntime {
         const t = this.clockMs - Math.max(0, nowMs - e.time);
         this.lastEventMs = this.queueButton(m.actions, this.actionPool, e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastEventMs)));
       }
-      this.steerFrom(input.stick.x, input.stick.y);
+      this.steerFrom(input.stick, dt);
     } else {
       for (let h = 0; h < HANDS.length; h++) {
         const hand = HANDS[h];
@@ -140,9 +143,10 @@ export class SimAdapter implements SimRuntime {
 
   /**
    * The stick (x right, y up the screen) as a direction for the simulation: the camera's forward
-   * along the ground at the hero for up, its right for right.
+   * along the ground at the hero for up, its right for right; or what the road makes of it.
    */
-  private steerFrom(x: number, y: number): void {
+  private steerFrom(stick: StickState, dt: number): void {
+    const { x, y } = stick;
     const amount = Math.min(1, Math.hypot(x, y));
     if (amount <= 0) {
       this.sim.setStick(null, 0);
@@ -154,10 +158,13 @@ export class SimAdapter implements SimRuntime {
     fwd.addScaledVector(up, -fwd.dot(up));
     if (fwd.lengthSq() < 1e-8) fwd.set(this.sim.snapshot.heading.x, this.sim.snapshot.heading.y, this.sim.snapshot.heading.z);
     fwd.normalize();
-    // Right = forward × up (left would be up × forward, as the simulation has it).
-    const right = this.right.crossVectors(fwd, up).normalize();
-    const steer = this.steer.copy(right).multiplyScalar(x).addScaledVector(fwd, y).normalize();
-    this.sim.setStick(steer, amount);
+    const steer = this.steer;
+    if (!this.road.steer(stick, fwd, this.sim.snapshot, dt, steer)) {
+      // Right = forward × up (left would be up × forward, as the simulation has it).
+      const right = this.right.crossVectors(fwd, up).normalize();
+      steer.copy(right).multiplyScalar(x).addScaledVector(fwd, y).normalize();
+    }
+    this.sim.setStick(steer, amount * this.road.pace);
   }
 
   /** Two hands, or the stick and the action button (the shell picks: Free Swing's setting, or hands). */

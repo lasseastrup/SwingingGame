@@ -17,6 +17,7 @@ import { CameraRig, Simulation } from './sim';
 | `swing.ts` | `StickSwing`: the stick's swing, a pendulum with an arm that gives (DESIGN §3.2) |
 | `reach.ts` | `StickAim`: what the stick's next line takes hold of, by swinging the best few in its head (DESIGN §5.2) |
 | `corners.ts` | `SideStreet`: the near corner of the next street to one side, for a turn |
+| `road.ts` | `RoadSteer`: what the thumb means while the car is on the road (DESIGN §3.10) |
 | `aim.ts` | `AimAssist`: the anchor each of two hands fires at (DESIGN §5.1) |
 | `camera.ts` | `CameraRig`: the chase camera (DESIGN §8), engine-free |
 | `tuning.ts` | `Tuning`: every number, per assist profile, as data (DESIGN §3.9) |
@@ -121,6 +122,18 @@ Its numbers stand together in `tuning.ts` ("The stick's swing"). `tests/sim/swin
 being a pendulum, to getting about with one held button, and to no wall and no tapping being a way to
 make speed out of nothing; `tests/sim/stick.test.ts` plays the buttons on the stand-in grid.
 
+### On the road
+
+`player.ts` drives (`drive`, `driftStep`, `driveTimers`): it is given a direction and a push, turns the nose there, and
+the tyres take the car along. `road.ts` works out that direction from the thumb, the camera, the nose and the streets,
+and is no part of the simulation: the app's adapter (`src/app/sim.ts`) asks it once a frame, before `setStick`. Bots,
+scripts and ghosts give `setStick` a direction of their own. Its numbers are `ROAD`, the car's are `drive*` and `drift*`
+in `tuning.ts`.
+
+What the car meets on its wheels: a wall the thumb is at is driven up (`takeWall`), along any other it goes on
+(`glance`); round a trunk it swerves (`passTrunk`); another car gives way (`bump`). `tests/sim/drive.test.ts` holds the
+car to all that, `tests/sim/road.test.ts` the thumb.
+
 ### Camera
 
 `rig.update(dt, prev, cur, alpha, events)` once per render frame returns a `CameraPose` (position,
@@ -152,6 +165,10 @@ pop; trees and furniture are passed through), trauma shake. It frames the hero, 
 - `node tools/bots/thumb.mjs [starts,corners,houses,rings]`: the same thumb a hundred times over at what goes
   wrong for a player and not for a bot. How many starts get going, how many corners are taken, houses
   climbed and rings flown through; it takes `--tune` as well.
+- `node tools/bots/drive.mjs [open,streets,things]`: a late and slightly askew thumb on the road, through the app's
+  own adapter and camera: how much room a turn takes and what the car does after it, how many corners of the real
+  streets are taken without touching a house, how near it comes to what it drives to. `--road key=value` and
+  `--tune key=value` try a number, `--late` and `--askew` a clumsier thumb.
 
 ## The step (DESIGN §15.5 order)
 

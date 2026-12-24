@@ -40,8 +40,11 @@ come as subtitles only.)
 - **SLAP** is for people. Somebody holds a hand up: slap it. It also slaps what can be slapped, throws what
   you are carrying, sounds the horn when there is nothing better to do, and in the air does a trick, which you
   choose with the stick. Held down it puts both arms out, for everybody on the way.
-- **Drifting.** Push the stick hard to one side at speed. The sparks turn blue, orange, purple; straighten
-  out, and the longer you waited, the longer the boost.
+- **On the road** up is straight on, wherever you look; to a side is a turn, and down a side street the car takes
+  the corner by itself; back is about turn. It brakes when it has to, and slides only when you tell it to.
+- **Drifting.** Hold SLAP in a turn. The sparks turn blue, orange, purple; let go, and the longer you held, the
+  longer the boost.
+- **Trees** are solid in the middle. The rest is leaves, and they fly.
 - **Somebody with a ? over their head** has something for you to do. High-five them.
 
 Nobody gets hurt, nothing is lost by failing, and a crash costs you a moment of dizziness. The first mission

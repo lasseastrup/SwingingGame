@@ -43,6 +43,8 @@ export type ControlScheme = 'hands' | 'stick';
 export interface StickState {
   x: number;
   y: number;
+  /** From keys or a d-pad: eight ways, and nothing between them. */
+  keys: boolean;
 }
 
 /** A press or release of a round button (HAND or SLAP, the stick scheme), stamped like a hand's. */
@@ -76,7 +78,7 @@ export function newInputFrame(): InputFrame {
     right: { down: false, since: 0 },
     events: [],
     pause: false,
-    stick: { x: 0, y: 0 },
+    stick: { x: 0, y: 0, keys: false },
     action: { down: false, since: 0 },
     actions: [],
     slap: { down: false, since: 0 },
