@@ -140,8 +140,9 @@ sticker album, photo mode, a daily course.
 
 ## 6. The city is alive
 
-- **Traffic** drives on the right, stops, honks, swerves, can be landed on, bumped, slapped and
-  grabbed as an anchor while it moves (yes: water-ski behind the bus).
+- **Traffic** drives on the right, stops, honks, swerves, can be landed on, driven through (it flies,
+  lands on its wheels and is offended), slapped and grabbed as an anchor while it moves (yes: water-ski
+  behind the bus). Nothing in the street stops the car: that is for walls.
 - **People** walk, chat, sit, wait for buses, look up when you swing over, point, film you, put a
   hand up, jump out of the way, hold up signs, fall over themselves, go back to their day.
 - **Loose things**: every bin, cone, hydrant, café chair, mailbox, melon and newspaper box can be

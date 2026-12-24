@@ -202,7 +202,7 @@ those marked °.
 | **Hands, story, career** `tests/play`, `story`, `meta` | every mission played to its end by the robot, skipped, and left in the middle, with nothing left on the street; every street moment met, and passed by; the commercial, the credits; every line one breath long and read as it is written; prices, unlocks, stickers, lost gloves | `tools/scripts/story.mjs`, `moments.mjs`, `moon.mjs`, `sets.mjs`, `meta.mjs` |
 | **Courses** `tests/modes` | rings hang clear of the houses, no gate can be skipped, no lap cheated; the planner bot finishes three of the courses, one of them with the stick, and a recorded run replays exactly; every day has a course that the bot has driven | `tools/modes/play.mjs`°, `medals.mjs`°, `daily.mjs`°, `shots.mjs` |
 | **Planet, streets, buildings** `tests/planet`, `roads`, `buildings`, `world`, `chart`, `streets` | plan and city are the same for a seed; no dead ends, no lot on a road or on another lot; the building generator against its golden files; colliders closed; what stands in the squares is solid where it looks it; signs that fit and never repeat | `tools/scripts/views.mjs`, `tour.mjs`, `signs.mjs`, `tools/city/plan.mjs` |
-| **City life** `tests/life` | ten minutes of traffic without a crash or a jam; people on pavements and crossings, hands where a glove passes; things fly, land and are put back; the blimp clear of every roof; crowds that make no garbage | `?scene=life`, `cast` |
+| **City life** `tests/life` | ten minutes of traffic without a crash or a jam; what is driven through is out of the way at once, and home again soon; people on pavements and crossings, hands where a glove passes; things fly, land and are put back; the blimp clear of every roof; crowds that make no garbage | `?scene=life`, `cast` |
 | **The car** `tests/character`, `studio` | no jump in any pose or gesture, no broken number, palms exactly where they were told to be, everything in the shop at the same few draw calls, no garbage, its cost | `?scene=car`, `tools/scripts/hero.mjs`, `studio.mjs` |
 | **Picture** `tests/render`, `app` | tiers share their programs and never change what the simulation sees; Auto finds the size that fits and leaves it alone; the canvas is never given a size after it was drawn; no shader hands on what is not a colour; weather and hour glide; even frames at 60, 120 and 30 Hz | `tools/scripts/look.mjs`, `quality.mjs`, `perf.mjs`, `flash.mjs`, `invalid.mjs` |
 | **Interface** `tests/ui` | titles and texts fit, saves survive rubbish, old versions and a full or forbidden store, controls never overlap, everything one can earn or buy has a picture | `tests/ui/harness/`: menus by touch, keys and pad, rotation, contrast, room for everything, cost of a frame |
@@ -242,8 +242,9 @@ honest rest. [`DEVICE-TEST.md`](DEVICE-TEST.md) is the shortest way to shorten i
   the car is pushed by something nobody sees, how suddenly, how far the travel is from where the thumb points,
   how late a thumb may be; `thumb.mjs` counts the starts, corners, houses and rings that come off. The same player
   then found the car on the road sliding about and out of hand, and kept running into the crowns of trees: `drive.mjs`
-  measures the first with a thumb that is late and askew (DESIGN §3.10), and crowns are leaves now (§9.6). Those
-  numbers are good now. Whether it is fun is for that player to say.
+  measures the first with a thumb that is late and askew (DESIGN §3.10), and crowns are leaves now (§9.6). Then it
+  was the traffic that kept stopping the car, seven times a minute: now it flies (§3.11). Those numbers are good now.
+  Whether it is fun is for that player to say.
 - **Difficulty and fun.** The robot proves that a mission can be finished. What takes skill it is granted. How
   long a person needs, where they get lost, and whether they laugh, nobody has seen.
 - **Other people.** English is the only language, and nobody has tried the menus with a screen reader.

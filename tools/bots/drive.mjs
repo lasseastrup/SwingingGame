@@ -4,7 +4,7 @@
  * is where the camera looks), a thumb that is a quarter of a second late, not very exact, and never lets go. It lies
  * on glass, so it does not know where straight up is: every drive has its own idea of it, up to 12° off.
  *
- *   node tools/bots/drive.mjs [open,streets,things|all] [--driver points,steers,keys] [--days 24] [--tries 2]
+ *   node tools/bots/drive.mjs [open,streets,things,traffic|all] [--driver points,steers,keys] [--days 24] [--tries 2]
  *                             [--tune key=value,...] [--road key=value,...] [--camera key=value,...]
  *                             [--late 0.25] [--askew 12] [--slap [always]] [--jobs 4] [--list] [--trace]
  *
@@ -14,6 +14,10 @@
  *            how fast, how often does the car take a side street the driver never meant (`RoadSteer`), and how much of
  *            the time does it go another way than the thumb asks?
  *   things   something to drive to, 35 to 60 m away and up to 40° off the way: how near does it come?
+ *   traffic  the same streets on an ordinary day, with everything that drives and stands in them, and a driver who does
+ *            not keep to the middle: what does the car run into, how much of its speed does that cost, how much of the
+ *            time does it get nowhere, how often is there something between it and the camera, and how often does that
+ *            make the camera jump? `--kinds` tells the vehicles apart, `--why` says what was in the way of the camera.
  *
  * With `--slap` the driver holds SLAP for as long as the thumb is well over, and so slides round the corners; with
  * `--slap always` the arm is out all the time, for high fives, and nothing should slide.
@@ -32,9 +36,9 @@ import { runnerImport } from 'vite';
 const root = process.env.ROOT ?? resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2);
 const arg = (name, d) => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${name}`) + 1] : d);
-const PLAYS = ['open', 'streets', 'things'];
+const PLAYS = ['open', 'streets', 'things', 'traffic'];
 const asked = argv[0] && !argv[0].startsWith('--') && argv[0] !== 'all' ? argv[0].split(',') : PLAYS;
-const DRIVERS = String(arg('driver', 'points,steers,keys')).split(',');
+const DRIVERS = String(arg('driver', asked[0] === 'traffic' ? 'points,steers' : 'points,steers,keys')).split(',');
 const DAYS = Number(arg('days', 24));
 const TRIES = Number(arg('tries', 2));
 const LATE = Number(arg('late', 0.25));
@@ -52,7 +56,7 @@ else for (const name of asked) await tell(name);
 // --- The parent: shares the runs out and adds them up ------------------------------------------------
 
 async function tell(name) {
-  const jobs = name === 'streets' ? JOBS : 1;
+  const jobs = name === 'streets' || name === 'traffic' ? JOBS : 1;
   const lines = await Promise.all(Array.from({ length: jobs }, (_, i) => child([name, '--part', `${i}/${jobs}`, ...argv.slice(argv[0]?.startsWith('--') ? 0 : 1)])));
   const rows = lines.flat().sort((a, b) => a.n - b.n);
   if (argv.includes('--list')) for (const r of rows) console.log(' ', JSON.stringify(r));
@@ -73,6 +77,19 @@ async function tell(name) {
     const sum = (f) => list.reduce((k, r) => k + f(r), 0);
     const time = sum((r) => r.time);
     const pc = (x) => `${(100 * x).toFixed(0)} %`;
+    if (name === 'traffic') {
+      const hits = list.flatMap((r) => r.hits);
+      const kept = hits.map((h) => h.after / h.before).sort((a, b) => a - b);
+      const by = {};
+      for (const h of hits) (by[h.kind] ??= []).push(h.after / h.before);
+      const a = (x) => ((60 * x) / time).toFixed(1);
+      console.log(
+        `traffic, ${driver}: ${list.length} drives, ${sum((r) => (r.finished ? 1 : 0))} finished; ${(sum((r) => r.along) / time).toFixed(1)} m/s; into ${a(hits.length)} vehicles a minute (stopped by ${a(sum((r) => r.bumps))}), and keeps ${pc(kept.reduce((k, x) => k + x, 0) / kept.length)} of its speed (a tenth less than ${pc(kept[Math.floor(kept.length / 10)])}); ` +
+          `stopped ${a(sum((r) => r.stops))} times a minute, getting nowhere ${pc(sum((r) => r.held) / time)} of the time; hidden from the camera by another ${a(sum((r) => r.under))} times a minute, ${(100 * sum((r) => r.hidden) / time).toFixed(1)} % of the time; the camera jumps ${a(sum((r) => r.jumps))} times a minute`,
+      );
+      if (argv.includes('--kinds')) console.log('  ', Object.entries(by).sort((x, y) => y[1].length - x[1].length).map(([k, l]) => `${k} ${l.length}: ${pc(l.reduce((m, x) => m + x, 0) / l.length)}`).join(', '));
+      continue;
+    }
     console.log(
       `streets, ${driver}: ${list.length} drives, ${sum((r) => r.finished ? 1 : 0)} finished; ${(sum((r) => r.along) / time).toFixed(1)} m/s; corners ${sum((r) => r.corners)}, clean ${pc(sum((r) => r.clean) / sum((r) => r.corners))}; ` +
         `houses touched ${((60 * sum((r) => r.walls)) / time).toFixed(1)} a minute, on a wall ${pc(sum((r) => r.onWall) / time)}, off the road ${pc(sum((r) => r.off) / time)}; ` +
@@ -99,13 +116,13 @@ function child(args) {
 
 async function play(name, part, parts) {
   // Everything in one go, so that the numbers changed here are the ones the car and the camera go by.
-  const parts_ = { simApp: 'src/app/sim.ts', road: 'src/sim/road.ts', camera: 'src/sim/camera.ts', game: 'src/contracts/game.ts', chart: 'src/world/chart.ts', physics: 'src/world/physics/staticWorld.ts', random: 'src/core/rng.ts', contracts: 'src/contracts/world.ts', city: 'src/app/worldSync.ts', daily: 'src/world/content/daily.ts', bot: 'src/modes/bot/index.ts' };
+  const parts_ = { simApp: 'src/app/sim.ts', road: 'src/sim/road.ts', camera: 'src/sim/camera.ts', game: 'src/contracts/game.ts', chart: 'src/world/chart.ts', physics: 'src/world/physics/staticWorld.ts', random: 'src/core/rng.ts', contracts: 'src/contracts/world.ts', city: 'src/app/worldSync.ts', daily: 'src/world/content/daily.ts', bot: 'src/modes/bot/index.ts', ...(name === 'traffic' ? { bodies_: 'src/world/bodies.ts', cars: 'src/life/traffic/index.ts', life: 'src/life/index.ts' } : {}) };
   const all = {
     name: 'all',
     resolveId: (id) => (id === 'virtual:all' ? '\0virtual:all' : null),
     load: (id) => (id === '\0virtual:all' ? Object.entries(parts_).map(([k, p]) => `export * as ${k} from ${JSON.stringify(resolve(root, p))};`).join('\n') : null),
   };
-  const { simApp, road, camera, game, chart, physics, random, contracts, city, daily, bot } = (await runnerImport('virtual:all', { root, plugins: [all] })).module;
+  const { simApp, road, camera, game, chart, physics, random, contracts, city, daily, bot, bodies_, cars, life } = (await runnerImport('virtual:all', { root, plugins: [all] })).module;
   const numbers = (what) => Object.fromEntries(String(arg(what, '')).split(',').filter(Boolean).map((kv) => kv.split('=')).map(([k, v]) => [k, Number(v)]));
   const tune = numbers('tune');
   Object.assign(road.ROAD, numbers('road'));
@@ -325,6 +342,7 @@ async function play(name, part, parts) {
   const { dailyCourse } = daily;
   const { CoursePath, newProjection } = bot;
   const street = contracts.newStreetSample();
+  const town = name === 'traffic' ? new Town() : null;
   let n = 0;
   for (let day = 1; day <= DAYS; day++) {
     const course = dailyCourse(`day${day}`, day, layout, leafy);
@@ -332,9 +350,145 @@ async function play(name, part, parts) {
     for (let k = 0; k < TRIES; k++) {
       for (const driver of DRIVERS) {
         if (n++ % parts !== part) continue;
-        put({ n, day, driver, ...drive(course.path, driver, new random.Rng(random.mixSeed(day, k + 1))) });
+        const rng = new random.Rng(random.mixSeed(day, k + 1));
+        put({ n, day, driver, ...(town ? town.drive(course.path, driver, rng) : drive(course.path, driver, rng)) });
       }
     }
+  }
+
+  /** The traffic of the city, as the game has it round the car; and a drive through it. */
+  function Town() {
+    const bodies = new bodies_.Bodies();
+    const world = new bodies_.LivingWorld(query, bodies);
+    const queue = [];
+    const traffic = new cars.CityTraffic({ seed: 5150, layout, query: leafy, solid: query, bodies, quality: { tier: arg('tier', 'high') }, emit: (e) => queue.push(e) });
+    const focus = life.newLifeFocus();
+    this.drive = (points, driver, rng) => {
+      const path = new CoursePath(points);
+      const p = V();
+      const q = V();
+      path.pointAt(2, p);
+      path.pointAt(8, q);
+      const d = new Drive(world, add(p, unit(p), 1), level(minus(q, p), unit(p)), 15);
+      const thumb = new Thumb(driver, rng);
+      const at = newProjection();
+      const row = { time: 0, along: 0, finished: false, hits: [], bumps: 0, stops: 0, held: 0, under: 0, hidden: 0, jumps: 0 };
+      const told = new Map();
+      let hint = -1, stuck = 0, best = 0, aside = 0, changes = 0, slow = false, over = false, far = 0;
+      const recent = [];
+      while (d.t < 120) {
+        const s = d.s;
+        path.project(s.position, hint, 60, at);
+        hint = at.segment;
+        if (at.along > path.length - 8) {
+          row.finished = true;
+          break;
+        }
+        if (at.along > best + 0.5) {
+          best = at.along;
+          stuck = 0;
+        } else if ((stuck += FRAME) > 12) break;
+        // As people drive: on this side for a while, then on that one, and now and then down the middle.
+        if (at.along >= changes) {
+          changes = at.along + rng.range(30, 70);
+          aside = rng.range(-1, 1);
+        }
+        const speed = d.travel().speed;
+        const look = at.along + 7 + 0.45 * speed;
+        path.pointAt(look, q);
+        path.pointAt(look + 1, p);
+        const way = level(minus(p, q), unit(q));
+        const wide = query.streetAt(q, way, street) ? street.halfWidth : 3.5;
+        const goal = add(q, cross(way, unit(q)), aside * Math.max(0, wide - 1.2));
+        // The town first, as in the game: it sees the car where the last frame left it.
+        copy(s.position, focus.position);
+        copy(s.velocity, focus.velocity);
+        copy(s.up, focus.up);
+        copy(s.heading, focus.heading);
+        focus.speed = s.speed;
+        focus.supported = s.supported;
+        focus.altitude = s.altitude;
+        copy(d.adapter.rig.pose.position, focus.camera);
+        copy(d.ahead(), focus.cameraForward);
+        focus.time += FRAME;
+        traffic.update(FRAME, focus);
+        d.frame(thumb.toward(d, goal), 1, driver === 'keys');
+        // And what the play layer passes on.
+        const { touches, touchCount } = d.adapter;
+        for (let i = 0; i < touchCount; i++) {
+          const t = touches[i];
+          const key = t.id + t.how;
+          if ((told.get(key) ?? -1) > d.t) continue;
+          told.set(key, d.t + 0.3);
+          bodies.get(t.id)?.onTouch?.(t.how, t.impulse);
+          if (t.how !== 'bump' && t.how !== 'crash') continue;
+          const v = traffic.vehicles[bodies.get(t.id).tag];
+          if (t.how === 'bump') row.bumps++;
+          recent.push({ kind: `${v.role === 2 ? 'parked ' : ''}${v.spec.kind}`, before: Math.max(...last), after: 0, at: d.t });
+        }
+        for (const e of queue) traffic.onEvent(e);
+        queue.length = 0;
+        const now = d.travel().speed;
+        last.push(now);
+        last.shift();
+        for (const h of recent) if (h.after === 0 && d.t - h.at > 0.35) row.hits.push({ kind: h.kind, before: Math.max(3, h.before), after: (h.after = Math.max(0.01, now)) });
+        while (recent.length && recent[0].after) recent.shift();
+        // Getting nowhere: the thumb says go, and it hardly does.
+        if (now < 5) row.held += FRAME;
+        if (now < 5 && !slow && d.t > 1) row.stops++;
+        slow = now < 5 || (slow && now < 9);
+        // A vehicle between the camera and the hero is in the way of whoever plays.
+        const eye = d.adapter.rig.pose.position;
+        const hiding = traffic.vehicles.find((v) => v.role !== 0 && v.away < 25 && hides(v, eye, d.s.position));
+        if (hiding) row.hidden += FRAME;
+        if (hiding && !over) {
+          row.under++;
+          if (argv.includes('--why')) {
+            const crashed = told.get(hiding.body?.id + 'crash');
+            console.log('why', JSON.stringify({ kind: hiding.spec.kind, state: hiding.state, flung: hiding.flung, since: crashed ? +(d.t - crashed + 0.3).toFixed(2) : null, air: +hiding.air.toFixed(1), its: +dot(hiding.momentum, level(d.s.velocity, d.s.up)).toFixed(0), mine: +now.toFixed(0) }));
+          }
+        }
+        over = !!hiding;
+        // One that is a wall to the camera makes it jump: closer or further by more than 40 m/s.
+        const reach = len(minus(eye, d.s.position));
+        if (far && Math.abs(reach - far) > 40 * FRAME) {
+          row.jumps++;
+          if (argv.includes('--why')) {
+            const near = traffic.vehicles.filter((v) => v.role !== 0 && v.away < 14).map((v) => ({ kind: v.spec.kind, state: v.state, flung: v.flung, air: +v.air.toFixed(1), away: +v.away.toFixed(0), solid: !!v.body?.solid }));
+            console.log('jump', far.toFixed(1), '->', reach.toFixed(1), JSON.stringify(near));
+          }
+        }
+        far = reach;
+        if (argv.includes('--trace') && Math.round(d.t * 60) % 12 === 0) console.log('  ', d.t.toFixed(1), 'along', at.along.toFixed(0), 'aside', at.lateral.toFixed(1), 'v', now.toFixed(0), d.s.mode);
+      }
+      row.time = Math.round(d.t * 100) / 100;
+      row.along = Math.round(best * 10) / 10;
+      row.held = Math.round(row.held * 100) / 100;
+      row.hidden = Math.round(row.hidden * 100) / 100;
+      return row;
+    };
+    const last = [0, 0, 0, 0, 0, 0, 0, 0];
+  }
+
+  /** Whether vehicle `v`, as it is drawn but for its somersaults, is between the camera at `eye` and the hero at `p`. */
+  function hides(v, eye, p) {
+    const a = v.at, up = { x: a.ux, y: a.uy, z: a.uz };
+    const c = add(a, up, v.air + v.spec.height / 2);
+    // From the camera to just short of the hero's own paint.
+    const o = minus(eye, c), way = minus(p, eye), l = len(way);
+    let near = 0, far = 1 - 1.1 / l;
+    for (const [ax, h] of [[up, v.spec.height / 2], [{ x: a.fx, y: a.fy, z: a.fz }, v.spec.length / 2], [{ x: a.rx, y: a.ry, z: a.rz }, v.spec.width / 2]]) {
+      const x = dot(o, ax), dx = dot(way, ax);
+      if (Math.abs(dx) < 1e-9) {
+        if (Math.abs(x) > h) return false;
+        continue;
+      }
+      const t0 = (-Math.sign(dx) * h - x) / dx, t1 = (Math.sign(dx) * h - x) / dx;
+      near = Math.max(near, t0);
+      far = Math.min(far, t1);
+      if (near > far) return false;
+    }
+    return true;
   }
 
   function drive(points, driver, rng) {
@@ -435,6 +589,11 @@ async function play(name, part, parts) {
 
 function V(x = 0, y = 0, z = 0) {
   return { x, y, z, scale: (k) => V(x * k, y * k, z * k) };
+}
+function copy(from, to) {
+  to.x = from.x;
+  to.y = from.y;
+  to.z = from.z;
 }
 function dot(a, b) {
   return a.x * b.x + a.y * b.y + a.z * b.z;

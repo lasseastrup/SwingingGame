@@ -336,7 +336,7 @@ where the thumb points.
 
 **What stands beside the road** stops nobody. A house is a road up only for a thumb that is at it (within 50° of straight
 into it); whoever took a corner too wide is turned along the wall and keeps most of the speed. Round the trunk of a tree
-the car swerves by itself, on the side it is on. Other cars give way and hold it up a little.
+the car swerves by itself, on the side it is on. And whatever has wheels is driven through (§3.11).
 
 `node tools/bots/drive.mjs` drives the real city's streets with a thumb that is a quarter of a second late and up to 12°
 askew. For the two ways people use a stick (pointing where they want to go; steering until it goes there), before this
@@ -350,6 +350,47 @@ and since:
 | With W, A and D: clean corners | 83 % | 95 % |
 | Corners slid round on purpose (`--slap`) | | 97 %, 95 % |
 | Slides nobody asked for, a minute (with the keys) | 3 to 5 (30) | 0 |
+
+### 3.11 Through the traffic
+
+A street full of cars is a street full of things to drive through. Whatever has wheels, from a scooter to a bus, goes
+flying like a bin does, and the car drives on in its line, at its speed.
+
+- **A body says what it weighs** (`DynamicBody.mass`, in family cars: a scooter 0.4, a taxi 1, a bus 5). `Infinity`, which
+  is what a body has unless somebody says otherwise, stays put and stops the car as ever: the blimp, a crate on a stage,
+  the stair to the Moon.
+- **The simulation only decides that it is a crash** (`crash` in `player.ts`) and lets the car through. It costs 4 % of
+  the speed into a family car and 10 % into a bus, so that it is felt, and the throttle has that back within a car's
+  length or two. It is told as a touch, `'crash'`, with how the car came at the other one. The car's nose, 0.85 m ahead of
+  the ball that is the car, does the touching: nothing is in the car before it flies.
+- **It is no crash** when the car comes down on a roof (landing there is worth points, §23.4), stands on it, hangs from it
+  or is towed by it, when it is run into from behind, or when it only leans on something. From a standstill the thumb
+  decides: pushed at a parked car, it shoves it aside. A roof less than a step over the wheels is landed on, and its rim is
+  as good as its middle: coming down out of a swing, the car goes over, on or through, and is never thrown back.
+- **The traffic decides how it flies** (`fling` in `vehicle.ts`), because the way out of the car's way is what matters, not
+  who weighs what. Met squarely, it goes on ahead, a little faster than the car, and off to its side, turning over once on
+  the way: head over heels if it was met at an end, sideways if it was met across. Met at a corner, it is shouldered aside
+  on its wheels. The heavy ones fly lower. They land on their wheels, look dazed, and drive back to their place, unless
+  the car is in it.
+- **It keeps out of the picture.** What flies must not hide the car from the camera: a bus that comes between the two is
+  carried off to the side as if by the wind (`outOfThePicture`).
+- **People jump out of the way** of what comes flying (`hurtling`). The learner, the queue behind the cow and
+  the other vehicles a mission has hired hop over the car instead and go on with what they were doing, for somebody may be
+  sitting on the roof. So does the cow.
+- **It is worth something**: 6 points for a scooter, 16 for a bus, each kind by a name of its own (TAXI FOR TAKE-OFF,
+  DIDN’T MISS THE BUS), all of them one kind of thing to the chain. Time stops for the first of a queue only.
+
+`node tools/bots/drive.mjs traffic` drives through the streets of 24 courses on an ordinary day, by the two ways people
+use a stick (§3.10):
+
+| | Before | Now |
+| --- | --- | --- |
+| How fast it gets along (m/s) | 14.6, 14.5 | 20.2, 18.8 |
+| What it keeps of its speed when it meets a vehicle | 63 %, 60 % | 99 %, 98 % |
+| The worst tenth of those keep less than | 24 %, 21 % | 99 %, 83 % |
+| Stopped, times a minute | 6.9, 7.4 | 0.1, 0.8, and never by a vehicle |
+| Hidden from the camera by something with wheels | 0.6 %, 1.4 % of the time | 0.8 %, 0.9 % |
+| The camera jumps because something is behind the car, times a minute | 0.8, 0.4 | 0.1, 0 |
 
 ## 4. Turning, in practice
 
@@ -888,6 +929,7 @@ processor once, at birth.
 | **Bursts**, 22 kinds: dust, confetti, stars, feathers, pizza, melon, moondust … | hits, landings, tricks, the story |
 | **Leaves** in the tree's own colour, tumbling down after the car | through a crown, and out of it after a knock at the trunk (§9.6) |
 | **The high five**: a comic's star, strokes, a ring in the air | larger and more golden the squarer the hands met, more of everything for each in a row |
+| **The crash**: a comic's star at the car's nose, glass, bolts, sparks | through a vehicle (§3.11); a ring of dust where that comes down again |
 | **Dust, dirt, spray, tyre smoke** | driving, landing, wall-runs, water, rain |
 | **Drift sparks** | white-gold, then blue, orange, purple as the drift charges, with a burst at each colour |
 | **Boost flames** | from the exhaust while the mini-turbo lasts |
@@ -1194,7 +1236,7 @@ hears it.
 
 `pieces.ts` and `sets/` make 22 kinds of stage furniture (podium, clamps, Nana's house, letters as big as a car),
 instanced, with room for 192 at once; a mission names what it needs (`furniture`) and it is built between frames
-beforehand. `ride.ts` is a hired vehicle. `visit` swaps the ground for a ball with a relief: the Moon (`sets/moon.ts`).
+beforehand. `ride.ts` is a hired vehicle: it hops over whoever drives into it (§3.11). `visit` swaps the ground for a ball with a relief: the Moon (`sets/moon.ts`).
 
 ### 19.9 The robot
 
@@ -1337,7 +1379,7 @@ leaves the points.
 | Lines | swing 5 to 13, perfect release 20 and more in a row, slingshot 30, zip 6 |
 | Tricks | 16 to 24 a turn, jazz hands 6 for each half second |
 | Hands | high five 14, perfect 28, more in a row; a slap 10; holding on 14; a delivery 25 to 45 |
-| Wheels | drift 10, 20, 35 by its charge; landing on a vehicle 25; riding on one or behind one 12 a second |
+| Wheels | drift 10, 20, 35 by its charge; through a vehicle 6 to 16 by its size; landing on one 25; riding on one or behind one 12 a second |
 | Places | near miss 12, wall drive 15, water 15, through a crown 6 to 8, hang time up to 60, a glove or a billboard 60 |
 
 ## 24. Fame, bolts, garage, stickers, map
@@ -1372,7 +1414,7 @@ medals. Looking is trying on. The ids are in every save: never rename one.
 
 ### 24.4 Stickers
 
-118 on ten pages (`stickers.ts`), 14 of them rare, 7 behind a riddle. Every one reads the tallies that are kept anyway
+120 on ten pages (`stickers.ts`), 14 of them rare, 7 behind a riddle. Every one reads the tallies that are kept anyway
 (`Progress.stats`), so an old save gets its stickers when it is opened.
 
 ### 24.5 Things to find
@@ -1394,9 +1436,11 @@ each system is drawn in one or a few draw calls.
 
 - **25.1 Moving solids.** A `DynamicBody` (`contracts/life.ts`) is a box with a velocity: a bus, a boat, the blimp, a
   cow. Its owner writes it once a frame; the simulation moves it on within the frame. The car can stand on it, hang from
-  it, be towed by it and knock it, and the owner hears about it (`onTouch`: bump, land, slap, grab).
+  it, be towed by it and run into it, and the owner hears about it (`onTouch`: bump, crash, land, slap, grab). One with a
+  mass gives way (§3.11).
 - **25.2 Traffic.** 15 kinds of vehicle on the real street plan, driven twenty times a second. They stop for the car,
-  honk, drive round it, and wake up when touched. A few roads are being dug up. There are boats in the harbour.
+  honk, drive round it, wake up when touched, and fly when driven through (§3.11). A few roads are being dug up. There are
+  boats in the harbour.
 - **25.3 Loose things.** 32 kinds, from bins and hydrants to melons and gnomes, laid out by district. They sleep where
   they belong; a blow wakes them; they are put back when nobody looks. A hydrant's jet lifts the car.
 - **25.4 People** live within 112 m of the car. A **director** plans raised hands along the kerbs ahead, a run on one

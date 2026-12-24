@@ -60,12 +60,13 @@ themselves. Free driving and the courses use whichever you chose, the missions a
 - **A story:** a commercial, ten missions and the credits, with everybody's lines spoken and subtitled. The
   missions are called things like *CAR WITH PIZZA?*, *CAR WITH TICKET?* and *CAR WITH COW?*, because nobody is
   quite sure about you.
-- **A city that answers:** traffic, people, dogs, pigeons, a blimp that only turns left, 134 shops with
-  something to say for themselves, and a cat called Mister Business. The better you are known, the more of it
-  is about you. Twelve small scenes happen in the street to whoever comes by.
+- **A city that answers:** traffic that flies when you drive through it, lands on its wheels and is offended;
+  people, dogs, pigeons, a blimp that only turns left, 134 shops with something to say for themselves, and a cat
+  called Mister Business. The better you are known, the more of it is about you. Twelve small scenes happen in
+  the street to whoever comes by.
 - **Nine courses** with medals, and one more every day, the same for everybody.
 - **A garage** with 95 things to wear, sound like or leave behind you. None of them makes you faster.
-- **Things to find:** 24 lost gloves (all left ones), sparks, billboards made of paper, 118 stickers, and a
+- **Things to find:** 24 lost gloves (all left ones), sparks, billboards made of paper, 120 stickers, and a
   paper map, which shows you the gloves you have already found.
 - **Photographs,** with filters, frames and a car that knows how to pose.
 - **Music** written for it: one tune, which puts more on the faster you go.
