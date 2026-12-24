@@ -34,6 +34,7 @@ import { Play } from '../play';
 import { FlightView } from '../play/view';
 import { STORY, Story } from '../story';
 import type { Elsewhere, StoryHost } from '../story/host';
+import { upNext } from '../story/mission';
 import { SetPieces } from '../story/sets';
 import { Places } from '../story/places';
 import { Robot } from '../story/robot';
@@ -449,7 +450,6 @@ export class GameApp {
     this.stand = null;
     this.closePhoto();
     this.wantPlay = false;
-    this.ui.menu.setContinue(false);
     const old = this.world;
     this.world = null;
     this.sim = null;
@@ -545,15 +545,14 @@ export class GameApp {
     };
     host.places.survey();
     this.story = new Story(host, STORY, {
-      mission: (m, first) => this.career.mission(m.id, m.reward.fans, m.reward.bolts, first).map((i) => {
+      mission: (m, first) => {
+        const items = this.career.mission(m.id, m.reward.fans, m.reward.bolts, first);
         // The gloves somebody knitted are worn home. Everything else waits in the garage.
-        if (m === STORY.missions[STORY.missions.length - 1] && i.slot === 'gloves') this.career.wearIfPlain(i);
-        return { name: i.name, slot: i.slot };
-      }),
-      save: () => {
+        if (m === STORY.missions[STORY.missions.length - 1]) for (const i of items) if (i.slot === 'gloves') this.career.wearIfPlain(i);
         this.dress();
-        ui.progress.save();
+        return items.map((i) => ({ name: i.name, slot: i.slot }));
       },
+      save: () => ui.progress.save(),
       news: (photo, headline, m) => {
         world.signs?.photo(photo, headline);
         if (photo && m) void this.pictures.front(m.id, photo);
@@ -611,8 +610,8 @@ export class GameApp {
     underfoot.go(place?.query ?? null);
     this.insight?.go(place?.query ?? null);
     this.world?.visit?.(place?.centre ?? null);
-    if (life) for (const s of [life.traffic, life.crowd, life.props, life.sky]) s.root.visible = place === null;
-    this.showAids();
+    // (Out of the menu it goes straight there: then nobody is to be seen as yet.)
+    if (life?.cast.root.visible) this.showPlayViews(true);
   }
 
   /** What the story has the car wear, over what the player chose. */
@@ -679,6 +678,7 @@ export class GameApp {
         break;
       case 'menu':
         this.tearCalendar();
+        this.labelPlay();
         if (this.ui.screen !== 'menu') this.ui.show('menu');
         this.seam.setFinished(this.story?.finished ?? false);
         audio?.setScene('menu');
@@ -697,14 +697,8 @@ export class GameApp {
         // Coming back from a pause the story's music goes on; it knows what it was.
         if (from !== 'pause' || !this.story?.busy) audio?.setScene(this.mode instanceof ChallengeMode ? 'challenge' : 'play');
         if (this.mode === this.freeSwing) this.story?.begin();
-        // With the stick the ropes are the first mission, and whoever asks for them again gets it again.
-        if (this.ropes && this.mode === this.freeSwing && this.controls !== 'hands') {
-          this.ropes = false;
-          const first = this.story?.host.progress.opened ? this.story.first : null;
-          if (first && this.story?.isDone(first.id)) this.story.start(first.id);
-        }
-        // The tutorial teaches the two hands: with the stick there is nothing of it to do.
-        if (from === 'dive' && !this.settings.tutorialDone && this.sim && this.mode instanceof FreeSwingMode && this.controls === 'hands') {
+        // The tutorial teaches the two hands: with the stick there is nothing of it to do. A mission does not wait for it.
+        if (from === 'dive' && !this.settings.tutorialDone && !this.story?.busy && this.sim && this.mode instanceof FreeSwingMode && this.controls === 'hands') {
           const sim = this.sim;
           this.ui.tutorial.start(standardTutorial({ snapshot: () => sim.current, held: (h) => this.input.isDown(h) }));
         }
@@ -719,7 +713,14 @@ export class GameApp {
     }
   }
 
-  /** Play (or Continue) on the menu: Free Swing. */
+  /** The big button goes on with the story as soon as there is one, and says where that is. */
+  private labelPlay(): void {
+    const { story } = this.ui.progress.get();
+    const next = upNext(STORY.missions, story)?.title;
+    this.ui.menu.setContinue(story.opened, story.opened && next ? `${next.lead} ${next.word}` : undefined);
+  }
+
+  /** Play (or Continue) on the menu: the story goes on where it was left, or the city is there to swing in. */
   play(): void {
     if (this.state !== 'menu') return;
     // Inside the Play button's click: a gesture iOS accepts for starting audio.
@@ -731,11 +732,18 @@ export class GameApp {
       return;
     }
     if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
-    // The first time there is no city to dive into yet: there is only an advert.
-    if (this.story && !this.story.host.progress.opened) {
-      this.seam.story.fade(1, 0);
-      this.enter('play');
-    } else this.startDive();
+    if (this.ropes) {
+      this.ropes = false;
+      // With the stick the ropes are the first mission. (In a new game it is what comes next anyway; and two hands have a tutorial.)
+      if (this.controls !== 'hands' && this.story?.host.progress.opened) this.story.start(this.story.first.id);
+    }
+    this.goDown();
+  }
+
+  /** From the menu into play: a dive to wherever the story has put the car, unless that is nowhere one could dive to. */
+  private goDown(): void {
+    if (this.story?.ready() ?? true) this.startDive();
+    else this.enter('play');
   }
 
   /**
@@ -815,8 +823,8 @@ export class GameApp {
   quit(uiDone = false): void {
     if (!this.sim || (this.state !== 'pause' && this.state !== 'play' && this.state !== 'dive' && this.state !== 'results')) return;
     this.ui.tutorial.stop();
-    // Free Swing carries on from where the hero is: the menu offers Continue. After a challenge (or
-    // a quit during the dive) the next Play starts Free Swing at its start.
+    // Free Swing carries on from where the hero is. After a challenge (or a quit during the dive) the
+    // next Play starts it at its start. (And in the middle of a mission it is the story that knows.)
     const carryOn = this.mode !== null && this.mode === this.freeSwing && this.state !== 'dive';
     this.story?.abort();
     this.playing?.reset();
@@ -824,8 +832,6 @@ export class GameApp {
       if (this.freeSwing) this.setMode(this.freeSwing);
       else this.sim.reset();
     }
-    const next = this.story?.next?.title;
-    this.ui.menu.setContinue(carryOn, next && `${next.lead} ${next.word}`);
     if (!uiDone) this.ui.show('menu');
     this.enter('menu');
   }
@@ -845,6 +851,7 @@ export class GameApp {
    * planet's sparks come back. A Free Swing in progress carries on from where the hero is.
    */
   private resetProgress(): void {
+    this.labelPlay();
     const content = this.content;
     const playable = this.playable;
     if (!content || !playable) return;
@@ -863,10 +870,15 @@ export class GameApp {
     }
   }
 
-  /** The effects' markers and the modes' sparks and rings: shown in play, hidden from orbit. */
+  /** Everybody about, the effects' markers and the modes' sparks and rings: shown in play, hidden from orbit. */
   private showPlayViews(on: boolean): void {
+    const { life } = this;
     if (this.views.effects) this.views.effects.root.visible = on;
-    if (this.life) for (const r of this.life.roots) r.visible = on;
+    if (life) {
+      for (const r of life.roots) r.visible = on;
+      // On another world only the cast has come along.
+      if (this.underfoot?.away) for (const s of [life.traffic, life.crowd, life.props, life.sky]) s.root.visible = false;
+    }
     if (this.modesView) this.modesView.root.visible = on;
     if (on) this.showAids();
   }
@@ -993,7 +1005,9 @@ export class GameApp {
       world.applyCamera(this.camera, this.pose, e < 0.75 ? 'orbit' : 'street');
       t1 = performance.now();
       this.poseHero(sim, dt, 1);
-      // The markers and sparks would be drawn their full size from orbit: shown for the landing only.
+      // The markers and sparks would be drawn their full size from orbit: shown for the landing only, and by
+      // then the street is about its business.
+      if (e > 0.85) this.updateLife(sim, world, dt);
       this.showPlayViews(e > 0.85);
       this.poseEffects(sim, dt, 1);
       t2 = performance.now();
@@ -1217,16 +1231,9 @@ export class GameApp {
       },
       mission: (id) => {
         const { story, sim } = this;
-        const m = story?.missions.find((x) => x.id === id);
-        if (!story || !sim || !m) return;
+        if (!story || !sim) return;
         if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
-        // The dive from the menu comes down where it begins.
-        if (this.state === 'menu') {
-          const s = m.where(story.host.places);
-          sim.teleport(story.host.places.stand(s), s.ahead);
-        }
-        story.start(id);
-        this.setOff();
+        if (story.start(id)) this.setOff();
       },
       course: (id) => {
         if (this.state !== 'menu') this.ui.show('play');
@@ -1235,7 +1242,7 @@ export class GameApp {
       travel: (spot) => {
         const { story, sim } = this;
         if (!story || !sim) return;
-        story.abort();
+        story.leave();
         if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
         sim.teleport(story.host.places.stand(spot), spot.ahead);
         this.playing?.reset();
@@ -1247,7 +1254,7 @@ export class GameApp {
   /** Off the map: a dive from the menu, or straight on from a pause. */
   private setOff(): void {
     void this.views.audio?.unlock();
-    if (this.state === 'menu') return this.startDive();
+    if (this.state === 'menu') return this.goDown();
     this.input.poll();
     this.ui.show('play');
     this.enter('play');
@@ -1633,7 +1640,7 @@ export class GameApp {
       p.done.splice(0, p.done.length, ...done);
       // (Whoever rings after them has rung.)
       for (const d of done) if (!p.flags.includes(`after.${d}`)) p.flags.push(`after.${d}`);
-      story.abort();
+      story.leave();
       story.arrange(id);
       story.begin();
       if (this.state === 'menu') {

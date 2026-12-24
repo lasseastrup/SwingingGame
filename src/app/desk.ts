@@ -11,7 +11,7 @@ import type { ChallengeDescriptor } from '../contracts/modes';
 import type { Career } from '../meta/career';
 import type { LostGlove } from '../meta/finds';
 import { factsOf, newStickers, STICKERS, stickerView } from '../meta/stickers';
-import type { Mission } from '../story/mission';
+import { asks, type Mission } from '../story/mission';
 import type { Places, Spot } from '../story/places';
 import type { Pictures } from './pictures';
 import type { CityContent } from '../world/content/types';
@@ -219,11 +219,15 @@ export class Desk {
       return { x: c.x, z: c.z };
     };
     const next = app.nextMission;
+    const { story } = app.career.progress;
     for (const m of app.missions) {
-      const done = app.career.progress.story.done.includes(m.id);
-      if (!done && m !== next) continue;
-      const spot = m.where(places);
-      pins.push({ id: `mission:${m.id}`, kind: done ? 'replay' : 'mission', x: spot.x, z: spot.z, label: `${m.title.lead} ${m.title.word}`, sub: done ? 'Again?' : 'Somebody has a question.', done });
+      const done = story.done.includes(m.id);
+      const on = story.bookmark?.mission === m.id;
+      if (!done && !on && m !== next) continue;
+      const spot = (done || on ? m.where : (p: Places) => asks(m, p))(places);
+      // (Continue is what goes on with it. From the map everything begins at the beginning.)
+      const sub = on ? 'From the top?' : done ? 'Again?' : 'Somebody has a question.';
+      pins.push({ id: `mission:${m.id}`, kind: done ? 'replay' : 'mission', x: spot.x, z: spot.z, label: `${m.title.lead} ${m.title.word}`, sub, done });
     }
     for (const c of app.challenges) {
       const course = content?.courses[c.id];
