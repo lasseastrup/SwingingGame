@@ -396,7 +396,7 @@ export class SoundBank {
       { name: 'bells', jobs: notes('bell', (k, m) => bellNote(k, 0, m, 1, k.out, 1.15), 1.15) },
       {
         name: 'moves',
-        jobs: sfx(['wallrunStart', 'wallrunEnd', 'wallJump', 'stumble', 'diveStart', 'whoosh', 'slingFire', 'slingLaunch', 'splashBig', 'splashSmall']),
+        jobs: sfx(['wallrunStart', 'wallrunEnd', 'wallJump', 'stumble', 'diveStart', 'whoosh', 'slingFire', 'slingLaunch', 'splashBig', 'splashSmall', 'leafBurst', 'leafRustle', 'treeKnock']),
       },
       {
         name: 'ambience',

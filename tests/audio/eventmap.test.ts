@@ -52,6 +52,7 @@ const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
   slap: { type: 'slap', hand: 'left', position: p, hit: 'air' },
   highFive: { type: 'highFive', hand: 'right', position: p, quality: 0.9, chain: 3 },
   propHit: { type: 'propHit', prop: 'bin', position: p, speed: 12, slapped: false },
+  leaves: { type: 'leaves', what: 'in', tree: 4, sort: 'leaves', ink: [0.2, 0.5, 0.1], wide: 3, position: p, strength: 0.8 },
   vehicleHit: { type: 'vehicleHit', vehicle: 'taxi', position: p, speed: 8, how: 'bump' },
   pickup: { type: 'pickup', item: 'pizza', position: p },
   throw: { type: 'throw', item: 'pizza', position: p },
@@ -276,6 +277,7 @@ describe('event → sound map', () => {
         (medal): GameEvent => ({ type: 'challengeEnd', id: 'x', time: 1, medal, best: false }),
       ),
       ...(['open', 'close', 'back', 'toggle'] as const).map((action): GameEvent => ({ type: 'ui', action })),
+      ...(['in', 'through', 'out', 'hold', 'knock'] as const).map((what): GameEvent => ({ ...SAMPLES.leaves, what })),
     ];
     for (const e of variants) for (const c of cues(e)) if (c.kind === 'sfx' || c.kind === 'horn') used.add(c.sfx);
     for (const id of SFX_IDS) expect(used.has(id), id).toBe(true);

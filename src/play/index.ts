@@ -3,6 +3,7 @@ export { HeroActs, newHeroActing } from './acting';
 export { Carry, type CarryOptions } from './carry';
 export { CHAIN, Chain } from './chain';
 export { GameClock } from './clock';
+export { FOLIAGE, Foliage } from './foliage';
 export { HANDS, Hands, timing, type FiveOffer, type Slappable } from './hands';
 export { PROP_MOVES, TRICK_MOVES, VEHICLE_NAMES } from './moves';
 export { PLAY, Play } from './play';

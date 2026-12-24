@@ -836,6 +836,7 @@ processor once, at birth.
 | What | When |
 | --- | --- |
 | **Bursts**, 22 kinds: dust, confetti, stars, feathers, pizza, melon, moondust … | hits, landings, tricks, the story |
+| **Leaves** in the tree's own colour, tumbling down after the car | through a crown, and out of it after a knock at the trunk (§9.6) |
 | **The high five**: a comic's star, strokes, a ring in the air | larger and more golden the squarer the hands met, more of everything for each in a row |
 | **Dust, dirt, spray, tyre smoke** | driving, landing, wall-runs, water, rain |
 | **Drift sparks** | white-gold, then blue, orange, purple as the drift charges, with a burst at each colour |
@@ -1287,7 +1288,7 @@ leaves the points.
 | Tricks | 16 to 24 a turn, jazz hands 6 for each half second |
 | Hands | high five 14, perfect 28, more in a row; a slap 10; holding on 14; a delivery 25 to 45 |
 | Wheels | drift 10, 20, 35 by its charge; landing on a vehicle 25; riding on one or behind one 12 a second |
-| Places | near miss 12, wall drive 15, water 15, hang time up to 60, a glove or a billboard 60 |
+| Places | near miss 12, wall drive 15, water 15, through a crown 6 to 8, hang time up to 60, a glove or a billboard 60 |
 
 ## 24. Fame, bolts, garage, stickers, map
 

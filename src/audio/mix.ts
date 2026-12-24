@@ -48,6 +48,10 @@ export const SFX_IDS = [
   'landHeavy',
   'roll',
   'perch',
+  // Trees: into the crown of one and out of it, a little further through it, against its trunk.
+  'leafBurst',
+  'leafRustle',
+  'treeKnock',
   // The rest of the movement set.
   'wallrunStart',
   'wallrunEnd',
@@ -144,6 +148,11 @@ export const SFX_MIX: Readonly<Record<SfxId | MusicCueId, SoundMix>> = {
   landHeavy: m(-1.5, 2, 7, 0.1, 0.03),
   roll: m(-3.5, 1, 6, 0.06, 0.03),
   perch: m(-7.5, 1, 5, 0.06),
+
+  // A row of trees is one long rustle, not a list of them: they come thick, and each gives way to the next.
+  leafBurst: m(-7, 2, 4, 0.06, 0.08, 'world', 0.1),
+  leafRustle: m(-12, 3, 2, 0.04, 0.09, 'world', 0.05),
+  treeKnock: m(-4, 2, 5, 0.08, 0.05, 'world', 0.2),
 
   wallrunStart: m(-5, 2, 5, 0.08),
   wallrunEnd: m(-8, 2, 4, 0.08),

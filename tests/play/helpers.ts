@@ -5,6 +5,7 @@ import type { BodyRegistry, CrowdSystem, HandTarget, PropSystem, TrafficSystem }
 import type { Vec3, WorldQuery } from '../../src/contracts/world';
 import { Play } from '../../src/play';
 import { Bodies } from '../../src/world/bodies';
+import type { Crowns } from '../../src/world/crowns';
 
 export const v = (x = 0, y = 0, z = 0): Vec3 => ({ x, y, z });
 export const FRAME = 1 / 60;
@@ -15,8 +16,8 @@ export interface Person {
   up: boolean;
 }
 
-/** Up is +y, forward +x, right +z. The street is a plane; the planet is somewhere else. */
-export function street() {
+/** Up is +y, forward +x, right +z. The street is a plane; the planet is somewhere else. With `crowns` there are trees. */
+export function street(crowns?: Crowns) {
   const current = newPlayerSnapshot();
   current.position = v(0, 1, 0);
   current.up = v(0, 1, 0);
@@ -117,7 +118,7 @@ export function street() {
     },
   } as unknown as WorldQuery;
   const queue: GameEvent[] = [];
-  const play = new Play({ query, bodies, crowd, props, traffic: {} as TrafficSystem, emit: (e) => queue.push(e) }, sim);
+  const play = new Play({ query, bodies, crowd, props, traffic: {} as TrafficSystem, crowns, emit: (e) => queue.push(e) }, sim);
 
   /** One frame at `dt`: the hero moves by its velocity, the play layer runs, the events go round. */
   function frame(dt = FRAME): void {

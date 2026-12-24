@@ -11,7 +11,7 @@ import type { Loadout } from './cosmetics';
 import { DEFAULT_LOADOUT } from './cosmetics';
 import type { PropKind, VehicleKind } from './life';
 import type { CarryId, CastId } from './story';
-import type { AnchorKind, SurfaceKind, Vec3 } from './world';
+import type { AnchorKind, LeafSort, SurfaceKind, Vec3 } from './world';
 import { vec3 } from './world';
 
 // ---------------------------------------------------------------------------------------------
@@ -400,6 +400,10 @@ export type GameEvent =
   | { type: 'pickup'; item: CarryId; position: Vec3 }
   | { type: 'throw'; item: CarryId; position: Vec3 }
   | { type: 'caught'; item: CarryId; position: Vec3; good: boolean }
+  // in among the leaves (the play layer): into a tree's crown, a little further through it, out of it
+  // again; a hand that takes hold in one; a knock against its trunk, felt by all of the crown (`position`
+  // is the middle of it then). `ink`: the leaves' own colour, linear; `wide`: half the crown's width (m)
+  | { type: 'leaves'; what: 'in' | 'through' | 'out' | 'hold' | 'knock'; tree: number; sort: LeafSort; ink: readonly [number, number, number]; wide: number; position: Vec3; strength: number }
   // the chain and what it earns (the play layer): one more link; it banked; it broke
   | { type: 'chain'; label: string; points: number; links: number; multiplier: number }
   | { type: 'chainBanked'; fans: number; links: number; multiplier: number }

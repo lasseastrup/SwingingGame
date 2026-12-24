@@ -3,6 +3,7 @@ import type { SimRuntime } from '../app/runtime';
 import type { GameEvent } from '../contracts/game';
 import type { BodyRegistry, CrowdSystem, PropSystem, TrafficSystem } from '../contracts/life';
 import type { WorldQuery } from '../contracts/world';
+import type { Crowns } from '../world/crowns';
 
 export type PlaySim = Pick<
   SimRuntime,
@@ -15,5 +16,7 @@ export interface PlayWorld {
   crowd: CrowdSystem;
   props: PropSystem;
   traffic: TrafficSystem;
+  /** The crowns of the trees, where there are any. */
+  crowns?: Crowns;
   emit(e: GameEvent): void;
 }

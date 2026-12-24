@@ -11,7 +11,7 @@
  */
 import type { CueId, GameEvent, GameEventType, Hand, Medal, SlapHit } from '../contracts/game';
 import type { VehicleKind } from '../contracts/life';
-import type { SurfaceKind, Vec3 } from '../contracts/world';
+import type { LeafSort, SurfaceKind, Vec3 } from '../contracts/world';
 import { RING_ROOTS, ladderNote, ringTake, type FoleyId } from './foley';
 import { mapClamp, type MusicCueId, type SfxId } from './mix';
 
@@ -87,6 +87,9 @@ export const CHARGE_RATE: readonly number[] = [1, 1, Math.pow(2, 2 / 12), Math.p
 export function handPan(hand: Hand, amount: number): number {
   return hand === 'left' ? -amount : amount;
 }
+
+/** Needles are thinner than leaves and sound it; a palm has few leaves, and they are the size of a door. */
+const LEAF_RATE: Readonly<Record<LeafSort, number>> = { leaves: 1, petals: 1.08, needles: 1.22, fronds: 0.76 };
 
 const FOOTSTEP: Readonly<Record<SurfaceKind, SfxId>> = {
   ground: 'stepGround',
@@ -393,6 +396,14 @@ export function cuesForEvent(e: GameEvent, out: Cue[], few = false): number {
       // The hero leans on the horn (its mix entry lets that through every ten seconds at most).
       sfx('horn').kind = 'horn';
       break;
+    case 'leaves': {
+      const rate = LEAF_RATE[e.sort];
+      if (e.what === 'in') sfx('leafBurst', mapClamp(e.strength, 0.12, 0.9, -13, 0), 0, rate * mapClamp(e.strength, 0.1, 1, 0.93, 1.06));
+      else if (e.what === 'out') sfx('leafBurst', mapClamp(e.strength, 0.12, 0.9, -17, -5), 0, rate * 1.12);
+      else if (e.what === 'knock') sfx('treeKnock', mapClamp(e.strength, 0.2, 1, -9, 0), 0, mapClamp(e.strength, 0.2, 1, 1.06, 0.97));
+      else sfx('leafRustle', e.what === 'hold' ? -2 : mapClamp(e.strength, 0.1, 0.9, -8, 0), 0, rate);
+      break;
+    }
     case 'waterEnter':
       sfx('splashBig');
       break;

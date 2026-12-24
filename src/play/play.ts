@@ -15,8 +15,9 @@ import { HeroActs } from './acting';
 import { Carry } from './carry';
 import { Chain } from './chain';
 import { GameClock } from './clock';
+import { Foliage } from './foliage';
 import { Hands, nearestOnBody } from './hands';
-import { PROP_MOVES, TRICK_MOVES, VEHICLE_NAMES, surfingLabel } from './moves';
+import { LEAF_MOVES, PROP_MOVES, TRICK_MOVES, VEHICLE_NAMES, surfingLabel } from './moves';
 import { Throws } from './throws';
 import type { PlaySim, PlayWorld } from './world';
 
@@ -38,6 +39,8 @@ export const PLAY = {
   jetPush: 70,
   jetRadius: 1.9,
   jetHeight: 9,
+  /** Through a tree this fast (a share of `FOLIAGE.full`) is worth points; slower is only untidy. */
+  leafy: 0.36,
   /** This many fans in one go and the street applauds. */
   applause: 350,
 } as const;
@@ -54,6 +57,7 @@ export class Play {
   readonly hands: Hands;
   readonly carry: Carry;
   readonly throws = new Throws();
+  private readonly foliage: Foliage | null;
   /** SLAP in the air may be a trick (the story says no when both hands are needed for something). */
   tricks = true;
   /** Score nothing (cutscenes, the menu's dive). */
@@ -81,6 +85,7 @@ export class Play {
     this.chain = new Chain(world.emit);
     this.hands = new Hands(world, sim, this.acts, this.clock);
     this.carry = new Carry(sim, this.hands, this.acts);
+    this.foliage = world.crowns ? new Foliage(world.crowns, world.emit) : null;
   }
 
   applySettings(s: Settings, controls: ControlScheme): void {
@@ -91,6 +96,7 @@ export class Play {
   /** The hero was put somewhere new: a mode's start, a cut. What it carries stays. */
   placed(): void {
     this.hands.reset();
+    this.foliage?.reset();
     this.slaps = this.sim.slaps;
     this.airTime = this.wallTime = this.rideTime = this.towTime = 0;
     this.chain.clear();
@@ -120,6 +126,7 @@ export class Play {
     if (dt > 0) {
       this.strike(s);
       this.fountains(s, dt);
+      this.foliage?.update(s, dt);
     }
     this.throwIfAsked(s);
     this.hands.update(dt);
@@ -254,6 +261,7 @@ export class Play {
   /** Every event of the game, whoever sent it. */
   onEvent(e: GameEvent): void {
     this.face(e);
+    this.foliage?.onEvent(e);
     if (e.type === 'vehicleHit' && (e.how === 'land' || e.how === 'grab')) this.ridden = e.vehicle;
     if (e.type === 'chainBanked' && e.fans >= PLAY.applause * this.chain.audience) this.world.crowd.react(this.sim.current.position, 45, 'cheer', 3);
     if (this.scoring) this.score(e);
@@ -305,6 +313,12 @@ export class Play {
         c.add(e.prop, label, points + (e.slapped ? 3 : 0));
         return;
       }
+      case 'leaves': {
+        if (e.what !== 'out' || e.strength < PLAY.leafy) return;
+        const [label, points] = LEAF_MOVES[e.sort];
+        c.add('leaves', label, points);
+        return;
+      }
       case 'vehicleHit':
         if (e.how === 'land') c.add('land', `LANDED ON ${VEHICLE_NAMES[e.vehicle]}`, 25);
         else if (e.how === 'slap') c.add('slap', this.under(this.sim.current) ? 'THIS BAD BOY' : `SLAPPED ${VEHICLE_NAMES[e.vehicle]}`, 10);
@@ -336,6 +350,9 @@ export class Play {
         return;
       case 'nearMiss':
         a.feel('surprised', 0.6);
+        return;
+      case 'leaves':
+        if (e.what === 'in' && e.strength > PLAY.leafy) a.feel('surprised', 0.45);
         return;
       case 'slingshotFired':
       case 'driftStart':

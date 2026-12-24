@@ -4,6 +4,7 @@
  */
 import type { TrickId } from '../contracts/game';
 import type { PropKind, VehicleKind } from '../contracts/life';
+import type { LeafSort } from '../contracts/world';
 
 export const PROP_MOVES: Readonly<Record<PropKind, readonly [label: string, points: number]>> = Object.freeze({
   bin: ['RUBBISH', 5],
@@ -38,6 +39,14 @@ export const PROP_MOVES: Readonly<Record<PropKind, readonly [label: string, poin
   glove: ['LEND A HAND', 8],
   balloon: ['POP', 5],
   teddy: ['UNBEARABLE', 8],
+});
+
+/** Through a tree, by what came off it, and what that is worth. */
+export const LEAF_MOVES: Readonly<Record<LeafSort, readonly [label: string, points: number]>> = Object.freeze({
+  leaves: ['BRANCHING OUT', 6],
+  petals: ['PETAL TO THE METAL', 8],
+  needles: ['PINES AND NEEDLES', 6],
+  fronds: ['FACE PALM', 8],
 });
 
 /** With their article: "LANDED ON A BUS". */

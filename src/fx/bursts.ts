@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import type { BurstKind } from '../contracts/systems';
-import type { Vec3 } from '../contracts/world';
+import type { LeafSort, Vec3 } from '../contracts/world';
 import { LOOK, POSE } from './looks';
 import type { Particles } from './particles';
 import { linearRgb } from './ribbon';
@@ -53,6 +53,8 @@ export interface Spray {
   ground?: boolean;
   /** Always this many, whatever the scale. */
   exact?: boolean;
+  /** Its own colour, whatever the thrower's `tint` says. */
+  bare?: boolean;
 }
 
 export type Recipe = readonly Spray[];
@@ -282,6 +284,44 @@ export const THROWS = {
   ],
 } as const satisfies Record<string, Recipe>;
 
+/** Leaves are as green, or as pink, as the tree they come off (`Thrower.tint`). These are the shades of whatever that is. */
+const SHADES: readonly Ink[] = [[1.25, 1.25, 1.1], [2.3, 1.95, 1.2], [0.85, 0.95, 0.8], [1.6, 1.6, 0.9]];
+
+/** What comes off a crown somebody goes into, through and out of; one leaf that comes down by itself; one that goes along with the car. */
+export interface Foliage {
+  in: Recipe;
+  through: Recipe;
+  out: Recipe;
+  fall: Recipe;
+  along: Recipe;
+}
+
+/** `much` of it, so large, that sails so well; `twigs` where there are any. */
+function foliage(look: number, much: number, size: Range, sway: number, fall: number, twigs: number): Foliage {
+  const leaf = { look, pose: POSE.tumbles, size, inks: SHADES, sway, fall, lands: 0, swell: 0.12 } as const;
+  const wood: Recipe = twigs ? [{ look: LOOK.splinter, pose: POSE.tumbles, n: twigs, speed: [2, 6], cone: 1.3, from: 0.5, size: [0.05, 0.09], life: [0.9, 1.6], inks: inks(0x6b4a35, 0x8a6a44), fall: 11, drag: 0.8, lands: 0.1, spin: 13, carry: 0.35, swell: 0.2, bare: true }] : [];
+  return {
+    // Back out of the hole it has made, all round the car …
+    in: [{ ...leaf, n: 26 * much, speed: [2, 9], cone: 1.5, from: 0.8, life: [1.5, 3], drag: 2.3, spin: 7, carry: 0.25 }, ...wood],
+    // … a few at a time, left behind …
+    through: [{ ...leaf, n: 5 * much, speed: [0.8, 5], cone: Math.PI, from: 1, life: [1.3, 2.7], drag: 2.3, spin: 6, carry: 0.3 }],
+    // … and out with it at the other side: some for a good way, the rest only to the edge.
+    out: [
+      { ...leaf, n: 14 * much, speed: [1, 5.5], cone: 1.1, from: 0.9, life: [1.7, 3.4], drag: 1.3, spin: 8, carry: 0.95 },
+      { ...leaf, n: 14 * much, speed: [1, 6.5], cone: 1.3, from: 1, life: [1.6, 3.2], drag: 2.3, spin: 6, carry: 0.5 },
+    ],
+    fall: [{ ...leaf, n: 1, speed: [0.2, 1.3], cone: Math.PI, life: [2.6, 4.6], drag: 1.6, spin: 4.5, exact: true }],
+    along: [{ ...leaf, n: 1, speed: [0.5, 2.5], cone: 1.4, from: 0.55, life: [1.2, 2.4], drag: 2, spin: 8, carry: 0.6, exact: true }],
+  };
+}
+
+export const FOLIAGES: Readonly<Record<LeafSort, Foliage>> = {
+  leaves: foliage(LOOK.leaf, 1, [0.1, 0.2], 1.1, 3.7, 3),
+  petals: foliage(LOOK.petal, 1.6, [0.06, 0.12], 1.25, 3, 2),
+  needles: foliage(LOOK.splinter, 1.5, [0.06, 0.11], 0.35, 6, 3),
+  fronds: foliage(LOOK.leaf, 0.6, [0.2, 0.38], 1.3, 4.2, 0),
+};
+
 const d = new THREE.Vector3();
 const e1 = new THREE.Vector3();
 const e2 = new THREE.Vector3();
@@ -299,6 +339,8 @@ export class Thrower {
   flat = false;
   /** Seconds before anything thrown now appears. */
   wait = 0;
+  /** What the colours of the recipes are multiplied by: white, but for things that are as green as where they came from. */
+  tint: Ink = WHITE;
 
   constructor(
     private readonly particles: Particles,
@@ -320,7 +362,7 @@ export class Thrower {
   }
 
   throw(recipe: Recipe, at: Vec3, dir: Vec3, scale = 1): void {
-    const { particles, rand, velocity } = this;
+    const { particles, rand, velocity, tint } = this;
     const s = Number.isFinite(scale) ? Math.min(8, Math.max(0.05, scale)) : 1;
     const many = s < 1 ? s ** 0.7 : Math.min(3, s ** 0.75);
     const fast = s < 1 ? s ** 0.5 : s ** 0.7;
@@ -377,9 +419,9 @@ export class Thrower {
         p.size0 = between(sp.size, rand(), 0.1) * size;
         p.size1 = p.size0 * (sp.grow ?? 1);
         p.life = between(sp.life, rand(), 1);
-        p.r = i0;
-        p.g = i1;
-        p.b = i2;
+        p.r = sp.bare ? i0 : i0 * tint[0];
+        p.g = sp.bare ? i1 : i1 * tint[1];
+        p.b = sp.bare ? i2 : i2 * tint[2];
         p.a = sp.alpha ?? 1;
         p.gravity = sp.fall ?? 0;
         p.drag = sp.drag ?? 0;

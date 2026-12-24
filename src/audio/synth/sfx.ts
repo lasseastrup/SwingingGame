@@ -46,6 +46,28 @@ function swish(k: Kit, t: number, from: number, to: number, dur: number, q: numb
   k.noise(kind, t, dur + rise + 0.3, f);
 }
 
+/**
+ * Leaves brushing past: noise let through in quick little grains, `rate` of them a second and band, thick at
+ * first and thinning out; in three bands, because leaves come in more than one size.
+ */
+function rustle(k: Kit, t0: number, dur: number, level: number, rate: number, tail: number): void {
+  for (const [freq, q, share, decay] of LEAF_BANDS) {
+    const g = k.gain(0, k.out);
+    let t = t0 + k.r(0, 0.012);
+    while (t < t0 + dur) {
+      const x = (t - t0) / dur;
+      k.perc(g.gain, t, level * share * Math.pow(1 - x, tail) * k.r(0.25, 1), 0.001, decay * k.r(0.6, 1.7));
+      t += (k.r(0.35, 1.65) * (1 + 1.6 * x)) / rate;
+    }
+    k.noise('white', t0, dur + 0.08, k.bp(freq * k.r(0.9, 1.1), q, g));
+  }
+}
+const LEAF_BANDS: readonly (readonly [freq: number, q: number, share: number, decay: number])[] = [
+  [1800, 0.9, 0.75, 0.015],
+  [3900, 0.8, 1, 0.009],
+  [7600, 0.7, 0.6, 0.005],
+];
+
 // ---------------------------------------------------------------------------------------------
 // UI: soft clicks and swishes on in-key pitches
 
@@ -549,6 +571,39 @@ function stepWood(k: Kit): void {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Trees, which are driven through
+
+/** Into a crown, or out of it: a whump of air, and then nothing but leaves. */
+function leafBurst(k: Kit): void {
+  const r = k.r(0.92, 1.08);
+  thud(k, 0, 130 * r, 64 * r, 0.07, 0.4, 0.045, 1.3);
+  swish(k, 0, 1200 * r, 3600 * r, 0.26, 0.8, 0.5, 0.025, 'white');
+  rustle(k, 0, 0.5, 0.85, 120, 1.5);
+}
+
+/** A handful of leaves going by. */
+function leafRustle(k: Kit): void {
+  const r = k.r(0.9, 1.1);
+  swish(k, 0, 2200 * r, 4600 * r, 0.12, 0.9, 0.3, 0.02, 'white');
+  rustle(k, 0, 0.2, 0.9, 95, 1.1);
+}
+
+/** Against its trunk: a hollow "tonk", as if there were nothing in it, and all of the crown shaking. */
+function treeKnock(k: Kit): void {
+  const r = k.r(0.93, 1.07);
+  thud(k, 0, 215 * r, 148 * r, 0.02, 0.9, 0.035, 1.6);
+  for (const [f, level, decay] of [[610, 0.7, 0.022], [1180, 0.4, 0.014]] as const) {
+    const g = k.gain(0, k.out);
+    k.perc(g.gain, 0, level, 0.001, decay);
+    k.noise('white', 0, 0.16, k.bp(f * r, 7, g));
+  }
+  const tonk = k.gain(0, k.out);
+  k.perc(tonk.gain, 0, 0.4, 0.001, 0.05);
+  k.osc('sine', 372 * r, 0, 0.3, tonk);
+  rustle(k, 0.08, 0.85, 0.36, 70, 1.2);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Landings, walls, knocks
 
 /** A light landing: a bump, a short wobble of the springs, a squeak. */
@@ -878,6 +933,10 @@ export const SFX_RECIPES: Readonly<Record<SfxId, SoundRecipe>> = {
   landHeavy: R(0.65, 3, landHeavy),
   roll: R(0.85, 2, roll),
   perch: R(0.32, 2, perch),
+
+  leafBurst: R(0.62, 3, leafBurst),
+  leafRustle: R(0.3, 5, leafRustle),
+  treeKnock: R(1.02, 2, treeKnock),
 
   wallrunStart: R(0.45, 2, wallrunStart),
   wallrunEnd: R(0.34, 2, wallrunEnd),

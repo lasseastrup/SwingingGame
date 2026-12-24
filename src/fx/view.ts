@@ -32,7 +32,7 @@ import { FrameState, isTeleport } from '../character/frame';
 import { DEFAULT_STAND_HEIGHT } from '../character/pose';
 import { mulberry32 } from '../core/rng';
 import { planetLighting } from '../render/litMaterial';
-import { BURSTS, type Recipe, THROWS, Thrower } from './bursts';
+import { BURSTS, FOLIAGES, type Foliage, type Ink, type Recipe, THROWS, Thrower, WHITE } from './bursts';
 import { highFive } from './fives';
 import { GlowEffects, type RibbonFrame } from './glow';
 import { LOOK } from './looks';
@@ -141,8 +141,10 @@ export class FxView implements EffectsView {
   private first = true;
   private lastSpeed = 0;
   private braking = 0;
+  /** Leaves that have caught on the car, for so long yet (s): of which tree. */
+  private readonly caught: { left: number; of: Foliage; ink: Ink } = { left: 0, of: FOLIAGES.leaves, ink: WHITE };
   /** What is owed of each steady stream: fractions of a particle. */
-  private readonly owed = { mote: 0, wall: 0, spark: 0, glow: 0, smoke: 0, flame: 0, dirt: 0, spray: 0, wet: 0, rain: 0, putt: 0, shed: 0, wake: 0, litter: 0 };
+  private readonly owed = { leaf: 0, mote: 0, wall: 0, spark: 0, glow: 0, smoke: 0, flame: 0, dirt: 0, spray: 0, wet: 0, rain: 0, putt: 0, shed: 0, wake: 0, litter: 0 };
   private readonly owedTrail = [0, 0, 0];
   /** The weather here: rain, snow, wet ground (0 … 1). */
   private readonly sky = { rain: 0, snow: 0, wet: 0 };
@@ -165,6 +167,7 @@ export class FxView implements EffectsView {
       this.glow.reset();
       this.particles.clear();
       this.lastSpeed = f.speed;
+      this.caught.left = 0;
     }
     this.first = false;
     const gone = this.lastPos.distanceTo(f.position);
@@ -316,6 +319,10 @@ export class FxView implements EffectsView {
         thrower.throw(THROWS.crumbs, tA, f.up, 1);
         thrower.throw(THROWS.pow, this.bodyPoint(tA), f.up, 1.2);
         this.dizzy(1.3);
+        break;
+
+      case 'leaves':
+        this.leaves(e);
         break;
 
       // ---- Hands
@@ -616,6 +623,15 @@ export class FxView implements EffectsView {
       }
     } else owed.putt = 0;
 
+    // Leaves it has taken along out of a tree.
+    const { caught } = this;
+    if (caught.left > 0) {
+      caught.left -= dt;
+      thrower.tint = caught.ink;
+      for (owed.leaf += dt * 20 * Math.min(1, caught.left * 1.6); owed.leaf >= 1; owed.leaf--) thrower.throw(caught.of.along, this.bodyPoint(tA), tB.copy(f.up).addScaledVector(f.velDir, -1), 1);
+      thrower.tint = WHITE;
+    } else owed.leaf = 0;
+
     // The headlamps' light on the road.
     const lamps = this.options.hero?.lamps?.() ?? 0;
     const high = Math.max(0, f.altitude - this.standHeight);
@@ -701,6 +717,44 @@ export class FxView implements EffectsView {
       else thrower.throw(THROWS.crumbs, this.groundPoint(tA), f.up, Math.min(1.4, impact / 14));
       this.scuff = 0.14;
     }
+  }
+
+  /** In among the leaves of a tree: they are as green, or as pink, as it is, and the faster the car the more of them. */
+  private leaves(e: Extract<GameEvent, { type: 'leaves' }>): void {
+    const { thrower, frame: f, rand } = this;
+    const of = FOLIAGES[e.sort];
+    const much = 0.3 + 0.9 * e.strength;
+    thrower.tint = e.ink;
+    tA.set(e.position.x, e.position.y, e.position.z);
+    switch (e.what) {
+      case 'in':
+        thrower.throw(of.in, tA, tB.copy(f.velDir).multiplyScalar(-1).addScaledVector(f.up, 0.55), much);
+        break;
+      case 'through':
+        thrower.throw(of.through, tA, f.up, much);
+        break;
+      case 'out':
+        thrower.throw(of.out, tA, tB.copy(f.velDir).addScaledVector(f.up, 0.25), much);
+        // Some have caught on it, and come off in the wind.
+        this.caught.left = 1.1 * e.strength;
+        this.caught.of = of;
+        this.caught.ink = e.ink;
+        break;
+      case 'hold':
+        thrower.throw(of.through, tA, f.up, 1.4);
+        break;
+      case 'knock':
+        // Down out of all of the crown, one after the other; and as many at once from under it, where whoever did it still sees them.
+        for (let i = 0, n = 12 + 34 * e.strength; i < n; i++) {
+          const a = rand() * 2 * Math.PI, r = e.wide * Math.sqrt(rand()), now = i % 2 === 0;
+          thrower.wait = now ? 0.12 * rand() : 0.1 + 1.1 * rand();
+          tB.copy(tA).addScaledVector(f.forward, r * Math.cos(a)).addScaledVector(f.leftDir, r * Math.sin(a)).addScaledVector(f.up, (now ? -0.6 - 0.75 * rand() : -0.3 - 0.6 * rand()) * e.wide);
+          thrower.throw(now ? of.along : of.fall, tB, f.up, 1);
+        }
+        thrower.wait = 0;
+        break;
+    }
+    thrower.tint = WHITE;
   }
 
   private slapped(hit: Extract<GameEvent, { type: 'slap' }>['hit'], at: Vec3): void {

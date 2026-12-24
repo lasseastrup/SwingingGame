@@ -8,6 +8,7 @@ export const TIPS: readonly string[] = Object.freeze([
   'Drift by steering hard at speed. Stop by running out of street.',
   'Drift longer for hotter sparks. The sparks cannot feel it.',
   'The planet is small. If you miss your turning, keep going.',
+  'A tree is mostly leaves. The middle is mostly tree.',
   'Night is a place. It is round the back.',
   'The car has eyes. Be the driver it thinks you are.',
   'A chain pays out when you stop showing off.',

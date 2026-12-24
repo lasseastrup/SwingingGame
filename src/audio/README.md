@@ -143,6 +143,7 @@ more than 10 dB down, and what happens to the player rather than in a place not 
 | `propHit` | thirty-odd kinds of thing, each with a character: the melon, the gnome, the hydrant. Speed makes it louder |
 | `vehicleHit` | bump, landing or grab, by weight; slapped, or hit hard, it answers with its horn, a chord of the music's key |
 | `trickStart` `trickTurn` `trickEnd` `trickBail` | a whirr that winds up with every turn; a thump and a coin; or a boing and a hubcap |
+| `leaves` | a crown being driven through (DESIGN §9.6): a burst of leaves and a snap of twigs going in, a rustle on the way and coming out, more with the speed; a knock on wood and everything coming down when it was the trunk; a rustle when a hand takes hold |
 | `pickup` `throw` `caught` | as good as they sound; ice cream and pizza land differently |
 | `chain` `chainBanked` `chainLost` | links up the scale; the till; the air going out |
 | `fame` `sticker` `unlock` `missionStart` `missionEnd` `objective` | fanfares in three sizes, peel and stamp, clapperboard, won, lost, noted. A count that goes up more often than every four seconds goes without its bell |

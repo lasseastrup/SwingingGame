@@ -5,10 +5,12 @@ import { MasherBot, Simulation, runBot } from '../../src/sim';
 import { GROUND_RADIUS, localToChart } from '../../src/world/chart';
 import { chartDirection } from '../../src/world/content/route';
 import { contains } from '../../src/world/layout/polygon';
-import { OBJECT_IDS, type AnchorFeature } from '../../src/contracts/world';
-import { DEFAULT_SETTINGS, newInputFrame, type GameEvent, type Hand, type InputFrame } from '../../src/contracts/game';
+import { OBJECT_IDS, newRayHit, newSphereContact, vec3, type AnchorFeature, type WorldQuery } from '../../src/contracts/world';
+import { DEFAULT_SETTINGS, newInputFrame, type GameEvent, type Hand, type InputFrame, type PlayerSnapshot } from '../../src/contracts/game';
 import { SimAdapter } from '../../src/app/sim';
 import { challengesFor, createChallenge, createFreeSwing, type ChallengeMode, type FreeSwingMode } from '../../src/modes';
+import { Foliage } from '../../src/play';
+import { StaticWorldQuery, sphereGround } from '../../src/world/physics/staticWorld';
 import { generateContent, type ContentResult } from '../../src/world/content';
 
 // The world the game plays in, built the way the app builds it (planet, layout, roads' trees,
@@ -46,6 +48,48 @@ function frame(sim: SimAdapter, mode: ChallengeMode | FreeSwingMode, wall: { ms:
 }
 
 describe('the real world', () => {
+  it('lets a car through every tree’s crown as if there were nothing', () => {
+    const { crowns } = world;
+    const hit = newRayHit();
+    const contacts = [newSphereContact()];
+    const nothing = new StaticWorldQuery({ colliders: [], anchors: [], ground: sphereGround(GROUND_RADIUS - 40), groundSphereRadius: GROUND_RADIUS - 40 });
+    let through = 0, told = 0;
+    for (let tree = 0; tree < crowns.count; tree += tree < crowns.inCity ? 4 : 71) {
+      const m = crowns.middle(tree, vec3());
+      const r = Math.hypot(m.x, m.y, m.z);
+      const up = { x: m.x / r, y: m.y / r, z: m.z / r };
+      // Any way across that is free on both sides: a house or a lamp may stand beside it.
+      let d = Math.abs(up.y) < 0.9 ? { x: up.z, y: 0, z: -up.x } : { x: 0, y: -up.z, z: up.y };
+      const l = Math.hypot(d.x, d.y, d.z);
+      d = { x: d.x / l, y: d.y / l, z: d.z / l };
+      const start = { x: m.x - d.x * 12, y: m.y - d.y * 12, z: m.z - d.z * 12 };
+      /** Where a car is after each step that comes in from there in a low arc. */
+      const flown = (query: WorldQuery, each?: (s: PlayerSnapshot) => void) => {
+        const sim = new Simulation(query, { spawn: { position: start, heading: d } });
+        Object.assign(sim.player.v, { x: d.x * 24 + up.x * 5, y: d.y * 24 + up.y * 5, z: d.z * 24 + up.z * 5 });
+        return Array.from({ length: 100 }, () => {
+          sim.step();
+          each?.(sim.snapshot);
+          return { ...sim.snapshot.position };
+        });
+      };
+      const free = flown(nothing);
+      if (free.some((p) => world.query.collideSphere(p, 1, contacts) > 0)) continue;
+      // (Whoever looks, or puts something somewhere, does see the city's.)
+      if (tree < crowns.inCity) expect(world.leafy.raycast(start, d, 26, hit)).toBe(true);
+      const foliage = new Foliage(crowns, () => void told++);
+      const real = flown(world.query, (s) => foliage.update(s, 1 / 120));
+      // Out at the other side, and just where it would be on a planet without a single tree. (Out in the hills the ground is nearer.)
+      const p = real.at(-1)!, q = free.at(-1)!;
+      expect((p.x - m.x) * d.x + (p.y - m.y) * d.y + (p.z - m.z) * d.z).toBeGreaterThan(5);
+      expect(Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z), `tree ${tree}`).toBeLessThan(tree < crowns.inCity ? 1e-6 : 0.1);
+      through++;
+    }
+    expect(through).toBeGreaterThan(60);
+    // And every one of them was noticed.
+    expect(told).toBeGreaterThan(through * 3);
+  });
+
   it('starts on a flat downtown roof near the start spot, with an anchor for each hand, facing the centre', () => {
     const { spawn } = world;
     expect(spawn.district).toBe('downtown');

@@ -483,7 +483,7 @@ export class GameApp {
     if (!life || !sim) return;
     const { audio, effects } = this.views;
     const query = new LivingWorld(this.underfoot!, bodies);
-    const play = new Play({ query, bodies, crowd: life.crowd, props: life.props, traffic: life.traffic, emit: this.emit }, sim);
+    const play = new Play({ query, bodies, crowd: life.crowd, props: life.props, traffic: life.traffic, crowns: playable.crowns, emit: this.emit }, sim);
     play.applySettings(this.settings, this.controls);
     this.playing = play;
     const projected = new THREE.Vector3();
