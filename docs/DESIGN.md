@@ -790,13 +790,17 @@ phone of 844 × 390 and grows half as fast as the screen.
 
 ### 12.1 Main menu
 
-The title on the left, the planet turning on the right, both live. The big button says *Play*, later *Continue* with the
-name of the next mission; round it are Garage, Map, Album, Courses (with a calendar leaf while today's course is
-undriven) and Settings, and in the corner the planet's number and the Credits.
+The title on the left, the planet turning on the right, both live. The big button says *Play*, and from the commercial on
+*Continue* with the name of a mission: the one that was left in the middle, or else the next; round it are Garage, Map,
+Album, Courses (with a calendar leaf while today's course is undriven) and Settings, and in the corner the planet's
+number and the Credits.
 
-**Play dives the camera from orbit to the hero on a rooftop** (2.8 s). In a new game it goes straight into the
-commercial instead. Pressed before the city is ready, it waits under the loader and then dives, even in a new game (PLAN
-§11.3). The first press also unlocks the sound.
+**Continue goes on exactly there**: in the middle of a mission at the beginning of the beat one had got to, also after
+the game was closed (§19.1), otherwise in the free city. **It dives the camera from orbit to the car** (2.8 s), which by
+then stands where it goes on, on its wheels, with the street round it alive for the last part of the way. There is no
+dive to the commercial, to the Moon, or into the sky two missions begin in: those come out of the dark, or out of the
+white. Pressed before the city is ready, it waits under the loader and then dives, even in a new game (PLAN §11.3). The
+first press also unlocks the sound.
 
 ### 12.2 HUD
 
@@ -844,12 +848,16 @@ control in use.
 
 With **two hands** a short tutorial runs in Free Swing the first time: hold right → let go → hold left → alternate →
 release on the upswing → tap to zip → hold one side longer to turn. It can be skipped, and *Show me the ropes again*
-(Settings → Comfort) has it shown at the next Play. With the stick the same button brings the first mission back.
+(Settings → Comfort) has it shown at the next Play from the menu. With the stick the same button brings the first
+mission back, from the top.
 
 ### 12.6 Pause and results
 
-- **Pause** (also when the page is hidden): Resume, Map, Photo, Settings, Beep, and Restart in a course or the Album
-  elsewhere, Menu. A mission waits exactly where it is: its script takes no step (§19.2).
+- **Pause** (also when the page is hidden): Resume, Map, Photo, Settings, Beep, Menu, and a sixth tile that is Restart in
+  a course, *Not now* in a mission and the Album elsewhere. A mission waits exactly where it is: its script takes no step
+  (§19.2).
+- **Not now** is the way out of a mission: the car stays where it is, everything the mission has put on the street goes,
+  and whoever has asked stands there again with a question mark. **Menu** is no way out of it: Continue goes on with it.
 - **After a course:** the medal, the time and where it lies between the medals, the best time, again or next.
 - **After a mission:** the front page of *The Handover* with a photograph from the mission, what it paid and what it
   unlocked.
@@ -1064,7 +1072,7 @@ with an edge therefore only counts if no face has a better claim to it, however 
 | What | Where | Checks |
 | --- | --- | --- |
 | Unit and property tests | `tests/`, one folder per part, in Node | chart round trips; energy never rises with the assists off; a line never exceeds its length and stretch; the same input gives the same run; no input leaves the car stuck; no lot on a road; the building generator's golden files |
-| The story without a screen | `tests/story/` | on planet 5150: every mission played to its end by the robot, skipped through, and left in the middle, with nothing left behind; every street moment met, passed by and interrupted (and a place for it found on two more planets); every line short enough for one breath, and read as it is written |
+| The story without a screen | `tests/story/` | on planet 5150: every mission played to its end by the robot, skipped through, left in the middle, with nothing left behind, and **taken up again at every beat** (`continue.test.ts`: the car stands on something, in nothing and in plain sight, and the rest plays to its end; `SEEDS=1,77` for more planets); a free city that leaves the car alone; every street moment met, passed by and interrupted (and a place for it found on two more planets); every line short enough for one breath, and read as it is written |
 | City life | `tests/life/` | ten minutes of traffic without a crash or a jam; people on the pavement, hands where a glove passes; no garbage made |
 | Sound | `tests/audio/` | levels, keys, timing; every line recorded as it is written |
 | Bots | `tools/bots/`, `tools/scripts/realbots.mjs`, `tools/modes/play.mjs` | speed, time on the ground, corners, every course |
@@ -1176,6 +1184,17 @@ itself in, and plays in the game as in a Node test.
 2. **a mission**, at its own hour of the day, ending with the front page of *The Handover* and a photograph that was
    taken during it. Mission 9 runs straight into 10.
 
+**Nothing begins that nobody has asked for.** Only mission 1 after the commercial and mission 10 after 9 follow by
+themselves. For whoever has walked out of those there is Pip, with a question mark like everybody else: in the free city
+no clock runs that would take the car anywhere. (There was one once. Whoever came back to the first mission by way of the
+menu had six seconds of a free city, and was then thrown into the sky, under the title they had already seen.)
+
+**A mission that is left in the middle is not over.** At the beginning of each of its beats (§19.3) `Progress.story`
+gets a **bookmark**: which mission, which beat. Whoever leaves for the menu, for a course or for good finds it there:
+Continue sets the stage for that beat, puts the car where it would be by then, and goes on. It is gone when the mission
+is done, when *Not now* is pressed (§12.6), and when the map takes the car somewhere else. A mission picked from the map
+always begins at the top.
+
 After the last mission, every time it is played, come the credits. Finished missions can be played again from the map (a
 tenth of the fans, a quarter of the bolts). With every mission done the Moon hangs nearer and larger over the high
 street; it opens its eyes after the eighth. `Progress.story` keeps what is done and which calls have been made.
@@ -1193,7 +1212,7 @@ vehicles, markers, a sky, a rule) belongs to it and is cleared away when it ends
 
 | | Words |
 | --- | --- |
-| Structure | `part` (a stage within the stage), `fork` (beside the script), `attempt` and `fail` (try again), `own` (undo this at the end) |
+| Structure | `beat` (a part of a mission that can be come back to), `part` (a stage within the stage), `fork` (beside the script), `attempt` and `fail` (try again), `own` (undo this at the end) |
 | Time | `wait`, `until`, `event`, `each`, `slow` |
 | Speech | `say`, `talk`, `chat` (while the play goes on), `call` (the phone), `cast` (this body speaks for that voice) |
 | For the player | `objective`, `prompt`, `hint`, `teach`, `marker`, `reach`, `title`, `shout`, `fade` |
@@ -1201,6 +1220,11 @@ vehicles, markers, a sky, a rule) belongs to it and is cleared away when it ends
 | Hands | `five` (somebody holds a hand up), `thing` (something to slap), `catcher` (somebody to throw to), `armless`, `armed`, `wish` |
 | Picture and sound | `look`, `turn`, `photograph`, `burst`, `cue`, `music`, `visit` (another world) |
 | Scenes | `scene`, `converse`, `answer`, `closeUp`, `overCar`, `overThem`, `portrait`, `moonView`, `drive` |
+
+**Beats.** A mission is a row of `k.beat(name, script, before)`. Taken up at its third beat, it passes over the first two
+and calls the third one's `before`, which arranges what those would have left behind: where the car stands, what it
+carries, who is there already and who hangs on to whom. Coming from the second beat, all that has happened by itself, and
+nobody calls it. What every beat needs (the people, the street, the sky) is put out before the first of them.
 
 ### 19.4 The host
 
@@ -1258,11 +1282,11 @@ MISSION=pizza DONE=arms EVERY=3 FOR=120 node tools/shoot.mjs game --size 1280x64
 ### 19.10 Adding a mission
 
 1. A file in `missions/` that exports a `Mission` (`mission.ts`): giver, place, hour, reward, front page, scenes,
-   furniture, `play`. Its header comment says in three lines what it is and what it teaches. Add it to
-   `missions/index.ts`.
+   furniture, the names of its beats, `play`. Its header comment says in three lines what it is and what it teaches.
+   A beat is a scene or a task, and never longer than one would care to play again. Add it to `missions/index.ts`.
 2. Its lines in `script.ts`; until they are recorded they are silent and take their time.
 3. New furniture in `sets/`, a new kind of thing to the contracts first.
-4. `npx vitest run tests/story`: played, skipped, left in the middle.
+4. `npx vitest run tests/story`: played, skipped, left in the middle, taken up again at every beat.
 5. Look at it with the command above, at 844 × 390 and 1280 × 640, then play it.
 
 ## 20. The missions
@@ -1270,7 +1294,7 @@ MISSION=pizza DONE=arms EVERY=3 FOR=120 node tools/shoot.mjs game --size 1280x64
 | # | Title | Giver, hour | What happens | What it teaches | The joke | Fans, bolts |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | **A CAR.** (`advert.ts`) | – | The commercial. Somebody asks for a hand; two arrive; the set collapses; you fall towards the planet | one press | the fine print: "Hill not included." | – |
-| 1 | **CAR WITH ARMS?** `arms` | –, 16.9 | Pip holds a hand up, then a whole street does; a cat has to come down from a roof | driving, SLAP, HAND, letting go | a city that has waited for this | 500, 100 |
+| 1 | **CAR WITH ARMS?** `arms` | – (Pip), 16.9 | Pip holds a hand up, then a whole street does; a cat has to come down from a roof | driving, SLAP, HAND, letting go | a city that has waited for this | 500, 100 |
 | 2 | **CAR WITH PIZZA?** `pizza` | Olive, 14.4 | Five pizzas before they are cold: a balcony, a balloon, a crane, the roof of a bus, Norm's table | carrying, throwing; the city has an upstairs | people on cranes get hungry too | 1,500, 150 |
 | 3 | **CAR WITH HAT?** `hat` | Mayor, 9.4 | A chase after a hat along the ring road, then the Mayor's speech, in five gestures | a chase, gestures | the best speech the town has ever been given | 3,000, 200 |
 | 4 | **CAR WITH LEGS?** `legs` | Legs, 15.6 | A race over the roofs to the Needle against the professional | swinging with speed | the rival has a full stop where the car has a question | 6,000, 250 |
@@ -1279,8 +1303,10 @@ MISSION=pizza DONE=arms EVERY=3 FOR=120 node tools/shoot.mjs game --size 1280x64
 | 7 | **CAR WITH DISGUISE?** `disguise` | Norm, 10.8 | 200 m past six temptations in a cardboard box; then a pram full of melons runs away | holding both buttons, and not touching | a car drawn on a box on a car | 50,000, 400 |
 | 8 | **CAR WITH FRIENDS?** `friends` | Perigee, dusk | People drift off the ground; catch ten and Norm in one chain, lighter with each | flying gently with a load | MAN WITH WHEELS? | 100,000, 450 |
 | 9 | **CAR WITH MOON?** `moon` | Perigee, 22.6 | Up the Needle and through the sky, an arm 1,500 m long, a drive on the Moon, and the arms go back to whom they belong | climbing; a tiny world | the Moon never fell, it wanted to see | 250,000, 500 |
-| 10 | **CAR WITH NANA?** `nana`, then **CAR WITH ARMS.** | –, 16.6 | The fall home without arms; the city catches the car; a drive at a normal speed; Nana has knitted sleeves | nothing: it is the ending | the question mark falls off | 500,000, 1,000 |
+| 10 | **CAR WITH NANA?** `nana`, then **CAR WITH ARMS.** | – (Pip), 16.6 | The fall home without arms; the city catches the car; a drive at a normal speed; Nana has knitted sleeves | nothing: it is the ending | the question mark falls off | 500,000, 1,000 |
 
+- **The first and the last** follow on the commercial and on the Moon by themselves; Pip asks only whoever has walked out
+  of them (§19.1). In the first, hers is then the high five it is about, and nobody falls out of the sky a second time.
 - **What can go wrong:** the race (4) can be lost and the test (7) failed, and both start again from near by. Pizzas
   (2), friends (8) and height (9) can be lost and are got back.
 - **The credits** (`credits.ts`) are a road with twelve names in letters as big as the car, which can be driven over.
