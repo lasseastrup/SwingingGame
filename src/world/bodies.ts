@@ -36,6 +36,7 @@ export class Bodies implements BodyRegistry {
       half: vec3(1, 1, 1),
       solid: true,
       grab: true,
+      mass: Infinity,
       surface: 'prop',
       tag: -1,
     };
@@ -184,6 +185,11 @@ export class LivingWorld implements WorldQuery {
     out.y = b.velocity.y;
     out.z = b.velocity.z;
     return true;
+  }
+
+  massOf(objectId: number): number {
+    const b = objectId >= OBJECT_IDS.DYNAMIC ? this.bodies.get(objectId) : null;
+    return b && b.active ? b.mass : Infinity;
   }
 
   toObject(objectId: number, p: Vec3, out: Vec3): boolean {

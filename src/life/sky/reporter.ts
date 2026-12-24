@@ -4,7 +4,8 @@
  * goes back to its own material.
  */
 import type { GameEvent } from '../../contracts/game';
-import { FAME, HITS, ON, RIDES } from './lines';
+import type { TouchHow } from '../../contracts/life';
+import { CRASHES, FAME, HITS, ON, RIDES } from './lines';
 import { INK, RANK, type Speaker } from './ticker';
 
 /** The same sort of thing is not news again for so long (s). */
@@ -70,18 +71,19 @@ export class Reporter {
         break;
       case 'vehicleHit':
         if (e.how === 'land') this.trifle(e.vehicle, RIDES[e.vehicle], RANK.remark);
+        else if (e.how === 'crash') this.trifle(`through.${e.vehicle}`, CRASHES[e.vehicle]);
         break;
       default:
     }
   }
 
   /** Something happened to itself, or to one of its colleagues with the baskets. */
-  touched(who: 'blimp' | 'balloon', how: 'bump' | 'land' | 'slap' | 'grab'): void {
+  touched(who: 'blimp' | 'balloon', how: TouchHow): void {
     if (who === 'balloon') {
       if (how !== 'bump' && this.fresh('balloon', 30)) this.say('balloon', RANK.remark, INK.mint);
       return;
     }
-    const on = how === 'slap' ? 'bump' : how;
+    const on = how === 'slap' || how === 'crash' ? 'bump' : how;
     if (this.fresh(`blimp.${on}`, 20)) this.say(on, RANK.remark, INK.mint);
   }
 

@@ -10,7 +10,7 @@ import { buildWorldSync } from '../../src/app/worldSync';
 import { mulberry32 } from '../../src/core/rng';
 import { CitySky, createSkyLife } from '../../src/life/sky/index';
 import { spelling, typeset } from '../../src/life/sky/font';
-import { EARLY, FAME, HITS, IDLE, LATE, ON, RIDES } from '../../src/life/sky/lines';
+import { CRASHES, EARLY, FAME, HITS, IDLE, LATE, ON, RIDES } from '../../src/life/sky/lines';
 import { BALLOON, BLIMP } from '../../src/life/sky/models';
 import { Reporter } from '../../src/life/sky/reporter';
 import { Speaker, Ticker } from '../../src/life/sky/ticker';
@@ -56,7 +56,7 @@ function standOn(focus: LifeFocus, b: DynamicBody, left = 0, ahead = 0): void {
 
 describe('what the blimp has to say', () => {
   const own = [...IDLE, ...LATE, ...EARLY].flat();
-  const news = [...Object.values(ON).flat(), ...FAME.filter((t) => t), ...Object.values(HITS), ...Object.values(RIDES)];
+  const news = [...Object.values(ON).flat(), ...FAME.filter((t) => t), ...Object.values(HITS), ...Object.values(RIDES), ...Object.values(CRASHES)];
 
   it('has at least forty lines of its own, none of them twice', () => {
     expect(own.length).toBeGreaterThanOrEqual(40);

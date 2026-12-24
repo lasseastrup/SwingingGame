@@ -9,7 +9,7 @@
  */
 import type { Loadout } from './cosmetics';
 import { DEFAULT_LOADOUT } from './cosmetics';
-import type { PropKind, VehicleKind } from './life';
+import type { PropKind, TouchHow, VehicleKind } from './life';
 import type { CarryId, CastId } from './story';
 import type { AnchorKind, LeafSort, SurfaceKind, Vec3 } from './world';
 import { vec3 } from './world';
@@ -351,8 +351,8 @@ export type Medal = 'bronze' | 'silver' | 'gold';
  *   should snap rather than blend).
  * - `highFive.chain`: how many in a row, this one included; `quality`: 0–1, how square the hands met
  *   (≥ 0.8 is a *perfect* one). `who`: one of the cast, when it was not just anybody.
- * - `propHit.speed`: how fast the thing leaves (m/s). `vehicleHit.how`: bumped into, slapped, landed
- *   on, or grabbed as an anchor.
+ * - `propHit.speed`: how fast the thing leaves (m/s). `vehicleHit.how`: bumped into, driven through,
+ *   slapped, landed on, or grabbed as an anchor.
  * - `cue`: a moment of the story or of a system with a sound (and perhaps an effect) of its own;
  *   `position` when it happens somewhere rather than everywhere.
  */
@@ -398,7 +398,7 @@ export type GameEvent =
   | { type: 'slap'; hand: Hand; position: Vec3; hit: SlapHit }
   | { type: 'highFive'; hand: Hand; position: Vec3; quality: number; chain: number; who?: CastId }
   | { type: 'propHit'; prop: PropKind; position: Vec3; speed: number; slapped: boolean }
-  | { type: 'vehicleHit'; vehicle: VehicleKind; position: Vec3; speed: number; how: 'bump' | 'slap' | 'land' | 'grab' }
+  | { type: 'vehicleHit'; vehicle: VehicleKind; position: Vec3; speed: number; how: TouchHow }
   | { type: 'pickup'; item: CarryId; position: Vec3 }
   | { type: 'throw'; item: CarryId; position: Vec3 }
   | { type: 'caught'; item: CarryId; position: Vec3; good: boolean }

@@ -19,6 +19,12 @@ import type { SurfaceKind, Vec3, WorldQuery } from './world';
 // ---------------------------------------------------------------------------------------------
 // Moving solids
 
+/**
+ * What the hero does to a moving thing: runs into it and is stopped ('bump'), drives right through it because it gives
+ * way ('crash'), lands on it, slaps it, grabs it.
+ */
+export type TouchHow = 'bump' | 'crash' | 'land' | 'slap' | 'grab';
+
 export type BodyKind = 'vehicle' | 'blimp' | 'balloon' | 'boat' | 'drone' | 'clamp' | 'cow' | 'person' | 'platform' | 'moon' | 'hat' | 'crate';
 
 /**
@@ -46,14 +52,21 @@ export interface DynamicBody {
   half: Vec3;
   solid: boolean;
   grab: boolean;
+  /**
+   * What it weighs, in family cars. `Infinity`: it stays where it is, and whoever drives into it stops. Anything else
+   * gives way: the hero drives on through it at hardly less than their speed, and its owner is told ('crash') and gets
+   * it out of the way.
+   */
+  mass: number;
   surface: SurfaceKind;
   /** The owner's own handle (a vehicle's index, say). */
   tag: number;
   /**
-   * Called when the hero runs into it, lands on it, slaps it or grabs it: `impulse` is the push the
-   * hero gives it, as a velocity change for something of its size (m/s).
+   * Called when the hero runs into it or through it, lands on it, slaps it or grabs it: `impulse` is the
+   * push the hero gives it, as a velocity change for something of its size (m/s). In a crash it is how
+   * the hero comes at it: their speed along the ground as it sees that.
    */
-  onTouch?: (how: 'bump' | 'land' | 'slap' | 'grab', impulse: Vec3) => void;
+  onTouch?: (how: TouchHow, impulse: Vec3) => void;
 }
 
 /** The registry (implemented in `src/world/bodies.ts`). */
@@ -135,6 +148,8 @@ export interface TrafficSystem extends LifeSystem {
    * which hides them going.
    */
   vacate?(a: Vec3, b: Vec3, radius: number): () => void;
+  /** Everything that has been knocked out of its place and is on its way through the street, for whoever stands there. */
+  hurtling?(each: (at: Readonly<Vec3>, velocity: Readonly<Vec3>) => void): void;
   /** How much is driving about within `radius` of a point, 0 nothing … 1 as much as there ever is: for the street's rumble. */
   busy?(center: Vec3, radius: number): number;
   /** Push a vehicle (by its body's id) with a velocity change `impulse` at `point`; it rocks, spins and recovers. */

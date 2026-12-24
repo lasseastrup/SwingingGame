@@ -131,8 +131,9 @@ scripts and ghosts give `setStick` a direction of their own. Its numbers are `RO
 in `tuning.ts`.
 
 What the car meets on its wheels: a wall the thumb is at is driven up (`takeWall`), along any other it goes on
-(`glance`); round a trunk it swerves (`passTrunk`); another car gives way (`bump`). `tests/sim/drive.test.ts` holds the
-car to all that, `tests/sim/road.test.ts` the thumb.
+(`glance`); round a trunk it swerves (`passTrunk`); through whatever has a mass it drives on (`crash`, DESIGN §3.11), and
+what has none stops it (`bump`). `tests/sim/drive.test.ts` and `moving.test.ts` hold the car to all that,
+`tests/sim/road.test.ts` the thumb.
 
 ### Camera
 
@@ -165,9 +166,10 @@ pop; trees and furniture are passed through), trauma shake. It frames the hero, 
 - `node tools/bots/thumb.mjs [starts,corners,houses,rings]`: the same thumb a hundred times over at what goes
   wrong for a player and not for a bot. How many starts get going, how many corners are taken, houses
   climbed and rings flown through; it takes `--tune` as well.
-- `node tools/bots/drive.mjs [open,streets,things]`: a late and slightly askew thumb on the road, through the app's
+- `node tools/bots/drive.mjs [open,streets,things,traffic]`: a late and slightly askew thumb on the road, through the app's
   own adapter and camera: how much room a turn takes and what the car does after it, how many corners of the real
-  streets are taken without touching a house, how near it comes to what it drives to. `--road key=value` and
+  streets are taken without touching a house, how near it comes to what it drives to, and what the traffic costs it
+  (`--kinds` by kind of vehicle, `--why` what came between the camera and the car). `--road key=value` and
   `--tune key=value` try a number, `--late` and `--askew` a clumsier thumb.
 
 ## The step (DESIGN §15.5 order)

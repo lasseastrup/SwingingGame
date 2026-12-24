@@ -10,6 +10,7 @@ import type { GameEvent } from '../../src/contracts/game';
 import { DT, FixedTargets, at, axes, openWorld, setVelocity } from './helpers';
 
 const V = (v: Vec3) => new THREE.Vector3(v.x, v.y, v.z);
+const v0 = (dir: THREE.Vector3, speed: number) => dir.clone().multiplyScalar(speed);
 
 function scene() {
   const bodies = new Bodies();
@@ -167,6 +168,177 @@ describe('bumping', () => {
     let fastest = 0;
     run(s, bus, 9, 1.2, 0, () => (fastest = Math.max(fastest, V(s.player.v).dot(east))));
     expect(fastest).toBeGreaterThan(8);
+  });
+});
+
+describe('through what gives way', () => {
+  const CAR = { x: 0.9, y: 0.8, z: 2 };
+  /** At `speed` into a body of this mass that stands across the way. What came of it. */
+  function into(mass: number, speed: number, half = CAR) {
+    const s = scene();
+    const b = s.bodies.add('vehicle');
+    b.mass = mass;
+    place(b, 12, 0, half.y, half, Math.PI / 2);
+    s.world.beginStep(b.position, 0);
+    const { east, south } = axes(0, 0);
+    s.player.spawn(at(0, 1, 0), east);
+    setVelocity(s.player, east.clone().multiplyScalar(speed));
+    s.player.setStick(east, 1);
+    s.player.clearTouches();
+    // What is left of its speed where it loses the most of it, from one frame to the next.
+    let keeps = 1;
+    let was = speed;
+    // Not a word from its owner: it stays where it is, and the hero is in it for a while.
+    run(s, b, 0, 24 / speed, 0, () => {
+      const now = V(s.player.v).dot(east);
+      keeps = Math.min(keeps, now / was);
+      was = now;
+    });
+    const touches = s.player.touches.slice(0, s.player.touchCount);
+    const went = V(s.player.p).sub(at(0, 1, 0));
+    return { s, b, east, keeps, touches, along: went.dot(east), aside: went.dot(south) };
+  }
+
+  it('drives on as it was, in its line, and says how it came', () => {
+    const r = into(1, 18);
+    expect(r.along).toBeGreaterThan(20);
+    expect(Math.abs(r.aside)).toBeLessThan(0.1);
+    expect(r.keeps).toBeGreaterThan(0.94);
+    expect(r.s.events.some((e) => e.type === 'stumble')).toBe(false);
+    // Once, however long it takes to get through.
+    expect(r.touches.map((t) => t.how)).toEqual(['crash']);
+    expect(r.touches[0].id).toBe(r.b.id);
+    expect(V(r.touches[0].impulse).dot(r.east)).toBeGreaterThan(17);
+  });
+
+  it('a bus costs more than a car, and does not stop it either', () => {
+    const bus = into(5, 18, BUS);
+    expect(bus.along).toBeGreaterThan(18);
+    expect(bus.keeps).toBeGreaterThan(0.87);
+    expect(bus.keeps).toBeLessThan(into(1, 18).keeps - 0.02);
+  });
+
+  it('comes at it as fast as the two of them come together', () => {
+    // It drives east as well, away from the hero: nose first here, so that it goes along its own length.
+    const s = scene();
+    const b = s.bodies.add('vehicle');
+    b.mass = 1;
+    place(b, 8, 0, 0.8, CAR);
+    s.world.beginStep(b.position, 0);
+    const { east } = axes(0, 0);
+    s.player.spawn(at(0, 1, 0), east);
+    setVelocity(s.player, east.clone().multiplyScalar(20));
+    s.player.setStick(east, 1);
+    s.player.clearTouches();
+    run(s, b, 9, 1);
+    const crash = s.player.touches.slice(0, s.player.touchCount).find((t) => t.how === 'crash')!;
+    expect(V(crash.impulse).dot(east)).toBeGreaterThan(9);
+    expect(V(crash.impulse).dot(east)).toBeLessThan(13);
+  });
+
+  it('pushes it out of the way from a standstill, if the thumb says so, and only then', () => {
+    const start = (thumb: boolean) => {
+      const s = scene();
+      const b = s.bodies.add('vehicle');
+      b.mass = 1;
+      place(b, 1.5, 0, 0.8, CAR, Math.PI / 2);
+      s.world.beginStep(b.position, 0);
+      const { east } = axes(0, 0);
+      s.player.spawn(at(0, 1, 0), east);
+      setVelocity(s.player, v0(east, 0.5));
+      if (thumb) s.player.setStick(east, 1);
+      s.player.clearTouches();
+      run(s, b, 0, 0.5);
+      return s.player.touches.slice(0, s.player.touchCount).filter((t) => t.how === 'crash').map((t) => V(t.impulse).dot(east));
+    };
+    expect(start(true)[0]).toBeGreaterThan(3.5);
+    expect(start(false)).toEqual([]);
+  });
+
+  it('has a roof to land on as before, even with the wheels a little too low for it', () => {
+    // (So high above the line three metres in front of it, or below: it falls the best part of half a metre on the way.)
+    for (const over of [1.2, 0.3, -0.3]) {
+      const s = scene();
+      const bus = s.bodies.add('vehicle');
+      bus.mass = 5;
+      place(bus, 0, 0, 1.5, BUS);
+      s.world.beginStep(bus.position, 0);
+      const { east } = axes(0, 0);
+      s.player.spawn(at(-9, 3 + 1 + over, 0), east);
+      s.player.supported = false;
+      setVelocity(s.player, east.clone().multiplyScalar(16));
+      s.player.clearTouches();
+      let stood = 0;
+      run(s, bus, 0, 0.8, 0, () => (stood += s.player.supported && s.player.altitude > 3.5 ? 1 : 0));
+      expect(stood, `${over} m over the roof line`).toBeGreaterThan(3);
+      expect(s.player.touches.slice(0, s.player.touchCount).some((t) => t.how === 'crash')).toBe(false);
+    }
+  });
+
+  it('is met at its roof line at any speed without being an obstacle: over it, on it or through it', () => {
+    const seen = { on: 0, through: 0 };
+    for (const half of [BUS, CAR]) for (const speed of [14, 22, 30, 38, 46]) for (let over = -half.y * 1.5; over < 1; over += 0.15) for (const falls of [0, 6, 14]) {
+      const s = scene();
+      const bus = s.bodies.add('vehicle');
+      bus.mass = half === BUS ? 5 : 1;
+      place(bus, 0, 0, half.y, half);
+      s.world.beginStep(bus.position, 0);
+      const { east, up } = axes(0, 0);
+      // As high over the line where the bus begins, whatever the speed and the fall.
+      const time = 3 / speed;
+      s.player.spawn(at(-half.z - 3, half.y * 2 + 1 + over + falls * time + 10 * time * time, 0), east);
+      s.player.supported = false;
+      setVelocity(s.player, east.clone().multiplyScalar(speed).addScaledVector(up, -falls));
+      s.player.clearTouches();
+      // The most it loses at one go. (On the road afterwards it brakes: nobody holds the stick.)
+      let loses = 0;
+      let was = speed;
+      run(s, bus, 0, 14 / speed, 0, () => {
+        const now = V(s.player.v).dot(east);
+        loses = Math.max(loses, (was - now) / speed);
+        was = now;
+      });
+      const how = s.player.touches.slice(0, s.player.touchCount).map((t) => t.how);
+      if (how.includes('crash')) seen.through++;
+      if (how.includes('land')) seen.on++;
+      expect(loses, `${half.y} high, ${speed} m/s, ${over.toFixed(2)} m over it, falling at ${falls}: ${how}`).toBeLessThan(0.2);
+      expect(how).not.toContain('bump');
+    }
+    expect(seen.through).toBeGreaterThan(30);
+    expect(seen.on).toBeGreaterThan(30);
+  });
+
+  it('is still pushed along by one that comes from behind', () => {
+    const s = scene();
+    const bus = s.bodies.add('vehicle');
+    bus.mass = 5;
+    place(bus, 0, 0, 1.5, BUS);
+    const { east } = axes(0, 0);
+    s.world.beginStep(bus.position, 0);
+    s.player.spawn(at(8, 1, 0), east);
+    s.player.standing = false;
+    let fastest = 0;
+    run(s, bus, 9, 1.2, 0, () => (fastest = Math.max(fastest, V(s.player.v).dot(east))));
+    expect(fastest).toBeGreaterThan(8);
+  });
+
+  it('does not drive into the one it holds on to', () => {
+    const s = scene();
+    const bus = s.bodies.add('vehicle');
+    bus.mass = 5;
+    place(bus, 12, 0, 1.5, BUS);
+    s.world.beginStep(bus.position, 0);
+    const { east } = axes(0, 0);
+    s.player.spawn(at(0, 1, 0), east);
+    const back = new THREE.Vector3();
+    s.world.fromObject(bus.id, { x: 0, y: -0.4, z: -5 }, back);
+    s.player.slapPress();
+    expect(s.player.tow('right', bus.id, back)).toBe(true);
+    s.player.setStick(east, 1);
+    s.player.clearTouches();
+    run(s, bus, 4, 3);
+    expect(s.player.towed).toBe(true);
+    expect(s.player.touches.slice(0, s.player.touchCount).some((t) => t.how === 'crash')).toBe(false);
   });
 });
 

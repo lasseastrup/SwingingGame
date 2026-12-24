@@ -16,6 +16,7 @@
  * Engine-free and allocation-free in the step (events are the only objects made, a few a second).
  */
 import type { DriftLevel, FlowLevel, GameEvent, Hand, PlayerMode, TargetSnapshot, TrickId } from '../contracts/game';
+import type { TouchHow } from '../contracts/life';
 import type { GroundSample, RayHit, SphereContact, StreetSample, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
 import { OBJECT_IDS, newGroundSample, newRayHit, newSphereContact, newStreetSample } from '../contracts/world';
 import { Rope } from './rope';
@@ -42,7 +43,7 @@ export type EventSink = (e: GameEvent) => void;
 export interface BodyTouch {
   /** The body's `objectId`. */
   id: number;
-  how: 'bump' | 'land' | 'grab';
+  how: Exclude<TouchHow, 'slap'>;
   /** Where the hero was. */
   point: Vec3;
   /** The push the hero gives it (m/s, for something the hero's size). */
@@ -312,6 +313,26 @@ const BUMP_MIN = 2.5;
 const BUMP_HOP = 9;
 /** On its wheels a car is not thrown back by a bump as it is out of the air: this share of it. */
 const BUMP_ROAD = 0.25;
+/**
+ * Through what gives way (DESIGN §3.11). Into it faster than CRASH_FROM (m/s) is a crash; slower is only leaning on it,
+ * unless the thumb is at it: then it is shoved aside as if the car came at CRASH_LEAST.
+ */
+const CRASH_FROM = 1.2;
+const CRASH_LEAST = 4;
+/** What a family car costs of the speed it was met with, and by which power of their mass the others do. */
+const CRASH_COST = 0.04;
+const CRASH_HEAVY = 0.6;
+/** The car's nose is this far ahead of its middle (m), and it meets things first. */
+const CRASH_NOSE = 0.85;
+/** What has been driven through is not there for the car for this long (s), and as long as they overlap. */
+const CRASH_CLEAR = 0.5;
+/** If they still do after this long it gets another push (s). */
+const CRASH_AGAIN = 0.3;
+/**
+ * A house has an edge that a car can hang on by its belly. What moves has none: met at the rim of its roof it is as good
+ * as met on top of it, or from the side, but for a contact more upright than this.
+ */
+const RIM = 0.98;
 /** A moving thing that jumps further than this in one step was put somewhere else: let go of it (m). */
 const FRAME_JUMP = 3;
 /**
@@ -526,6 +547,8 @@ export class Player {
   touchCount = 0;
   /** What the feet are on (its `objectId`; −1 the ground), and when that moves: the hero's place and nose in its frame. */
   private supportId = -1;
+  /** What was driven through a moment ago: for how long yet it is not there for the car, and until it is pushed again (s). */
+  private readonly ploughed = Array.from({ length: 12 }, () => ({ id: -1, left: 0, again: 0 }));
   private rideId = -1;
   private readonly rideLocal = v3();
   private readonly rideNose = v3();
@@ -539,6 +562,15 @@ export class Player {
   /** Speed over whatever is underneath (m/s): on a bus, the car's own. */
   private groundSpeed = 0;
   private readonly bodyV = v3();
+  private readonly crashV = v3();
+  private readonly crashWay = v3();
+  private readonly crashOwn = v3();
+  /** What it is coming down on, if that is what the last `crash` was not one for. */
+  private onto = -1;
+  /** Of its own: whoever asks `crash` about what a ray has met is not done with that ray. */
+  private readonly crashAt = v3();
+  private readonly crashDown = v3();
+  private readonly crashHit: RayHit = newRayHit();
   /** The drift: which way it turns (+1 left, −1 right, 0 none), how long it has charged (s), its level. */
   driftSide = 0;
   private driftTime = 0;
@@ -659,6 +691,10 @@ export class Player {
     this.slapHeld = false;
     this.slapAt = -Infinity;
     this.supportId = this.rideId = -1;
+    for (const x of this.ploughed) {
+      x.id = -1;
+      x.left = 0;
+    }
     this.framed = false;
     this.offRide = -1;
     this.touchCount = 0;
@@ -1364,6 +1400,98 @@ export class Player {
   }
 
   /**
+   * The car's nose, or the rest of it, is in something that moves. If that gives way (it has a mass) the car drives
+   * on through it, in its line and at hardly less than its speed, and whoever owns the other hears how it was met, and
+   * gets it out of the way (DESIGN §3.11). False when they meet as solid things do after all: it does not give way, the
+   * car stands on it or holds on to it, is coming down on it rather than at it, or is itself the one that is run into.
+   */
+  private crash(n: Vec3, id: number): boolean {
+    this.onto = -1;
+    const mass = this.world.massOf ? this.world.massOf(id) : Infinity;
+    const V = this.crashV;
+    if (mass === Infinity || !this.world.velocityOf!(id, V)) return false;
+    let x = this.ploughed[0];
+    for (const o of this.ploughed) {
+      if (o.id === id) {
+        x = o;
+        break;
+      }
+      if (o.left < x.left) x = o;
+    }
+    const again = x.id === id;
+    if (again) {
+      x.left = Math.max(x.left, 0.1);
+      if (x.again > 0) return true;
+    } else if ((this.supported && this.supportId === id) || (this.left.active && this.left.bodyId === id) || (this.right.active && this.right.bodyId === id)) return false;
+    const { up, crashWay: way } = this;
+    const high = dot(n, up);
+    if (high > RIM) return again;
+
+    const v = copy(this.crashOwn, this.v);
+    if (this.framed) addScaled(v, v, this.frameV, 1);
+    const own = -dot(v, n);
+    projectOnPlane(way, v, up);
+    const speed = normalize(way, way);
+    // Over its roof line and falling faster than it flies, or with its wheels as good as on the roof: that is a landing.
+    if (!again && high > 0.15 && -dot(v, up) > speed) return false;
+    if (!again && this.comesDownOn(id, way)) {
+      this.onto = id;
+      return false;
+    }
+    const meant = this.stickMode ? this.stickAmount > 0.3 && this.stickAlong() && dot(this.stickHere, n) < -0.5 : this.mode === 'running' && dot(this.heading, n) < -0.7;
+    const met = sub(this.crashV, v, V);
+    const closing = -dot(met, n);
+    if (!meant && (own < CRASH_FROM || closing <= 0)) return again;
+
+    // What is met squarely costs a little, what is only brushed nothing.
+    const square = clamp(-dot(way, n), 0, 1);
+    addScaled(this.v, this.v, way, -CRASH_COST * mass ** CRASH_HEAVY * square * Math.min(speed, Math.max(0, closing)));
+    projectOnPlane(met, met, up);
+    if (closing < CRASH_LEAST && meant) addScaled(met, met, n, closing - CRASH_LEAST);
+    this.touch(id, 'crash', met.x, met.y, met.z);
+    x.id = id;
+    x.left = CRASH_CLEAR;
+    x.again = CRASH_AGAIN;
+    return true;
+  }
+
+  /**
+   * Falling, with nothing to hold on to, and the roof of it less than a step over the wheels: `vault` will see to that. (It
+   * looks from somewhere else and the planet is round, so a step that would only just do is left to the crash.)
+   */
+  private comesDownOn(id: number, way: Vec3): boolean {
+    const { up, crashHit: hit, crashDown: down } = this;
+    if (this.supported || this.left.active || this.right.active || dot(this.v, up) >= 0) return false;
+    const { bodyRadius, standHeight, stepUpHeight } = this.tuning;
+    const step = stepUpHeight - 0.05;
+    const from = this.crashAt;
+    addScaled(from, this.p, way, CRASH_NOSE + bodyRadius + 0.25);
+    addScaled(from, from, up, step - standHeight);
+    set(down, -up.x, -up.y, -up.z);
+    return this.world.raycast(from, down, step, hit) && hit.objectId === id && dot(hit.normal, up) > FLOOR_UP;
+  }
+
+  /** What gives way is met by the car's nose, before the rest of it is in there. */
+  private noseIn(): void {
+    if (!this.world.massOf) return;
+    const way = this.crashOwn;
+    copy(way, this.v);
+    if (this.framed) addScaled(way, way, this.frameV, 1);
+    projectOnPlane(way, way, this.up);
+    if (normalize(way, way) < 3) return;
+    addScaled(way, this.p, way, CRASH_NOSE);
+    const n = this.world.collideSphere(way, this.tuning.bodyRadius, this.contacts);
+    for (let i = 0; i < n; i++) if (this.contacts[i].objectId >= OBJECT_IDS.DYNAMIC) this.crash(this.contacts[i].normal, this.contacts[i].objectId);
+  }
+
+  /** Whether the car is driving through it at the moment. */
+  private isThrough(id: number): boolean {
+    if (id < OBJECT_IDS.DYNAMIC) return false;
+    for (const x of this.ploughed) if (x.id === id) return true;
+    return false;
+  }
+
+  /**
    * Pulled along behind a vehicle: the arm is a rope on the ground. It draws in to a comfortable
    * length, and past its length the hero comes along at the vehicle's speed; steering is still theirs.
    */
@@ -1438,6 +1566,11 @@ export class Player {
     if (this.untold && this.time - this.untoldAt >= LATE) this.tellLetGo();
     this.slingCooldown = Math.max(0, this.slingCooldown - dt);
     this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
+    for (const x of this.ploughed) {
+      if (x.id < 0) continue;
+      x.again -= dt;
+      if ((x.left -= dt) <= 0) x.id = -1;
+    }
     this.zipLeft = Math.max(0, this.zipLeft - dt);
     if (this.rollLeft > 0) this.rollLeft = Math.max(0, this.rollLeft - dt);
     if (this.stumbleLeft > 0) {
@@ -3055,10 +3188,13 @@ export class Player {
     //    corner, so look along the path first and stop short of the first thing on it.
     sub(this.t0, this.p, this.prevP);
     const travel = normalize(this.t0, this.t0);
+    this.noseIn();
     if (travel > R * 0.5) {
       if (this.world.raycast(this.prevP, this.t0, travel + R, this.hit) && this.hit.surface !== 'ground' && this.hit.surface !== 'water' && !(this.stickMode && this.hit.surface === 'tree')) {
         const cosI = -dot(this.t0, this.hit.normal);
-        if (cosI > 0.05) {
+        const id = this.hit.objectId;
+        // (Its side is no obstacle to a car that is as good as on its roof: `pushOut` lifts it up there.)
+        if (cosI > 0.05 && !(id >= OBJECT_IDS.DYNAMIC && (this.crash(this.hit.normal, id) || this.onto === id))) {
           const stop = this.hit.distance - R / Math.max(0.25, cosI);
           if (stop < travel) {
             addScaled(this.p, this.prevP, this.t0, Math.max(0, stop));
@@ -3207,6 +3343,7 @@ export class Player {
         sub(this.t1, this.p, c.point);
         const remaining = R - dot(this.t1, c.normal);
         if (remaining <= 0) continue;
+        if (c.objectId >= OBJECT_IDS.DYNAMIC && this.crash(c.normal, c.objectId)) continue;
         if (this.stickMode && c.surface === 'tree') {
           this.passTrunk(c, remaining, dt);
           continue;
@@ -3282,7 +3419,7 @@ export class Player {
     const up = this.up;
     const footUp = dot(this.p, up) - T.standHeight;
     const contactHeight = dot(c.point, up) - footUp;
-    if (contactHeight > T.stepUpHeight || dot(c.normal, up) > FLOOR_UP) return false;
+    if (contactHeight > T.stepUpHeight || dot(c.normal, up) > (c.objectId >= OBJECT_IDS.DYNAMIC ? RIM : FLOOR_UP)) return false;
     // Look down onto the obstacle from just above a step's height, a little inside it.
     const s = this.t2;
     set(s, c.point.x - c.normal.x * 0.25 + up.x * (T.stepUpHeight - contactHeight + 0.3), c.point.y - c.normal.y * 0.25 + up.y * (T.stepUpHeight - contactHeight + 0.3), c.point.z - c.normal.z * 0.25 + up.z * (T.stepUpHeight - contactHeight + 0.3));
@@ -3340,7 +3477,7 @@ export class Player {
     copy(this.t2, this.ground.normal);
     const reach = T.standHeight + (wasSupported ? SNAP_DOWN : 0.05);
     set(this.t1, -up.x, -up.y, -up.z);
-    if (this.world.raycast(this.p, this.t1, reach, this.hit) && this.hit.distance < h && this.hit.surface !== 'ground' && dot(this.hit.normal, up) > FLOOR_UP) {
+    if (this.world.raycast(this.p, this.t1, reach, this.hit) && this.hit.distance < h && this.hit.surface !== 'ground' && dot(this.hit.normal, up) > FLOOR_UP && !this.isThrough(this.hit.objectId)) {
       h = this.hit.distance;
       surface = this.hit.surface;
       water = false;
@@ -3802,7 +3939,7 @@ export class Player {
     for (let i = 0; i < n; i++) {
       const c = this.nearContacts[i];
       const upDot = dot(c.normal, this.up);
-      if (upDot > FLOOR_UP || upDot < CEILING_UP) continue;
+      if (upDot > FLOOR_UP || upDot < CEILING_UP || this.isThrough(c.objectId)) continue;
       if (best < 0 || c.depth > this.nearContacts[best].depth) best = i;
     }
     if (best < 0) return;

@@ -7,7 +7,7 @@
  * Where they may fly is measured from above once, with rays, a few at a time.
  */
 import type { CityLayout, DistrictId } from '../../contracts/city';
-import type { BodyRegistry, DynamicBody, LifeFocus } from '../../contracts/life';
+import type { BodyRegistry, DynamicBody, LifeFocus, TouchHow } from '../../contracts/life';
 import type { AnchorFeature, RayHit, Vec3, WorldQuery } from '../../contracts/world';
 import { mixSeed, mulberry32 } from '../../core/rng';
 import { GROUND_RADIUS, chartToLocal, frameAt, localToChart, newFrame, scaleAt } from '../../world/chart';
@@ -238,7 +238,7 @@ class Solid {
   }
 }
 
-export type Touch = 'bump' | 'land' | 'slap' | 'grab';
+export type Touch = TouchHow;
 /** Told when somebody touches it: how, how hard (m/s), where. */
 export type Told = (how: Touch, speed: number, at: Vec3) => void;
 

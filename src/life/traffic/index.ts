@@ -12,7 +12,7 @@
  * done gets it finished on the spot.
  */
 import { Color, Group } from 'three';
-import type { DynamicBody, LifeContext, LifeFocus, TrafficSystem, VehicleKind } from '../../contracts/life';
+import type { DynamicBody, LifeContext, LifeFocus, TouchHow, TrafficSystem, VehicleKind } from '../../contracts/life';
 import type { GameEvent } from '../../contracts/game';
 import type { RayHit, Vec3 } from '../../contracts/world';
 import { mixSeed, mulberry32 } from '../../core/rng';
@@ -751,7 +751,7 @@ export class CityTraffic implements TrafficSystem {
   // -------------------------------------------------------------------------------------------
   // Being run into
 
-  private touched(b: DynamicBody, how: 'bump' | 'land' | 'slap' | 'grab', impulse: Vec3): void {
+  private touched(b: DynamicBody, how: TouchHow, impulse: Vec3): void {
     const v = this.vehicles[b.tag];
     if (!v || v.body !== b) return;
     const f = this.focus;

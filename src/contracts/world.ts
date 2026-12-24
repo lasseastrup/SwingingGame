@@ -125,6 +125,12 @@ export interface WorldQuery {
   velocityOf?(objectId: number, out: Vec3): boolean;
 
   /**
+   * What the object `objectId` weighs to whoever drives into it, in family cars: `Infinity` for what stays
+   * where it is, like everything that does not move (`DynamicBody.mass`). Optional: a static world has none.
+   */
+  massOf?(objectId: number): number;
+
+  /**
    * A point fixed to the moving object `objectId`: `toObject` writes the world point `p` in the object's
    * own frame as it stands at the current step, `fromObject` turns it back into the world at a later
    * one. What hangs from a blimp or stands on a bus keeps its place by these, turns included. False
