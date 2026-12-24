@@ -54,6 +54,7 @@ const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
   propHit: { type: 'propHit', prop: 'bin', position: p, speed: 12, slapped: false },
   leaves: { type: 'leaves', what: 'in', tree: 4, sort: 'leaves', ink: [0.2, 0.5, 0.1], wide: 3, position: p, strength: 0.8 },
   vehicleHit: { type: 'vehicleHit', vehicle: 'taxi', position: p, speed: 8, how: 'bump' },
+  vehicleDown: { type: 'vehicleDown', vehicle: 'taxi', position: p, speed: 6 },
   pickup: { type: 'pickup', item: 'pizza', position: p },
   throw: { type: 'throw', item: 'pizza', position: p },
   caught: { type: 'caught', item: 'pizza', position: p, good: true },
@@ -92,7 +93,8 @@ const CUES = all<CueId>({
 /** Everything the play layer and the story can say, in all its variants. */
 const NEW: GameEvent[] = [
   ...PROPS.flatMap((prop) => [true, false].map((slapped): GameEvent => ({ type: 'propHit', prop, position: p, speed: 9, slapped }))),
-  ...VEHICLES.flatMap((vehicle) => (['bump', 'slap', 'land', 'grab'] as const).map((how): GameEvent => ({ type: 'vehicleHit', vehicle, position: p, speed: 14, how }))),
+  ...VEHICLES.flatMap((vehicle) => (['bump', 'crash', 'slap', 'land', 'grab'] as const).map((how): GameEvent => ({ type: 'vehicleHit', vehicle, position: p, speed: 14, how }))),
+  ...VEHICLES.map((vehicle): GameEvent => ({ type: 'vehicleDown', vehicle, position: p, speed: 6 })),
   ...SLAPS.map((hit): GameEvent => ({ type: 'slap', hand: 'left', position: p, hit })),
   ...ITEMS.flatMap((item): GameEvent[] => [
     { type: 'pickup', item, position: p },

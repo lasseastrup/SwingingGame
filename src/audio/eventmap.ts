@@ -123,25 +123,25 @@ const SLAP: Readonly<Record<Exclude<SlapHit, 'hand'>, FoleyId>> = {
 };
 
 /** What bumping into one sounds like, and its horn (−1: it has none). */
-const VEHICLE: Readonly<Record<VehicleKind, readonly [bump: FoleyId, honk: number]>> = {
-  hatchback: ['carBump', HONK.car],
-  sedan: ['carBump', HONK.car],
-  taxi: ['carBump', HONK.car],
-  van: ['carBump', HONK.car],
-  pickup: ['carBump', HONK.car],
-  pizza: ['smallBump', HONK.tiny],
-  icecream: ['carBump', HONK.icecream],
-  hotdog: ['carBump', HONK.car],
-  limo: ['carBump', HONK.car],
-  dnv: ['carBump', HONK.car],
-  scooter: ['smallBump', HONK.tiny],
-  bus: ['bigBump', HONK.big],
-  truck: ['bigBump', HONK.big],
-  garbage: ['bigBump', HONK.big],
-  tractor: ['bigBump', HONK.big],
-  boat: ['softBump', HONK.boat],
-  blimp: ['softBump', HONK.boat],
-  balloon: ['softBump', -1],
+const VEHICLE: Readonly<Record<VehicleKind, readonly [bump: FoleyId, crash: FoleyId, honk: number]>> = {
+  hatchback: ['carBump', 'carCrash', HONK.car],
+  sedan: ['carBump', 'carCrash', HONK.car],
+  taxi: ['carBump', 'carCrash', HONK.car],
+  van: ['carBump', 'carCrash', HONK.car],
+  pickup: ['carBump', 'carCrash', HONK.car],
+  pizza: ['smallBump', 'carCrash', HONK.tiny],
+  icecream: ['carBump', 'carCrash', HONK.icecream],
+  hotdog: ['carBump', 'carCrash', HONK.car],
+  limo: ['carBump', 'bigCrash', HONK.car],
+  dnv: ['carBump', 'carCrash', HONK.car],
+  scooter: ['smallBump', 'smallBump', HONK.tiny],
+  bus: ['bigBump', 'bigCrash', HONK.big],
+  truck: ['bigBump', 'bigCrash', HONK.big],
+  garbage: ['bigBump', 'bigCrash', HONK.big],
+  tractor: ['bigBump', 'bigCrash', HONK.big],
+  boat: ['softBump', 'softBump', HONK.boat],
+  blimp: ['softBump', 'softBump', HONK.boat],
+  balloon: ['softBump', 'softBump', -1],
 };
 
 /** The story's moments that are one sound and nothing else; the rest are written out in `cue`. */
@@ -486,11 +486,13 @@ export function cuesForEvent(e: GameEvent, out: Cue[], few = false): number {
       if (e.slapped) foley('slapProp', e.position);
       break;
     case 'vehicleHit': {
-      const [bump, whose] = VEHICLE[e.vehicle];
+      const [bump, crash, whose] = VEHICLE[e.vehicle];
       if (e.how === 'slap') {
         foley('slapCar', e.position);
         if (whose >= 0) honk(whose, e.position, 0, 0.07);
       } else if (e.how === 'grab') foley('carGrab', e.position);
+      // (What it has to say about that it says itself, from up there: src/life/traffic.)
+      else if (e.how === 'crash') foley(crash, e.position, mapClamp(e.speed, 3, 18, -9, 1), mapClamp(e.speed, 3, 26, 1.06, 0.97));
       else {
         foley(e.how === 'land' ? 'carLand' : bump, e.position, mapClamp(e.speed, 2, 18, -10, 1), mapClamp(e.speed, 2, 24, 1.03, 0.95));
         // A real knock gets an opinion.
@@ -498,6 +500,9 @@ export function cuesForEvent(e: GameEvent, out: Cue[], few = false): number {
       }
       break;
     }
+    case 'vehicleDown':
+      foley('carLand', e.position, mapClamp(e.speed, 2.5, 9, -11, 0), VEHICLE[e.vehicle][1] === 'bigCrash' ? 0.8 : 1);
+      break;
     case 'pickup':
       foley('pickup', e.position);
       if (e.item === 'cat') foley('meow', e.position, -3, 1, 0.08);

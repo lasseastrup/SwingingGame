@@ -3,7 +3,7 @@
  * the ear should know a bin from a barrel with the eyes shut.
  */
 import { band, clicks, fall, filter, gain, glide, level, line, low, make, mix, modes, noise, resonate, space, tone } from '../synth.mjs';
-import { boing, coins, fat, glass, metal, paper, sheet, smack, splat, splinter, squeak, thump, tumble, whoosh, wood } from '../parts.mjs';
+import { HUBCAP, boing, coins, fat, glass, metal, paper, sheet, smack, spinDown, splat, splinter, squeak, thump, tumble, whoosh, wood } from '../parts.mjs';
 
 const vary = (r, list, by = 0.04) => list.map(([f, a, t, w]) => [f * r.about(by), a * r.range(0.8, 1), t * r.range(0.85, 1.1), w]);
 const puff = (r, sec, f, t60, attack = 0.003) => gain(low(noise(sec, r), f), fall(t60, attack));
@@ -226,6 +226,33 @@ export const vehicles = {
   softBump: {
     n: 2,
     make: (r) => mix([gain(tone(0.55, (t) => 96 * (1 + 0.5 * Math.exp(-t * 16)) * (1 + 0.07 * Math.exp(-t * 4) * Math.sin(2 * Math.PI * 9 * t)), 'tri'), fall(0.42, 0.006)), 0, 1], [puff(r, 0.16, 520, 0.1, 0.004), 0, 0.9], [squeak(r, 0.26, glide([0, 420], [0.13, 640], [0.26, 390]), { grain: 0.55 }), 0.03, 0.34]),
+  },
+  // Driven right through: it all gives at once, and what comes off takes its time about it, another thing in every take.
+  carCrash: {
+    n: 4,
+    make: (r, v) => {
+      const front = mix([thump(132, 45, 0.24), 0, 1.1], [metal(r, 0.5, vary(r, PANEL, 0.08), { touch: 0.0014, bend: 0.1, bright: 0.36, t60: 0.14 }), 0, 1], [metal(r, 0.35, vary(r, PANEL.map(([f, a, t]) => [f * 1.37, a, t * 0.8]), 0.08), { touch: 0.001, bend: 0.14, bright: 0.3 }), 0.05, 0.6], [splinter(r, 0.3, { f: 1700, n: 24 }), 0.002, 0.6], [smack(r, { cup: 470, flat: 1150 }), 0, 0.4]);
+      const off = [
+        () => [spinDown(r, vary(r, HUBCAP), { sec: 0.95, from: 8, to: 46 }), 0.17, 0.2],
+        () => [boing(r, 138 * r.about(0.06), { sec: 0.62, wag: 13, depth: 0.2 }), 0.11, 0.34],
+        () => [glass(r, 0.55, 30, { f: 2900 }), 0.06, 0.34],
+        () => [tumble(r, () => modes(0.16, vary(r, HUBCAP), { r }), { n: 5, first: 0.16 }), 0.15, 0.24],
+      ][v % 4]();
+      return mix([fat(front, 1.9), 0, 1], [glass(r, 0.3, 14), 0.02, 0.22], [suspension(r, 1.1), 0.12, 0.22], off);
+    },
+  },
+  bigCrash: {
+    n: 3,
+    make: (r, v) => {
+      const side = [[47, 1, 0.34], [76, 1, 0.38], [121, 0.95, 0.34], [193, 0.8, 0.28], [309, 0.6, 0.22], [525, 0.45, 0.15], [940, 0.28, 0.1], [1620, 0.18, 0.08]];
+      const front = mix([thump(98, 36, 0.36), 0, 1.1], [metal(r, 0.8, vary(r, side, 0.06), { touch: 0.002, bend: 0.07, bright: 0.3, t60: 0.17, from: 1300 }), 0, 1], [metal(r, 0.6, vary(r, side.map(([f, a, t]) => [f * 1.6, a, t * 0.7]), 0.08), { touch: 0.0015, bend: 0.12, bright: 0.28 }), 0.07, 0.6], [splinter(r, 0.42, { f: 1300, n: 26 }), 0.002, 0.5]);
+      const off = [
+        () => [tumble(r, () => modes(0.24, vary(r, HUBCAP.map(([f, a, t]) => [f * 0.62, a, t])), { r }), { n: 5, first: 0.2 }), 0.2, 0.26],
+        () => [spinDown(r, vary(r, HUBCAP.map(([f, a, t]) => [f * 0.7, a, t])), { sec: 1.2, from: 6, to: 40 }), 0.2, 0.2],
+        () => [boing(r, 92 * r.about(0.06), { sec: 0.8, wag: 11, depth: 0.22 }), 0.14, 0.36],
+      ][v % 3]();
+      return mix([fat(front, 1.9), 0, 1], [glass(r, 0.5, 26, { f: 3000 }), 0.03, 0.26], [suspension(r, 0.7), 0.16, 0.26], off);
+    },
   },
   carLand: {
     n: 2,

@@ -141,7 +141,8 @@ more than 10 dB down, and what happens to the player rather than in a place not 
 | `highFive` | the most important sound in the game: a meaty clap and a ring in tune, a step of D major higher with every link of the chain; `quality` ≥ .8 is the slightly too good one, with an octave on top. Every fifth in a row somebody shouts, every tenth the street cheers |
 | `slap` | by what was hit: air, a person, a wall, a sign, a car, a clamp |
 | `propHit` | thirty-odd kinds of thing, each with a character: the melon, the gnome, the hydrant. Speed makes it louder |
-| `vehicleHit` | bump, landing or grab, by weight; slapped, or hit hard, it answers with its horn, a chord of the music's key |
+| `vehicleHit` | bump, landing or grab, by weight; slapped, or hit hard, it answers with its horn, a chord of the music's key. Driven through (`crash`): sheet metal and glass, and a hubcap that runs away; something heavier for the heavy ones |
+| `vehicleDown` | one that was driven through comes down on its springs, over there |
 | `trickStart` `trickTurn` `trickEnd` `trickBail` | a whirr that winds up with every turn; a thump and a coin; or a boing and a hubcap |
 | `leaves` | a crown being driven through (DESIGN §9.6): a burst of leaves and a snap of twigs going in, a rustle on the way and coming out, more with the speed; a knock on wood and everything coming down when it was the trunk; a rustle when a hand takes hold |
 | `pickup` `throw` `caught` | as good as they sound; ice cream and pizza land differently |
