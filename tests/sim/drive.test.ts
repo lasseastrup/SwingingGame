@@ -203,6 +203,22 @@ describe('driving with the stick (DESIGN §3.10)', () => {
     expect(slip(sim)).toBeLessThan(6);
   });
 
+  it('an arm that is out already, for high fives, starts no drift, however one weaves; and a press is good for one', () => {
+    const sim = car(CRUISE);
+    sim.player.slapPress();
+    const events = run(sim, 0.6, () => chartAngle(sim, sim.player.heading));
+    for (const off of [75, -75, 50, -90, 120]) run(sim, 0.5, besideNose(sim, off), events);
+    expect(quiet(events).filter((t) => t !== 'slap')).toEqual([]);
+    // Pressed in the turn it is one; and when that is over, the same press is not another.
+    sim.player.slapRelease();
+    sim.player.slapPress();
+    const again = run(sim, 0.7, besideNose(sim, 75));
+    run(sim, 0.8, () => chartAngle(sim, sim.player.heading), again);
+    run(sim, 0.7, besideNose(sim, -75), again);
+    expect(again.filter((e) => e.type === 'driftStart')).toHaveLength(1);
+    expect(again.filter((e) => e.type === 'driftEnd')).toHaveLength(1);
+  });
+
   it('a short drift ends with no boost; one the other way slides the other way', () => {
     const sim = car(CRUISE);
     sim.player.slapPress();

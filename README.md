@@ -42,8 +42,8 @@ come as subtitles only.)
   choose with the stick. Held down it puts both arms out, for everybody on the way.
 - **On the road** up is straight on, wherever you look; to a side is a turn, and down a side street the car takes
   the corner by itself; back is about turn. It brakes when it has to, and slides only when you tell it to.
-- **Drifting.** Hold SLAP in a turn. The sparks turn blue, orange, purple; let go, and the longer you held, the
-  longer the boost.
+- **Drifting.** Press SLAP in a turn and hold on. The sparks turn blue, orange, purple; let go, and the longer
+  you held, the longer the boost.
 - **Trees** are solid in the middle. The rest is leaves, and they fly.
 - **Somebody with a ? over their head** has something for you to do. High-five them.
 

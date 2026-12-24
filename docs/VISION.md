@@ -116,7 +116,7 @@ Space / Shift, or a gamepad. (The two-hands scheme stays as an option.)
 | | On the ground | In the air |
 | --- | --- | --- |
 | **HAND** (A) | tap: hop · hold: throw an arm at the best anchor and swing | hold: grab and swing · tap: zip |
-| **SLAP** (B) | tap: slap whatever is nearest · hold: arm out for drive-by high fives | trick: the stick picks a flip, a roll or a spin · hold with the stick centred: jazz hands |
+| **SLAP** (B) | tap: slap whatever is nearest · hold: arm out for drive-by high fives · pressed in a turn: slide | trick: the stick picks a flip, a roll or a spin · hold with the stick centred: jazz hands |
 
 - **High five.** Anyone with a hand up. Hit it square and time blinks, stars fly, the clap is
   pitched up a note, and the chain grows: five in a row and the street starts cheering before you

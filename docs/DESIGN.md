@@ -108,7 +108,7 @@ for it.
 | --- | --- | --- |
 | **Stick** (left half; its base appears under the thumb and stays there, 52 px of travel; beyond that only the direction counts) | drives where it points, as the camera sees it (§3.10) | says where to: which arm goes, what it takes hold of, how the car leans on the line. With no line it is a nudge |
 | **HAND** (right half) | tap: hop. Hold: leap, throw an arm at the marked anchor and swing | hold: swing, hand over hand, for as long as it is held. Tap: one pull of the arm (§3.5). On a wall with the stick at it: climb, hand over hand; with the stick elsewhere: jump off into the next swing (§3.7) |
-| **SLAP** (right half, further in) | tap: slap or high-five the best thing near, or honk. Hold: both arms out | tap or hold: a trick chosen by the stick (§23.3) |
+| **SLAP** (right half, further in) | tap: slap or high-five the best thing near, or honk. Hold: both arms out. Pressed in a turn: a slide (§3.10) | tap or hold: a trick chosen by the stick (§23.3) |
 
 - A touch in the right half means the button whose centre is nearer, so a thumb that misses the drawing still hits. Two
   fingers hold both.
@@ -309,10 +309,11 @@ or looking the other way costs nothing (`drive*`, `drift*`, `boost*` in the tuni
   car slides sideways is gone in a tenth of a second.
 - **It brakes for a corner by itself**, the sharper the harder: to two thirds of its speed for a square one, to a crawl
   to turn about. A square corner takes 6 m from the thumb to the new street, an about turn is 6 m wide.
-- **Drifting** is something one does, never something that happens: SLAP held in a turn (the stick 30° or more off the
-  nose, above 11 m/s). The hand on the inside goes down on the road, the tyres hold far less, the nose turns a quarter
-  faster, and the car goes round sideways and hardly brakes: at 15 m/s round a square corner, where on its wheels alone
-  it slows to 12. With the thumb all the way over it goes on round and round for as long as both are held.
+- **Drifting** is something one does, never something that happens: SLAP pressed in a turn (the stick 30° or more off the
+  nose, above 11 m/s) and held. An arm that was out already, for high fives, starts none, and one press is good for one.
+  The hand on the inside goes down on the road, the tyres hold far less, the nose turns a quarter faster, and the car
+  goes round sideways and hardly brakes: at 15 m/s round a square corner, where on its wheels alone it slows to 12. With
+  the thumb all the way over it goes on round and round for as long as both are held.
 - **Mini-turbo.** A drift charges: blue after 0.55 s, orange after 1.2 s, purple after 2 s. When SLAP is let go, or the
   car has gone straight again for 0.3 s, it fires 0.5, 0.9 or 1.4 s of boost to 29 m/s. A drift that ends in a line, on a
   wall, in the air or at a crawl gives nothing.
@@ -347,7 +348,7 @@ and since:
 | Times a house is touched, a minute | 4.3, 0.7 | 0.1, 0.2 |
 | A slower, clumsier thumb (0.4 s, 15°): clean corners | 34 %, 67 % | 90 %, 88 % |
 | With W, A and D: clean corners | 83 % | 95 % |
-| Corners slid round on purpose (`--slap`) | | 96 %, 94 % |
+| Corners slid round on purpose (`--slap`) | | 97 %, 95 % |
 | Slides nobody asked for, a minute (with the keys) | 3 to 5 (30) | 0 |
 
 ## 4. Turning, in practice
@@ -365,7 +366,7 @@ and since:
   comes out in the middle of the side street, ready for a release on the upswing. Pressed at the corner it comes too
   late. Holding on takes the next street, and the next; away from streets the car circles a tree or a plaza.
 - **Straight on.** With the stick up the street, or alternating arms, the car follows the street round its bends.
-- **On wheels** the stick down a side street is enough: the car brakes and takes it (§3.10). SLAP held as well goes round
+- **On wheels** the stick down a side street is enough: the car brakes and takes it (§3.10). SLAP pressed as well goes round
   faster and pays in boost.
 
 `node tools/bots/feel.mjs` measures the stick on the real city with thumbs that are no better than a person's: how fast it
@@ -1302,7 +1303,7 @@ hands palms are taken by themselves.
 In this order: something carried is **thrown** to whoever in reach wants it; else the best thing near is **slapped**
 (something of the story's, a palm, a loose thing within 3.7 m, a vehicle within 3.9 m, a wall within 3.2 m); else, on
 the road, it is the **horn**; in free air with nothing in reach it is a **trick**. Held near a vehicle's bumper, a hand
-holds on and is **towed**; held in a turn the car **slides** round it (§3.10), and does not hoot.
+holds on and is **towed**; pressed in a turn the car **slides** round it (§3.10), and does not hoot.
 
 ### 23.3 Tricks
 

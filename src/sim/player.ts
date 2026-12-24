@@ -276,11 +276,12 @@ const ABOUT_TO = 140 * DEG;
 const ABOUT_SPEED = 0.2;
 const BEHIND = 150 * DEG;
 /**
- * A drift (SLAP held in a turn): the stick's push below which it neither starts nor goes on; how long the
- * car must go straight before it is over, its nose at the stick and turning no faster than DRIFT_ROUND
+ * A drift (SLAP pressed in a turn, and held): how old the press may be (s); the stick's push below which it
+ * neither starts nor goes on; how long the car must go straight before it is over, its nose at the stick and turning no faster than DRIFT_ROUND
  * (rad/s: with the thumb held over, the stick goes on round with the camera, and so does the slide); and how
  * long it lasts off the ground (s, a hop keeps it).
  */
+const DRIFT_FRESH = 0.4;
 const DRIFT_STICK = 0.4;
 const DRIFT_SETTLE = 0.3;
 const DRIFT_ROUND = 50 * DEG;
@@ -508,6 +509,8 @@ export class Player {
   );
   /** The SLAP button: held now, and how many presses so far were slaps rather than tricks. */
   slapHeld = false;
+  /** When SLAP went down (s): a press is good for one drift, and not for long. An arm held out for high fives is none. */
+  private slapAt = -Infinity;
   slaps = 0;
   /**
    * Which arms there are to throw: one may be carrying a pizza, and for a while there are none
@@ -654,6 +657,7 @@ export class Player {
     this.turnCheckAt = -1;
     this.tricks.reset();
     this.slapHeld = false;
+    this.slapAt = -Infinity;
     this.supportId = this.rideId = -1;
     this.framed = false;
     this.offRide = -1;
@@ -768,6 +772,7 @@ export class Player {
   slapPress(): void {
     if (this.slapHeld) return;
     this.slapHeld = true;
+    this.slapAt = this.time;
     this.standing = false;
     if (this.tricksOn && this.inFreeAir()) this.tricks.press(this.trickWanted());
     else this.slaps++;
@@ -776,6 +781,7 @@ export class Player {
   slapRelease(): void {
     if (!this.slapHeld) return;
     this.slapHeld = false;
+    this.slapAt = -Infinity;
     this.tricks.release();
     for (const rope of this.ropes()) if (rope.active && rope.tow) this.dropLine(rope);
   }
@@ -2246,16 +2252,18 @@ export class Player {
   }
 
   /**
-   * A drift is something the player does, never something that happens to them: it starts with SLAP held
-   * and the stick well off the nose at speed, keeps its side and charges the mini-turbo while it lasts. It
+   * A drift is something the player does, never something that happens to them: it starts with SLAP pressed
+   * while the stick is well off the nose at speed, keeps its side and charges the mini-turbo while it lasts.
+   * Whoever has had SLAP down for a while already is holding an arm out for high fives, and only steers. It
    * ends when SLAP is let go, which fires what it charged, or when the car goes straight again; when the
    * stick is let go or turned the other way, or the car slows too much.
    */
   private driftStep(off: number, stick: boolean, speed: number, dt: number): void {
     const T = this.tuning;
     if (this.driftSide === 0) {
-      if (this.slapHeld && stick && this.stickAmount >= DRIFT_STICK && speed >= T.driftMinSpeed && Math.abs(off) >= T.driftAngle * DEG && this.mode !== 'rolling' && !this.towed) {
+      if (this.time - this.slapAt < DRIFT_FRESH && stick && this.stickAmount >= DRIFT_STICK && speed >= T.driftMinSpeed && Math.abs(off) >= T.driftAngle * DEG && this.mode !== 'rolling' && !this.towed) {
         this.driftSide = off > 0 ? 1 : -1;
+        this.slapAt = -Infinity;
         this.driftTime = this.driftAligned = this.driftAir = 0;
         this.driftLevel = 0;
         this.emit({ type: 'driftStart', side: this.driftSide > 0 ? 'left' : 'right' });

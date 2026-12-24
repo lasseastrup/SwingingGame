@@ -353,7 +353,7 @@ export interface Tuning {
   driveGrip: number;
   driveWaterGrip: number;
   /**
-   * A drift: SLAP held and the stick this far off the car's nose (deg) at `driftMinSpeed` (m/s) or faster
+   * A drift: SLAP pressed with the stick this far off the car's nose (deg) at `driftMinSpeed` (m/s) or faster
    * starts one. The car turns `driftTurn` times as fast and grips only `driftGrip` (1/s), so it slides
    * round the turn nose first. It ends with SLAP, or once the nose is within `driftExit` (deg) of the stick.
    */
