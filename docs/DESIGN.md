@@ -311,10 +311,11 @@ or looking the other way costs nothing (`drive*`, `drift*`, `boost*` in the tuni
   to turn about. A square corner takes 6 m from the thumb to the new street, an about turn is 6 m wide.
 - **Drifting** is something one does, never something that happens: SLAP held in a turn (the stick 30° or more off the
   nose, above 11 m/s). The hand on the inside goes down on the road, the tyres hold far less, the nose turns a quarter
-  faster, and the car goes round sideways without braking.
+  faster, and the car goes round sideways and hardly brakes: at 15 m/s round a square corner, where on its wheels alone
+  it slows to 12. With the thumb all the way over it goes on round and round for as long as both are held.
 - **Mini-turbo.** A drift charges: blue after 0.55 s, orange after 1.2 s, purple after 2 s. When SLAP is let go, or the
-  nose has been where the stick points for 0.3 s, it fires 0.5, 0.9 or 1.4 s of boost to 29 m/s. A drift that ends in a
-  line, on a wall, in the air or at a crawl gives nothing.
+  car has gone straight again for 0.3 s, it fires 0.5, 0.9 or 1.4 s of boost to 29 m/s. A drift that ends in a line, on a
+  wall, in the air or at a crawl gives nothing.
 - **Tricks** pay in the same coin: 1, 2 or 3 whole turns landed on the wheels are 0.4, 0.8 or 1.3 s of boost (§23.3).
 
 **On the road the thumb is a steering wheel** (`RoadSteer`). The camera comes round after the car, so to a thumb that only
@@ -346,6 +347,7 @@ and since:
 | Times a house is touched, a minute | 4.3, 0.7 | 0.1, 0.2 |
 | A slower, clumsier thumb (0.4 s, 15°): clean corners | 34 %, 67 % | 90 %, 88 % |
 | With W, A and D: clean corners | 83 % | 95 % |
+| Corners slid round on purpose (`--slap`) | | 96 %, 94 % |
 | Slides nobody asked for, a minute (with the keys) | 3 to 5 (30) | 0 |
 
 ## 4. Turning, in practice

@@ -6,7 +6,7 @@
  *
  *   node tools/bots/drive.mjs [open,streets,things|all] [--driver points,steers,keys] [--days 24] [--tries 2]
  *                             [--tune key=value,...] [--road key=value,...] [--camera key=value,...]
- *                             [--late 0.25] [--askew 12] [--jobs 4] [--list] [--trace]
+ *                             [--late 0.25] [--askew 12] [--slap] [--jobs 4] [--list] [--trace]
  *
  *   open     on an empty plain at full speed: a quarter turn, about turn, a change of lanes, letting go. How much room
  *            does it take, how far does the car slide, and where does it go when the thumb is back in the middle?
@@ -14,6 +14,8 @@
  *            how fast, how often does the car take a side street the driver never meant (`RoadSteer`), and how much of
  *            the time does it go another way than the thumb asks?
  *   things   something to drive to, 35 to 60 m away and up to 40° off the way: how near does it come?
+ *
+ * With `--slap` the driver holds SLAP for as long as the thumb is well over, and so slides round the corners.
  *
  * Two kinds of driver, for there are two ways to understand a stick, and a third who has none:
  *   points   puts the thumb where on the screen it wants to go
@@ -36,6 +38,8 @@ const DAYS = Number(arg('days', 24));
 const TRIES = Number(arg('tries', 2));
 const LATE = Number(arg('late', 0.25));
 const ASKEW = Number(arg('askew', 12));
+/** SLAP goes down with the thumb this far over (deg), and is let go with it back within the second. */
+const SLIDES = argv.includes('--slap') ? [40, 25] : null;
 const JOBS = Number(arg('jobs', availableParallelism()));
 const MARK = 'ROW ';
 const FRAME = 1 / 60;
@@ -132,6 +136,11 @@ async function play(name, part, parts) {
     frame(angle, amount = 1, keys = false) {
       this.now += FRAME * 1000;
       const st = this.input.stick;
+      const { slap, slaps } = this.input;
+      slaps.length = 0;
+      const down = SLIDES !== null && Math.abs(angle ?? 0) > SLIDES[slap.down ? 1 : 0] * DEG;
+      if (down !== slap.down) slaps.push({ kind: down ? 'press' : 'release', time: this.now });
+      slap.down = down;
       st.x = angle === null ? 0 : Math.sin(angle) * amount;
       st.y = angle === null ? 0 : Math.cos(angle) * amount;
       st.keys = keys;

@@ -277,10 +277,13 @@ const ABOUT_SPEED = 0.2;
 const BEHIND = 150 * DEG;
 /**
  * A drift (SLAP held in a turn): the stick's push below which it neither starts nor goes on; how long the
- * nose must sit at the stick before it is over, and how long it lasts off the ground (s, a hop keeps it).
+ * car must go straight before it is over, its nose at the stick and turning no faster than DRIFT_ROUND
+ * (rad/s: with the thumb held over, the stick goes on round with the camera, and so does the slide); and how
+ * long it lasts off the ground (s, a hop keeps it).
  */
 const DRIFT_STICK = 0.4;
 const DRIFT_SETTLE = 0.3;
+const DRIFT_ROUND = 50 * DEG;
 const DRIFT_AIR = 0.5;
 /** A drift's slide reads as full at this angle between the nose and the travel. */
 const DRIFT_FULL = 30 * DEG;
@@ -2260,7 +2263,7 @@ export class Player {
       return;
     }
     const exit = T.driftExit * DEG;
-    this.driftAligned = Math.abs(off) < exit ? this.driftAligned + dt : 0;
+    this.driftAligned = Math.abs(off) < exit && Math.abs(this.wheelTurn) < DRIFT_ROUND ? this.driftAligned + dt : 0;
     const slow = speed < T.driftMinSpeed * 0.6;
     if (!this.slapHeld || !stick || this.stickAmount < DRIFT_STICK || off * this.driftSide < -exit || slow || this.driftAligned > DRIFT_SETTLE) {
       this.endDrift(!slow);

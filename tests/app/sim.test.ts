@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, newInputFrame, type GameEvent, type Hand, type InputE
 import { SimAdapter } from '../../src/app/sim';
 import { CITY_LOOP_START, chartSpawn } from '../../src/sim';
 import { buildPlaceholderWorld } from '../../src/world/placeholder';
+import { openWorld } from '../sim/helpers';
 
 const world = buildPlaceholderWorld(1);
 
@@ -205,6 +206,38 @@ describe('the stick behind the shell (DESIGN §2.4)', () => {
     const v = a.current.velocity;
     const speed = Math.hypot(v.x, v.y, v.z);
     expect(dot([v.x / speed, v.y / speed, v.z / speed], up.axes.fwd)).toBeGreaterThan(0.98);
+  });
+
+  /** On open ground at full speed, and then the thumb this far over to the left (deg) with SLAP held, for `seconds`. */
+  function slide(over: number, seconds: number): { events: GameEvent[]; longest: number } {
+    const a = new SimAdapter(openWorld(), chartSpawn(CITY_LOOP_START[0], CITY_LOOP_START[1]), { ...DEFAULT_SETTINGS });
+    a.setControls('stick');
+    const events: GameEvent[] = [];
+    let longest = 0, now = 0;
+    for (let i = 0; i < (2 + seconds) * 60; i++) {
+      const f = newInputFrame();
+      const turns = i >= 120;
+      f.stick.x = turns ? -Math.sin((over * Math.PI) / 180) : 0;
+      f.stick.y = turns ? Math.cos((over * Math.PI) / 180) : 1;
+      f.slap.down = turns;
+      if (i === 120) f.slaps = [{ kind: 'press', time: ((i + 1) * 1000) / 60 - 5 }];
+      a.advance(f, 1 / 60, ((i + 1) * 1000) / 60);
+      events.push(...a.events);
+      now = a.current.drift !== 0 ? now + 1 / 60 : 0;
+      longest = Math.max(longest, now);
+    }
+    return { events, longest };
+  }
+
+  it('slides round and round for as long as the thumb is held over, and comes out of it where a thumb half over points', () => {
+    // (The camera comes round after the car, and so does where the thumb points: a held slide never quite gets there.)
+    const held = slide(95, 2.4);
+    expect(held.longest).toBeGreaterThan(2.2);
+    expect(held.events.filter((e) => e.type === 'driftStart')).toHaveLength(1);
+    expect(held.events.some((e) => e.type === 'driftLevel' && e.level === 3)).toBe(true);
+    const half = slide(50, 2.4);
+    expect(half.longest).toBeLessThan(1);
+    expect(half.events.some((e) => e.type === 'boost')).toBe(true);
   });
 
   it('jumps on a tap of the action button, through the frame timing like a hand', () => {
