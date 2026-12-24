@@ -300,17 +300,21 @@ and the release boost by 10 % and adds a layer to the music (§13.2).
 
 ### 3.10 Driving
 
-With the stick the car drives like a kart (`drive*`, `drift*`, `boost*` in the tuning table).
+With the stick the car goes where its nose points and slides only when it is asked to, and a thumb that is late, askew
+or looking the other way costs nothing (`drive*`, `drift*`, `boost*` in the tuning table; `ROAD` in `src/sim/road.ts`).
 
-- **Throttle.** The stick's push is the throttle: 21 m/s flat out, reached in a little over a second. Let go and it
-  rolls to a stop.
-- **Steering.** The nose turns towards the stick at up to 115°/s, and the tyres grip, so the car goes where its nose
-  points a moment later.
-- **Drifting.** Pushed 55° or more off the nose above 11 m/s, the car slides: the nose turns a quarter faster and the
-  tyres hold far less.
-- **Mini-turbo.** A drift charges: blue after 0.55 s, orange after 1.2 s, purple after 2 s. When the nose has come round
-  to the stick, or the stick is let go, it fires 0.5, 0.9 or 1.4 s of boost to 29 m/s. A drift that ends in a line, on a
-  wall, in the air or at a crawl gives nothing.
+- **Throttle.** The stick's push is the throttle: 21 m/s flat out, 19 of them after 0.9 s. Let go and it stands a second
+  and ten metres later.
+- **Steering.** The nose turns towards the stick at up to 150°/s at speed and 260°/s when slow. The tyres grip: what the
+  car slides sideways is gone in a tenth of a second.
+- **It brakes for a corner by itself**, the sharper the harder: to two thirds of its speed for a square one, to a crawl
+  to turn about. A square corner takes 6 m from the thumb to the new street, an about turn is 6 m wide.
+- **Drifting** is something one does, never something that happens: SLAP held in a turn (the stick 30° or more off the
+  nose, above 11 m/s). The hand on the inside goes down on the road, the tyres hold far less, the nose turns a quarter
+  faster, and the car goes round sideways without braking.
+- **Mini-turbo.** A drift charges: blue after 0.55 s, orange after 1.2 s, purple after 2 s. When SLAP is let go, or the
+  nose has been where the stick points for 0.3 s, it fires 0.5, 0.9 or 1.4 s of boost to 29 m/s. A drift that ends in a
+  line, on a wall, in the air or at a crawl gives nothing.
 - **Tricks** pay in the same coin: 1, 2 or 3 whole turns landed on the wheels are 0.4, 0.8 or 1.3 s of boost (§23.3).
 
 ## 4. Turning, in practice
@@ -328,7 +332,8 @@ With the stick the car drives like a kart (`drive*`, `drift*`, `boost*` in the t
   comes out in the middle of the side street, ready for a release on the upswing. Pressed at the corner it comes too
   late. Holding on takes the next street, and the next; away from streets the car circles a tree or a plaza.
 - **Straight on.** With the stick up the street, or alternating arms, the car follows the street round its bends.
-- **On wheels** a hard push and a drift take a corner faster than braking does.
+- **On wheels** the stick down a side street is enough: the car brakes and takes it (§3.10). SLAP held as well goes round
+  faster and pays in boost.
 
 `node tools/bots/feel.mjs` measures the stick on the real city with thumbs that are no better than a person's: how fast it
 goes, how hard the line pulls and anything else shoves, how low the arcs sweep, how many of 24 corners are taken.
@@ -617,7 +622,7 @@ modelled in code as clay (`clay.ts`), has about a hundred bones and one material
 | State | The car |
 | --- | --- |
 | Driving | tyres on the road; rolls out of turns, squats and dives with the throttle; the fists jog along |
-| Drifting | the nose turned in against the travel, rolled further |
+| Drifting | the nose turned in against the travel, rolled further, the inside hand down on the road, the other flung out |
 | Swinging | hangs from its arm by the window, nose along the travel; on two arms the roof turns to the anchors |
 | Falling, diving | the nose follows the travel; arms up like on a roller coaster |
 | Landing | squashes and bounces by the impact; a hard one is a barrel roll |
@@ -1264,7 +1269,7 @@ hands palms are taken by themselves.
 In this order: something carried is **thrown** to whoever in reach wants it; else the best thing near is **slapped**
 (something of the story's, a palm, a loose thing within 3.7 m, a vehicle within 3.9 m, a wall within 3.2 m); else, on
 the road, it is the **horn**; in free air with nothing in reach it is a **trick**. Held near a vehicle's bumper, a hand
-holds on and is **towed**.
+holds on and is **towed**; held in a turn the car **slides** round it (§3.10), and does not hoot.
 
 ### 23.3 Tricks
 

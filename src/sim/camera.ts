@@ -91,8 +91,12 @@ export const CAMERA = {
    * the top of a swing or dropping straight down, the hero keeps facing where it was going.
    */
   headingWeight: 4,
-  /** Yaw spring (rad/s, critically damped): how fast the chase direction follows the travel. */
+  /**
+   * Yaw spring (rad/s, critically damped): how fast the chase direction follows the travel, in the air and on
+   * the road. On the road the thumb steers by what is seen, and a car turns quicker than anything that swings.
+   */
   followRate: 4,
+  followRoad: 5,
   /** Look down this much per m/s of falling (deg per m/s), up to `pitchDownMax`; up at most `pitchUpMax`. */
   pitchPerSpeed: 0.85,
   pitchDownMax: 35,
@@ -407,7 +411,7 @@ export class CameraRig {
       copy(this.fwd, want);
       this.yawVel = 0;
     } else {
-      damp(signedAngle(want, this.fwd, up), this.yawVel, C.followRate, dt, sp);
+      damp(signedAngle(want, this.fwd, up), this.yawVel, cur.supported ? C.followRoad : C.followRate, dt, sp);
       rotateAround(this.fwd, want, up, sp.x);
       this.yawVel = sp.v;
     }

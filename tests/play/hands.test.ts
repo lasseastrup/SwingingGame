@@ -87,6 +87,24 @@ describe('high fives', () => {
     expect(s.play.acts.out.left.weight).toBe(0);
   });
 
+  it('held through a slide, the hand on the inside comes down to the road, and goes out again after it', () => {
+    const s = street();
+    s.drive(20);
+    s.press();
+    s.run(0.4);
+    const weights = () => [s.play.acts.out.left.weight, s.play.acts.out.right.weight];
+    expect(weights()).toEqual([1, 1]);
+    s.current.drift = 0.8;
+    s.run(0.5);
+    expect(weights()).toEqual([0, 1]);
+    s.current.drift = -0.8;
+    s.run(0.5);
+    expect(weights()).toEqual([1, 0]);
+    s.current.drift = 0;
+    s.run(0.5);
+    expect(weights()).toEqual([1, 1]);
+  });
+
   it('two in the same moment get one hand each', () => {
     const s = street();
     s.people.push({ id: 1, position: v(12, 1.9, 3), up: true }, { id: 2, position: v(12, 1.9, -3), up: true });

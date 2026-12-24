@@ -342,16 +342,20 @@ export interface Tuning {
   driveSpeed: number;
   driveAccel: number;
   driveBrake: number;
-  /** The fastest the car turns toward the stick (deg/s), reached from this speed (m/s) up. */
+  /** The fastest the car turns toward the stick (deg/s): standing, and from this speed (m/s) up. */
+  driveTurnSlow: number;
   driveTurn: number;
   driveTurnSpeed: number;
+  /** It brakes by itself for a corner: down to this share of its speed for a square one, this hard (m/s²). */
+  driveCorner: number;
+  driveCornerBrake: number;
   /** Sideways slip dies away at this rate (1/s): the tyres' grip; on water it is `driveWaterGrip`. */
   driveGrip: number;
   driveWaterGrip: number;
   /**
-   * A drift: the stick this far off the car's nose (deg) at `driftMinSpeed` (m/s) or faster starts
-   * one. The car turns `driftTurn` times as fast and grips only `driftGrip` (1/s), so it slides
-   * round the turn nose first. It ends when the nose comes within `driftExit` (deg) of the stick.
+   * A drift: SLAP held and the stick this far off the car's nose (deg) at `driftMinSpeed` (m/s) or faster
+   * starts one. The car turns `driftTurn` times as fast and grips only `driftGrip` (1/s), so it slides
+   * round the turn nose first. It ends with SLAP, or once the nose is within `driftExit` (deg) of the stick.
    */
   driftAngle: number;
   driftMinSpeed: number;
@@ -592,13 +596,16 @@ const STANDARD: Tuning = {
   stickGrip: 0.9,
 
   driveSpeed: 21,
-  driveAccel: 18,
-  driveBrake: 16,
-  driveTurn: 115,
-  driveTurnSpeed: 6,
-  driveGrip: 14,
+  driveAccel: 22,
+  driveBrake: 20,
+  driveTurnSlow: 260,
+  driveTurn: 150,
+  driveTurnSpeed: 16,
+  driveCorner: 0.62,
+  driveCornerBrake: 34,
+  driveGrip: 30,
   driveWaterGrip: 3,
-  driftAngle: 55,
+  driftAngle: 30,
   driftMinSpeed: 11,
   driftTurn: 1.25,
   driftGrip: 1.5,

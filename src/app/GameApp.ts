@@ -1364,8 +1364,8 @@ export class GameApp {
       if (this.story?.running) this.story.onEvent(e);
       // The tree itself: pushed over by what goes through it, and the more by what runs into it.
       if (e.type === 'leaves' && this.sim) this.world?.stir?.(e.tree, this.sim.current.velocity, STIRS[e.what] * e.strength);
-      // A slap at nothing at all, on the road, is the horn.
-      if (e.type === 'slap' && e.hit === 'air' && this.sim?.current.supported) this.beep();
+      // A slap at nothing at all, on the road, is the horn. In a turn it is the slide (DESIGN §3.10), and nobody hoots at that.
+      if (e.type === 'slap' && e.hit === 'air' && this.sim?.current.supported && Math.abs(this.sim.current.steer) < 0.6) this.beep();
       // What a medal or one more glove was waiting for.
       if (e.type === 'collect' && e.kind === 'glove') this.career.recount();
       if (e.type === 'nearMiss') this.wallProximity = Math.max(this.wallProximity, 1 - e.distance / 2);

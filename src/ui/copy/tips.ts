@@ -5,7 +5,7 @@ export const TIPS: readonly string[] = Object.freeze([
   'On the ground, SLAP is a greeting. In the air, it is a trick.',
   'SLAP works on lamp posts, bins and most hats.',
   'High fives are free. We checked twice.',
-  'Drift by steering hard at speed. Stop by running out of street.',
+  'Hold SLAP in a turn to slide round it. Let go to be somewhere else.',
   'Drift longer for hotter sparks. The sparks cannot feel it.',
   'The planet is small. If you miss your turning, keep going.',
   'A tree is mostly leaves. The middle is mostly tree.',

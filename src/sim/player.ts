@@ -262,20 +262,26 @@ const CORNER_EASE = 0.15;
 const GUIDE_SIDE_COS = Math.cos(50 * DEG);
 /**
  * Driving (DESIGN §3.10): the gain from the angle between the nose and the stick to the turn rate
- * (1/s), so the nose eases onto the stick instead of overshooting it; the stick's push below which
- * a drift neither starts nor goes on; how long the nose must sit at the stick before a drift ends,
- * and how long a drift lasts off the ground (s, a hop keeps it); turned further off the stick than
- * DRIVE_SLOW_FROM the car slows, down to DRIVE_SLOW of its speed by DRIVE_SLOW_TO (a tighter turn
- * round); a stick further behind than DRIFT_BEHIND does not flip a drift's side.
+ * (1/s), so the nose eases onto the stick instead of overshooting it, and how long the wheels take to
+ * turn (s). Whoever steers sharply wants to get round, so the car brakes by itself: from CORNER_FROM off
+ * the nose, down to `driveCorner` of its speed by CORNER_TO, and by ABOUT_TO down to as good as nothing,
+ * where it turns about on the spot. A stick further behind than BEHIND has no side: the car keeps the one
+ * it is turning to.
  */
-const DRIVE_GAIN = 5;
+const DRIVE_GAIN = 8;
+const DRIVE_WHEEL = 0.04;
+const CORNER_FROM = 25 * DEG;
+const CORNER_TO = 85 * DEG;
+const ABOUT_TO = 140 * DEG;
+const ABOUT_SPEED = 0.2;
+const BEHIND = 150 * DEG;
+/**
+ * A drift (SLAP held in a turn): the stick's push below which it neither starts nor goes on; how long the
+ * nose must sit at the stick before it is over, and how long it lasts off the ground (s, a hop keeps it).
+ */
 const DRIFT_STICK = 0.4;
-const DRIFT_SETTLE = 0.12;
+const DRIFT_SETTLE = 0.3;
 const DRIFT_AIR = 0.5;
-const DRIVE_SLOW_FROM = 80 * DEG;
-const DRIVE_SLOW_TO = 160 * DEG;
-const DRIVE_SLOW = 0.65;
-const DRIFT_BEHIND = 150 * DEG;
 /** A drift's slide reads as full at this angle between the nose and the travel. */
 const DRIFT_FULL = 30 * DEG;
 /**
@@ -283,9 +289,25 @@ const DRIFT_FULL = 30 * DEG;
  * so the car slides round at speed instead of scrubbing it off sideways; the rest is the slide.
  */
 const DRIFT_CARRY = 0.65;
+/**
+ * On the road a car goes up a wall when the thumb is at the wall, this near to straight into it, and else along it:
+ * into it faster than GLANCE_FROM (m/s) it is turned that way, its nose this fast (rad/s), and keeps between
+ * GLANCE_KEEP of its speed (hit square on) and nearly all of it.
+ */
+const WALL_MEANT = Math.cos(50 * DEG);
+const GLANCE_FROM = 1.5;
+const GLANCE_TURN = 16;
+const GLANCE_KEEP = 0.6;
+/** So long after it was last on the ground a car that hopped is still one on the road, to a wall (s). */
+const ROAD_HOP = 0.25;
+/** Past a tree trunk a car swerves this fast at most (m/s), and it costs this share of its speed. */
+const TRUNK_SWERVE = 13;
+const TRUNK_COST = 0.08;
 /** Bumps into moving things slower than this are only leaning on them; faster ones than BUMP_HOP also hop (m/s). */
 const BUMP_MIN = 2.5;
 const BUMP_HOP = 9;
+/** On its wheels a car is not thrown back by a bump as it is out of the air: this share of it. */
+const BUMP_ROAD = 0.25;
 /** A moving thing that jumps further than this in one step was put somewhere else: let go of it (m). */
 const FRAME_JUMP = 3;
 /**
@@ -518,10 +540,19 @@ export class Player {
   /** How long the nose has sat at the stick (s): a drift ends after a moment of it. And off the ground. */
   private driftAligned = 0;
   private driftAir = 0;
-  /** A mini-turbo's boost left (s). */
-  boost = 0;
+  /** How fast the nose is coming round on the road (rad/s, + to the left). */
+  private wheelTurn = 0;
+  /** Off a wall it touched (`glance`): the nose still has so long (s) to come round to that way. */
+  private glanceLeft = 0;
+  private readonly glanceWay = v3();
   /** Since it was last on the ground (s). */
   offRoad = 0;
+  /** The side a trunk is passed on (−1, 1; 0: none is), and for how long it stays that one (s). */
+  private trunkSide = 0;
+  private trunkLeft = 0;
+  private trunkStep = -1;
+  /** A mini-turbo's boost left (s). */
+  boost = 0;
 
   private readonly turnIn = v3();
   private readonly arcFrom = v3();
@@ -613,8 +644,8 @@ export class Player {
     this.untold = null;
     this.throttle = this.wheelSteer = 0;
     this.driftSide = this.driftTime = this.driftAligned = this.driftAir = 0;
+    this.wheelTurn = this.glanceLeft = this.offRoad = this.trunkSide = this.trunkLeft = 0;
     this.driftLevel = 0;
-    this.offRoad = 0;
     this.boost = 0;
     this.turnRadius = 0;
     this.turnCheckAt = -1;
@@ -1312,10 +1343,11 @@ export class Player {
     if (vn >= 0) return true;
     const floor = dot(n, this.up) > FLOOR_UP; // its roof: the feet take care of that
     const hard = !floor && -vn > BUMP_MIN;
-    addScaled(this.v, this.v, n, -vn * (hard ? 1 + this.tuning.bumpRestitution : 1));
+    const firm = this.stickMode && this.onRoad() ? BUMP_ROAD : 1;
+    addScaled(this.v, this.v, n, -vn * (hard ? 1 + this.tuning.bumpRestitution * firm : 1));
     if (!hard) return true;
     if (-vn > BUMP_HOP) {
-      addScaled(this.v, this.v, this.up, Math.min(5, -vn * 0.25));
+      addScaled(this.v, this.v, this.up, Math.min(5, -vn * 0.25) * firm);
       this.supported = false;
     }
     this.touch(id, 'bump', n.x * vn, n.y * vn, n.z * vn);
@@ -1863,7 +1895,7 @@ export class Player {
     this.v.z = this.t1.z * T.perchZipSpeed;
     // The path is meant to be clear; if something is in the way, push out and keep going, and give
     // up if the zip takes far too long.
-    this.pushOut();
+    this.pushOut(dt);
     if (this.perchZipTime > PERCH_ZIP_MAX) {
       this.perchZip = false;
       this.setMode('airborne');
@@ -2121,13 +2153,14 @@ export class Player {
   }
 
   /**
-   * Driving (DESIGN §3.10): the car turns its nose toward the stick, as fast as its speed lets it
-   * (`driveTurn`, less when slow), and the stick's push is the throttle. The tyres take the sideways
-   * slip away (`driveGrip`), so the travel follows the nose a moment later; in a drift they barely
-   * do (`driftGrip`) while the nose turns faster, and the car slides round the turn nose first,
-   * charging a mini-turbo. A boost drives it past its top speed whether the stick is pushed or not.
-   * Pulled along by a vehicle it is a water-ski: with the stick let go it follows the arm, and the
-   * tyres hold it loosely, so it can be steered wide and comes swinging back.
+   * Driving (DESIGN §3.10): the car turns its nose toward the stick and goes where its nose points,
+   * for the tyres take the sideways slip away at once (`driveGrip`). The stick's push is the
+   * throttle, and a sharp turn is braked into without being asked: the sharper, the slower and the
+   * tighter, about turn on the spot. It slides only for who wants it to: with SLAP held in a turn a
+   * hand goes down on the road, the tyres let go (`driftGrip`) while the nose turns faster, and the
+   * car swings round nose first, charging a mini-turbo. A boost drives it past its top speed whether
+   * the stick is pushed or not. Pulled along by a vehicle it is a water-ski: with the stick let go it
+   * follows the arm, and the tyres hold it loosely, so it can be steered wide and comes swinging back.
    */
   private drive(dt: number): void {
     const T = this.tuning;
@@ -2136,22 +2169,41 @@ export class Player {
     const vu = dot(this.v, up);
     projectOnPlane(this.t0, this.v, up);
     const speed = len(this.t0);
+    if (this.glanceLeft > 0) {
+      // Off a wall: it goes along it already, and the nose comes round.
+      this.glanceLeft -= dt;
+      projectOnPlane(this.glanceWay, this.glanceWay, up);
+      normalize(this.glanceWay, this.glanceWay, h);
+      const left = this.angleTo(h, this.glanceWay);
+      const turn = clamp(left, -GLANCE_TURN * dt, GLANCE_TURN * dt);
+      rotateAround(h, h, up, turn);
+      this.wheelTurn = 0;
+      this.wheelSteer = clamp(left, -1, 1);
+      this.throttle = this.stickAmount;
+      if (Math.abs(left - turn) < 0.02) this.glanceLeft = 0;
+      return;
+    }
     const stick = this.stickAmount > 0 && this.stickAlong();
     const towed = this.towed;
     const led = !stick && towed && this.towAlong();
     let off = 0;
     if (stick || led) {
       off = this.angleTo(h, this.stickHere);
-      // A drift keeps its side: a stick straight behind is still on the drift's side of the nose.
-      if (this.driftSide !== 0 && off * this.driftSide < 0 && Math.abs(off) > DRIFT_BEHIND) off += this.driftSide * 2 * Math.PI;
+      // Straight behind is no side: a turn once begun goes on round the way it went.
+      const side = this.driftSide !== 0 ? this.driftSide : Math.sign(this.wheelTurn);
+      if (off * side < 0 && Math.abs(off) > BEHIND) off += side * 2 * Math.PI;
     }
     this.driftStep(off, stick, speed, dt);
+    const drifts = this.driftSide !== 0;
 
-    const max = T.driveTurn * DEG * clamp(speed / T.driveTurnSpeed, 0.35, 1);
-    const turnMax = max * (this.driftSide !== 0 ? T.driftTurn : 1);
-    const rate = stick || led ? clamp(off * DRIVE_GAIN, -turnMax, turnMax) : 0;
+    // Slow, it turns on the spot; fast, as much as its tyres hold.
+    const max = (T.driveTurnSlow + (T.driveTurn - T.driveTurnSlow) * clamp(speed / T.driveTurnSpeed, 0, 1)) * DEG;
+    const turnMax = max * (drifts ? T.driftTurn : 1);
+    const want = stick || led ? clamp(off * DRIVE_GAIN, -turnMax, turnMax) : 0;
+    this.wheelTurn += (want - this.wheelTurn) * (1 - Math.exp(-dt / DRIVE_WHEEL));
+    const rate = this.wheelTurn;
     rotateAround(h, h, up, rate * dt);
-    if (this.driftSide !== 0) rotateAround(this.v, this.v, up, DRIFT_CARRY * rate * dt);
+    if (drifts) rotateAround(this.v, this.v, up, DRIFT_CARRY * rate * dt);
     this.wheelSteer = clamp(rate / (T.driveTurn * DEG), -1, 1);
 
     // The travel along the new nose and across it.
@@ -2161,10 +2213,12 @@ export class Player {
     const lz = this.v.z - up.z * vu - h.z * along;
     const water = this.supportWater;
     this.throttle = stick ? this.stickAmount : 0;
-    let target = Math.min(T.driveSpeed, this.speedLimit) * this.throttle * (1 - (1 - DRIVE_SLOW) * smoothstep(DRIVE_SLOW_FROM, DRIVE_SLOW_TO, Math.abs(off)));
+    const sharp = Math.abs(off);
+    const eases = drifts || led ? 1 : (1 - (1 - T.driveCorner) * smoothstep(CORNER_FROM, CORNER_TO, sharp)) * (1 - (1 - ABOUT_SPEED) * smoothstep(CORNER_TO, ABOUT_TO, sharp));
+    let target = Math.min(T.driveSpeed, this.speedLimit) * this.throttle * eases;
     let accel = T.driveAccel;
     if (this.boost > 0 && this.speedLimit > T.driveSpeed) {
-      target = Math.max(target, T.boostSpeed);
+      target = Math.max(target, T.boostSpeed * eases);
       accel = T.boostAccel;
     }
     if (water) target *= 0.75;
@@ -2173,8 +2227,8 @@ export class Player {
     const lat2 = lx * lx + ly * ly + lz * lz;
     const targetAlong = Math.sqrt(Math.max(0, target * target - lat2));
     if (along < targetAlong) along = Math.min(targetAlong, along + accel * dt);
-    else along = Math.max(targetAlong, along - (towed ? 0.15 : stick ? 0.5 : 1) * T.driveBrake * dt);
-    const grip = Math.exp(-(this.driftSide !== 0 ? T.driftGrip : water || towed ? T.driveWaterGrip : T.driveGrip) * dt);
+    else along = Math.max(targetAlong, along - (towed ? 0.15 * T.driveBrake : stick && sharp > CORNER_FROM ? T.driveCornerBrake : T.driveBrake) * dt);
+    const grip = Math.exp(-(drifts ? T.driftGrip : water || towed ? T.driveWaterGrip : T.driveGrip) * dt);
     this.v.x = h.x * along + lx * grip + up.x * vu;
     this.v.y = h.y * along + ly * grip + up.y * vu;
     this.v.z = h.z * along + lz * grip + up.z * vu;
@@ -2189,14 +2243,15 @@ export class Player {
   }
 
   /**
-   * A drift starts when the stick is pushed well off the nose at speed, keeps its side, charges the
-   * mini-turbo while it lasts, and ends when the nose has come round to the stick (a boost, if it
-   * charged), when the stick is let go or turned the other way, or when the car slows too much.
+   * A drift is something the player does, never something that happens to them: it starts with SLAP held
+   * and the stick well off the nose at speed, keeps its side and charges the mini-turbo while it lasts. It
+   * ends when SLAP is let go, which fires what it charged, or when the car goes straight again; when the
+   * stick is let go or turned the other way, or the car slows too much.
    */
   private driftStep(off: number, stick: boolean, speed: number, dt: number): void {
     const T = this.tuning;
     if (this.driftSide === 0) {
-      if (stick && this.stickAmount >= DRIFT_STICK && speed >= T.driftMinSpeed && Math.abs(off) >= T.driftAngle * DEG && this.mode !== 'rolling') {
+      if (this.slapHeld && stick && this.stickAmount >= DRIFT_STICK && speed >= T.driftMinSpeed && Math.abs(off) >= T.driftAngle * DEG && this.mode !== 'rolling' && !this.towed) {
         this.driftSide = off > 0 ? 1 : -1;
         this.driftTime = this.driftAligned = this.driftAir = 0;
         this.driftLevel = 0;
@@ -2207,7 +2262,7 @@ export class Player {
     const exit = T.driftExit * DEG;
     this.driftAligned = Math.abs(off) < exit ? this.driftAligned + dt : 0;
     const slow = speed < T.driftMinSpeed * 0.6;
-    if (!stick || this.stickAmount < DRIFT_STICK || off * this.driftSide < -exit || slow || this.driftAligned > DRIFT_SETTLE) {
+    if (!this.slapHeld || !stick || this.stickAmount < DRIFT_STICK || off * this.driftSide < -exit || slow || this.driftAligned > DRIFT_SETTLE) {
       this.endDrift(!slow);
       return;
     }
@@ -2236,6 +2291,9 @@ export class Player {
   private driveTimers(dt: number): void {
     if (this.boost > 0) this.boost = Math.max(0, this.boost - dt);
     this.offRoad = this.supported ? 0 : this.offRoad + dt;
+    if (this.trunkLeft > 0) this.trunkLeft -= dt;
+    else this.trunkSide = 0;
+    if (!this.supported) this.glanceLeft = 0;
     if (this.driftSide === 0) return;
     if (this.left.attached || this.right.attached || !this.stickMode || this.mode === 'stumbling' || this.mode === 'wallrun') {
       this.endDrift(false);
@@ -2987,7 +3045,7 @@ export class Player {
     sub(this.t0, this.p, this.prevP);
     const travel = normalize(this.t0, this.t0);
     if (travel > R * 0.5) {
-      if (this.world.raycast(this.prevP, this.t0, travel + R, this.hit) && this.hit.surface !== 'ground' && this.hit.surface !== 'water') {
+      if (this.world.raycast(this.prevP, this.t0, travel + R, this.hit) && this.hit.surface !== 'ground' && this.hit.surface !== 'water' && !(this.stickMode && this.hit.surface === 'tree')) {
         const cosI = -dot(this.t0, this.hit.normal);
         if (cosI > 0.05) {
           const stop = this.hit.distance - R / Math.max(0.25, cosI);
@@ -3000,7 +3058,7 @@ export class Player {
     }
 
     // 2. Push the sphere out of whatever it overlaps, deepest first.
-    this.pushOut();
+    this.pushOut(dt);
     if (riding) this.rideWall(dt);
 
     // 3. Feet: the ground and roofs underneath.
@@ -3125,7 +3183,7 @@ export class Player {
   }
 
   /** Resolve sphere overlaps; each contact also removes the velocity into it. */
-  private pushOut(): void {
+  private pushOut(dt: number): void {
     const R = this.tuning.bodyRadius;
     const last = this.pushedBy;
     set(last, 0, 0, 0);
@@ -3138,6 +3196,10 @@ export class Player {
         sub(this.t1, this.p, c.point);
         const remaining = R - dot(this.t1, c.normal);
         if (remaining <= 0) continue;
+        if (this.stickMode && c.surface === 'tree') {
+          this.passTrunk(c, remaining, dt);
+          continue;
+        }
         if (!(this.stickMode && this.mode === 'wallrun') && this.vault(c)) continue;
         const depth = Math.min(remaining, c.depth);
         // Pushed out of one wall and into the one across from it: no room.
@@ -3147,6 +3209,36 @@ export class Player {
         this.contact(c.normal, c.surface, c.objectId);
       }
     }
+  }
+
+  /**
+   * A tree trunk is as thick as a leg, and nobody drives into one on purpose: the car swerves round it, on the side
+   * it is on already, and hardly slows. `deep`: how far it is in it.
+   */
+  private passTrunk(c: SphereContact, deep: number, dt: number): void {
+    // (A trunk has many sides, and each of them is a contact.)
+    if (this.trunkStep === this.stepCount) return;
+    this.trunkStep = this.stepCount;
+    const way = this.t2;
+    projectOnPlane(way, this.v, this.up);
+    if (normalize(way, way) < 1) {
+      // Standing at it, or as good as: it is a post.
+      addScaled(this.p, this.p, c.normal, deep + 1e-4);
+      addScaled(this.v, this.v, c.normal, Math.max(0, -dot(this.v, c.normal)));
+      return;
+    }
+    const side = this.t1;
+    cross(side, this.up, way); // left
+    const at = dot(c.normal, side);
+    if (this.trunkSide === 0) {
+      // Dead ahead it is the side the thumb is on.
+      const thumb = this.stickAmount > 0 && this.stickAlong() ? dot(this.stickHere, side) : 0;
+      this.trunkSide = Math.abs(at) > 0.12 ? Math.sign(at) : thumb < 0 ? -1 : 1;
+      addScaled(this.v, this.v, way, -TRUNK_COST * dot(this.v, way));
+    }
+    this.trunkLeft = 0.2;
+    const step = Math.min(deep / Math.max(0.3, at * this.trunkSide), TRUNK_SWERVE * dt);
+    addScaled(this.p, this.p, side, this.trunkSide * step);
   }
 
   /**
@@ -3323,6 +3415,10 @@ export class Player {
       const stick = this.stickMode;
       if (this.mode === 'wallrun') {
         this.wallLost = 0;
+      } else if (stick && !anyLine && this.mode !== 'stumbling' && this.onRoad()) {
+        // From the road a wall is a road too, for who drives at it. Who only took a corner too wide stays down here.
+        if (into > T.wallTake && this.meansWall()) this.takeWall(into);
+        else this.glance(into);
       } else if (stick && this.mode !== 'stumbling' && speed >= T.wallRunMinSpeed && (this.supported ? into > T.wallTake : into > (anyLine ? 2.5 : 0.5))) {
         this.takeWall(into);
       } else if (!stick && this.mode !== 'stumbling' && !this.supported && speed >= T.wallRunMinSpeed && into > 0.5) {
@@ -3361,6 +3457,52 @@ export class Player {
 
     // Lines that reach their anchor's side of a wall after a stumble or a slingshot reset.
     this.runTime = this.supported && this.mode === 'running' ? this.runTime + dt : 0;
+  }
+
+  /** On the ground, or only just off it: a kerb, a bump, a hop. */
+  private onRoad(): boolean {
+    return this.supported || (this.offRoad < ROAD_HOP && this.altitude < 2.5);
+  }
+
+  /** Whether the thumb is at the wall the car has met. */
+  private meansWall(): boolean {
+    return this.stickAmount > 0 && this.stickAlong() && -dot(this.stickHere, this.wallNormal) > WALL_MEANT;
+  }
+
+  /**
+   * The car on the road meets a wall that its driver does not mean to go up. It goes on along it, the way the thumb
+   * points as much as the way it came, and keeps most of its speed: a corner taken too wide is a corner taken.
+   */
+  private glance(into: number): void {
+    const n = this.wallNormal;
+    const h = this.heading;
+    if (into < GLANCE_FROM) {
+      // Leaning on it: the nose along it, if it was in it.
+      if (dot(h, n) < 0 && this.glanceLeft <= 0) {
+        projectOnPlane(this.t0, h, n);
+        if (normalize(this.t0, this.t0) > 0.2) copy(h, this.t0);
+      }
+      return;
+    }
+    const came = this.t0;
+    projectOnPlane(came, this.preV, this.up);
+    const speed = normalize(came, came, h);
+    const way = this.glanceWay;
+    projectOnPlane(way, came, n);
+    if (this.stickAmount > 0 && this.stickAlong()) {
+      projectOnPlane(this.t1, this.stickHere, n);
+      addScaled(way, way, this.t1, 0.9 * this.stickAmount);
+    }
+    projectOnPlane(way, way, this.up);
+    if (normalize(way, way) < 0.05) {
+      // Square on, and no thumb to say which way: it has come to a wall, and stops there.
+      return;
+    }
+    const square = clamp(into / Math.max(1, speed), 0, 1);
+    const keeps = speed * (1 - (1 - GLANCE_KEEP) * square * square);
+    const climb = dot(this.v, this.up);
+    set(this.v, way.x * keeps + this.up.x * climb, way.y * keeps + this.up.y * climb, way.z * keeps + this.up.z * climb);
+    this.glanceLeft = Math.PI / GLANCE_TURN;
   }
 
   /** On its wheels again: the whole turns of this flight pay out as a boost, as a jump does in any good kart. */

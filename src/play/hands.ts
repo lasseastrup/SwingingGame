@@ -101,6 +101,9 @@ class Reach {
 }
 
 const NEAR = 16;
+const BOTH: readonly Hand[] = ['left', 'right'];
+/** The car holds itself as if it slid from this much of a slide on (character/actor.ts, `groundArm`). */
+const SLIDING = 0.12;
 
 export class Hands {
   /** Hands the cast holds up, and things to slap, for as long as the story leaves them here. */
@@ -386,9 +389,19 @@ export class Hands {
   /** SLAP is held: every free arm goes out to the side; one may take hold of a bumper in front. */
   private holdOut(s: PlayerSnapshot): void {
     if (this.sim.towed) return;
-    if (s.supported && !s.left.active && !s.right.active && this.grabBumper(s)) return;
-    if (this.free('left', s) && this.left.phase !== 'out') this.set('left', s).phase = 'out';
-    if (this.free('right', s) && this.right.phase !== 'out') this.set('right', s).phase = 'out';
+    // Sliding round a bend (SLAP does that as well, DESIGN §3.10) the hand on the inside is down on the road,
+    // which is how the car holds itself (character/actor.ts): only the outer arm is flung out.
+    const down: Hand | null = s.drift > SLIDING ? 'left' : s.drift < -SLIDING ? 'right' : null;
+    if (!down && s.supported && !s.left.active && !s.right.active && this.grabBumper(s)) return;
+    for (const hand of BOTH) {
+      const r = hand === 'left' ? this.left : this.right;
+      if (hand !== down) {
+        if (r.phase !== 'out' && this.free(hand, s)) this.set(hand, s).phase = 'out';
+      } else if (r.phase === 'out') {
+        r.phase = 'back';
+        r.time = 0;
+      }
+    }
     this.takePalm(s, false);
   }
 

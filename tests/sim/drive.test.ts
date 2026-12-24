@@ -1,13 +1,17 @@
 /**
- * Driving (DESIGN §3.10), on the open ground: the stick drives the car up to its top speed and
- * lets it coast to a stop, a gentle turn grips, a hard one drifts round nose first and charges a
- * mini-turbo that fires when the nose comes round, and the stick behind turns the car about.
+ * Driving (DESIGN §3.10): the stick drives the car up to its top speed and lets it coast to a stop; it
+ * goes where its nose points, round a corner in a car's length or two and about on the spot; it slides
+ * for who holds SLAP in a turn and for nobody else; and what it meets at the roadside, a house, a tree
+ * or a parked car, does not take it out of its driver's hands.
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../src/contracts/game';
+import type { WorldQuery } from '../../src/contracts/world';
 import { Simulation } from '../../src/sim/simulation';
-import { localToChart } from '../../src/world/chart';
+import { Bodies, LivingWorld } from '../../src/world/bodies';
+import { chartToLocal, localToChart } from '../../src/world/chart';
+import { trunkColliders } from '../../src/world/roads/index';
 import { at, axes, openWorld } from './helpers';
 
 const DEG = Math.PI / 180;
@@ -20,10 +24,10 @@ function chartDir(x: number, z: number, angle: number): THREE.Vector3 {
   return east.clone().multiplyScalar(Math.cos(angle)).addScaledVector(south, -Math.sin(angle));
 }
 
-/** A car on the open ground at chart (0, 0), facing east, at `speed` (m/s). */
-function car(speed = 0): Simulation {
-  const heading = chartDir(0, 0, 0);
-  const sim = new Simulation(openWorld(), { spawn: { position: at(0, 1, 0), heading } });
+/** A car on the open ground at chart (x, z), facing east or `angle` (deg) to the left of it, at `speed` (m/s). */
+function car(speed = 0, world: WorldQuery = openWorld(), x = 0, z = 0, angle = 0): Simulation {
+  const heading = chartDir(x, z, angle * DEG);
+  const sim = new Simulation(world, { spawn: { position: at(x, 1, z), heading } });
   sim.setControls('stick');
   sim.player.v.x = heading.x * speed;
   sim.player.v.y = heading.y * speed;
@@ -71,6 +75,32 @@ function run(sim: Simulation, seconds: number, stick: (() => number | null) | nu
 /** The stick held this far to the left of the nose, as a camera that follows the car holds it. */
 const besideNose = (sim: Simulation, off: number) => () => chartAngle(sim, sim.player.heading) + off;
 
+/** The shorter way round from one angle to another (deg). */
+const apart = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+
+/** How far the car goes sideways: the angle between its nose and its travel (deg). */
+const slip = (sim: Simulation) => apart(chartAngle(sim, sim.player.heading), chartAngle(sim, sim.player.v));
+
+/** What happened to it, but for the wheels turning and its having been put there. */
+const quiet = (events: GameEvent[]) => events.map((e) => e.type).filter((t) => t !== 'footstep' && t !== 'respawned');
+
+const chartOf = (sim: Simulation) => localToChart(sim.player.p.x, sim.player.p.y, sim.player.p.z, new THREE.Vector3());
+
+/** A house of these chart metres, 20 m tall. */
+function house(x0: number, x1: number, z0: number, z1: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(x1 - x0, 24, z1 - z0, 6, 1, 6);
+  g.translate((x0 + x1) / 2, 8, (z0 + z1) / 2);
+  const p = g.getAttribute('position');
+  const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    chartToLocal(v.x, v.y, v.z, v);
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 describe('driving with the stick (DESIGN §3.10)', () => {
   it('drives up to top speed, and coasts to a stop when the stick is let go', () => {
     const sim = car();
@@ -93,8 +123,41 @@ describe('driving with the stick (DESIGN §3.10)', () => {
     expect(Math.abs(chartAngle(sim, sim.player.v) - 35)).toBeLessThan(2);
   });
 
-  it('a hard turn drifts round nose first, charges a mini-turbo, and boosts when the nose comes round', () => {
+  it('goes where its nose points, and never slides or shoots off by itself, wherever the stick is', () => {
+    for (let off = -180; off <= 180; off += 15) {
+      const sim = car(CRUISE);
+      let worst = 0;
+      const events = run(sim, 0.05, besideNose(sim, off));
+      run(sim, 1.5, () => {
+        worst = Math.max(worst, groundSpeed(sim) > 3 ? slip(sim) : 0);
+        expect(sim.snapshot.drift).toBe(0);
+        return chartAngle(sim, sim.player.heading) + off;
+      }, events);
+      expect(quiet(events), `${off}`).toEqual([]);
+      expect(worst, `${off}`).toBeLessThan(12);
+      expect(groundSpeed(sim)).toBeLessThan(sim.tuning.driveSpeed + 0.5);
+    }
+  });
+
+  it('takes a corner at full speed in the width of a street, and then goes straight on', () => {
     const sim = car(CRUISE);
+    let there = 0;
+    const start = sim.time;
+    run(sim, 1.6, () => {
+      if (!there && apart(chartAngle(sim, sim.player.heading), 90) < 8) there = sim.time - start;
+      return 90;
+    });
+    // It braked into it and is up to speed again.
+    expect(there).toBeGreaterThan(0.4);
+    expect(there).toBeLessThan(0.8);
+    expect(chartOf(sim).x).toBeLessThan(8);
+    expect(apart(chartAngle(sim, sim.player.v), 90)).toBeLessThan(1);
+    expect(groundSpeed(sim)).toBeGreaterThan(sim.tuning.driveSpeed - 1);
+  });
+
+  it('SLAP held in a turn drifts round nose first, charges a mini-turbo, and boosts when the nose comes round', () => {
+    const sim = car(CRUISE);
+    sim.player.slapPress();
     // Hold the stick well to the left of the nose, as a following camera keeps it, for 1.4 s.
     const events: GameEvent[] = [];
     let slide = 0;
@@ -126,8 +189,23 @@ describe('driving with the stick (DESIGN §3.10)', () => {
     expect(groundSpeed(sim)).toBeLessThan(sim.tuning.driveSpeed + 0.5);
   });
 
+  it('a drift is over with SLAP, and what it charged fires there and then', () => {
+    const sim = car(CRUISE);
+    sim.player.slapPress();
+    run(sim, 1, besideNose(sim, 75));
+    expect(sim.snapshot.drift).toBeGreaterThan(0.5);
+    sim.player.slapRelease();
+    const events = run(sim, 0.05, besideNose(sim, 75));
+    expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['driftEnd', 'boost']));
+    expect(sim.snapshot.drift).toBe(0);
+    // And from there on it goes where its nose points again.
+    run(sim, 0.25, besideNose(sim, 20));
+    expect(slip(sim)).toBeLessThan(6);
+  });
+
   it('a short drift ends with no boost; one the other way slides the other way', () => {
     const sim = car(CRUISE);
+    sim.player.slapPress();
     const right = besideNose(sim, -75);
     const events = run(sim, 0.3, () => {
       expect(sim.snapshot.drift).toBeLessThanOrEqual(0);
@@ -135,15 +213,97 @@ describe('driving with the stick (DESIGN §3.10)', () => {
     });
     expect(events.some((e) => e.type === 'driftStart' && e.side === 'right')).toBe(true);
     expect(sim.snapshot.drift).toBeLessThan(0);
+    sim.player.slapRelease();
     const after = run(sim, 0.4, () => chartAngle(sim, sim.player.heading));
     expect(after.some((e) => e.type === 'driftEnd' && e.level === 0)).toBe(true);
     expect(after.some((e) => e.type === 'boost')).toBe(false);
   });
 
-  it('the stick straight behind turns the car about', () => {
+  it('the stick straight behind turns the car about, in no more than a street', () => {
     const sim = car(CRUISE);
-    run(sim, 3, () => 180);
-    expect(Math.abs(Math.abs(chartAngle(sim, sim.player.heading)) - 180)).toBeLessThan(5);
-    expect(groundSpeed(sim)).toBeGreaterThan(10);
+    let there = 0, widest = 0;
+    const start = sim.time;
+    run(sim, 3, () => {
+      if (!there && apart(chartAngle(sim, sim.player.heading), 180) < 8) there = sim.time - start;
+      widest = Math.max(widest, Math.abs(chartOf(sim).z));
+      return 180;
+    });
+    expect(there).toBeGreaterThan(0.4);
+    expect(there).toBeLessThan(1.2);
+    expect(widest).toBeLessThan(8);
+    expect(apart(chartAngle(sim, sim.player.heading), 180)).toBeLessThan(2);
+    expect(groundSpeed(sim)).toBeGreaterThan(sim.tuning.driveSpeed - 1);
+  });
+});
+
+describe('at the roadside', () => {
+  // A row of houses along the north side of the road: their fronts at z = −6, facing south.
+  const street = openWorld([house(-40, 200, -26, -6)]);
+
+  it('a house met askew turns the car along it, still on the road and nearly as fast', () => {
+    for (const angle of [15, 30, 45, 60]) {
+      const sim = car(CRUISE, street, 0, 0, angle);
+      let slowest = Infinity;
+      // The thumb still points where the car went, a little less than at the wall.
+      const events = run(sim, 2.6, () => {
+        slowest = Math.min(slowest, groundSpeed(sim));
+        return angle * 0.6;
+      });
+      expect(quiet(events), `${angle}`).toEqual([]);
+      expect(sim.player.supported).toBe(true);
+      expect(apart(chartAngle(sim, sim.player.heading), 0), `${angle}`).toBeLessThan(6);
+      expect(slowest, `${angle}`).toBeGreaterThan(CRUISE * (angle < 40 ? 0.85 : 0.6));
+      expect(groundSpeed(sim)).toBeGreaterThan(CRUISE - 1);
+    }
+  });
+
+  it('a house driven at is a road up, as ever', () => {
+    const sim = car(CRUISE, street, 0, 0, 90);
+    const events = run(sim, 0.7, () => 90);
+    expect(quiet(events)[0]).toBe('wallrunStart');
+    expect(sim.snapshot.mode).toBe('wallrun');
+    expect(sim.player.v.x * sim.player.up.x + sim.player.v.y * sim.player.up.y + sim.player.v.z * sim.player.up.z).toBeGreaterThan(5);
+  });
+
+  it('a tree stops nobody: the car goes round its trunk, on the side it is on, and on', () => {
+    const trees = openWorld([trunkColliders([{ x: 14, z: 0, rotation: 0.4, scale: 1, tint: 0.5 }])]);
+    for (let z = -1; z <= 1.01; z += 0.1) {
+      const sim = car(CRUISE, trees, 0, z);
+      let slowest = Infinity;
+      const events = run(sim, 1.3, () => {
+        slowest = Math.min(slowest, groundSpeed(sim));
+        return 0;
+      });
+      const tag = `${z.toFixed(1)}`;
+      expect(quiet(events), tag).toEqual([]);
+      expect(chartOf(sim).x, tag).toBeGreaterThan(24);
+      expect(slowest, tag).toBeGreaterThan(CRUISE * 0.85);
+      // It is still in its lane, and on the side it came on.
+      const end = chartOf(sim).z;
+      expect(Math.abs(end - z), tag).toBeLessThan(1.4);
+      if (Math.abs(z) > 0.25) expect(Math.sign(end), tag).toBe(Math.sign(z));
+      expect(apart(chartAngle(sim, sim.player.v), 0), tag).toBeLessThan(3);
+    }
+  });
+
+  it('a parked car run into gives, and the one that did it stays on its wheels', () => {
+    const bodies = new Bodies();
+    const world = new LivingWorld(openWorld(), bodies);
+    const parked = bodies.add('vehicle');
+    const { east, south, up } = axes(12, 0);
+    Object.assign(parked, { position: { ...at(12, 0.8, 0) }, forward: { ...south }, up: { ...up }, right: { ...east }, half: { x: 1, y: 0.8, z: 2.2 }, active: true });
+    const sim = car(CRUISE, world);
+    const events = run(sim, 0.45, () => 0);
+    expect(sim.player.supported).toBe(true);
+    let back = 0;
+    run(sim, 0.5, () => {
+      const v = sim.player.v;
+      back = Math.max(back, -(v.x * east.x + v.y * east.y + v.z * east.z));
+      return 0;
+    }, events);
+    expect(quiet(events).filter((t) => t === 'stumble')).toEqual([]);
+    // Thrown back a little, as a bump throws one; not across the street.
+    expect(back).toBeLessThan(4);
+    expect(chartOf(sim).x).toBeGreaterThan(6);
   });
 });
