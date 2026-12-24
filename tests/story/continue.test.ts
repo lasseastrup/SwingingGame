@@ -7,8 +7,9 @@
  *   SEEDS=1,77,4242 npx vitest run tests/story/continue.test.ts -t "goes on at"
  */
 import { describe, expect, it } from 'vitest';
+import { newPose } from '../../src/app/sim';
 import { newRayHit, type SphereContact } from '../../src/contracts/world';
-import { dist, dot, len, scale, v3 } from '../../src/sim/vec';
+import { dist, dot, len, normalize, scale, sub, v3 } from '../../src/sim/vec';
 import { asks, upNext } from '../../src/story/mission';
 import { MISSIONS } from '../../src/story/missions';
 import type { StoryScript } from '../../src/story/story';
@@ -99,6 +100,10 @@ describe('a mission somebody is in the middle of', () => {
         const n = query.collideSphere(p, 0.9, contacts);
         for (let c = 0; c < n; c++) expect(dot(contacts[c].normal, up), `in the ${contacts[c].surface}`).toBeGreaterThan(0.5);
         expect(story.s.hero.to(p)).toBeLessThan(0.1);
+        // And nothing stands between it and whoever comes down behind it.
+        const way = sub(v3(), sim.cameraPose(newPose()).position, p);
+        const far = normalize(way, way);
+        expect(query.raycast(p, way, far, hit), `behind a ${hit.surface}`).toBe(false);
       } else {
         // In the dark or the white, until it begins.
         expect(notes.fades[0]).toMatch(/^1 #/);

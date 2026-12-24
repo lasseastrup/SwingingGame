@@ -2,7 +2,8 @@
  * 4. CAR WITH LEGS? The competition: taller, cooler, and with a full stop where the car has a question.
  * A race over the roofs to the foot of the Needle, and what is behind the sunglasses.
  */
-import { addScaled, dist, v3 } from '../../sim/vec';
+import { newRayHit, newSphereContact } from '../../contracts/world';
+import { addScaled, dist, len, normalize, sub, v3 } from '../../sim/vec';
 import type { Actor } from '../../contracts/story';
 import type { LookState } from '../../contracts/look';
 import type { Point2 } from '../../contracts/city';
@@ -165,9 +166,37 @@ const POSES = ['handsOnHips', 'dance', 'bow', 'wave'] as const;
 /** On their marks. */
 function sideBySide(k: Stage, rival: Actor, c: Course): void {
   const start = c.way[0];
-  k.hero.place(k.places.floor(beside(start.point, start.ahead, -2.2, 0, 2.4, v3()), start.ahead));
+  k.hero.place(startingBox(k, start));
   rival.place(beside(start.point, start.ahead, -1, 0, -1.8, v3()), start.ahead);
   rival.play('idle');
+}
+
+/**
+ * Beside the other one, with nothing against the car and nothing between it and the chase camera. People keep
+ * all sorts of things on their roofs, and the camera goes through those: the car would be behind them.
+ */
+function startingBox(k: Stage, start: Spot): Spot {
+  const { query } = k.host;
+  const contacts = [newSphereContact()];
+  const hit = newRayHit();
+  const from = v3();
+  const way = v3();
+  let first: Spot | null = null;
+  for (const [along, aside] of [[-2.2, 2.4], [-2.2, 4], [0.4, 2.4], [0.4, 4], [3, 2.4], [3, 4], [-4.8, 2.4], [-4.8, 4]] as const) {
+    const s = k.places.floor(beside(start.point, start.ahead, along, 0, aside, v3()), start.ahead);
+    first ??= s;
+    if (Math.abs(len(s.point) - len(start.point)) > 0.4) continue;
+    const car = k.places.stand(s);
+    if (query.collideSphere(car, 0.98, contacts) > 0) continue;
+    const seen = [-0.9, 0, 0.9].every((side) => {
+      beside(car, start.ahead, 0, 0, side, from);
+      sub(way, beside(car, start.ahead, -6.5, 1.5, 0, way), from);
+      const far = normalize(way, way);
+      return !query.raycast(from, way, far, hit);
+    });
+    if (seen) return s;
+  }
+  return first!;
 }
 
 function* race(k: Stage, rival: Actor, c: Course, tries = 1): Flow {
