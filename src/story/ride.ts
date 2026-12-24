@@ -1,13 +1,22 @@
 /**
  * A vehicle of the story's own (`TrafficSystem.hire`): put somewhere, or sent along a street. The
  * traffic draws it; this moves its body.
+ *
+ * What the traffic loses when the hero drives through it, the story cannot spare: somebody may be on the
+ * roof, and there is a line to say. So this one hops over the hero, and goes on with what it was doing.
  */
 import type { Point2 } from '../contracts/city';
 import type { DynamicBody } from '../contracts/life';
 import type { Vec3 } from '../contracts/world';
-import { addScaled, copy, cross, lerpV, normalize, projectOnPlane, scale, sub, v3 } from '../sim/vec';
+import { addScaled, copy, cross, dot, lerpV, normalize, projectOnPlane, rotateAround, scale, sub, v3 } from '../sim/vec';
 import { pointAlong, chartLength } from '../world/content/route';
 import type { Places, Spot } from './places';
+
+/** Up over a car it goes this fast (m/s), and comes down again so (m/s²): clear of its roof in a tenth of a second. */
+const HOP = 12;
+const FALL = 24;
+/** The end that is met goes up first: so far (rad), at the most, for something as long as a car; a bus cannot stand on its nose. */
+const TIP = 0.5;
 
 export class Ride {
   /** Metres down its road, how fast it goes (m/s) and how fast it would like to. */
@@ -19,6 +28,11 @@ export class Ride {
   private road: readonly Point2[] | null = null;
   private roadLength = 0;
   private lift = 0;
+  /** Over the hero: how high (m), how fast that changes, and which end is up (1 its tail). */
+  private hop = 0;
+  private hopV = 0;
+  private tip = 0;
+  private readonly feet = v3();
   /** How far beside its road it still is (m), after pulling out of somewhere. */
   private readonly aside = v3();
   private readonly p = v3();
@@ -27,7 +41,15 @@ export class Ride {
   constructor(
     readonly body: DynamicBody,
     private readonly places: Places,
-  ) {}
+  ) {
+    const told = body.onTouch;
+    body.onTouch = (how, impulse) => {
+      told?.(how, impulse);
+      if (how !== 'crash') return;
+      this.hopV = HOP;
+      this.tip = Math.sign(dot(impulse, body.forward)) || 1;
+    };
+  }
 
   /** Stand there, facing its way, `lift` metres above it. */
   place(s: Spot, lift = 0): void {
@@ -85,7 +107,25 @@ export class Ride {
   }
 
   tick(gdt: number): void {
-    if (!this.road || gdt <= 0) return;
+    if (gdt <= 0) return;
+    const { body } = this;
+    const up = this.hop > 0 || this.hopV > 0;
+    if (up) {
+      this.hop += this.hopV * gdt;
+      this.hopV -= FALL * gdt;
+      if (this.hop <= 0) {
+        // On its springs it comes up once more, a little.
+        this.hop = 0;
+        this.hopV = this.hopV < -HOP / 2 ? -0.3 * this.hopV : 0;
+      }
+    }
+    if (!this.road) {
+      if (!up) return;
+      // Whoever only stands there has to be put back on its wheels by somebody.
+      this.pose(this.feet, copy(this.f, body.forward), this.lift);
+      scale(body.velocity, body.up, this.hopV);
+      return;
+    }
     const most = this.pull * gdt;
     this.speed += Math.max(-most * 1.6, Math.min(most, this.want - this.speed));
     this.along = Math.min(this.roadLength, this.along + this.speed * gdt);
@@ -93,7 +133,7 @@ export class Ride {
     scale(this.aside, this.aside, Math.exp((-this.speed * gdt) / 5));
     if (this.along >= this.roadLength) this.speed = this.want = 0;
     this.step();
-    scale(this.body.velocity, this.body.forward, this.speed);
+    scale(body.velocity, body.forward, this.speed);
   }
 
   private step(): void {
@@ -108,11 +148,17 @@ export class Ride {
   private pose(feet: Vec3, ahead: Vec3, lift: number): void {
     const b = this.body;
     this.lift = lift;
+    copy(this.feet, feet);
     normalize(b.up, feet);
     projectOnPlane(b.forward, ahead, b.up);
     normalize(b.forward, b.forward);
     cross(b.right, b.forward, b.up);
-    addScaled(b.position, feet, b.up, b.half.y + this.lift);
+    addScaled(b.position, feet, b.up, b.half.y + lift + this.hop);
+    if (this.hop <= 0) return;
+    // Up with the end that was met, level at the top, and the other way coming down; on its wheels it is level again.
+    const lean = -this.tip * TIP * Math.min(1, 2.2 / b.half.z) * Math.min(1, this.hop / 1.2) * (this.hopV / HOP);
+    rotateAround(b.forward, b.forward, b.right, lean);
+    cross(b.up, b.right, b.forward);
   }
 
   /** On its roof, a little back from the middle. */

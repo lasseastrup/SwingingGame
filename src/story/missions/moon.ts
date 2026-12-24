@@ -118,6 +118,8 @@ export function loose(k: Stage): Loose[] {
 export function adrift(k: Stage, kind: VehicleKind | 'cow' | 'wreckage', s: Spot, height: number, i: number): Loose {
   const hired = kind !== 'cow' && kind !== 'wreckage' ? k.hire(kind, s) : null;
   const body = hired?.body ?? k.body(kind === 'cow' ? 'cow' : 'platform', kind === 'cow' ? { x: 0.75, y: 0.85, z: 1.35 } : { x: 2.4, y: 0.25, z: 2.4 });
+  // A stair: whoever flies into a step of it is not to go through.
+  body.mass = Infinity;
   const cow = kind === 'cow' ? k.actor('cow', s, { seed: 30 + i }) : null;
   const piece: Piece | null = hired || cow ? null : k.piece('wreckage', s, { seed: i });
   cow?.play('float');

@@ -190,7 +190,8 @@ const learner: Moment = {
     k.fork(k.say('moment.learner1', { at: () => r.roof(roof) }));
     let pushed = false;
     k.on('vehicleHit', (e) => {
-      if (e.how === 'slap' && dist(e.position, r.body.position) < 4.5) pushed = true;
+      // Whoever drives through it has pushed it too.
+      if ((e.how === 'slap' || e.how === 'crash') && dist(e.position, r.body.position) < 4.5) pushed = true;
     });
     k.wish('push', () => !pushed && k.hero.to(r.body.position) < 40, () => void (pushed = true));
     k.hint({ button: 'slap', action: 'tap', text: 'A friendly push' }, () => !pushed && k.hero.to(r.body.position) < 7);

@@ -72,6 +72,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       const b = bodies.add('vehicle');
       const big = kind === 'bus' || kind === 'truck';
       Object.assign(b.half, big ? { x: 1.3, y: 1.6, z: 5.5 } : { x: 1, y: 0.8, z: 2.2 });
+      b.mass = big ? 5 : 1;
       hired.add(b);
       return b;
     },

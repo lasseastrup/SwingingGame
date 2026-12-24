@@ -1,7 +1,7 @@
 /**
  * Out of the way. The story says where somebody stands; a car that comes through there does not care.
  * So they hop aside, stay there while it is on their spot, and walk back when it has gone: only on the
- * picture, for the story they never moved.
+ * picture, for the story they never moved. A cow does not go aside for anybody. It jumps over things.
  */
 import type { CastId } from '../../contracts/story';
 import type { LifeFocus } from '../../contracts/life';
@@ -9,14 +9,17 @@ import type { Vec3 } from '../../contracts/world';
 
 const { hypot, min, max, abs, sin, PI } = Math;
 
-/** Between the middle of the car and the middle of them (m). A cow does not hop; the cat is on the roof. */
-const ROOM: Partial<Record<CastId, number>> = { cat: 0, cow: 0, moon: 0, legs: 2.5 };
+/** Between the middle of the car and the middle of them (m). The cat is on the roof. */
+const ROOM: Partial<Record<CastId, number>> = { cat: 0, cow: 1.9, moon: 0, legs: 2.5 };
 const BODY = 1.65;
 /** They see it coming (s), and hop when it does this much or more (m/s): what a parked car does is the story's business. */
 const AHEAD = 0.42;
 const COMING = 2.5;
 const HOP = 0.4;
 const HIGH = 0.3;
+/** Over a car, all four legs of it: how long it takes and how high it goes. */
+const OVER = 0.95;
+const VAULT = 2.5;
 
 export class Aside {
   /** How far from their spot, planet-local metres along the ground; and of a hop, up. */
@@ -30,9 +33,12 @@ export class Aside {
   private away = false;
   private hopped = false;
   private readonly room: number;
+  /** Over it rather than aside. */
+  private readonly over: boolean;
 
   constructor(who: CastId) {
     this.room = ROOM[who] ?? BODY;
+    this.over = who === 'cow';
   }
 
   /** `cut`: they have been put somewhere else, and are there already. */
@@ -47,7 +53,8 @@ export class Aside {
     let x = at.x - c.x, y = at.y - c.y, z = at.z - c.z;
     const h = x * up.x + y * up.y + z * up.z;
     let wx = 0, wy = 0, wz = 0, near = false;
-    if (abs(h) < 1.8 && x * x + y * y + z * z < 900) {
+    // (There are cows that float, and one that rides on the roof.)
+    if (abs(h) < 1.8 && x * x + y * y + z * z < 900 && !(this.over && (f.altitude > 2 || h > -0.4))) {
       x -= up.x * h;
       y -= up.y * h;
       z -= up.z * h;
@@ -80,12 +87,18 @@ export class Aside {
         }
       }
     }
+    const time = this.over ? OVER : HOP;
     if (!near) this.hopped = false;
     else if (!this.hopped && hypot(wx, wy, wz) > 0.2) {
       this.hopped = true;
-      this.left = HOP;
+      this.left = time;
     }
     this.away = near;
+    if (this.over) {
+      wx = wy = wz = 0;
+      // Down again and it is still there: once more.
+      if (this.left <= dt) this.hopped = false;
+    }
     // Quickly there, back at leisure.
     const w = near ? 15 : 3.4;
     const n = max(1, Math.ceil(dt / 0.01));
@@ -99,7 +112,7 @@ export class Aside {
       off.z += v.z * dtn;
     }
     this.left = max(0, this.left - dt);
-    this.air = this.left > 0 ? sin((1 - this.left / HOP) * PI) : 0;
-    this.hop = this.air * HIGH;
+    this.air = this.left > 0 ? sin((1 - this.left / time) * PI) : 0;
+    this.hop = this.air * (this.over ? VAULT : HIGH);
   }
 }

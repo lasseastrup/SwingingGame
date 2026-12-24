@@ -130,7 +130,8 @@ function scatter(k: Stage, field: Spot): Cow[] {
       if (c.h > 0) return;
       c.down = true;
       body.velocity.x = body.velocity.y = body.velocity.z = 0;
-      body.grab = false;
+      // On its own feet it walks off, and is in nobody's way.
+      body.grab = body.solid = false;
     });
     out.push(c);
   });
