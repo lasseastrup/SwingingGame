@@ -1,14 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { newRayHit, newSphereContact, vec3, type AnchorFeature } from '../../src/contracts/world';
+import { Rng } from '../../src/core/rng';
 import { GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../src/world/chart';
 import { yardLamps } from '../../src/world/dressing/yards';
 import { generateCityPlan } from '../../src/world/layout/index';
 import { PavingIndex } from '../../src/world/layout/clearance';
 import { contains, pointSegment2, type Polygon } from '../../src/world/layout/polygon';
+import { Crowns, LEAF_SORTS } from '../../src/world/crowns';
+import { LeafyWorld } from '../../src/world/physics/leafyWorld';
 import { StaticWorldQuery, SURFACE_KINDS, sphereGround } from '../../src/world/physics/staticWorld';
-import { buildCityRoads, treeAnchors, treeColliders, TREE_ID_BASE } from '../../src/world/roads/index';
-import { TREE_CROWN_R, TREE_CROWN_Y, treeMatrix } from '../../src/world/roads/furniture';
+import { buildCityRoads, cityCrowns, crownColliders, treeAnchors, trunkColliders, TREE_ID_BASE } from '../../src/world/roads/index';
+import { TREE_CROWN_R, TREE_CROWN_Y, TREE_TRUNK_TOP, treeMatrix } from '../../src/world/roads/furniture';
 import { crownGeometry } from '../../src/world/roads/tree';
 import { GroundLight } from '../../src/world/roads/light';
 import { cityYards, wallSpans } from '../../src/world/roads/yards';
@@ -150,41 +153,129 @@ describe('trees', () => {
     });
   });
 
-  it('collide as trees, with the same ids as their anchors', () => {
-    const colliders = treeColliders(trees);
+  const anchors = treeAnchors(trees);
+  const ground = { ground: sphereGround(GROUND_RADIUS), groundSphereRadius: GROUND_RADIUS };
+  const solid = new StaticWorldQuery({ colliders: [trunkColliders(trees)], anchors, ...ground });
+  const leafy = new LeafyWorld(solid, crownColliders(trees));
+  const hit = newRayHit();
+  const contacts = Array.from({ length: 8 }, newSphereContact);
+  /** From 30 m over tree `i`, straight down. */
+  const above = (i: number) => {
+    const from = chartToLocal(trees[i].x, 30, trees[i].z, vec3());
+    const r = Math.hypot(from.x, from.y, from.z);
+    return { from, down: vec3(-from.x / r, -from.y / r, -from.z / r), r };
+  };
+
+  it('carry their anchors’ ids and the surface "tree" in both colliders', () => {
     expect(SURFACE_KINDS[5]).toBe('tree');
-    const surface = colliders.getAttribute('surface');
-    const ids = colliders.getAttribute('objectId');
-    for (let k = 0; k < surface.count; k++) {
-      expect(surface.getX(k)).toBe(5);
-      const id = ids.getX(k);
-      expect(id).toBeGreaterThanOrEqual(TREE_ID_BASE);
-      expect(id).toBeLessThan(TREE_ID_BASE + trees.length);
+    for (const colliders of [trunkColliders(trees), crownColliders(trees)]) {
+      const surface = colliders.getAttribute('surface');
+      const ids = colliders.getAttribute('objectId');
+      const seen = new Set<number>();
+      for (let k = 0; k < surface.count; k++) {
+        expect(surface.getX(k)).toBe(5);
+        seen.add(ids.getX(k));
+      }
+      expect(seen.size).toBe(trees.length);
+      expect(Math.min(...seen)).toBe(TREE_ID_BASE);
+      expect(Math.max(...seen)).toBe(TREE_ID_BASE + trees.length - 1);
     }
-    const anchors = treeAnchors(trees);
-    const world = new StaticWorldQuery({ colliders: [colliders], anchors, ground: sphereGround(GROUND_RADIUS), groundSphereRadius: GROUND_RADIUS });
-    const hit = newRayHit();
-    const near: AnchorFeature[] = Array.from({ length: 8 }, () => ({ position: vec3(), normal: vec3(), kind: 'other', objectId: -1 }));
-    const contacts = [newSphereContact(), newSphereContact()];
+  });
+
+  it('are in the way with their trunks alone: down through a crown one comes to the top of the wood', () => {
     let checked = 0;
     for (let i = 0; i < trees.length; i += 13) {
-      const t = trees[i];
-      // Straight down onto the crown from 30 m up.
-      const from = chartToLocal(t.x, 30, t.z, vec3());
-      const r = Math.hypot(from.x, from.y, from.z);
-      const down = vec3(-from.x / r, -from.y / r, -from.z / r);
-      expect(world.raycast(from, down, 40, hit)).toBe(true);
+      const { from, down, r } = above(i);
+      expect(solid.raycast(from, down, 40, hit)).toBe(true);
       expect(hit.surface).toBe('tree');
       expect(hit.objectId).toBe(TREE_ID_BASE + i);
-      // A sphere resting on the crown touches the tree, and the tree's anchor is found nearby.
-      const above = vec3(hit.point.x - down.x * 0.3, hit.point.y - down.y * 0.3, hit.point.z - down.z * 0.3);
-      expect(world.collideSphere(above, 0.5, contacts)).toBeGreaterThan(0);
-      expect(contacts[0].surface).toBe('tree');
-      expect(contacts[0].objectId).toBe(TREE_ID_BASE + i);
-      const n = world.anchorFeaturesNear(above, 4, near);
-      expect(near.slice(0, n).some((a) => a.objectId === TREE_ID_BASE + i)).toBe(true);
+      expect(r - hit.distance - GROUND_RADIUS).toBeCloseTo(TREE_TRUNK_TOP * trees[i].scale, 0);
+      // A car in the middle of the crown touches nothing at all.
+      const m = chartToLocal(trees[i].x, (TREE_CROWN_Y + 0.6) * trees[i].scale, trees[i].z, vec3());
+      expect(solid.collideSphere(m, 0.45, contacts)).toBe(0);
       checked++;
     }
     expect(checked).toBeGreaterThan(10);
+  });
+
+  it('are there with crown and all for whoever looks, or puts something down', () => {
+    const near: AnchorFeature[] = Array.from({ length: 8 }, () => ({ position: vec3(), normal: vec3(), kind: 'other', objectId: -1 }));
+    let checked = 0;
+    for (let i = 0; i < trees.length; i += 13) {
+      const { from, down, r } = above(i);
+      expect(leafy.raycast(from, down, 40, hit)).toBe(true);
+      expect(hit.surface).toBe('tree');
+      expect(hit.objectId).toBe(TREE_ID_BASE + i);
+      // The crown's own top, or that of a taller neighbour's shoulder would have another id.
+      expect(r - hit.distance - GROUND_RADIUS).toBeGreaterThan((TREE_CROWN_Y + TREE_CROWN_R * 0.7) * trees[i].scale);
+      // Something resting on the crown touches the tree, deepest first, and the tree's anchor is found nearby.
+      const on = vec3(hit.point.x - down.x * 0.3, hit.point.y - down.y * 0.3, hit.point.z - down.z * 0.3);
+      const n = leafy.collideSphere(on, 0.5, contacts);
+      expect(n).toBeGreaterThan(0);
+      expect(contacts[0].surface).toBe('tree');
+      expect(contacts[0].objectId).toBe(TREE_ID_BASE + i);
+      for (let k = 1; k < n; k++) expect(contacts[k].depth).toBeLessThanOrEqual(contacts[k - 1].depth);
+      expect(solid.collideSphere(on, 0.5, contacts)).toBe(0);
+      const found = leafy.anchorFeaturesNear(on, 4, near);
+      expect(near.slice(0, found).some((a) => a.objectId === TREE_ID_BASE + i)).toBe(true);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  it('answer like one world that has everything in it, to the last bit', () => {
+    const whole = new StaticWorldQuery({ colliders: [trunkColliders(trees), crownColliders(trees)], anchors, ...ground });
+    const rng = new Rng(7);
+    const a = newRayHit(), b = newRayHit();
+    const ca = Array.from({ length: 8 }, newSphereContact), cb = Array.from({ length: 8 }, newSphereContact);
+    let hits = 0, touched = 0;
+    for (let k = 0; k < 1500; k++) {
+      const t = trees[rng.int(0, trees.length - 1)];
+      const p = chartToLocal(t.x + rng.range(-9, 9), rng.range(0.5, 14), t.z + rng.range(-9, 9), vec3());
+      const d = new THREE.Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize();
+      const got = leafy.raycast(p, d, 40, a);
+      expect(whole.raycast(p, d, 40, b)).toBe(got);
+      if (got) {
+        hits++;
+        expect(a).toEqual(b);
+      }
+      const n = leafy.collideSphere(p, 0.8, ca);
+      expect(whole.collideSphere(p, 0.8, cb)).toBe(n);
+      if (n) touched++;
+      for (let i = 0; i < n; i++) expect(ca[i].depth).toBe(cb[i].depth);
+    }
+    expect(hits).toBeGreaterThan(300);
+    expect(touched).toBeGreaterThan(50);
+  });
+
+  it('have crowns of leaves in the same place, of the same size and in the tree’s own colour', () => {
+    const crowns = new Crowns(cityCrowns(trees));
+    expect(crowns.count).toBe(trees.length);
+    expect(crowns.inCity).toBe(trees.length);
+    const found = new Int32Array(16);
+    const drawn = new THREE.Box3().setFromBufferAttribute(crownGeometry(2).getAttribute('position') as THREE.BufferAttribute);
+    for (let i = 0; i < trees.length; i += 7) {
+      const t = trees[i];
+      const mid = crowns.middle(i, vec3());
+      expect(crowns.depth(i, mid, 0)).toBeCloseTo(1, 5);
+      expect(crowns.fromTrunk(i, mid)).toBeLessThan(0.05);
+      // Its lowest and its highest leaf, as drawn, are at its edge.
+      const top = chartToLocal(t.x, drawn.max.y * t.scale, t.z, vec3());
+      const rim = chartToLocal(t.x + drawn.max.x * t.scale, 6.5 * t.scale, t.z, vec3());
+      expect(Math.abs(crowns.depth(i, top, 0))).toBeLessThan(0.15);
+      expect(Math.abs(crowns.depth(i, rim, 0))).toBeLessThan(0.15);
+      // Above and beside it one is out of it, a car's width further out than its leaves reach.
+      const over = chartToLocal(t.x, (drawn.max.y + 0.8) * t.scale + 0.45, t.z, vec3());
+      expect(crowns.depth(i, over, 0.45)).toBeLessThan(0);
+      const n = crowns.near(mid, 0.45, found);
+      expect(Array.from(found.slice(0, n))).toContain(i);
+      expect(crowns.near(chartToLocal(t.x, 60, t.z, vec3()), 0.45, found)).toBe(0);
+      expect(LEAF_SORTS).toContain(crowns.sort(i));
+      expect(crowns.sort(i)).toBe(t.tint < 1 ? 'leaves' : 'petals');
+      const [r, g, b] = crowns.ink(i);
+      // Green leaves are green; blossom is anything else, and brighter.
+      if (t.tint < 1) expect(g).toBeGreaterThan(Math.max(r, b));
+      else expect(r + g + b).toBeGreaterThan(1);
+    }
   });
 });

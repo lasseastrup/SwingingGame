@@ -8,7 +8,8 @@
  * wherever it is, it is not bent.
  *
  * Trees are swing anchors (DESIGN §5): `treeAnchors` gives one `AnchorFeature` per tree in its
- * crown, and `treeColliders` the crowns and trunks as a collider for `StaticWorldQuery`.
+ * crown. What stops a car is the trunk alone (`furnitureColliders`); a crown is leaves, and one drives
+ * through it (`../crowns.ts`). `crownColliders` is for whoever only looks (`../physics/leafyWorld.ts`).
  *
  * Lamps light up at night: the heads' emissive intensity is a material uniform, set per chunk from
  * where the sun is (`FurnitureView.updateLighting`), so the terminator sweeps across the streets
@@ -21,6 +22,7 @@ import { Rng, mixSeed } from '../../core/rng';
 import { createLitMaterial } from '../../render/litMaterial';
 import type { DistrictId } from '../../contracts/city';
 import { chartToLocal, frameAt, newFrame, placementMatrix } from '../chart';
+import { LEAF_SORTS, newCrownList, type CrownList } from '../crowns';
 import { squareSolids, type SquareSolids } from '../dressing/squares';
 import { toSpot, yardLamps, type YardSpot } from '../dressing/yards';
 import type { CityPlan } from '../layout/index';
@@ -79,6 +81,8 @@ export const LAMP_REACH = 1.6;
 export const TREE_CROWN_Y = 6.2;
 export const TREE_CROWN_R = 3.2;
 export const TREE_TRUNK_R = 0.24;
+/** Where the trunk ends and there is nothing but leaves (tree.ts draws it so), m at scale 1. */
+export const TREE_TRUNK_TOP = 4.9;
 /** How far a tree's base is sunk into the ground, so it never floats on a lawn's slope. */
 const TREE_SINK = 0.05;
 /** Trees' object ids start here, clear of the lots' (building) ids. */
@@ -240,18 +244,42 @@ export function treeAnchors(trees: readonly TreePlacement[]): AnchorFeature[] {
   });
 }
 
-/**
- * Every tree's crown and trunk as one collider in the `StaticWorldQuery` format: planet-local
- * metres, `objectId` per vertex, `surface` = 'tree' (index 5 of `SURFACE_KINDS`).
- */
-export function treeColliders(trees: readonly TreePlacement[]): THREE.BufferGeometry {
+/** The crowns as what they are, leaves (../crowns.ts), in the trees' own order. Drawn they are a little flatter than their ball. */
+export function cityCrowns(trees: readonly TreePlacement[]): CrownList {
+  const list = newCrownList(trees.length);
+  const frame = newFrame();
+  const c = new THREE.Color();
+  trees.forEach((t, i) => {
+    const p = chartToLocal(t.x, 0, t.z, { x: 0, y: 0, z: 0 });
+    frameAt(t.x, t.z, frame);
+    const h = (TREE_CROWN_Y + 0.3) * t.scale - TREE_SINK;
+    list.middles.set([p.x + frame.up.x * h, p.y + frame.up.y * h, p.z + frame.up.z * h], i * 3);
+    list.sizes.set([(TREE_CROWN_R - 0.1) * t.scale, (TREE_CROWN_R - 0.45) * t.scale], i * 2);
+    list.trunks[i] = TREE_TRUNK_R * t.scale;
+    c.setHex(crownColour(t.tint));
+    list.inks.set([c.r, c.g, c.b], i * 3);
+    list.sorts[i] = LEAF_SORTS.indexOf(t.tint < 1 ? 'leaves' : 'petals');
+  });
+  return list;
+}
+
+/** The trunks as one collider in the `StaticWorldQuery` format: what of a tree is in a car's way. */
+export function trunkColliders(trees: readonly TreePlacement[]): THREE.BufferGeometry {
+  const trunk = new THREE.CylinderGeometry(TREE_TRUNK_R, TREE_TRUNK_R * 1.2, TREE_TRUNK_TOP + 0.3, 6, 1);
+  trunk.translate(0, (TREE_TRUNK_TOP - 0.3) / 2, 0);
+  return eachTree(trees, trunk.toNonIndexed());
+}
+
+/** The crowns the same way, for whatever asks what there is to be *seen*: nothing is stopped by one. */
+export function crownColliders(trees: readonly TreePlacement[]): THREE.BufferGeometry {
+  // (An icosahedron comes without an index.)
   const crown = new THREE.IcosahedronGeometry(TREE_CROWN_R, 0);
   crown.translate(0, TREE_CROWN_Y, 0);
-  const trunk = new THREE.CylinderGeometry(TREE_TRUNK_R, TREE_TRUNK_R * 1.2, TREE_CROWN_Y, 6, 1);
-  trunk.translate(0, TREE_CROWN_Y / 2 - 0.3, 0);
-  const one = BufferGeometryUtils.mergeGeometries([crown, trunk.toNonIndexed()])!; // (An icosahedron comes without an index.)
-  one.deleteAttribute('uv');
-  one.deleteAttribute('normal');
+  return eachTree(trees, crown);
+}
+
+/** `one` stood wherever a tree stands: planet-local metres, `objectId` per vertex, `surface` = 'tree' (index 5 of `SURFACE_KINDS`). */
+function eachTree(trees: readonly TreePlacement[], one: THREE.BufferGeometry): THREE.BufferGeometry {
   const base = one.getAttribute('position');
   const count = base.count;
   const positions = new Float32Array(trees.length * count * 3);
@@ -275,10 +303,10 @@ export function treeColliders(trees: readonly TreePlacement[]): THREE.BufferGeom
   return g;
 }
 
-/** Everything of the street furniture that can be run into, as one collider: the trees, and what stands in the squares. */
+/** Everything of the street furniture that can be run into, as one collider: the trees' trunks, and what stands in the squares. */
 export function furnitureColliders(f: Pick<FurnitureData, 'trees' | 'solids'>): THREE.BufferGeometry {
-  const trees = treeColliders(f.trees);
-  if (!f.solids) return trees;
+  const trunks = trunkColliders(f.trees);
+  if (!f.solids) return trunks;
   const { position, index, objectId } = f.solids;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(position, 3));
@@ -286,7 +314,7 @@ export function furnitureColliders(f: Pick<FurnitureData, 'trees' | 'solids'>): 
   // 'prop', in `SURFACE_KINDS`.
   g.setAttribute('surface', new THREE.BufferAttribute(new Float32Array(objectId.length).fill(6), 1));
   g.setIndex(new THREE.BufferAttribute(index, 1));
-  return BufferGeometryUtils.mergeGeometries([trees, g])!;
+  return BufferGeometryUtils.mergeGeometries([trunks, g])!;
 }
 
 /** Chunks of trees nearer than this (m, to their edge) draw the good tree. */

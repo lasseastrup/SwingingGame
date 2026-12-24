@@ -17,7 +17,7 @@ import type { Placement } from '../../src/world/content/types';
 import { CITY_SEED, realCity } from './helpers';
 
 const city = realCity();
-const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query });
+const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.leafy });
 const DEG = Math.PI / 180;
 
 interface Played {

@@ -46,7 +46,10 @@ export interface StoryHost {
   readonly sim: StorySim;
   readonly play: Play;
   readonly places: Places;
+  /** What stops a car, or anything else that flies about. */
   readonly query: WorldQuery;
+  /** The same as it looks, with the crowns of the trees: what is in a camera's way. */
+  readonly leafy: WorldQuery;
   readonly bodies: BodyRegistry;
   readonly traffic: TrafficSystem;
   readonly crowd: CrowdSystem;

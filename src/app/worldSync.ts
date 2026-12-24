@@ -3,20 +3,27 @@
  * the same query as `world.ts`, for the bots in Node (`tools/scripts/realbots.mjs`) and tests.
  */
 import type { CityLayout } from '../contracts/city';
-import type { AnchorFeature } from '../contracts/world';
+import type { AnchorFeature, WorldQuery } from '../contracts/world';
 import { generateCityBuildingsSync } from '../world/buildings/index';
 import { generateCityPlan } from '../world/layout/index';
-import { terrainCollider, treeAnchors as countrysideTrees } from '../world/planet/colliders';
+import { Crowns, newCrownList } from '../world/crowns';
+import { countrysideCrowns, terrainCollider, treeAnchors as countrysideTrees } from '../world/planet/colliders';
 import { gameCityOutline, gamePlanetParams, planetScale } from '../world/planet/config';
 import { generatePlanetSync, planetRequest } from '../world/planet/generate';
 import { PlanetSurface } from '../world/planet/surface';
+import { LeafyWorld } from '../world/physics/leafyWorld';
 import type { StaticWorldQuery } from '../world/physics/staticWorld';
-import { buildCityRoads, furnitureColliders, treeAnchors } from '../world/roads/index';
+import { buildCityRoads, cityCrowns, crownColliders, furnitureColliders, treeAnchors } from '../world/roads/index';
 import { findSpawn, type Spawn } from './spawn';
 import { buildWorldQuery } from './worldQuery';
 
 export interface SyncWorld {
+  /** What is in a car's way. */
   query: StaticWorldQuery;
+  /** The same as it looks, with the crowns of the city's trees: for whatever is put somewhere. */
+  leafy: WorldQuery;
+  /** Those crowns, and the countryside's, as the leaves one drives through. */
+  crowns: Crowns;
   layout: CityLayout;
   spawn: Spawn;
   /** The planet's countryside trees as the planet numbers them: the modes' content scatters sparks over them. */
@@ -64,9 +71,12 @@ export function buildWorldSync(seed: number): SyncWorld {
     streets: plan.layout.streets,
   });
   const bvh = lap();
-  const spawn = findSpawn(query, plan.layout);
+  const leafy = new LeafyWorld(query, crownColliders(trees));
+  const spawn = findSpawn(leafy, plan.layout);
   return {
     query,
+    leafy,
+    crowns: new Crowns(cityCrowns(trees), res.props ? countrysideCrowns(res.props.sets, scale) : newCrownList(0)),
     layout: plan.layout,
     spawn,
     countryside,

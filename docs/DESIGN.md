@@ -341,7 +341,8 @@ avenue, and how often a held arm comes out cleanly in the side street, from four
 
 Nobody aims. Each hand always has a current anchor, recomputed 30 times a second and drawn in the world as a marker.
 What you see is what you get. Never offered, in either scheme: the ground, the sea and open terrain, and anchors nearer
-than 0.45 s of travel (at least 6 m). Trees in the parks and in the countryside are anchors.
+than 0.45 s of travel (at least 6 m). Trees in the parks and in the countryside are anchors: an arm takes hold of a
+crown, though a car goes through it (§9.6).
 
 ### 5.1 With two hands
 
@@ -917,7 +918,8 @@ every stage.
 
 | Layer | File | Adds |
 | --- | --- | --- |
-| Static world | `src/world/physics/staticWorld.ts` | one BVH over buildings, landmarks, trees, what is solid on roofs and in squares, the terrain beyond the city; the city's ground and the sea as spheres |
+| Static world | `src/world/physics/staticWorld.ts` | one BVH over buildings, landmarks, the trunks of trees, what is solid on roofs and in squares, the terrain beyond the city; the city's ground and the sea as spheres |
+| Crowns | `src/world/crowns.ts`, `physics/leafyWorld.ts` | where the leaves are (a grid of eggs); the world as it looks, for whoever has to see or to place something |
 | Streets | `src/world/streets.ts` | centre lines and widths in a grid |
 | Bodies | `src/world/bodies.ts` | up to 512 moving boxes (§25.1), kept by whoever moves them |
 | Another ground | `src/world/roundWorld.ts` | a ball with a relief to drive on: the Moon. Everybody keeps asking the same object |

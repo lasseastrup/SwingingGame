@@ -149,7 +149,7 @@ describe('The cast', () => {
 
   it('runs after a goal that keeps moving, and leaps where there is nothing to run on', () => {
     // Three roofs with a street between each two, the last one lower.
-    cast = createCast({ query: roofs([[-20, 40, 20], [49, 90, 22], [98, 200, 17]]) } as LifeContext);
+    cast = createCast({ solid: roofs([[-20, 40, 20], [49, 90, 22], [98, 200, 17]]) } as LifeContext);
     const a = hire('legs', {}, on(0, 20));
     let leaps = 0, air = false, before = at(a), low = 99, longest = 0;
     const roof = (s: number) => (s < 44 ? 20 : s < 94 ? 22 : 17);

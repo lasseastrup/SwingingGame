@@ -33,6 +33,7 @@
  * - `heightAt(dir): number` — the generator's terrain height (terrain units) at a direction.
  * - `colliders: BufferGeometry[]` — terrain outside the city, StaticWorldQuery format.
  * - `anchors: AnchorFeature[]` — kind 'tree', at the crowns of the countryside's trees.
+ * - `crowns: CrownList` — the same crowns, and the bushes, as leaves to be driven through.
  * - `placeCamera(camera, pose, mode)` — pose in metres; near/far for 'street' or 'orbit'.
  * - `setTimeOfDay(tod, longitude, glide?)`: the time at a longitude, at once or gliding there;
  *   `hour` (the time now), `sunDirection`, `daylightAt(p): number` (−1 night … 1 midday).
@@ -86,8 +87,9 @@ import { adoptLocator } from '../../vendor/tinyplanet/planet/props';
 import { WAKE_POINTS } from '../../vendor/tinyplanet/render/materials/ocean';
 import { PlanetView } from '../../vendor/tinyplanet/render/PlanetView';
 import { CASCADE_LAYER, SHADOW_LAYER, SHARP_LAYER } from '../../vendor/tinyplanet/render/SunShadow';
-import { terrainCollider, treeAnchors } from './colliders';
+import { countrysideCrowns, terrainCollider, treeAnchors } from './colliders';
 import { DEFAULT_PLANET_SEED, gameCityOutline, gamePlanetParams, gameShapeParams, planetScale, type PlanetScale } from './config';
+import { newCrownList, type CrownList } from '../crowns';
 import { beyondOutlineAt } from '../site';
 import { generatePlanet, planetRequest, type PlanetResponse } from './generate';
 import { PatchedMesh } from './patchedMesh';
@@ -169,6 +171,7 @@ export class PlanetWorld {
   surface: PlanetSurface | null = null;
   colliders: THREE.BufferGeometry[] = [];
   anchors: AnchorFeature[] = [];
+  crowns: CrownList = newCrownList(0);
   readonly stats: PlanetStats = {
     terrainMs: 0,
     propsMs: 0,
@@ -373,6 +376,7 @@ export class PlanetWorld {
     for (const g of this.colliders) g.dispose();
     this.colliders = [terrainCollider(this.mesh, this.scale, gameCityOutline(p))];
     this.anchors = res.props ? treeAnchors(res.props.sets, this.scale) : [];
+    this.crowns = res.props ? countrysideCrowns(res.props.sets, this.scale) : newCrownList(0);
     this.stats.props = res.props ? res.props.sets.reduce((n, s) => n + s.count, 0) : 0;
     this.stats.colliderTriangles = this.colliders[0].index!.count / 3;
     this.stats.anchors = this.anchors.length;

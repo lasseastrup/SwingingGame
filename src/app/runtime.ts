@@ -14,6 +14,7 @@ import type { Vec3, WorldQuery } from '../contracts/world';
 import type { GameQuality } from '../render/quality';
 import type { BodyTouch } from '../sim/index';
 import type { CityContent } from '../world/content/types';
+import type { Crowns } from '../world/crowns';
 import type { CitySigns } from '../world/signs/index';
 import type { StudioSet } from '../story/host';
 
@@ -44,7 +45,15 @@ export interface OrbitFrame {
 
 /** What the hero needs from a finished world: the queries, where to start, and the modes' content. */
 export interface PlayableWorld {
+  /** What is in a car's way. */
   query: WorldQuery;
+  /**
+   * The same world as it looks, with the crowns of the city's trees, which stop nobody: for whatever is put
+   * somewhere, and for whoever looks (world/physics/leafyWorld.ts).
+   */
+  leafy: WorldQuery;
+  /** Those crowns, and the countryside's, as leaves to be driven through. */
+  crowns: Crowns;
   /** The city's layout (chart metres): its streets, lots and districts, for the harness and tools. */
   layout: CityLayout;
   /** Free Swing's start: a downtown roof facing the city's centre, with an anchor for each hand. */

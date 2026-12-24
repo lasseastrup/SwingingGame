@@ -47,7 +47,7 @@ async function one(id, controls, attempt = '0') {
   const modes = await imp('src/modes/index.ts');
   const content = await imp('src/world/content/index.ts');
   const city = bot.buildHeadlessCity(seed);
-  const c = content.generateContent({ seed, layout: city.layout, query: city.query });
+  const c = content.generateContent({ seed, layout: city.layout, query: city.leafy });
   const course = c.courses[id];
   const thumb = course.kind === 'flow' && controls === 'stick';
   const player = thumb ? new bot.ThumbBot(course, { seed: Number(attempt) + 1 }) : new bot.PlannerBot({ goal: bot.goalFor(course), scheme: controls, horizon: HORIZONS[Number(attempt)] });

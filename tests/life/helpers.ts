@@ -56,7 +56,7 @@ export const cityPlan = (): CityPlan => (plan ??= generateCityPlan(SEED));
 export function lifeContext(tier: GameQuality['tier'] = 'high', query: WorldQuery = bareGround()): { ctx: LifeContext; bodies: Bodies; events: GameEvent[] } {
   const bodies = new Bodies();
   const events: GameEvent[] = [];
-  const ctx: LifeContext = { seed: SEED, layout: cityPlan().layout, query, bodies, quality: { tier } as GameQuality, emit: (e) => void events.push(e) };
+  const ctx: LifeContext = { seed: SEED, layout: cityPlan().layout, query, solid: query, bodies, quality: { tier } as GameQuality, emit: (e) => void events.push(e) };
   return { ctx, bodies, events };
 }
 

@@ -17,6 +17,9 @@ export interface Vec3 {
 /** What a surface is, for footsteps, landing, aim scoring and effects. */
 export type SurfaceKind = 'ground' | 'roof' | 'wall' | 'terrain' | 'water' | 'tree' | 'prop';
 
+/** What comes off a tree when somebody drives through it (`src/world/crowns.ts`). */
+export type LeafSort = 'leaves' | 'petals' | 'needles' | 'fronds';
+
 export interface RayHit {
   point: Vec3;
   /** Unit normal of the surface hit, facing the ray's origin side. */

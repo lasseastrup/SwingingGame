@@ -20,7 +20,7 @@ const modes = await imp('src/modes/index.ts');
 const content = await imp('src/world/content/index.ts');
 
 const city = bot.buildHeadlessCity(seed);
-const c = content.generateContent({ seed, layout: city.layout, query: city.query });
+const c = content.generateContent({ seed, layout: city.layout, query: city.leafy });
 if (c.warnings.length) console.log('warnings:', c.warnings.join('; '));
 const ids = !args.course || args.course === 'all' ? modes.CHALLENGES.map((d) => d.id) : String(args.course).split(',');
 for (const id of ids) {

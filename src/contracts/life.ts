@@ -72,8 +72,10 @@ export interface BodyRegistry {
 export interface LifeContext {
   seed: number;
   layout: CityLayout;
-  /** The static world: raycasts, ground heights, the street under a point. */
+  /** The static world as it looks: to put something down in, and to see by. */
   query: WorldQuery;
+  /** What of it stops something, or carries it: the same without the crowns of the trees (world/physics/leafyWorld.ts). */
+  solid: WorldQuery;
   bodies: BodyRegistry;
   quality: GameQuality;
   /** Tell the rest of the game (audio, effects, the chain, the story). */

@@ -60,9 +60,11 @@ sandbox scenes use with any layout seed; the game passes its planet's own.
   `update(cameraPosition)`, `dispose()`. `chunkGeometry(arrays)` makes one `BufferGeometry`.
 - `new FurnitureView(data, grid?)` — `group`, `updateLighting(towardSun | null, force?, intensity?)`,
   `dispose()`.
-- `treeAnchors(trees): AnchorFeature[]`, `treeColliders(trees): BufferGeometry` — object ids are
-  `TREE_ID_BASE + i` (1 000 000 up, clear of the lots' ids).
-- `furnitureColliders(furniture): BufferGeometry` — the trees' and those of the squares' set pieces
+- `treeAnchors(trees): AnchorFeature[]`, `trunkColliders(trees): BufferGeometry` (what a car runs into),
+  `crownColliders(trees): BufferGeometry` (what only the eye does) and `cityCrowns(trees)` (where the leaves are, for
+  `../crowns.ts`) — object ids are `TREE_ID_BASE + i` (1 000 000 up, clear of the lots' ids).
+- `CityGrove` — the trees near the lens, drawn open and rocking (`../closeTrees.ts`, DESIGN §9.6).
+- `furnitureColliders(furniture): BufferGeometry` — the trunks and what is solid of the squares' set pieces
   (`furniture.squares`, planned in `../dressing/yards.ts`), ids from `OBJECT_IDS.FURNITURE`.
 - `cityYards(city): Yard[]` — the ground between the houses, one convex polygon per piece of the plan.
 

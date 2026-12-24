@@ -18,7 +18,7 @@ let gloves: LostGlove[];
 
 beforeAll(() => {
   const city = cityOf();
-  places = new Places(city.layout, city.query);
+  places = new Places(city.layout, city.leafy);
   gloves = placeGloves(places, 5150);
 }, 60_000);
 

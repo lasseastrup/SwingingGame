@@ -483,7 +483,7 @@ export class CityTraffic implements TrafficSystem {
     const a = v.at;
     const fx = a.fx, fy = a.fy, fz = a.fz;
     const before = v.settled;
-    if (v.role !== ROLE.parked || v.state !== STATE.seated || !before || !v.still || v.awake > 0) v.move(dt, dip, 0, this.ctx.query, this.paving);
+    if (v.role !== ROLE.parked || v.state !== STATE.seated || !before || !v.still || v.awake > 0) v.move(dt, dip, 0, this.ctx.solid, this.paving);
     else v.vx = v.vy = v.vz = 0;
     if (v.state === STATE.loose || v.state === STATE.dazed) v.hazards = Math.max(v.hazards, 0.6);
     if (v.cameBack) {

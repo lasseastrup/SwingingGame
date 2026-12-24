@@ -18,9 +18,10 @@ import { GROUND_RADIUS, chartToLocal } from '../../src/world/chart';
 import { dailyCourse } from '../../src/world/content/daily';
 import { generateContent } from '../../src/world/content/index';
 import { generateCityPlan } from '../../src/world/layout/index';
+import { LeafyWorld } from '../../src/world/physics/leafyWorld';
 import { StaticWorldQuery, sphereGround } from '../../src/world/physics/staticWorld';
 import { DEFAULT_PLANET_SEED, gameCityOutline, gamePlanetParams } from '../../src/world/planet/config';
-import { buildCityRoads, furnitureColliders, treeAnchors } from '../../src/world/roads/index';
+import { buildCityRoads, crownColliders, furnitureColliders, treeAnchors } from '../../src/world/roads/index';
 import { StreetIndex } from '../../src/world/streets';
 
 /** What the language leaves to the engine. */
@@ -80,13 +81,14 @@ function city(seed: number) {
   const { layout } = plan;
   const { records, anchors, colliders } = generateCityBuildingsSync(layout);
   const { furniture } = buildCityRoads(plan);
-  const query = new StaticWorldQuery({
+  const solid = new StaticWorldQuery({
     colliders: [colliders, furnitureColliders(furniture)],
     anchors: [...anchors, ...treeAnchors(furniture.trees)],
     ground: sphereGround(GROUND_RADIUS),
     groundSphereRadius: GROUND_RADIUS,
     streets: new StreetIndex(layout.streets),
   });
+  const query = new LeafyWorld(solid, crownColliders(furniture.trees));
   const places = new Places(layout, query);
   return {
     layout,

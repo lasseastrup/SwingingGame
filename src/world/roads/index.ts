@@ -138,6 +138,6 @@ function along(pts: [number, number][]): (x: number, z: number, out: [number, nu
 }
 
 export { RoadsView, createRoadMaterials, chunkGeometry, type RoadMaterials } from './view';
-export { FurnitureView, furnitureColliders, treeAnchors, treeColliders, TREE_ID_BASE, type FurnitureData, type LampPlacement, type TreePlacement } from './furniture';
+export { FurnitureView, cityCrowns, crownColliders, furnitureColliders, treeAnchors, trunkColliders, TREE_ID_BASE, type FurnitureData, type LampPlacement, type TreePlacement } from './furniture';
 export { cityYards, type Yard } from './yards';
 export { DEFAULT_CHUNK_GRID, type ChunkGrid, type RoadChunkData, type MeshArrays, type ChunkBuildOptions } from './chunks';

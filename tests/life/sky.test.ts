@@ -464,7 +464,7 @@ describe('the whole sky', () => {
 describe('in the real city', () => {
   let query: WorldQuery;
   beforeAll(() => {
-    query = buildWorldSync(SEED).query;
+    query = buildWorldSync(SEED).leafy;
   }, 60000);
 
   it('flies its whole round clear of every roof, tail, cabin and all', () => {

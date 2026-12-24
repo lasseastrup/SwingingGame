@@ -5,8 +5,9 @@ import type { AnchorFeature } from '../../src/contracts/world';
 import { AIM_RAYS, AimAssist, type AimState } from '../../src/sim/aim';
 import { tuningFor } from '../../src/sim/tuning';
 import { GROUND_RADIUS, placementMatrix } from '../../src/world/chart';
+import { LeafyWorld } from '../../src/world/physics/leafyWorld';
 import { StaticWorldQuery, sphereGround } from '../../src/world/physics/staticWorld';
-import { treeAnchors, treeColliders } from '../../src/world/roads/furniture';
+import { crownColliders, treeAnchors, trunkColliders } from '../../src/world/roads/furniture';
 import { Rng } from '../../src/core/rng';
 import { at, axes, openWorld, standIn } from './helpers';
 
@@ -143,17 +144,18 @@ describe('aim assist: anchor features', () => {
 
 describe('aim assist: trees', () => {
   // M5: a tree's anchor sits inside its crown, so the line-of-sight check stopped at the crown and no
-  // tree was ever chosen as a feature (DESIGN §5: trees in parks are anchors too).
-  it('offers a tree ahead on its side, though the anchor sits inside the crown', () => {
+  // tree was ever chosen as a feature (DESIGN §5: trees in parks are anchors too). Crowns stop nobody any
+  // more, but a world that has them (`LeafyWorld`) must give the same answer.
+  it.each(['the trunks alone', 'crowns and all'])('offers a tree ahead on its side, though the anchor sits inside the crown: %s', (which) => {
     const tree = { x: 8, z: -6, scale: 1.1, rotation: 0.3, tint: 0.5 };
     const anchors = treeAnchors([tree]);
-    const world = new StaticWorldQuery({
-      colliders: [treeColliders([tree])],
+    const solid = new StaticWorldQuery({
+      colliders: [trunkColliders([tree])],
       anchors,
       ground: sphereGround(GROUND_RADIUS),
       groundSphereRadius: GROUND_RADIUS,
     });
-    const aim = new AimAssist(world, tuningFor('standard'));
+    const aim = new AimAssist(which === 'crowns and all' ? new LeafyWorld(solid, crownColliders([tree])) : solid, tuningFor('standard'));
     const { east } = axes(0, 0);
     const target = newPlayerSnapshot().targetLeft;
     // Running east at street level, the tree ahead on the left.

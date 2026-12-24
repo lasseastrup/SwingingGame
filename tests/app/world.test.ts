@@ -17,7 +17,7 @@ let world: SyncWorld;
 let content: ContentResult;
 beforeAll(() => {
   world = buildWorldSync(5150);
-  content = generateContent({ seed: 5150, layout: world.layout, query: world.query, countryside: world.countryside });
+  content = generateContent({ seed: 5150, layout: world.layout, query: world.leafy, countryside: world.countryside });
 }, 120_000);
 
 /**

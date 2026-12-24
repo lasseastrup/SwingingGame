@@ -52,7 +52,8 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
   const bodies = new Bodies();
   const underfoot = new Underfoot(city.query);
   const query = new LivingWorld(underfoot, bodies);
-  const places = new Places(city.layout, city.query);
+  const insight = new Underfoot(city.leafy);
+  const places = new Places(city.layout, city.leafy);
   const start = places.stand(places.on(places.stretch([0, 0], 150, { minWidth: 6 }), 10));
   const sim = new SimAdapter(query, { position: start, heading: { x: 1, y: 0, z: 0 } }, DEFAULT_SETTINGS);
   sim.setControls('stick');
@@ -112,7 +113,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
   };
   const blimp = bodies.add('blimp');
   const sky: SkyLifeSystem = { ...nothing, blimpText() {}, blimp };
-  const cast = createCast((o.walking ? { query, bodies, seed: 1, quality: 'low', emit() {} } : {}) as never);
+  const cast = createCast((o.walking ? { query, solid: query, bodies, seed: 1, quality: 'low', emit() {} } : {}) as never);
   const focus = newLifeFocus();
   const actors = new Set<unknown>();
   const { create, remove } = cast;
@@ -157,7 +158,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
   progress.story.done.push(...(o.done ?? []));
   const voice = new SilentVoice();
   const host: StoryHost = {
-    sim, play, places, query, bodies, traffic, crowd, props, sky, cast, look, ui, voice, emit,
+    sim, play, places, query, leafy: new LivingWorld(insight, bodies), bodies, traffic, crowd, props, sky, cast, look, ui, voice, emit,
     pieces: NO_PIECES,
     progress: progress.story,
     music() {},
@@ -169,7 +170,10 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     controls() {},
     staging() {},
     studio: o.studio ?? null,
-    elsewhere: (place) => underfoot.go(place?.query ?? null),
+    elsewhere: (place) => {
+      underfoot.go(place?.query ?? null);
+      insight.go(place?.query ?? null);
+    },
     sunward: (out) => Object.assign(out, { x: 0.6, y: 0.8, z: 0 }),
     project(_p, out) {
       out.x = 400;

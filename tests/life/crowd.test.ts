@@ -10,7 +10,7 @@ import { PATH, Streets, plantedStrips } from '../../src/life/crowd/network';
 import { newLifeFocus } from '../../src/life/index';
 import { GROUND_RADIUS, chartToLocal, frameAt, newFrame } from '../../src/world/chart';
 import { StaticWorldQuery, sphereGround } from '../../src/world/physics/staticWorld';
-import { buildCityRoads, treeColliders } from '../../src/world/roads/index';
+import { buildCityRoads, crownColliders, trunkColliders } from '../../src/world/roads/index';
 import type { MedianStrip } from '../../src/world/roads/extras';
 import { apart, bareGround, cityPlan, height, lifeContext } from './helpers';
 
@@ -90,7 +90,7 @@ beforeAll(() => {
   ring = street('ring') ?? cityPlan().layout.streets.reduce((a, b) => (b.points.length > a.points.length ? b : a));
   const roads = buildCityRoads(cityPlan());
   medians = roads.medians;
-  const trees = new StaticWorldQuery({ colliders: [treeColliders(roads.furniture.trees)], anchors: [], ground: sphereGround(GROUND_RADIUS), groundSphereRadius: 0 });
+  const trees = new StaticWorldQuery({ colliders: [trunkColliders(roads.furniture.trees), crownColliders(roads.furniture.trees)], anchors: [], ground: sphereGround(GROUND_RADIUS), groundSphereRadius: 0 });
   ground = { ...bareGround(), raycast: trees.raycast.bind(trees) };
 }, 60000);
 

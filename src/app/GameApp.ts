@@ -389,12 +389,14 @@ export class GameApp {
     // The simulation plays in the static world with everything that moves in it.
     const bodies = new Bodies();
     this.underfoot = new Underfoot(playable.query);
+    this.insight = new Underfoot(playable.leafy);
     this.sim = this.options.createSim({ ...playable, query: new LivingWorld(this.underfoot, bodies) }, this.settings);
     this.playable = playable;
     this.life = new CityLife({
       seed,
       layout: playable.layout,
-      query: playable.query,
+      query: playable.leafy,
+      solid: playable.query,
       bodies,
       quality: this.quality.quality,
       emit: this.emit,
@@ -489,8 +491,9 @@ export class GameApp {
     const host: StoryHost = {
       sim,
       play,
-      places: new Places(playable.layout, playable.query, playable.poles),
+      places: new Places(playable.layout, playable.leafy, playable.poles),
       query,
+      leafy: new LivingWorld(this.insight!, bodies),
       bodies,
       traffic: life.traffic,
       crowd: life.crowd,
@@ -593,6 +596,8 @@ export class GameApp {
 
   /** What is under the wheels: the city, or wherever the story has taken the car. */
   private underfoot: Underfoot | null = null;
+  /** And what the story's camera sees of it: the city's trees have crowns there. */
+  private insight: Underfoot | null = null;
 
   /**
    * To another world, or home again. What moves is drawn round that world's centre from now on
@@ -602,6 +607,7 @@ export class GameApp {
     const { life, underfoot } = this;
     if (!underfoot || (place === null) === !underfoot.away) return;
     underfoot.go(place?.query ?? null);
+    this.insight?.go(place?.query ?? null);
     this.world?.visit?.(place?.centre ?? null);
     if (life) for (const s of [life.traffic, life.crowd, life.props, life.sky]) s.root.visible = place === null;
     this.showAids();
@@ -764,7 +770,7 @@ export class GameApp {
     if (!content || !playable || (this.daily && day === this.today)) return;
     this.today = day;
     forgetDays(this.ui.progress.get(), day);
-    this.daily = addDaily(content, playable.layout, playable.query, day);
+    this.daily = addDaily(content, playable.layout, playable.leafy, day);
     this.ui.challenges.set(challengesFor(content, this.daily));
   }
 
@@ -1165,7 +1171,7 @@ export class GameApp {
           }
           return;
         }
-        this.stand = on && this.sim ? new Orbit(this.playable?.query ?? null, { near: 5, far: 9 }) : null;
+        this.stand = on && this.sim ? new Orbit(this.playable?.leafy ?? null, { near: 5, far: 9 }) : null;
         if (this.stand) Object.assign(this.stand, { yaw: 0.7, pitch: 0.17, distance: 6.6, panY: 0.45, fov: 42, shift: 0.2 });
         if (this.state === 'menu') this.showPlayViews(on);
       },
@@ -1252,7 +1258,7 @@ export class GameApp {
   private openPhoto(): void {
     const { sim, world, playing, playable } = this;
     if (!sim || !world || !playing || !playable || this.photo) return;
-    this.photo = new PhotoMode(world, playing.acts, playable.query, sim.current, this.state === 'menu' ? sim.cameraPose(this.chase) : this.pose, this.settings.timeOfDay);
+    this.photo = new PhotoMode(world, playing.acts, playable.leafy, sim.current, this.state === 'menu' ? sim.cameraPose(this.chase) : this.pose, this.settings.timeOfDay);
     if (this.state === 'menu') this.showPlayViews(true);
     this.seam.meta.photo(this.photo.state, this.photoInfo());
   }

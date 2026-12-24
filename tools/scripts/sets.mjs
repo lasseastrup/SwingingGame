@@ -56,7 +56,7 @@ async function stand(s) {
   const places = (window.__places ??= await (async () => {
     const { Places } = await import('/src/story/places.ts');
     const playable = await world.playable;
-    return new Places(playable.layout, playable.query);
+    return new Places(playable.layout, playable.leafy);
   })());
   app.life.root && (app.life.root.visible = false);
   for (const r of app.life.roots) r.visible = false;

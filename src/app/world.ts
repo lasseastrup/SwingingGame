@@ -41,9 +41,11 @@ import type { CitySigns } from '../world/signs/index';
 import { CASCADE_LAYER, PlanetWorld, SHARP_LAYER } from '../world/planet/PlanetWorld';
 import { cityOutlineFor } from '../world/planet/config';
 import { behindHorizon } from '../world/planet/patches';
-import { FurnitureView, RoadsView, chunkGeometry, furnitureColliders, treeAnchors, type RoadChunkData } from '../world/roads/index';
+import { FurnitureView, RoadsView, chunkGeometry, cityCrowns, crownColliders, furnitureColliders, treeAnchors, type RoadChunkData } from '../world/roads/index';
 import { LAMP_HEIGHT, LAMP_REACH } from '../world/roads/furniture';
 import { generateContent } from '../world/content/index';
+import { Crowns } from '../world/crowns';
+import { LeafyWorld } from '../world/physics/leafyWorld';
 import { generateCity, type CityGeneration } from './city';
 import type { CityRoadsData } from './cityData';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, WorldRuntime } from './runtime';
@@ -271,8 +273,8 @@ export class GameWorld implements WorldRuntime {
   /** Where the hero was a frame ago, and how fast that makes them (m/s): for the wake they leave on water. */
   private readonly lastFocus = new THREE.Vector3();
   private readonly speed = new THREE.Vector3();
-  /** The city as a ray sees it, once there is one; what the last look at the sun met, and when the next is due (frames). */
-  private query: WorldQuery | null = null;
+  /** The city as a ray sees it, crowns of trees and all, once there is one; what the last look at the sun met, and when the next is due (frames). */
+  private leafy: WorldQuery | null = null;
   private readonly hit = newRayHit();
   private sunLook = 0;
   private readonly frameStats = { culledChunks: 0, cascadeCells: 0, farSectors: 0 };
@@ -405,32 +407,37 @@ export class GameWorld implements WorldRuntime {
       streets: layout.streets,
     });
     if (this.disposed) throw new Error('world disposed');
-    this.query = query;
     t.bvh = performance.now() - b0;
     this.finish('query');
     // The spawn search and the content each in a task of their own, the menu drawing between.
     await nextTask();
     const s0 = performance.now();
-    const spawn = findSpawn(query, layout);
+    // The crowns are in nobody's way, but no ring is hung in them and nobody is filmed through them.
+    const leafy = new LeafyWorld(query, crownColliders(trees));
+    this.leafy = leafy;
+    const spawn = findSpawn(leafy, layout);
     this.spawn = spawn;
     t.spawn = performance.now() - s0;
     this.finish('spawn');
     await nextTask();
     if (this.disposed) throw new Error('world disposed');
     const c0 = performance.now();
-    const content = generateContent({ seed: this.seed, layout, query, countryside: this.planet.anchors });
+    const content = generateContent({ seed: this.seed, layout, query: leafy, countryside: this.planet.anchors });
     for (const w of content.warnings) console.warn(`content: ${w}`);
     t.content = performance.now() - c0;
     t.playableAt = this.since();
     this.finish('content');
     setTimeout(() => this.makeFarCells(), 0);
+    const crowns = new Crowns(cityCrowns(trees), this.planet.crowns);
     return {
       query,
+      leafy,
+      crowns,
       layout,
       spawn: { position: spawn.position, heading: spawn.heading },
       content,
       poles: roads.furniture.lamps,
-      spawnNear: (x, z) => findSpawn(query, layout, [x, z], true),
+      spawnNear: (x, z) => findSpawn(leafy, layout, [x, z], true),
     };
   }
 
@@ -612,7 +619,7 @@ export class GameWorld implements WorldRuntime {
     const from = this.eye.copy(this.focus);
     // From over its roof: what it stands on, and what it holds, is no shade.
     from.addScaledVector(from, 2 / from.length());
-    this.planet.shaded = !this.isAway && !!this.query?.raycast(from, this.planet.sunDirection, 300, this.hit);
+    this.planet.shaded = !this.isAway && !!this.leafy?.raycast(from, this.planet.sunDirection, 300, this.hit);
   }
 
   /**

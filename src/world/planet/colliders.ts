@@ -3,8 +3,9 @@
  * a collider, and the trees as anchor features. Both are in planet-local metres.
  */
 import * as THREE from 'three';
-import type { AnchorFeature } from '../../contracts/world';
+import type { AnchorFeature, LeafSort } from '../../contracts/world';
 import { OBJECT_IDS } from '../../contracts/world';
+import { LEAF_SORTS, newCrownList, type CrownList } from '../crowns';
 import { beyondOutlineAt, type CityOutline } from '../site';
 import { SURFACE_KINDS } from '../physics/staticWorld';
 import type { PropKind, PropSet, SurfaceMesh } from '../../vendor/tinyplanet/planet/props';
@@ -98,4 +99,52 @@ export function treeAnchors(sets: readonly PropSet[], scale: PlanetScale): Ancho
     }
   }
   return out;
+}
+
+/**
+ * What of each model is leaves, by variant, in model units (vendor render/propGeometry.ts): how high its middle is,
+ * half its width, half its height; and how far a palm leans over, along its own x (a third of that along its z).
+ * (A conifer is a cone, and its egg sits low in it: it is by their lowest branches that one drives past them.)
+ */
+const LEAVES: Partial<Record<PropKind, { sort: LeafSort; trunk: number; crowns: readonly (readonly [up: number, wide: number, tall: number, lean?: number])[] }>> = {
+  conifer: { sort: 'needles', trunk: 0.07, crowns: [[0.42, 0.39, 0.6], [0.63, 0.27, 0.48]] },
+  broadleaf: { sort: 'leaves', trunk: 0.075, crowns: [[0.7, 0.42, 0.35], [0.78, 0.24, 0.37], [0.49, 0.42, 0.25]] },
+  jungle: { sort: 'leaves', trunk: 0.066, crowns: [[0.8, 0.45, 0.2], [0.9, 0.42, 0.18]] },
+  palm: { sort: 'fronds', trunk: 0.06, crowns: [[0.88, 0.46, 0.15, 0.22], [0.98, 0.46, 0.15, -0.16]] },
+  bush: { sort: 'leaves', trunk: 0, crowns: [[0.19, 0.36, 0.24], [0.19, 0.36, 0.24]] },
+};
+
+/** Whether there is a crown to drive through on props of this kind. */
+export function hasLeaves(kind: PropKind): boolean {
+  return kind in LEAVES;
+}
+
+/** The crowns of the countryside's trees, and its bushes, as leaves (../crowns.ts): set by set, in the sets' own order. */
+export function countrysideCrowns(sets: readonly PropSet[], scale: PlanetScale): CrownList {
+  const M = scale.metresPerUnit;
+  const list = newCrownList(sets.reduce((n, s) => n + (LEAVES[s.kind] ? s.count : 0), 0));
+  let k = 0;
+  for (const set of sets) {
+    const of = LEAVES[set.kind];
+    if (!of) continue;
+    const sort = LEAF_SORTS.indexOf(of.sort);
+    for (let i = 0; i < set.count; i++, k++) {
+      const [up, wide, tall, lean = 0] = of.crowns[Math.min(of.crowns.length - 1, set.variants[i])];
+      const s = set.scales[i];
+      const ux = set.ups[i * 3], uy = set.ups[i * 3 + 1], uz = set.ups[i * 3 + 2];
+      const fx = set.forwards[i * 3], fy = set.forwards[i * 3 + 1], fz = set.forwards[i * 3 + 2];
+      // The model's x is square to its up and its forward: up × forward.
+      const rx = uy * fz - uz * fy, ry = uz * fx - ux * fz, rz = ux * fy - uy * fx;
+      const h = s * up, l = s * lean, f = l * 0.3;
+      list.middles.set(
+        [(set.positions[i * 3] + ux * h + rx * l + fx * f) * M, (set.positions[i * 3 + 1] + uy * h + ry * l + fy * f) * M, (set.positions[i * 3 + 2] + uz * h + rz * l + fz * f) * M],
+        k * 3,
+      );
+      list.sizes.set([s * wide * M, s * tall * M], k * 2);
+      list.trunks[k] = s * of.trunk * M;
+      list.inks.set(set.colors.subarray(i * 3, i * 3 + 3), k * 3);
+      list.sorts[k] = sort;
+    }
+  }
+  return list;
 }

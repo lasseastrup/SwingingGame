@@ -138,7 +138,7 @@ describe('What goes on in the streets', () => {
   it('finds a place near wherever one is, on any planet', () => {
     for (const seed of [undefined, 7, 99]) {
       const city = cityOf(seed);
-      const p = new Places(city.layout, city.query);
+      const p = new Places(city.layout, city.leafy);
       const spots: Point2[] = city.layout.streets.filter((_, i) => i % 9 === 0).map((s) => [...s.points[Math.floor(s.points.length / 2)]] as Point2);
       for (const m of MOMENTS) {
         let near = 0;

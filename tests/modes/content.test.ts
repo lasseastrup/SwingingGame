@@ -16,7 +16,7 @@ import { buildHeadlessCity } from '../../src/modes/bot/world';
 import { CITY_SEED, realCity, ringsAlong } from './helpers';
 
 const city = realCity();
-const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query });
+const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.leafy });
 const chartOf = (p: { x: number; y: number; z: number }) => localToChart(p.x, p.y, p.z, { x: 0, y: 0, z: 0 });
 const ring = city.layout.streets.find((s) => s.role === 'ring')!;
 
@@ -36,7 +36,7 @@ function fromLine(points: readonly [number, number][], closed: boolean, x: numbe
 
 describe('content generation', () => {
   it('is the same every time for a seed', () => {
-    const again = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query });
+    const again = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.leafy });
     const strip = (c: typeof content) => JSON.stringify({ sparks: c.sparks, courses: c.courses, freeSpawn: c.freeSpawn, tutorial: c.tutorial });
     expect(strip(again)).toBe(strip(content));
   });
@@ -82,7 +82,7 @@ describe('sparks', () => {
       const r = i % 2 ? 640 : 700;
       return { position: chartToLocal(r * Math.cos(a), 8, r * Math.sin(a), { x: 0, y: 0, z: 0 }), normal: { x: 0, y: 1, z: 0 }, kind: 'tree', objectId: 1_000_000 + i };
     });
-    const withTrees = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query, countryside: trees });
+    const withTrees = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.leafy, countryside: trees });
     const n = content.sparks.length;
     expect(withTrees.sparks.slice(0, n)).toEqual(content.sparks);
     const extra = withTrees.sparks.slice(n);
@@ -146,7 +146,7 @@ describe('ring runs', () => {
 
   it('are laid out on another seed too, without dropping a ring', () => {
     const other = buildHeadlessCity(2);
-    const c2 = generateContent({ seed: 2, layout: other.layout, query: other.query });
+    const c2 = generateContent({ seed: 2, layout: other.layout, query: other.leafy });
     expect(c2.warnings).toEqual([]);
     // The old town is two small neighbourhoods, and on some seeds a short run.
     for (const spec of RING_RUNS) expect((c2.courses[spec.id] as RingCourse).rings.length, spec.id).toBeGreaterThanOrEqual(spec.id === 'rings-oldtown' ? 3 : 6);

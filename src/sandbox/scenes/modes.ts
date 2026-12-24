@@ -28,9 +28,10 @@ import { DEFAULT_PLANET_SEED, defaultCityOutline } from '../../world/planet/conf
 import { beyondOutlineAt } from '../../world/site';
 import { generateCityBuildings } from '../../world/buildings/city';
 import { generateCityPlan } from '../../world/layout/index';
+import { LeafyWorld } from '../../world/physics/leafyWorld';
 import { StaticWorldQuery, sphereGround } from '../../world/physics/staticWorld';
 import { StreetIndex } from '../../world/streets';
-import { buildCityRoads, FurnitureView, RoadsView, furnitureColliders, treeAnchors } from '../../world/roads/index';
+import { buildCityRoads, crownColliders, FurnitureView, RoadsView, furnitureColliders, treeAnchors } from '../../world/roads/index';
 import { generateContent } from '../../world/content/generate';
 import { roofAt } from '../../world/content/sparks';
 import type { Course } from '../../world/content/types';
@@ -69,7 +70,7 @@ export default async function modes(ctx: SandboxContext): Promise<void> {
     streets: new StreetIndex(city.layout.streets),
   });
   const t1 = performance.now();
-  const content = generateContent({ seed, layout: city.layout, query });
+  const content = generateContent({ seed, layout: city.layout, query: new LeafyWorld(query, crownColliders(roads.furniture.trees)) });
   const t2 = performance.now();
 
   const lights = new StandInLights();

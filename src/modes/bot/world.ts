@@ -9,14 +9,18 @@ import type { WorldQuery } from '../../contracts/world';
 import { GROUND_RADIUS } from '../../world/chart';
 import { generateCityBuildingsSync } from '../../world/buildings/city';
 import { generateCityPlan } from '../../world/layout/index';
+import { LeafyWorld } from '../../world/physics/leafyWorld';
 import { StaticWorldQuery, sphereGround } from '../../world/physics/staticWorld';
-import { buildCityRoads, furnitureColliders, treeAnchors } from '../../world/roads/index';
+import { buildCityRoads, crownColliders, furnitureColliders, treeAnchors } from '../../world/roads/index';
 import { StreetIndex } from '../../world/streets';
 
 export interface HeadlessCity {
   seed: number;
   layout: CityLayout;
+  /** What is in a car's way. */
   query: WorldQuery;
+  /** The same as it looks, with the crowns of the trees: for whatever is put somewhere. */
+  leafy: WorldQuery;
   /** Milliseconds to build the layout, the buildings, the roads' trees and the query. */
   timings: { layout: number; buildings: number; roads: number; query: number };
 }
@@ -36,8 +40,9 @@ export function buildHeadlessCity(seed: number): HeadlessCity {
     groundSphereRadius: GROUND_RADIUS,
     streets: new StreetIndex(plan.layout.streets),
   });
+  const leafy = new LeafyWorld(query, crownColliders(roads.furniture.trees));
   const t4 = now();
-  return { seed, layout: plan.layout, query, timings: { layout: t1 - t0, buildings: t2 - t1, roads: t3 - t2, query: t4 - t3 } };
+  return { seed, layout: plan.layout, query, leafy, timings: { layout: t1 - t0, buildings: t2 - t1, roads: t3 - t2, query: t4 - t3 } };
 }
 
 function now(): number {

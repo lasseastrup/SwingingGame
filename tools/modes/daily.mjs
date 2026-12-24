@@ -41,7 +41,7 @@ async function drive() {
     for (let i = rest.indexOf('\n'); i >= 0; i = rest.indexOf('\n')) {
       const seed = Number(rest.slice(0, i));
       rest = rest.slice(i + 1);
-      const course = dailyCourse('daily', seed, city.layout, city.query);
+      const course = dailyCourse('daily', seed, city.layout, city.leafy);
       if (!course) {
         process.stdout.write(MARK + JSON.stringify({ seed, why: 'no room' }) + '\n');
         continue;

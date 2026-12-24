@@ -146,7 +146,7 @@ export class CityProps implements PropSystem {
     this.batch = new ToyBatch('props', { instances: INSTANCES, vertices: 42000, indices: 130000, atlas: this.atlas.texture, smallest: 0.0052, ground: GROUND_RADIUS - 0.5 });
     this.marks = new Decals('props-marks', 260);
     this.root.add(this.batch, this.marks);
-    this.bits = new Bits(this.batch, BITS_AT, this.bitShapes, BITS_MAX, this.random, ctx.query);
+    this.bits = new Bits(this.batch, BITS_AT, this.bitShapes, BITS_MAX, this.random, ctx.solid);
     this.water = new Fountains(this.batch, WATER_AT);
     for (let i = 0; i < LOOSE_MAX; i++) this.loose.push(new Loose(i));
     for (let i = ASLEEP_MAX - 1; i >= 0; i--) this.free.push(i);
@@ -489,7 +489,7 @@ export class CityProps implements PropSystem {
       const moved = l.awake || l.shake > 0 || l.squash !== 0 || l.squashing !== 0 || l.going;
       // Up, but not up and away.
       const w = weight < 0 ? weight * clamp(1 - (Math.sqrt(l.x * l.x + l.y * l.y + l.z * l.z) - GROUND_RADIUS) / 9, -1, 1) : weight;
-      l.step(dt, w, this.ctx.query, this.paving);
+      l.step(dt, w, this.ctx.solid, this.paving);
       if (l.awake) awake++;
       if (l.did !== DID.nothing) this.landed(l);
       if (l.going) l.size -= dt * 2.2;

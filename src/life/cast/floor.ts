@@ -23,7 +23,7 @@ export class Floor {
   private streets: Streets | null = null;
 
   constructor(private readonly ctx: LifeContext) {
-    this.query = ctx.query ?? null;
+    this.query = ctx.solid ?? null;
   }
 
   /**

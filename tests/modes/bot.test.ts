@@ -16,7 +16,7 @@ import { generateContent } from '../../src/world/content/generate';
 import { CITY_SEED, realCity } from './helpers';
 
 const city = realCity();
-const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query });
+const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.leafy });
 
 describe('copying a simulation', () => {
   it('gives a copy that steps exactly like the original', () => {

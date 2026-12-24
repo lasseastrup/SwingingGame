@@ -9,7 +9,7 @@ import { generateContent } from '../../src/world/content/generate';
 import { CITY_SEED, realCity, ringsAlong } from './helpers';
 
 const city = realCity();
-const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.query });
+const content = generateContent({ seed: CITY_SEED, layout: city.layout, query: city.leafy });
 
 describe('The course of the day', () => {
   it('counts days by the clock on the wall', () => {
@@ -31,7 +31,7 @@ describe('The course of the day', () => {
 
   it('can be laid out every day, with room between its rings', () => {
     for (let day = 0; day < DAYS.length; day++) {
-      const d = addDaily(content, city.layout, city.query, day)!;
+      const d = addDaily(content, city.layout, city.leafy, day)!;
       expect(d, `day ${day}`).not.toBeNull();
       const course = content.courses[d.id];
       if (course.kind !== 'rings') throw new Error('not a ring run');
@@ -47,11 +47,11 @@ describe('The course of the day', () => {
   }, 60_000);
 
   it('is there only where the bot has been', () => {
-    expect(addDaily({ ...content, seed: 1234, courses: {} }, city.layout, city.query, 3)).toBeNull();
+    expect(addDaily({ ...content, seed: 1234, courses: {} }, city.layout, city.leafy, 3)).toBeNull();
   });
 
   it('is open to everybody and opens nothing', () => {
-    const list = challengesFor(content, addDaily(content, city.layout, city.query, 5));
+    const list = challengesFor(content, addDaily(content, city.layout, city.leafy, 5));
     const p = newProgress();
     expect(isChallengeUnlocked(list, 0, p)).toBe(true);
     expect(isChallengeUnlocked(list, 1, p)).toBe(true);

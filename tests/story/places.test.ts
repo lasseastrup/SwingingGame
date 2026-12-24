@@ -9,7 +9,7 @@ import { DEFAULT_PLANET_SEED } from '../../src/world/planet/config';
 let places: Places;
 beforeAll(() => {
   const city = buildHeadlessCity(DEFAULT_PLANET_SEED);
-  places = new Places(city.layout, city.query);
+  places = new Places(city.layout, city.leafy);
 }, 60_000);
 
 describe('places', () => {
