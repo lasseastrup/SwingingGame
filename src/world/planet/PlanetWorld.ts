@@ -520,6 +520,7 @@ export class PlanetWorld {
     if (props !== this.propsInCascade) {
       this.propsInCascade = props;
       this.view.setPropsInCascade(props);
+      this.propLod?.setInCascade(props);
     }
     if (terrain !== this.terrainInCascade) {
       this.terrainInCascade = terrain;
@@ -907,6 +908,7 @@ export class PlanetWorld {
     this.quality = q;
     if (this.propLod) this.propLod.nearDistance = q.propNear / this.metresPerUnit;
     this.view.setQuality(q.planet.defines);
+    this.propLod?.setDefines(q.planet.defines);
     this.shadows.setSettings(shadowSettings(q));
     this.chain?.setQuality(q);
     if (this.built) this.installLighting();

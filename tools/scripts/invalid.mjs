@@ -6,7 +6,8 @@
  *     --size 640x360 --dpr 1 --no-shot --query quality=medium --script tools/scripts/invalid.mjs
  *
  * PLACES are names below, LOOKS names of weathers and hours; every pair is drawn FRAMES times with the
- * camera turning. (`garage` is the garage, where the car tries on everything there is, whatever the look.)
+ * camera turning. (`garage` is the garage, where the car tries on everything there is, whatever the look;
+ * `trees` the thickest wood of the planet, which the car is driven through, crowns and all.)
  * MISSION=pizza (DONE=arms,…, FOR=120, EVERY=1) has the story's robot play that mission
  * instead and looks at a frame of it every so many seconds: at all of them, with EVERY=0.0667 FPS=15.
  * (`begin` is the commercial and what follows, `street:queue` something that goes on in the street.)
@@ -81,6 +82,15 @@ export async function run(h) {
       for (const place of places) {
         if (place === 'menu' || place === 'garage') continue;
         for (const look of (process.env.LOOKS || 'clear').split(',')) {
+          if (place === 'trees') {
+            // (With the story told, or it comes to fetch the car; and the weather is set with a picture of some place.)
+            await sb('moment', 'queue', 'arms,pizza,hat,legs,ticket,cow,disguise,friends,moon,nana'.split(','));
+            await h.page.evaluate(views, { place: 'hills', look, frames: 1 });
+            const leaves = await h.page.evaluate(wood, n('FRAMES', 12));
+            await report(h, `trees, ${look}`);
+            h.log(`trees, ${look}: driven through ${leaves} crowns`);
+            continue;
+          }
           await h.page.evaluate(views, { place, look, frames: n('FRAMES', 12) });
           await report(h, `${place}, ${look}`);
         }
@@ -284,6 +294,31 @@ function spoil() {
   const sent = [...(window.__strictGl?.sent ?? [])].map(([k]) => k);
   lines.push(`with ${lost.material?.name || lost.name || 'a mesh'} nowhere: ${sent.length ? `sent ${sent.join(', ')}` : 'nobody was told'}`);
   return lines;
+}
+
+/** In the page: on wheels into the thickest wood there is, a tenth of a second from picture to picture. Returns how many crowns it went into. */
+function wood(frames) {
+  const { app, teleport, stick, ff } = window.__sandbox;
+  const all = app.playable.crowns, near = new Int32Array(48);
+  let most = 0, m = null;
+  for (let i = all.inCity; i < all.count; i++) {
+    const at = all.middle(i, { x: 0, y: 0, z: 0 }), n = all.near(at, 20, near);
+    if (n > most) (most = n), (m = at);
+  }
+  const r = Math.hypot(m.x, m.y, m.z), across = Math.hypot(m.x, m.z);
+  // East, whatever that is good for here.
+  const way = [m.z / across, 0, -m.x / across], up = [m.x / r, m.y / r, m.z / r];
+  teleport([m.x, m.y, m.z].map((k, j) => k - 40 * way[j] + 3 * up[j]), way);
+  stick(0, 1);
+  ff(1.5, 30, false);
+  let crowns = 0;
+  for (let i = 0; i < frames; i++) {
+    app.eventLog.length = 0;
+    ff(0.1, 30, true);
+    crowns += app.eventLog.filter((e) => e.type === 'leaves' && e.what === 'in').length;
+  }
+  stick(0, 0);
+  return crowns;
 }
 
 /** In the page: `frames` pictures of a place in some weather, looking about. */

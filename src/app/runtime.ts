@@ -109,6 +109,8 @@ export interface WorldRuntime {
    * is drawn there, and every position given to this interface is reckoned from it until then.
    */
   visit?(centre: Vec3 | null): void;
+  /** Something went through the crown of the city's tree number `tree` this way, or hit its trunk; `strength` 0…1. */
+  stir?(tree: number, way: Vec3, strength: number): void;
   /** The billboards, the video screens and what they say; null until the city is dressed. */
   readonly signs?: CitySigns | null;
   /** What is around `p`, for the ambience. */

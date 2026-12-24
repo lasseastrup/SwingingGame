@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { planetLighting } from '../../render/litMaterial';
+import { OPEN_GLSL, SIGHT } from '../closeTrees';
 
 /** Crown blobs: centre and radius for a tree of scale 1 whose crown is a ball of 3.2 m, 6.2 m up. */
 const BLOBS: readonly [x: number, y: number, z: number, r: number][] = [
@@ -16,6 +17,8 @@ const BLOBS: readonly [x: number, y: number, z: number, r: number][] = [
   [0.55, 7.75, -0.35, 1.55],
 ];
 const CROWN: readonly [number, number, number] = [0, 6.2, 0];
+/** The middle of its crown can be pushed this far (m at scale 1). */
+const LEAN = 0.95;
 
 /** `detail` 1 for a tree beside you, 0 for one across the park. */
 export function crownGeometry(detail: number): THREE.BufferGeometry {
@@ -128,10 +131,14 @@ export function treeGeometry(detail = 1): THREE.BufferGeometry {
 /**
  * The tree's own touches on the lit material: leaves out of the ground's noise tile, a crown that sways
  * (the planet's clock, so a recording and a replay sway alike), and in some crowns little lamps, by night.
+ *
+ * With `TREE_CLOSE` defined it is the tree one is driving through as well (`../closeTrees.ts`): pushed
+ * over, shivering, open round the car, and thinned out where it would hide it.
  */
 export function treeCompile(noise: { value: THREE.Texture | null }): (shader: THREE.WebGLProgramParametersWithUniforms) => void {
   return (shader) => {
     shader.uniforms.uGround = noise;
+    Object.assign(shader.uniforms, SIGHT);
     if (!planetLighting()) shader.uniforms.uTime = { value: 0 };
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -140,7 +147,23 @@ export function treeCompile(noise: { value: THREE.Texture | null }): (shader: TH
 uniform float uTime;
 attribute float aBark;
 varying vec4 vLeaf;
-flat varying float vStrung;`,
+flat varying float vStrung;
+#ifdef TREE_CLOSE
+// How far it leans along its own x and z (1: ${LEAN} m in the middle of the crown at scale 1), how much its leaves shiver.
+attribute vec4 aBend;
+uniform vec3 uHero;
+varying vec3 vAt;
+vec3 upright;
+#endif`,
+      )
+      // It is lit where it hangs when the tree stands still: what casts its shadow does not lean, and behind that a
+      // tree pushed away from the sun would be as dark as a cellar. (The light asks for `transformed` after this.)
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+#if defined(TREE_CLOSE) && defined(USE_INSTANCING)
+  transformed = upright;
+#endif`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -153,6 +176,23 @@ vLeaf = vec4(position, aBark);
   vec2 gust = vec2(sin(uTime * 0.9 + phase), sin(uTime * 0.73 + phase * 1.7));
   transformed.xz += gust * reach * reach * 0.0016 * (1.0 - 0.6 * aBark);
   transformed.y += (1.0 - aBark) * 0.05 * sin(uTime * 2.3 + phase + position.x * 1.7 + position.z * 1.3);
+  #ifdef TREE_CLOSE
+  upright = transformed;
+  // Rocking: the trunk bends like a rod held at its foot, and what leans comes down a little.
+  float rod = reach * reach / 25.0;
+  vec2 lean = aBend.xy * ${LEAN};
+  transformed.xz += lean * rod;
+  transformed.y -= dot(lean, lean) * rod * 0.07;
+  transformed += (1.0 - aBark) * aBend.z * 0.085 * sin(uTime * vec3(31.0, 26.0, 35.0) + position.yzx * vec3(4.1, 3.3, 4.7));
+  // Open round the car: what would be in it is pushed out of it, and what is behind that a little less, so nothing folds.
+  float size2 = dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz);
+  vec3 off = transformed - (uHero - instanceMatrix[3].xyz) * mat3(instanceMatrix) / size2;
+  transformed += (1.0 - aBark) * off * 1.15 * exp(-0.42 * size2 * dot(off, off));
+  vAt = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+  #elif defined(USE_INSTANCING_COLOR)
+  // Drawn as one of the close ones just now (cityGrove.ts): here it shrinks to a point.
+  transformed *= step(instanceColor.g, 1.5);
+  #endif
 #endif`,
       )
       // The instance's colour is the leaves' alone, and with two more in its blue it says that the tree is strung with lamps.
@@ -173,7 +213,11 @@ vStrung = 0.0;
         `#include <common>
 ${planetLighting() ? '#define TREE_NIGHT\n' : ''}uniform sampler2D uGround;
 varying vec4 vLeaf;
-flat varying float vStrung;`,
+flat varying float vStrung;
+#ifdef TREE_CLOSE
+varying vec3 vAt;
+${OPEN_GLSL}
+#endif`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -182,6 +226,10 @@ flat varying float vStrung;`,
   vec4 l1 = texture2D(uGround, vec2(vLeaf.x + vLeaf.z * 0.6, vLeaf.y) * 0.21);
   vec4 l2 = texture2D(uGround, vec2(vLeaf.z - vLeaf.x * 0.6, vLeaf.y) * 0.19 + 0.5);
   float leaf = (l1.a + l2.a) * 0.5, clump = (l1.g + l2.g) * 0.5;
+#ifdef TREE_CLOSE
+  // The single leaves of its edge stand in the opening.
+  if (openAt(vAt, vLeaf.w) > 0.12 + 0.5 * clump + 0.9 * leaf) discard;
+#endif
   float leaves = 0.80 + 0.62 * (leaf - 0.35) + 0.55 * (clump - 0.5);
   diffuseColor.rgb *= mix(leaves, 0.82 + 0.36 * l1.g, vLeaf.w);
 #ifdef TREE_NIGHT

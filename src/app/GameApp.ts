@@ -97,6 +97,8 @@ const SHELF_SHOTS: Partial<Record<CosmeticSlot, readonly [shot: string, lift: nu
 const AT_HOME = ['home', 0.24] as const;
 
 const DIVE_SECONDS = 2.8;
+/** What each thing that happens among its leaves does to the tree itself, a share of the car's speed (`WorldRuntime.stir`). */
+const STIRS: Readonly<Record<Extract<GameEvent, { type: 'leaves' }>['what'], number>> = { in: 0.75, through: 0.08, out: 0.35, hold: 0.45, knock: 1 };
 /** How far round and how far up or down a player can look while driving (rad). */
 const LOOK_YAW = 2.5;
 const LOOK_PITCH = 0.55;
@@ -1360,6 +1362,8 @@ export class GameApp {
       this.playing?.onEvent(e);
       this.career.onEvent(e);
       if (this.story?.running) this.story.onEvent(e);
+      // The tree itself: pushed over by what goes through it, and the more by what runs into it.
+      if (e.type === 'leaves' && this.sim) this.world?.stir?.(e.tree, this.sim.current.velocity, STIRS[e.what] * e.strength);
       // A slap at nothing at all, on the road, is the horn.
       if (e.type === 'slap' && e.hit === 'air' && this.sim?.current.supported) this.beep();
       // What a medal or one more glove was waiting for.

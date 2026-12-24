@@ -561,6 +561,15 @@ Dressing and signs are made after one can already play, and appear a second or t
   at its edge, so one can swing out of the streets into the trees. Trees are anchors.
 - **In the city:** street lamps along every road, trees along the boulevard and in the park, benches, hydrants, stalls
   and everything else that flies when it is hit (§25.3).
+- **A tree is solid in its trunk only.** A car drives, falls and swings through the crown, and the leaves answer: a burst
+  going in, a trail through it, a last one coming out, a few when a hand takes hold up there, and most of them when the
+  trunk is hit. They are the tree's own: green or blossom in the city, needles, petals or fronds outside. The tree leans
+  and rocks back, and a rustle goes with it. `src/world/crowns.ts` knows where every crown is, `src/play/foliage.ts` what
+  happens in it, `src/world/closeTrees.ts` how the tree takes it.
+- **No tree stands in front of the lens.** The ten nearest that could, or that are rocking, are drawn by a shader of their
+  own, which opens their leaves along the line from the lens to the car. All the others keep the cheap one.
+- **What sees a tree** (whether a spark can hang here, whether that ring can be flown through) still sees all of it: there
+  are two views of the world, one with the crowns and one without (`LeafyWorld`).
 
 ### 9.7 Day and night are places
 
@@ -943,8 +952,8 @@ with an edge therefore only counts if no face has a better claim to it, however 
 - **Repeated things are instanced**, one draw per system. A tier changes uniforms and counts, never a program.
 - **No mesh building on the main thread**: workers, or a few milliseconds a frame.
 - **Shaders** are compiled before their first draw, in the background where the browser can.
-- **For phones:** closed meshes with back faces culled, compact vertex formats, no `discard` in opaque shaders, a pixel
-  ratio well below the screen's.
+- **For phones:** closed meshes with back faces culled, compact vertex formats, no `discard` in opaque shaders (but for
+  the ten trees nearest the lens, §9.6), a pixel ratio well below the screen's.
 
 ### 15.8 Phones, offline, lost context
 

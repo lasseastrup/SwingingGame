@@ -3,6 +3,7 @@
  * (src/world/planet). Generation runs inline, as it does in bots and tools.
  */
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { newGroundSample, type Vec3 } from '../../src/contracts/world';
 import { GROUND_RADIUS, chartToLocal } from '../../src/world/chart';
 import { StaticWorldQuery } from '../../src/world/physics/staticWorld';
@@ -11,6 +12,11 @@ import { beyondOutlineAt, outlineRadiusToward } from '../../src/world/site';
 import { generatePlanetSync, planetRequest } from '../../src/world/planet/generate';
 import { PlanetWorld } from '../../src/world/planet/PlanetWorld';
 import { locatorFor, sampleAt } from '../../src/vendor/tinyplanet/planet/props';
+import { PART } from '../../src/vendor/tinyplanet/render/propGeometry';
+import { SIGHT } from '../../src/world/closeTrees';
+import { Crowns, newCrownList } from '../../src/world/crowns';
+import { closePropMaterial } from '../../src/world/planet/closeProps';
+import { hasLeaves } from '../../src/world/planet/colliders';
 
 const SEED = 5150;
 const p = gamePlanetParams(SEED);
@@ -175,6 +181,123 @@ describe('countryside', () => {
       expect(hit.surface).toBe('terrain');
     }
     expect(tested).toBe(40);
+  });
+});
+
+describe('the countryside’s trees, driven through', () => {
+  const lod = world.propLod!;
+  const crowns = new Crowns(newCrownList(0), world.crowns);
+  /** Every tree and bush in the order of its crown: its model, and which of the set it is. */
+  const trees = res.props!.sets.flatMap((set) => (hasLeaves(set.kind) ? Array.from({ length: set.count }, (_, i) => ({ set, i, key: `${set.kind}:${set.variants[i]}` })) : []));
+  const meshes = (name: string) => {
+    const out: THREE.InstancedMesh[] = [];
+    world.view.spin.traverse((o: THREE.Object3D) => void (o instanceof THREE.InstancedMesh && o.name.startsWith(name) && out.push(o)));
+    return out;
+  };
+  /** How often each place is drawn by the meshes of a name, by where it is. */
+  const drawn = (name: string) => {
+    const at = new Map<string, number>();
+    for (const m of meshes(name)) {
+      const a = m.instanceMatrix.array;
+      for (let i = 0; i < (m.visible ? m.count : 0); i++) {
+        const key = [a[i * 16 + 12], a[i * 16 + 13], a[i * 16 + 14]].join();
+        at.set(key, (at.get(key) ?? 0) + 1);
+      }
+    }
+    return at;
+  };
+  const place = (tree: number) => {
+    const e = lod.matrixOf(tree).elements;
+    return [e[12], e[13], e[14]].join();
+  };
+
+  it('have a crown where their leaves are drawn, and as large', () => {
+    expect(crowns.count).toBe(trees.length);
+    expect(lod.trees).toBe(trees.length);
+    const v = new THREE.Vector3();
+    const seen = new Map<string, number>();
+    for (let t = 0; t < trees.length; t += 11) {
+      const { set, i, key } = trees[t];
+      const g = world.view.propMeshByKey.get(key)!.geometry;
+      const at = g.getAttribute('position'), part = g.getAttribute('aPart'), sway = g.getAttribute('aSway');
+      const m = lod.matrixOf(t);
+      expect(m.elements[12]).toBeCloseTo(set.positions[i * 3], 5);
+      const deep: number[] = [];
+      for (let k = 0; k < at.count; k++) {
+        if (part.getX(k) !== PART.tint || sway.getX(k) <= 0.01) continue;
+        v.fromBufferAttribute(at, k).applyMatrix4(m).multiplyScalar(M);
+        deep.push(crowns.depth(t, v, 0));
+      }
+      // An egg is not a cone, nor a palm; but three leaves in four are in it or at its edge, and it does not go on without any.
+      deep.sort((a, b) => a - b);
+      expect(deep[deep.length >> 2], key).toBeGreaterThan(-0.15);
+      expect(deep[0], key).toBeLessThan(0.1);
+      seen.set(set.kind, (seen.get(set.kind) ?? 0) + 1);
+    }
+    for (const { set } of trees) expect(seen.get(set.kind), set.kind).toBeGreaterThan(0);
+    expect(seen.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it('are drawn once each, up close or not, and stand on their own dark patch all the while', () => {
+    // Over the forest at the city's edge, where there are all sorts of distances.
+    const [x, y, z] = place(trees.findIndex((t) => t.set.kind === 'conifer')).split(',').map(Number);
+    const eye = new THREE.Vector3();
+    /** From the far side of the planet to there: a tree keeps what it was for a little, so where one comes from matters. */
+    const arrive = () => {
+      lod.update(eye.set(-x, -y, -z).multiplyScalar(1.5), 0.99);
+      lod.update(eye.set(x, y, z).multiplyScalar(1 + 12 / M), 0.99);
+    };
+    arrive();
+    const before = [drawn('Props_'), drawn('PropsFar_'), drawn('PropShadows_')].map((m) => new Map(m));
+    const near = trees.map((_, t) => t).filter((t) => before[0].has(place(t)));
+    const far = trees.map((_, t) => t).filter((t) => before[1].has(place(t)));
+    expect(near.length).toBeGreaterThan(20);
+    expect(far.length).toBeGreaterThan(20);
+    // Several of one model, some of others, and one that was drawn from far away.
+    const some = [...near.slice(0, 5), ...near.slice(-3), far[7]];
+    lod.draw(Int32Array.from(some), some.length);
+    expect([...drawn('PropsClose_').keys()].sort()).toEqual(some.map(place).sort());
+    for (const t of some) {
+      expect(drawn('Props_').has(place(t))).toBe(false);
+      expect(drawn('PropsFar_').has(place(t))).toBe(false);
+    }
+    const beside = [drawn('Props_'), drawn('PropsClose_'), drawn('PropShadows_')];
+    for (const t of near) {
+      const [ordinary, close, patch] = beside.map((m) => m.get(place(t)) ?? 0);
+      expect(ordinary + close).toBe(1);
+      expect(patch).toBe(before[2].get(place(t)) ?? 0);
+    }
+    // Sorting the rest does not take them back.
+    lod.update(eye.multiplyScalar(1 + 6 / M), 0.99);
+    expect(drawn('PropsClose_').size).toBe(some.length);
+    for (const t of some) expect(drawn('Props_').has(place(t)) || drawn('PropsFar_').has(place(t))).toBe(false);
+    // How one leans goes to that one, whichever mesh it is in.
+    some.forEach((_, i) => lod.bend(i, (i + 1) / 10, 0, 0));
+    const leaning = meshes('PropsClose_').flatMap((m) => {
+      const bends = m.geometry.getAttribute('aBend').array, a = m.instanceMatrix.array;
+      return Array.from({ length: m.visible ? m.count : 0 }, (_, i): [string, number] => [[a[i * 16 + 12], a[i * 16 + 13], a[i * 16 + 14]].join(), bends[i * 4]]);
+    });
+    const leans = new Map(leaning);
+    some.forEach((t, i) => expect(leans.get(place(t))).toBeCloseTo((i + 1) / 10, 6));
+    // And all is as it was once they are given back.
+    lod.draw(new Int32Array(10), 0);
+    arrive();
+    expect(drawn('PropsClose_').size).toBe(0);
+    const after = [drawn('Props_'), drawn('PropsFar_'), drawn('PropShadows_')];
+    after.forEach((m, k) => expect([...m.keys()].sort()).toEqual([...before[k].keys()].sort()));
+  });
+
+  it('are the vendor’s own trees with something added: the same uniforms, not copies of them', () => {
+    const base = world.view.propMaterial;
+    const m = closePropMaterial(base);
+    for (const name of Object.keys(base.uniforms)) expect(m.uniforms[name], name).toBe(base.uniforms[name]);
+    expect(m.uniforms.uHero).toBe(SIGHT.uHero);
+    expect(m.vertexShader).toContain('aBend');
+    expect(m.fragmentShader).toContain('openAt(vAt');
+    // What it is spliced into has to be what it was written for.
+    const other = base.clone();
+    other.vertexShader = other.vertexShader.replace('gl_Position', 'gl_Position /* moved */');
+    expect(() => closePropMaterial(other)).toThrow(/no single/);
   });
 });
 

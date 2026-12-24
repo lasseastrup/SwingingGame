@@ -149,7 +149,7 @@ function install() {
     const name = object.name || '';
     if (object === view.terrain) c = 'terrain';
     else if (object === view.ocean) c = 'ocean';
-    else if (name.startsWith('Props_') || name.startsWith('PropsFar_')) c = 'props';
+    else if (name.startsWith('Props_') || name.startsWith('PropsFar_') || name.startsWith('PropsClose_')) c = 'props';
     else if (name.startsWith('PropShadows_')) c = 'propDiscs';
     else if (name === 'SkyDome') c = 'sky';
     else if (name === 'Precipitation') c = 'weather';

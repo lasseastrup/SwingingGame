@@ -29,6 +29,7 @@ import type { CityPlan } from '../layout/index';
 import { ROAD_CLASSES, halfCarriageway, CURB_WIDTH } from '../layout/params';
 import { SAME, contains, pointSegment2, type Polygon } from '../layout/polygon';
 import { DEFAULT_CHUNK_GRID, chunkOf, chunksPerSide, type ChunkGrid } from './chunks';
+import { CityGrove, type Place } from './cityGrove';
 import type { MedianStrip, ParkGeometry } from './extras';
 import { segmentOf } from './flat';
 import type { GroundLight } from './light';
@@ -358,6 +359,8 @@ export class FurnitureView {
   private readonly heads: { material: THREE.Material; up: THREE.Vector3 }[] = [];
   /** The lamp posts and the trees one by one, for the shadow map round the hero (render/shade.ts): the meshes here are drawn by the chunk. */
   readonly standing: Standing[] = [];
+  /** The trees somebody is driving through, or is seen past. */
+  readonly close: CityGrove;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly sun = new THREE.Vector3();
@@ -371,7 +374,10 @@ export class FurnitureView {
     const poleMaterial = createLitMaterial({ name: 'lamp-pole', color: 0x2f4a4c, flatShading: true });
     const treeMaterial = createLitMaterial({ name: 'tree', vertexColors: true });
     treeMaterial.onBeforeCompile = treeCompile(groundTexture());
-    this.materials.push(poleMaterial, treeMaterial);
+    const closeMaterial = createLitMaterial({ name: 'tree-close', vertexColors: true });
+    closeMaterial.defines = { ...closeMaterial.defines, TREE_CLOSE: '' };
+    closeMaterial.onBeforeCompile = treeCompile(groundTexture());
+    this.materials.push(poleMaterial, treeMaterial, closeMaterial);
     this.standing.push(
       { ...stands(data.lamps, lampMatrix, 0.5, LAMP_HEIGHT), name: 'lamps', geometry: [pole, plain], material: poleMaterial },
       { ...stands(data.trees, treeMatrix, 0, TREE_CROWN_Y + TREE_CROWN_R), name: 'trees', geometry: [tree, farTree], material: treeMaterial },
@@ -407,6 +413,7 @@ export class FurnitureView {
       this.materials.push(headMaterial);
     }
     const color = new THREE.Color();
+    const places: Place[] = [];
     for (const [chunk, list] of [...treesBy].sort((a, b) => a[0] - b[0])) {
       const mesh = new THREE.InstancedMesh(tree, treeMaterial, list.length);
       // Which tree the next frame draws, by how far off this chunk is now (in scene units: the game is scaled).
@@ -419,7 +426,8 @@ export class FurnitureView {
         const d = _centre.copy(s.center).applyMatrix4(mesh.matrixWorld).distanceTo(_eye.setFromMatrixPosition(camera.matrixWorld)) / scale - s.radius;
         mesh.geometry = d < NEAR_TREES ? tree : farTree;
       };
-      list.forEach(({ t }, i) => {
+      list.forEach(({ t, i: tree }, i) => {
+        places[tree] = { mesh, index: i };
         mesh.setMatrixAt(i, treeMatrix(t, m));
         color.setHex(crownColour(t.tint));
         // More blue than there is says that the tree is lit (`treeCompile`).
@@ -431,6 +439,8 @@ export class FurnitureView {
       mesh.matrixAutoUpdate = false;
       this.group.add(mesh);
     }
+    this.close = new CityGrove(tree, closeMaterial, places);
+    this.group.add(this.close.mesh);
   }
 
   /**
@@ -449,6 +459,7 @@ export class FurnitureView {
   }
 
   dispose(): void {
+    this.close.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
   }

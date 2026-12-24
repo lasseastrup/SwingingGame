@@ -44,6 +44,7 @@ import { behindHorizon } from '../world/planet/patches';
 import { FurnitureView, RoadsView, chunkGeometry, cityCrowns, crownColliders, furnitureColliders, treeAnchors, type RoadChunkData } from '../world/roads/index';
 import { LAMP_HEIGHT, LAMP_REACH } from '../world/roads/furniture';
 import { generateContent } from '../world/content/index';
+import { CloseTrees } from '../world/closeTrees';
 import { Crowns } from '../world/crowns';
 import { LeafyWorld } from '../world/physics/leafyWorld';
 import { generateCity, type CityGeneration } from './city';
@@ -275,6 +276,9 @@ export class GameWorld implements WorldRuntime {
   private readonly speed = new THREE.Vector3();
   /** The city as a ray sees it, crowns of trees and all, once there is one; what the last look at the sun met, and when the next is due (frames). */
   private leafy: WorldQuery | null = null;
+  /** Every tree's crown, and those of them the car is in or is seen past. */
+  private crowns: Crowns | null = null;
+  private closeTrees: CloseTrees | null = null;
   private readonly hit = newRayHit();
   private sunLook = 0;
   private readonly frameStats = { culledChunks: 0, cascadeCells: 0, farSectors: 0 };
@@ -428,7 +432,7 @@ export class GameWorld implements WorldRuntime {
     t.playableAt = this.since();
     this.finish('content');
     setTimeout(() => this.makeFarCells(), 0);
-    const crowns = new Crowns(cityCrowns(trees), this.planet.crowns);
+    const crowns = (this.crowns = new Crowns(cityCrowns(trees), this.planet.crowns));
     return {
       query,
       leafy,
@@ -463,7 +467,8 @@ export class GameWorld implements WorldRuntime {
     for (const group of [roads.group, furniture.group]) {
       for (const child of group.children) {
         const mesh = child as THREE.Mesh;
-        if (!mesh.isMesh) continue;
+        // (The trees beside the car are chosen one by one: ../world/closeTrees.ts.)
+        if (!mesh.isMesh || mesh === furniture.close.mesh) continue;
         let s: THREE.Sphere | null;
         if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
           (mesh as THREE.InstancedMesh).computeBoundingSphere();
@@ -568,6 +573,8 @@ export class GameWorld implements WorldRuntime {
       this.furniture.updateLighting(p.sunDirection, undefined, LAMP_HEAD);
     }
     const eye = this.eye.set(pose.position.x, pose.position.y, pose.position.z).add(this.away);
+    if (!this.closeTrees && this.crowns && this.furniture && p.propLod) this.closeTrees = new CloseTrees(this.crowns, [this.furniture.close, p.propLod]);
+    this.closeTrees?.update(dt, eye, focus ? this.focus : null);
     const city = this.buildings;
     const R = GROUND_RADIUS - 2;
     if (city) {
@@ -600,6 +607,10 @@ export class GameWorld implements WorldRuntime {
       if (hidden) culled++;
     }
     this.frameStats.culledChunks = culled;
+  }
+
+  stir(tree: number, way: Vec3, strength: number): void {
+    this.closeTrees?.stir(tree, way, strength);
   }
 
   /** Driving on the water, or just over it, leaves a wake. */
