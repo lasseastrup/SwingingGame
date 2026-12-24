@@ -15,6 +15,8 @@ import { above, meet, titleShot, Track } from './kit';
 /** Thirty kilometres an hour, as the crow does not fly. */
 const NORMAL = 8.4;
 const LENGTH = 200;
+/** Where it begins (m down the street). */
+const START = 10;
 
 function street(p: Places): Stretch {
   return p.stretch([350, 110], LENGTH + 20, { maxWidth: 10, turn: 3 });
@@ -42,20 +44,35 @@ export const disguise: Mission = {
   front: { headline: 'VEHICLE FAILS TEST, SAVES MELONS', subhead: 'Inspector “saw it, and wrote it down”' },
   scenes: ['disguise', 'disguiseRadio'],
   furniture: ['iceCream', 'pram'],
+  beats: ['theBox', 'theTest', 'melons'],
   *play(k, giver) {
     const s = street(k.places);
     const { a: norm, at } = meet(k, disguise, giver, 5);
     k.traffic(0);
     k.clearRoad(at.point, 120, 200);
     const pip = k.actor('pip', k.places.floor(beside(at.point, at.ahead, 0.2, 0, -2, v3()), at.ahead));
-    yield* k.part((k) => theBox(k, norm, pip));
-    yield* k.attempt(
-      (k, tries) => theTest(k, s, norm, tries),
-      (k) => again(k, s, norm),
-    );
-    yield* k.part((k) => melons(k, s, norm, pip));
+    yield* k.beat('theBox', (k) => theBox(k, norm, pip));
+    const untilPassed = (k: Stage) => k.attempt((k, tries) => theTest(k, s, norm, tries), (k) => again(k, s, norm));
+    yield* k.beat('theTest', untilPassed, () => {
+      putOn(k);
+      k.hero.place(k.places.lane(s, START));
+      alongside(k, s, norm, START);
+    });
+    yield* k.beat('melons', (k) => melons(k, s, norm, pip), () => {
+      putOn(k);
+      k.hero.place(k.places.on(k.places.reversed(s), s.length - LENGTH, laneBack(s)));
+    });
   },
 };
+
+/** He strolls along on the other pavement, behind a clipboard, at the same normal speed. */
+function alongside(k: Stage, s: Stretch, norm: Actor, at: number, looking = false): void {
+  const here = clamp(at + 5, 0, s.length);
+  const n = k.places.kerb(s, here, 'left', 0.5);
+  norm.place(n.point, looking ? n.ahead : k.places.on(s, here).ahead);
+}
+/** The right-hand lane on the way back (m from the middle). */
+const laneBack = (s: Stretch): number => Math.min(1.6, s.width * 0.2);
 
 /** An ordinary car: no arms, nothing to see. */
 function putOn(k: Stage): void {
@@ -103,7 +120,7 @@ function* theTest(k: Stage, s: Stretch, norm: Actor, tries = 1): Flow {
   putOn(k);
   k.hero.speedLimit(NORMAL);
   k.own(() => k.hero.speedLimit(Infinity));
-  k.hero.place(k.places.lane(s, 10));
+  k.hero.place(k.places.lane(s, START));
   k.music('sneak');
   k.hero.feel('neutral');
   const track = new Track(s.points);
@@ -113,7 +130,7 @@ function* theTest(k: Stage, s: Stretch, norm: Actor, tries = 1): Flow {
   let breath = 1;
   let spent = false;
   let out = 0;
-  let at = 10;
+  let at = START;
   let slips = 0;
   let slow = 0;
   const groups = tempters(k, s);
@@ -137,9 +154,7 @@ function* theTest(k: Stage, s: Stretch, norm: Actor, tries = 1): Flow {
     if (gdt <= 0) return;
     const [x, z] = k.places.chart(k.hero.at);
     at = track.find(x, z, at, 40);
-    // He strolls along on the other pavement, behind a clipboard, at the same normal speed.
-    const n = k.places.kerb(s, clamp(at + 5, 0, s.length), 'left', 0.5);
-    norm.place(n.point, out > 0 ? n.ahead : k.places.on(s, clamp(at + 5, 0, s.length)).ahead);
+    alongside(k, s, norm, at, out > 0);
 
     let pull = 0;
     for (const t of TEMPTATIONS) {
@@ -236,7 +251,7 @@ function* again(k: Stage, s: Stretch, norm: Actor): Flow {
       yield* k.fade(1, 0.35);
       putOn(k);
       k.hero.feel('neutral');
-      k.hero.place(k.places.lane(s, 10));
+      k.hero.place(k.places.lane(s, START));
       norm.face(null);
       norm.play('idle');
       k.ui.fade(0, 0.4);
@@ -250,7 +265,7 @@ function* melons(k: Stage, s: Stretch, norm: Actor, pip: Actor): Flow {
   const back = k.places.reversed(s);
   const pram = k.piece('pram', null);
   const at = v3();
-  const lane = Math.min(1.6, s.width * 0.2);
+  const lane = laneBack(s);
   // From near the end of the street, downhill, the way the car has come.
   let along = s.length - LENGTH + 24;
   let speed = 0;

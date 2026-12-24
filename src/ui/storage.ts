@@ -144,6 +144,9 @@ export function sanitizeProgress(raw: unknown): Progress {
     p.story.opened = bool(raw.story.opened, false);
     p.story.done = strings(raw.story.done);
     p.story.flags = strings(raw.story.flags);
+    // Whether there is such a mission, with such a beat, is the story's business (`Story.left`).
+    const at = raw.story.bookmark;
+    if (isRecord(at) && typeof at.mission === 'string' && typeof at.beat === 'string') p.story.bookmark = { mission: at.mission, beat: at.beat };
   }
   p.fans = count(raw.fans);
   p.bolts = count(raw.bolts);

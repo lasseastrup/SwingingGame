@@ -417,7 +417,8 @@ export type GameEvent =
   | { type: 'unlock'; item: string }
   // the story (VISION §4)
   | { type: 'missionStart'; id: string }
-  | { type: 'missionEnd'; id: string; success: boolean }
+  /** It is done. (One that is left in the middle says nothing: it is not over.) */
+  | { type: 'missionEnd'; id: string }
   | { type: 'objective' }
   | { type: 'cue'; cue: CueId; position?: Vec3; strength?: number }
   // gameplay (modes)
@@ -498,6 +499,8 @@ export interface StoryProgress {
   done: string[];
   /** Things the story remembers between missions (who has been met, which call has been taken). */
   flags: string[];
+  /** The mission somebody is in the middle of, and the beat of it they have got to: where Continue goes on. */
+  bookmark: { mission: string; beat: string } | null;
 }
 
 /** Everything saved on the device besides settings. */
@@ -532,7 +535,7 @@ export function newProgress(): Progress {
     bestTimes: {},
     medals: {},
     sparks: {},
-    story: { opened: false, done: [], flags: [] },
+    story: { opened: false, done: [], flags: [], bookmark: null },
     fans: 0,
     bolts: 0,
     owned: [],

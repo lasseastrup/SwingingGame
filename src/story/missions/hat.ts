@@ -34,6 +34,7 @@ export const hat: Mission = {
   front: { headline: 'MAYOR SPEAKS SENSE AT LAST', subhead: 'Promises more benches; has grown wheels' },
   scenes: ['hat', 'hatRadio'],
   furniture: ['podium', 'lectern', 'hat', 'smallHat'],
+  beats: ['aTallMan', 'chase', 'theSpeech'],
   *play(k, giver) {
     const { a: mayor, at } = meet(k, hat, giver, 8);
     k.traffic(0.3);
@@ -49,10 +50,22 @@ export const hat: Mission = {
     const tall = k.piece('hat', null);
     tall.visible = false;
     const flight = new Flight(k, tall, at);
-    yield* k.part((k) => aTallMan(k, at, stand, mayor, bare, flight));
+    yield* k.beat('aTallMan', (k) => aTallMan(k, at, stand, mayor, bare, flight));
     k.cast('mayor', bare);
-    yield* k.part((k) => chase(k, flight));
-    yield* k.part((k) => theSpeech(k, at, mayor, bare, lectern));
+    const windy = () => {
+      mayor.visible = false;
+      bare.visible = true;
+    };
+    yield* k.beat('chase', (k) => chase(k, flight), () => {
+      windy();
+      off(k, at, flight);
+    });
+    yield* k.beat('theSpeech', (k) => theSpeech(k, at, mayor, bare, lectern), () => {
+      windy();
+      // Back with it, and not quite there yet.
+      k.hero.place(k.places.lane(square(k.places), 3));
+      k.play.carry.take('hat', { roof: true });
+    });
   },
 };
 
@@ -186,12 +199,17 @@ function* aTallMan(k: Stage, at: Spot, stand: Vec3, mayor: ReturnType<Stage['act
       k.hero.gesture('salute', 1.3);
       yield* k.wait(1.2);
       yield* titleShot(k, hat);
-      const [x, z] = k.places.chart(k.hero.at);
-      k.hero.place(k.places.facing(k.places.spot(x, z), ...along(k, x, z)));
-      flight.gust(above(k.hero.at, 9), 26);
+      off(k, at, flight);
     },
     { release: 0.6 },
   );
+}
+
+/** Off it goes, and the car is turned the right way to go after it. */
+function off(k: Stage, at: Spot, flight: Flight): void {
+  const { x, z } = facing(k, at, 9, 7);
+  k.hero.place(k.places.facing(k.places.spot(x, z), ...along(k, x, z)));
+  flight.gust(above(k.hero.at, 9), 26);
 }
 
 /** A point down the ring road from (x, z): the way the hat went. */

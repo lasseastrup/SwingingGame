@@ -107,16 +107,15 @@ export const legs: Mission = {
   front: { headline: 'CAR BEATS CAR', subhead: 'Loser “was strolling”' },
   scenes: ['legs'],
   furniture: ['finish', 'beacon'],
+  beats: ['theCompetition', 'race', 'theQuestionMark'],
   *play(k, giver) {
     const c = course(k.places);
     const { a: rival, at } = meet(k, legs, giver, 5.2);
     k.traffic(0.5);
-    yield* k.part((k) => theCompetition(k, rival, at));
-    yield* k.attempt(
-      (k, tries) => race(k, rival, c, tries),
-      (k) => again(k, rival, c),
-    );
-    yield* k.part((k) => theQuestionMark(k, rival, c));
+    yield* k.beat('theCompetition', (k) => theCompetition(k, rival, at));
+    const untilWon = (k: Stage) => k.attempt((k, tries) => race(k, rival, c, tries), (k) => again(k, rival, c));
+    yield* k.beat('race', untilWon, () => sideBySide(k, rival, c));
+    yield* k.beat('theQuestionMark', (k) => theQuestionMark(k, rival, c), () => k.hero.place(c.finish));
   },
 };
 
@@ -163,12 +162,17 @@ const SHOW_OFF = 48;
 const ENOUGH = 26;
 const POSES = ['handsOnHips', 'dance', 'bow', 'wave'] as const;
 
-function* race(k: Stage, rival: Actor, c: Course, tries = 1): Flow {
+/** On their marks. */
+function sideBySide(k: Stage, rival: Actor, c: Course): void {
   const start = c.way[0];
-  const total = c.track.length;
   k.hero.place(k.places.floor(beside(start.point, start.ahead, -2.2, 0, 2.4, v3()), start.ahead));
   rival.place(beside(start.point, start.ahead, -1, 0, -1.8, v3()), start.ahead);
   rival.play('idle');
+}
+
+function* race(k: Stage, rival: Actor, c: Course, tries = 1): Flow {
+  const total = c.track.length;
+  sideBySide(k, rival, c);
   k.piece('finish', c.finish);
   for (let i = 1; i < c.roofs.length; i++) k.piece('beacon', c.way[i], { seed: i });
   k.clearRoad(c.finish.point, 40, 120);

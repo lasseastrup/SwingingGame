@@ -528,7 +528,7 @@ describe('audio system', () => {
       { type: 'cue', cue: 'armPop' },
       { type: 'cue', cue: 'recordScratch' },
       { type: 'cue', cue: 'giantFive' },
-      { type: 'missionEnd', id: 'x', success: true },
+      { type: 'missionEnd', id: 'x' },
     ];
     expect(() => events.forEach((e) => audio.onEvent(e))).not.toThrow();
     await audio.ready;

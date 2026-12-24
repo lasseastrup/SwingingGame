@@ -545,7 +545,7 @@ export function cuesForEvent(e: GameEvent, out: Cue[], few = false): number {
       foley('clapper');
       break;
     case 'missionEnd':
-      foley(e.success ? 'success' : 'fail');
+      foley('success');
       action('duck', -11, 1.8);
       break;
     case 'objective':

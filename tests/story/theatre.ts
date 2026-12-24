@@ -2,7 +2,7 @@
  * A theatre for the story: the real city, the real car and the real play layer, with cardboard people
  * and an interface that only takes notes. Missions are played in it from beginning to end by a robot.
  */
-import type { GameEvent, InputFrame } from '../../src/contracts/game';
+import type { GameEvent, InputFrame, StoryProgress } from '../../src/contracts/game';
 import { DEFAULT_SETTINGS, newInputFrame, newProgress } from '../../src/contracts/game';
 import type { CrowdGroup, CrowdSystem, DynamicBody, PropSystem, SkyLifeSystem, TrafficSystem } from '../../src/contracts/life';
 import { newLook } from '../../src/contracts/look';
@@ -44,10 +44,14 @@ export interface Notes {
   shouts: string[];
   /** The fine print, line by line. */
   small: string[];
+  /** The beats that were reached, as they were saved. */
+  beats: string[];
+  /** Curtains: "1 #ffffff" is white and closed. */
+  fades: string[];
 }
 
 /** `walking`: the cast go where they are sent, as they do in the game. It costs time, and only a race needs it. */
-export function theatre(o: { seed?: number; script: StoryScript; done?: string[]; opened?: boolean; studio?: StudioSet | null; walking?: boolean }) {
+export function theatre(o: { seed?: number; script: StoryScript; done?: string[]; opened?: boolean; bookmark?: StoryProgress['bookmark']; studio?: StudioSet | null; walking?: boolean }) {
   const city = cityOf(o.seed);
   const bodies = new Bodies();
   const underfoot = new Underfoot(city.query);
@@ -57,7 +61,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
   const start = places.stand(places.on(places.stretch([0, 0], 150, { minWidth: 6 }), 10));
   const sim = new SimAdapter(query, { position: start, heading: { x: 1, y: 0, z: 0 } }, DEFAULT_SETTINGS);
   sim.setControls('stick');
-  const notes: Notes = { titles: [], said: [], objectives: [], prompts: [], results: [], events: [], shouts: [], small: [] };
+  const notes: Notes = { titles: [], said: [], objectives: [], prompts: [], results: [], events: [], shouts: [], small: [], beats: [], fades: [] };
   const queue: GameEvent[] = [];
   const emit = (e: GameEvent) => void queue.push(e);
   const nothing = { root: {} as never, update() {}, onEvent() {}, setQuality() {}, dispose() {} };
@@ -145,7 +149,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       if (p) notes.prompts.push(p.text);
     },
     waypoints() {},
-    fade() {},
+    fade: (to, _seconds, colour) => void notes.fades.push(`${to} ${colour ?? ''}`.trim()),
     flash() {},
     shout: (t) => void notes.shouts.push(t),
     result: (r) => void (r && notes.results.push(r)),
@@ -157,6 +161,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
   const progress = newProgress();
   progress.story.opened = o.opened ?? true;
   progress.story.done.push(...(o.done ?? []));
+  progress.story.bookmark = o.bookmark ?? null;
   const voice = new SilentVoice();
   const host: StoryHost = {
     sim, play, places, query, leafy: new LivingWorld(insight, bodies), bodies, traffic, crowd, props, sky, cast, look, ui, voice, emit,
@@ -189,7 +194,10 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       progress.bolts += m.reward.bolts;
       return [];
     },
-    save() {},
+    save() {
+      const at = progress.story.bookmark;
+      if (at && at.beat !== notes.beats.at(-1)) notes.beats.push(at.beat);
+    },
   });
   const robot = new Robot(story, { skip: false, teleport: (p, a) => sim.teleport(p, a) });
   const input: InputFrame = newInputFrame();

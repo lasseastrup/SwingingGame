@@ -39,6 +39,7 @@ export const friends: Mission = {
   front: { headline: 'MAN HAS WHEELS', subhead: '“We thought he knew,” says everybody' },
   scenes: ['friends', 'friendsCall'],
   furniture: ['clamp'],
+  beats: ['loose', 'theFirst', 'manWithWheels', 'theRest', 'clamped', 'somebodyHasTo'],
   *play(k, giver) {
     const s = street(k.places);
     const { a: perigee, at } = meet(k, friends, giver, 5);
@@ -51,17 +52,24 @@ export const friends: Mission = {
     k.look({ hour: hourAt(friends.where(k.places), DUSK), wind: 0.45, moonSize: k.host.look.moonSize * 1.2 });
     k.each(() => void (k.host.look.hour = hourAt({ x: k.places.chart(k.hero.at)[0] }, DUSK)));
     const tail = new Tail(k);
-    yield* k.part((k) => loose(k, perigee, at));
+    yield* k.beat('loose', (k) => loose(k, perigee, at));
     k.hero.place(track.spot(k.places, from + 6, 0, 3));
     const pip = k.actor('pip', track.spot(k.places, from + 30));
-    yield* k.part((k) => catchThem(k, tail, track, from + 44, FIRST, pip));
+    /** By then the car is this far along, and all of these have hold of it. */
+    const holding = (them: readonly UpThere[], metres: number) => () => {
+      const here = track.spot(k.places, from + metres, 0, 3);
+      k.hero.place(here);
+      for (const { who } of them) tail.take(friend(upThere(tail, who, here, pip), { who }, here, 0));
+      tail.settle();
+    };
+    yield* k.beat('theFirst', (k) => catchThem(k, tail, track, from + 44, FIRST, pip));
     const norm = k.actor('norm', track.spot(k.places, from + 240));
-    yield* k.part((k) => manWithWheels(k, tail, track, from + 250, norm, pip));
-    yield* k.part((k) => catchThem(k, tail, track, from + 292, REST, pip));
+    yield* k.beat('manWithWheels', (k) => manWithWheels(k, tail, track, from + 250, norm, pip), holding(FIRST, 214));
+    yield* k.beat('theRest', (k) => catchThem(k, tail, track, from + 292, REST, pip), holding(FIRST, 264));
     // He knows what holds a thing to the ground. He has vans full of it.
     for (const [along, right] of [[4, -LANE], [12, -LANE], [20, -LANE]] as const) k.hire('dnv', track.spot(k.places, from + 520 + along, 0, right));
-    yield* k.part((k) => clamped(k, tail, track, from + 520, norm));
-    yield* k.part((k) => somebodyHasTo(k, track, from + 520, perigee, norm, pip));
+    yield* k.beat('clamped', (k) => clamped(k, tail, track, from + 520, norm), holding([...FIRST, ...REST], 450));
+    yield* k.beat('somebodyHasTo', (k) => somebodyHasTo(k, track, from + 520, perigee, norm, pip), holding([], 520));
   },
 };
 
@@ -283,6 +291,12 @@ const FIRST: readonly UpThere[] = [
 const REST: readonly UpThere[] = [{ who: 81 }, { who: 'crowd4', thanks: 'friends.foot' }, { who: 'crowd1' }, { who: 87 }, { who: 90 }];
 const GOT = ['GOT YOU', 'ME TOO', 'HOLD TIGHT', 'AND YOU', 'ROOM FOR ONE MORE'];
 
+/** One of them in person. Pip is out there already. */
+function upThere(tail: Tail, who: UpThere['who'], s: Spot, pip: Actor): Actor {
+  if (who === 'pip' || who === 'norm') return pip;
+  return tail.person(s, typeof who === 'number' ? { seed: who } : { as: who });
+}
+
 function* catchThem(k: Stage, tail: Tail, track: Track, from: number, them: readonly UpThere[], pip: Actor): Flow {
   k.music('float');
   const before = tail.length;
@@ -292,8 +306,7 @@ function* catchThem(k: Stage, tail: Tail, track: Track, from: number, them: read
     // One in every other gap between the houses, high and low by turns.
     const height = 11 + ((i * 11 + before * 3) % 19);
     const s = track.spot(k.places, from + i * 38, 0, i % 2 ? 3.4 : -3.4);
-    const { who } = one;
-    const a = who === 'pip' || who === 'norm' ? pip : tail.person(s, typeof who === 'number' ? { seed: who } : { as: who });
+    const a = upThere(tail, one.who, s, pip);
     a.play('float');
     all.push(friend(a, one, s, height));
   });

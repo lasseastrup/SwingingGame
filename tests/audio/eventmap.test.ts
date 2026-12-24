@@ -65,7 +65,7 @@ const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
   sticker: { type: 'sticker', id: 'first-five' },
   unlock: { type: 'unlock', item: 'hat:mayor' },
   missionStart: { type: 'missionStart', id: 'arms' },
-  missionEnd: { type: 'missionEnd', id: 'arms', success: true },
+  missionEnd: { type: 'missionEnd', id: 'arms' },
   objective: { type: 'objective' },
   cue: { type: 'cue', cue: 'armPop' },
 };
@@ -109,7 +109,6 @@ const NEW: GameEvent[] = [
   ...[1, 5, 12].map((links): GameEvent => ({ type: 'chainBanked', fans: 10, links, multiplier: 2 })),
   ...[1, 3, 7].map((level): GameEvent => ({ type: 'fame', level, previous: level - 1 })),
   ...(['spark', 'glove', 'bolt', 'billboard'] as const).map((kind): GameEvent => ({ type: 'collect', kind, id: 1, count: 2, total: 9 })),
-  { type: 'missionEnd', id: 'x', success: false },
 ];
 
 const out: Cue[] = Array.from({ length: MAX_CUES }, newCue);

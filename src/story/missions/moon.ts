@@ -51,6 +51,7 @@ export const moon: Mission = {
   front: { headline: 'MOON HAS ARMS', subhead: 'Car has not' },
   scenes: ['climb', 'moon', 'moonRadio'],
   furniture: ['wreckage', 'longArm', 'arm'],
+  beats: ['goodLuck', 'climb', 'longestArm', 'quiet', 'wake', 'itsYou', 'theyreYours', 'highBumper'],
   leadsOn: true,
   *play(k, giver) {
     const { a: perigee, at } = meet(k, moon, giver, 5);
@@ -63,10 +64,11 @@ export const moon: Mission = {
     const over = skyward(at.point, sub(v3(), k.places.spot(n.x, n.z, 1, 0, n.height).point, at.point), 75);
     k.look({ hour: 22.6, wind: 0.5, moonToward: over, moonStays: true, moonSize: 9.5, moonFace: 1, moonEyes: 1, moonArms: false, snap: true });
     const steps = loose(k);
-    yield* k.part((k) => goodLuck(k, perigee, at, over));
-    yield* k.part((k) => climb(k, steps));
-    yield* k.part((k) => longestArm(k, over, steps[steps.length - 1]));
-    yield* k.part((k) => onTheMoon(k, over));
+    const bus = steps[steps.length - 1];
+    yield* k.beat('goodLuck', (k) => goodLuck(k, perigee, at, over));
+    yield* k.beat('climb', (k) => climb(k, steps), () => k.hero.place({ ...at, ahead: skyward(at.point, over, 0) }));
+    yield* k.beat('longestArm', (k) => longestArm(k, over, bus), () => void onTheBus(k, over, bus));
+    yield* k.part((k) => onTheMoon(k, over, bus));
   },
 };
 
@@ -259,6 +261,23 @@ function* climb(k: Stage, steps: readonly Loose[]): Flow {
   k.cue('success');
 }
 
+/** The way to the Moon along the roof of the bus: which way the car looks up there. */
+function levelOn(bus: Loose, moonward: Vec3): Vec3 {
+  const level = projectOnPlane(v3(), moonward, upAt(bus.body.position));
+  normalize(level, level);
+  return level;
+}
+
+/** It stands on a bus over the city, and there is nothing left to hold on to but one thing. */
+function onTheBus(k: Stage, moonward: Vec3, bus: Loose): { roof: Vec3; level: Vec3 } {
+  const level = levelOn(bus, moonward);
+  const roof = addScaled(v3(), bus.body.position, bus.body.up, bus.body.half.y);
+  k.host.sim.teleport(above(roof, 1.05), level);
+  k.play.placed();
+  k.hero.update();
+  return { roof, level };
+}
+
 /** As far as it goes, and then as far as it goes again. */
 function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
   yield* k.scene(
@@ -266,13 +285,7 @@ function* longestArm(k: Stage, moonward: Vec3, bus: Loose): Flow {
       k.noObjective();
       k.music('moon');
       const { hero } = k;
-      const level = projectOnPlane(v3(), moonward, upAt(bus.body.position));
-      normalize(level, level);
-      // It stands on a bus over the city, and there is nothing left to hold on to but one thing.
-      const roof = addScaled(v3(), bus.body.position, bus.body.up, bus.body.half.y);
-      k.host.sim.teleport(above(roof, 1.05), level);
-      k.play.placed();
-      hero.update();
+      const { roof, level } = onTheBus(k, moonward, bus);
       const eye = beside(roof, level, -7.5, 0.4, 2.2, v3());
       k.camera.cut(dolly(eye, beside(roof, level, -5.6, 0.2, 1.4, v3()), () => addScaled(v3(), hero.at, moonward, 5), { seconds: 5, fov: 62, fovTo: 54 }));
       hero.look(addScaled(v3(), hero.at, moonward, 500));
@@ -462,8 +475,8 @@ function* says(k: Stage, id: string, gap = 0.5): Flow {
   yield* k.say(id, { at: () => addScaled(near, k.speech.ears.position, k.speech.ears.forward, 0.01), gap });
 }
 
-function* onTheMoon(k: Stage, moonward: Vec3): Flow {
-  const luna = new Luna(moonward, k.hero.ahead);
+function* onTheMoon(k: Stage, moonward: Vec3, bus: Loose): Flow {
+  const luna = new Luna(moonward, levelOn(bus, moonward));
   k.visit({ query: luna.world, centre: scale(v3(), moonward, FAR) });
   k.host.sim.setGravity(0.42);
   k.hero.speedLimit(14);
@@ -478,16 +491,33 @@ function* onTheMoon(k: Stage, moonward: Vec3): Flow {
   // The one nobody had an explanation for.
   const cow = k.actor('cow', luna.spot(74, 24), { seed: 77 });
   cow.play('idle');
-  yield* k.part((k) => quiet(k, luna, cat));
-  yield* k.part((k) => wake(k, luna, moon, cat));
-  yield* k.part((k) => itsYou(k, luna, moon));
-  yield* k.part((k) => theyreYours(k, luna, moon));
-  yield* k.part((k) => highBumper(k, luna, moon));
+  // For whoever comes back up here: on its nose; which is awake by then; and has two arms by then, and the car has none.
+  const onItsNose = () => k.hero.place(luna.spot(4.2));
+  const awake = () => {
+    onItsNose();
+    moon.play('idle');
+    moon.face(k.hero.at);
+  };
+  const given = () => {
+    awake();
+    k.play.acts.out.leftGone = k.play.acts.out.rightGone = true;
+    k.host.sim.setArms(false, false);
+    moon.limb?.('left', 1);
+    moon.limb?.('right', 1);
+  };
+  yield* k.beat('quiet', (k) => quiet(k, luna, cat), () => k.hero.place(landing(luna)));
+  yield* k.beat('wake', (k) => wake(k, luna, moon, cat), onItsNose);
+  yield* k.beat('itsYou', (k) => itsYou(k, luna, moon), awake);
+  yield* k.beat('theyreYours', (k) => theyreYours(k, luna, moon), awake);
+  yield* k.beat('highBumper', (k) => highBumper(k, luna, moon), given);
 }
+
+/** Round the back of it, where one sees nothing of home. */
+const landing = (luna: Luna): Spot => luna.spot(126, 10);
 
 /** A hand comes down out of the dark, and after it a car. */
 function* quiet(k: Stage, luna: Luna, cat: Actor): Flow {
-  const at = luna.spot(126, 10);
+  const at = landing(luna);
   yield* k.scene(
     function* (k) {
       k.hero.place(at);

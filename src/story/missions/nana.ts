@@ -26,27 +26,35 @@ export const nana: Mission = {
   id: 'nana',
   number: 10,
   title: { lead: 'CAR WITH', word: 'NANA?', line: 'title.nana', colour: 'pink', finePrint: 'Nana may contain biscuits.' },
-  giver: null,
+  // It follows on the Moon by itself. Whoever has walked out of it is asked again by somebody who was there.
+  giver: { who: 'pip', at: (p) => p.kerb(highStreet(p), 47, 'right', 0.3) },
   where: (p) => homeOf(p).gate,
   place: 'Nana’s',
   reward: { fans: 500_000, bolts: 1000 },
   front: { headline: 'CAR WITH ARMS.', subhead: 'Question mark found; cat sitting on it' },
   scenes: ['fall', 'home', 'homeRadio', 'homeCall', 'stinger'],
   furniture: ['nanasHouse', 'questionMark', 'sunglasses'],
-  *play(k) {
+  beats: ['fall', 'fourWheels', 'theDrive', 'delivered'],
+  *play(k, giver) {
     const street = highStreet(k.places);
     const home = homeOf(k.places);
+    // Nobody is up in the sky from one moment to the next.
+    if (giver) yield* k.fade(1, 0.7, '#ffffff');
     k.traffic(0);
     k.armless(true);
     k.own(() => k.armed());
     const under = k.places.on(street, 40);
     k.look({ hour: 16.6, wind: 0.2, moonSize: 2.4, moonFace: 1, moonEyes: 1, moonArms: true });
-    const pip = k.actor('pip', k.places.kerb(street, 47, 'right', 0.3));
+    const pip = giver ?? k.actor('pip', k.places.kerb(street, 47, 'right', 0.3));
     const norm = k.actor('norm', k.places.kerb(street, 58, 'left', 0.3));
-    yield* k.part((k) => fall(k, under, pip));
-    yield* k.part((k) => fourWheels(k, under, pip, norm));
-    yield* k.part((k) => theDrive(k, home));
-    yield* k.part((k) => delivered(k, home, pip, norm));
+    yield* k.beat('fall', (k) => fall(k, under, pip), () => k.hero.place(under, HEIGHT));
+    yield* k.beat('fourWheels', (k) => fourWheels(k, under, pip, norm), () => k.hero.place(under));
+    yield* k.beat('theDrive', (k) => theDrive(k, home), () => k.hero.place(theStart(k.places, home)));
+    yield* k.beat('delivered', (k) => delivered(k, home, pip, norm), () => {
+      // It has got late on the way.
+      k.look({ hour: hourAt(home.gate, 17.7) });
+      k.hero.place(facing(k, home.gate, 5.6));
+    });
   },
 };
 
@@ -118,7 +126,6 @@ export function onTheWay(p: Places, h: Home, metres: number, right = 0): Spot {
 /** The words are those of the first morning. They do nothing. */
 function* fall(k: Stage, under: Spot, pip: Actor): Flow {
   const { hero } = k;
-  hero.place(under, HEIGHT);
   k.host.sim.setGravity(0.8);
   k.own(() => k.host.sim.setGravity(1));
   k.clearRoad(under.point, 120, 300);
@@ -294,10 +301,13 @@ function* fourWheels(k: Stage, under: Spot, pip: Actor, norm: Actor): Flow {
   );
 }
 
-/** At a normal speed, on the right, with both buttons in working order and nothing at the end of them. */
+/** Where the last drive begins: on the right. */
+const theStart = (p: Places, home: Home): Spot => onTheWay(p, home, -WAY, Math.min(3, home.width * 0.22));
+
+/** At a normal speed, with both buttons in working order and nothing at the end of them. */
 function* theDrive(k: Stage, home: Home): Flow {
   const { hero } = k;
-  const start = onTheWay(k.places, home, -WAY, Math.min(3, home.width * 0.22));
+  const start = theStart(k.places, home);
   hero.place(start);
   hero.feel('neutral');
   hero.speedLimit(NORMAL);

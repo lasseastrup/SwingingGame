@@ -31,35 +31,12 @@ export const pizza: Mission = {
   front: { headline: 'PIZZA ARRIVES HOT; RESIDENTS SUSPICIOUS', subhead: 'Crane operator: “Finally, a restaurant that looks up”' },
   scenes: ['pizza', 'pizzaRadio'],
   furniture: ['balloon'],
+  beats: ['theOrder', 'balcony', 'upstairs', 'crane', 'bus', 'normsTable'],
   *play(k, giver) {
     const { a: olive, at } = meet(k, pizza, giver);
     k.traffic(0.5);
-    yield* k.scene(
-      function* (k) {
-        k.music('dialogue');
-        k.camera.cut(k.overCar(olive, 1, { fov: 46 }));
-        olive.play('point');
-        yield* k.say('pizza.you');
-        yield* k.answer('inspect', 1);
-        yield* k.converse(olive, 'pizza.quit');
-        k.camera.cut(around(k.hero.at, k.hero.ahead, { distance: 6.5, distanceTo: 5.6, yaw: -38, yawTo: -30, pitch: 5, lift: 0.7, fov: 38, seconds: 5 }));
-        // One, two, three: each lands with a bounce, and the eyes go up with the tower.
-        for (let n = 1; n <= ORDERS; n++) {
-          k.play.carry.take('pizza', { hand: 'left', count: n, wobble: 1 });
-          k.cue('boing', k.hero.at, 0.4 + 0.12 * n);
-          yield* k.wait(0.24);
-        }
-        k.hero.feel('worried', 1.6);
-        yield* k.wait(0.3);
-        k.camera.cut(k.closeUp(olive, -1));
-        olive.play('handsOnHips');
-        yield* k.say('pizza.oneHand');
-        yield* titleShot(k, pizza);
-      },
-      { release: 0.5 },
-    );
+    yield* k.beat('theOrder', (k) => theOrder(k, olive));
     olive.play('wave');
-    k.play.carry.take('pizza', { hand: 'left', count: ORDERS, wobble: 1 });
     yield* k.part((k) => round(k, at));
   },
   *after(k) {
@@ -67,11 +44,46 @@ export const pizza: Mission = {
   },
 };
 
+/** You: arms. */
+function* theOrder(k: Stage, olive: Actor): Flow {
+  yield* k.scene(
+    function* (k) {
+      k.music('dialogue');
+      k.camera.cut(k.overCar(olive, 1, { fov: 46 }));
+      olive.play('point');
+      yield* k.say('pizza.you');
+      yield* k.answer('inspect', 1);
+      yield* k.converse(olive, 'pizza.quit');
+      k.camera.cut(around(k.hero.at, k.hero.ahead, { distance: 6.5, distanceTo: 5.6, yaw: -38, yawTo: -30, pitch: 5, lift: 0.7, fov: 38, seconds: 5 }));
+      // One, two, three: each lands with a bounce, and the eyes go up with the tower.
+      for (let n = 1; n <= ORDERS; n++) {
+        k.play.carry.take('pizza', { hand: 'left', count: n, wobble: 1 });
+        k.cue('boing', k.hero.at, 0.4 + 0.12 * n);
+        yield* k.wait(0.24);
+      }
+      k.hero.feel('worried', 1.6);
+      yield* k.wait(0.3);
+      k.camera.cut(k.closeUp(olive, -1));
+      olive.play('handsOnHips');
+      yield* k.say('pizza.oneHand');
+      yield* titleShot(k, pizza);
+    },
+    { release: 0.5 },
+  );
+}
+
 /** The round: five tables, none of them at the restaurant. */
 function* round(k: Stage, home: Spot): Flow {
   k.music('errand');
   const o = k.objective('Five pizzas, one hand', ORDERS);
   let left = ORDERS;
+  /** One hand full: five, less what the tables `before` this one have had. */
+  const pack = (before: number) => {
+    left = ORDERS - before;
+    k.play.carry.take('pizza', { hand: 'left', count: left, wobble: 1 });
+    if (before > 0) o.add(before);
+  };
+  pack(0);
   let warmth = 1;
   let cold = false;
   k.each((gdt) => {
@@ -111,11 +123,11 @@ function* round(k: Stage, home: Spot): Flow {
     k.shout(k.hero.grounded ? 'DELIVERED' : 'AIR MAIL', k.hero.grounded ? 'good' : 'great');
   };
 
-  yield* k.part((k) => balcony(k, o, home, served));
-  yield* k.part((k) => upstairs(k, o, home, served));
-  yield* k.part((k) => crane(k, o, served));
-  yield* k.part((k) => bus(k, o, served));
-  yield* k.part((k) => normsTable(k, o, served));
+  yield* k.beat('balcony', (k) => balcony(k, o, home, served));
+  yield* k.beat('upstairs', (k) => upstairs(k, o, home, served), () => pack(1));
+  yield* k.beat('crane', (k) => crane(k, o, served), () => pack(2));
+  yield* k.beat('bus', (k) => bus(k, o, served), () => pack(3));
+  yield* k.beat('normsTable', (k) => normsTable(k, o, served), () => pack(4));
 }
 
 /** Somebody for a table, with a voice of the crowd's. */

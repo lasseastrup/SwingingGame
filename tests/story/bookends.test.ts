@@ -12,12 +12,13 @@ const nothing: Mission = {
   id: 'nothing',
   number: 1,
   title: { lead: 'CAR WITH', word: 'NOTHING?', line: 'title.arms', colour: 'sky' },
-  giver: null,
+  giver: { who: 'norm' },
   where: (p) => p.spot(0, 0),
   place: '',
   reward: { fans: 0, bolts: 0 },
   front: { headline: '', subhead: '' },
   scenes: [],
+  beats: [],
   *play() {},
 };
 

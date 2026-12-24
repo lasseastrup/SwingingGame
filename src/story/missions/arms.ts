@@ -3,12 +3,11 @@
  * so does everybody else. Also a cat. Teaches driving, the two buttons, letting go, and not letting go.
  */
 import { around, beside } from '../camera';
-import type { BystanderId } from '../../contracts/story';
+import type { Actor, BystanderId } from '../../contracts/story';
 import type { Mission } from '../mission';
 import type { Stage } from '../stage';
 import { lerpV, sub, v3 } from '../../sim/vec';
-import type { Stretch } from '../places';
-import type { Places } from '../places';
+import type { Places, Spot, Stretch } from '../places';
 
 /** How high the car falls from (m): long enough for the title, short enough to want more. */
 const FALL = 640;
@@ -22,7 +21,8 @@ export const arms: Mission = {
   id: 'arms',
   number: 1,
   title: { lead: 'CAR WITH', word: 'ARMS?', line: 'title.arms', colour: 'coral', finePrint: 'Arms not included. Arms extremely included.' },
-  giver: null,
+  // Whoever has walked out of it finds her where she was going to stand, and theirs is the first one she gets.
+  giver: { who: 'pip', at: (p) => p.kerb(highStreet(p), 62, 'right', 0.5), beat: 'firstFive' },
   where: (p) => p.lane(highStreet(p), 30),
   hour: 16.9,
   place: 'The high street',
@@ -30,17 +30,38 @@ export const arms: Mission = {
   front: { headline: 'CAR HAS ARMS, SAY ALL', subhead: 'Cat “satisfied with the arrangement”' },
   scenes: ['arms', 'armsRadio', 'armsCall'],
   furniture: ['deliveryBay'],
-  *play(k) {
+  beats: ['fall', 'firstLook', 'firstFive', 'streetOfHands', 'theCat', 'thePassenger'],
+  *play(k, giver) {
     const street = highStreet(k.places);
     k.traffic(0.35);
-    yield* k.part((k) => fall(k, street));
-    const pip = k.actor('pip', k.places.kerb(street, 62, 'right', 0.5));
-    pip.visible = false;
-    // Each beat is a part: its markers and its people go when it does.
-    yield* k.part((k) => firstLook(k, street, pip));
-    yield* k.part((k) => firstFive(k, street, pip));
-    yield* k.part((k) => streetOfHands(k, street));
-    yield* k.part((k) => theCat(k, street, pip));
+    yield* k.beat('fall', (k) => fall(k, street), () => k.hero.place(k.places.lane(street, 24), FALL));
+    const pip = giver ?? k.actor('pip', k.places.kerb(street, 62, 'right', 0.5));
+    // Nobody has seen her yet, unless she has been asked for.
+    pip.visible = giver !== null;
+    /** Where the two of them are by then, for whoever comes in later. */
+    const both = (hers: Spot, car: Spot) => {
+      pip.visible = true;
+      pip.place(hers.point, hers.ahead);
+      k.hero.place(car);
+    };
+    yield* k.beat('firstLook', (k) => firstLook(k, street, pip), () => k.hero.place(k.places.on(street, 34)));
+    yield* k.beat('firstFive', (k) => firstFive(k, street, pip, giver !== null), () => {
+      if (!giver) both(k.places.kerb(street, 62, 'right', 0.5), k.places.on(street, 16));
+    });
+    yield* k.beat('streetOfHands', (k) => streetOfHands(k, street), () => both(k.places.kerb(street, 61, 'right', -0.6), k.places.on(street, 56)));
+    const mid = k.places.on(street, street.length / 2);
+    const roof = k.places.roof([mid.x, mid.z], { min: 16, max: 48, atLeast: 20, within: 190 }) ?? k.places.roofs[0];
+    const ledge = k.places.edge(roof, mid.x, mid.z, 1.4);
+    const cat = k.actor('cat', ledge);
+    cat.play('sit');
+    const home = k.places.kerb(street, 74, 'right', 0.3);
+    yield* k.beat('theCat', (k) => theCat(k, street, pip, cat, ledge, home), () => both(home, k.places.on(street, 68)));
+    yield* k.beat('thePassenger', (k) => thePassenger(k, street, pip, cat, home), () => {
+      // Up there with him, where he got on.
+      both(home, { ...roof, ahead: ledge.ahead });
+      cat.visible = false;
+      k.play.carry.take('cat', { roof: true });
+    });
   },
   *after(k) {
     yield* k.call(
@@ -61,7 +82,6 @@ export const arms: Mission = {
 
 /** Out of the sky, title first. */
 function* fall(k: Stage, street: Stretch) {
-  k.hero.place(k.places.lane(street, 24), FALL);
   k.music('play');
   k.clearRoad(k.places.on(street, 60).point, 90, 60);
   k.hero.feel('surprised', 3);
@@ -79,7 +99,7 @@ function* fall(k: Stage, street: Stretch) {
 }
 
 /** Nobody says it. Then somebody says it. */
-function* firstLook(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
+function* firstLook(k: Stage, street: Stretch, pip: Actor) {
   yield* k.scene(function* (k) {
     const mark = k.places.on(street, 34);
     k.hero.place(mark);
@@ -140,21 +160,24 @@ function* firstLook(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) 
   });
 }
 
-function* firstFive(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
-  k.objective('High five Pip');
-  k.marker(() => pip.head(v3()), { kind: 'person' });
-  const patience = k.fork(
-    (function* () {
-      yield* k.wait(11);
-      yield* k.say('arms.upHere');
-    })(),
-  );
-  const hint = k.fork(k.teach({ button: 'slap', action: 'tap', text: 'SLAP as you pass' }, () => false, 0.6));
-  yield* k.five(pip, { reach: 7 });
-  patience.cancel();
-  hint.cancel();
-  k.prompt(null);
-  k.noObjective();
+/** `given`: she has just had it. */
+function* firstFive(k: Stage, street: Stretch, pip: Actor, given: boolean) {
+  if (!given) {
+    k.objective('High five Pip');
+    k.marker(() => pip.head(v3()), { kind: 'person' });
+    const patience = k.fork(
+      (function* () {
+        yield* k.wait(11);
+        yield* k.say('arms.upHere');
+      })(),
+    );
+    const hint = k.fork(k.teach({ button: 'slap', action: 'tap', text: 'SLAP as you pass' }, () => false, 0.6));
+    yield* k.five(pip, { reach: 7 });
+    patience.cancel();
+    hint.cancel();
+    k.prompt(null);
+    k.noObjective();
+  }
   // The first one is worth a good look, from more than one side.
   k.slow(0.12, 0.05);
   k.photograph();
@@ -229,13 +252,7 @@ function* streetOfHands(k: Stage, street: Stretch) {
 }
 
 /** He went up for a meeting. */
-function* theCat(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
-  const mid = k.places.on(street, street.length / 2);
-  const roof = k.places.roof([mid.x, mid.z], { min: 16, max: 48, atLeast: 20, within: 190 }) ?? k.places.roofs[0];
-  const ledge = k.places.edge(roof, mid.x, mid.z, 1.4);
-  const cat = k.actor('cat', ledge);
-  cat.play('sit');
-  const home = k.places.kerb(street, 74, 'right', 0.3);
+function* theCat(k: Stage, street: Stretch, pip: Actor, cat: Actor, ledge: Spot, home: Spot) {
   yield* k.scene(function* (k) {
     pip.place(home.point, home.ahead);
     k.hero.place(k.places.on(street, 68));
@@ -286,6 +303,10 @@ function* theCat(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
     yield* k.wait(1.8);
     k.photograph();
   });
+}
+
+/** He is a passenger, and passengers like an even ride. */
+function* thePassenger(k: Stage, street: Stretch, pip: Actor, cat: Actor, home: Spot) {
   yield* k.part(function* (k) {
     k.music('errand');
     k.objective('Bring Mister Business back to Pip');
@@ -293,7 +314,7 @@ function* theCat(k: Stage, street: Stretch, pip: ReturnType<Stage['actor']>) {
     pip.play('wave');
     k.fork(
       (function* () {
-        // He is a passenger, and passengers like an even ride: swing after swing, with nothing to do but say where to.
+        // Swing after swing, with nothing to do but say where to.
         yield* k.teach({ button: 'hand', action: 'hold', text: 'Keep HAND held: the arms take turns' }, () => k.hero.swinging, 1.5, 6);
         yield* k.until(() => k.hero.swinging);
         yield* k.wait(0.6);

@@ -147,7 +147,7 @@ more than 10 dB down, and what happens to the player rather than in a place not 
 | `leaves` | a crown being driven through (DESIGN §9.6): a burst of leaves and a snap of twigs going in, a rustle on the way and coming out, more with the speed; a knock on wood and everything coming down when it was the trunk; a rustle when a hand takes hold |
 | `pickup` `throw` `caught` | as good as they sound; ice cream and pizza land differently |
 | `chain` `chainBanked` `chainLost` | links up the scale; the till; the air going out |
-| `fame` `sticker` `unlock` `missionStart` `missionEnd` `objective` | fanfares in three sizes, peel and stamp, clapperboard, won, lost, noted. A count that goes up more often than every four seconds goes without its bell |
+| `fame` `sticker` `unlock` `missionStart` `missionEnd` `objective` | fanfares in three sizes, peel and stamp, clapperboard, won, noted. A count that goes up more often than every four seconds goes without its bell |
 | `cue` | a moment of the story: one sound each (`MOMENT`), or a sound and a word to the soundtrack: see below |
 
 | Cue | What else happens |

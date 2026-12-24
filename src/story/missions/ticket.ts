@@ -34,15 +34,18 @@ export const ticket: Mission = {
   front: { headline: 'DEPARTMENT CLAMPS SELF', subhead: '“That was the whole budget,” says man in coat' },
   scenes: ['ticket', 'ticketRadio'],
   furniture: ['clamp', 'clampomatic'],
+  beats: ['theList', 'shakeItOff', 'returnToSender', 'clampomatic', 'theBudget'],
   *play(k, giver) {
     const { a: norm, at } = meet(k, ticket, giver, 6);
     k.traffic(0.08);
     k.clearRoad(at.point, 60, 30);
-    yield* k.part((k) => theList(k, norm));
-    yield* k.part((k) => shakeItOff(k, norm, at));
-    yield* k.part((k) => returnToSender(k, norm));
-    yield* k.part((k) => clampomatic(k, norm));
-    yield* k.part((k) => theBudget(k, norm));
+    // By then it has shaken it off, and there is a road to be chased along.
+    const underWay = () => k.hero.place(k.places.lane(beat(k.places), 12));
+    yield* k.beat('theList', (k) => theList(k, norm));
+    yield* k.beat('shakeItOff', (k) => shakeItOff(k, norm, at));
+    yield* k.beat('returnToSender', (k) => returnToSender(k, norm), underWay);
+    yield* k.beat('clampomatic', (k) => clampomatic(k, norm), underWay);
+    yield* k.beat('theBudget', (k) => theBudget(k, norm), underWay);
   },
   *after(k) {
     yield* k.call('nana', 'ticketCall.news', 0.3, 'ticketCall.photogenic', 0.5, 'ticketCall.sleeve');

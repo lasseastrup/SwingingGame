@@ -61,7 +61,7 @@ export class Reporter {
         if (e.medal === 'gold') this.say('gold', RANK.remark, INK.pink);
         break;
       case 'missionEnd':
-        if (e.success) this.say('done', RANK.remark, INK.mint);
+        this.say('done', RANK.remark, INK.mint);
         break;
       case 'waterEnter':
         if (this.fresh('sea')) this.say('wet', RANK.trifle, INK.sky);

@@ -161,7 +161,7 @@ describe('progress persistence', () => {
     expect(p.gloves).toEqual({ '1': [2] });
     expect(p.owned).toEqual(['x']);
     expect(p.loadout).toEqual({ ...DEFAULT_LOADOUT, hat: 'cone' });
-    expect(p.story).toEqual({ opened: false, done: ['arms'], flags: [] });
+    expect(p.story).toEqual({ opened: false, done: ['arms'], flags: [], bookmark: null });
     expect(p.fans).toBe(0);
     expect(p.bolts).toBe(12);
     expect(p.stats).toEqual({ a: 1 });

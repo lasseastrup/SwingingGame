@@ -81,6 +81,15 @@ export class Production {
   /** The picture for the front page. */
   photo: HTMLCanvasElement | null = null;
   photoTaken = false;
+  /** The beats of the mission that is on (`Mission.beats`), and which of them it is taken up at. */
+  beats: readonly string[] = [];
+  from = 0;
+  /** A beat begins: somewhere to come back to. */
+  reached: (beat: string) => void = () => undefined;
+  /** The stage is being set with the curtain down (`Story.ready`): what is to happen on it waits until somebody looks. */
+  setting = false;
+  /** On another world than ours (`Stage.visit`). */
+  away = false;
   private markerIds = 0;
 
   constructor(readonly host: StoryHost) {
@@ -253,6 +262,25 @@ export class Stage {
     } finally {
       k.end();
     }
+  }
+
+  /**
+   * A beat of the mission: a part one can come back to. Whoever leaves in the middle of one goes on from its
+   * beginning (`StoryProgress.bookmark`), and the beats before it are passed over: what those would have left
+   * behind, and where the car would be by then, is for `before` to arrange. It is asked only when the mission is
+   * taken up here, which for the first beat is also when it is played from the top.
+   */
+  *beat(name: string, script: (k: Stage) => Flow, before?: () => void): Flow {
+    const { s } = this;
+    const n = s.beats.indexOf(name);
+    if (n < 0) throw new Error(`“${name}” is not among the beats of this mission`);
+    if (n < s.from) return;
+    if (n === s.from) {
+      before?.();
+      if (s.setting) yield;
+    }
+    s.reached(name);
+    yield* this.part(script);
   }
 
   /** This attempt is over (thrown: nothing after it runs). */
@@ -632,8 +660,10 @@ export class Stage {
 
   /** Take the play to another world: the caller places the car there. When the stage ends it is back on the high street. */
   visit(place: Elsewhere): void {
+    this.s.away = true;
     this.host.elsewhere(place);
     this.own(() => {
+      this.s.away = false;
       this.host.elsewhere(null);
       this.hero.place(this.places.lane(this.places.stretch([0, 0], 150, { minWidth: 6 }), 24));
     });

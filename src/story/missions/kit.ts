@@ -27,7 +27,7 @@ export function facing(k: Stage, s: Spot, distance = 4.8, aside = 0): Spot {
 /** Whoever asked is there (also when the mission was picked from the map), and so is the car. */
 export function meet(k: Stage, m: Mission, giver: Actor | null, distance = 4.8): { a: Actor; at: Spot } {
   const at = m.where(k.places);
-  const a = giver ?? k.actor(m.giver!.who, at, m.giver!.options);
+  const a = giver ?? k.actor(m.giver.who, at, m.giver.options);
   a.mark(null);
   a.place(at.point, at.ahead);
   k.hero.place(facing(k, at, distance));

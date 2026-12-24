@@ -19,15 +19,20 @@ import { only, theatre } from './theatre';
 const SEEDS = process.env.SEEDS ? process.env.SEEDS.split(',').map(Number) : [DEFAULT_PLANET_SEED];
 
 for (const seed of SEEDS) for (const m of MISSIONS) {
+  // The first one follows on the commercial (there is none to be seen here), the others on a high five.
+  const opened = m !== MISSIONS[0];
   describe(`${m.title.lead} ${m.title.word}${SEEDS.length > 1 || process.env.SEEDS ? ` on planet ${seed}` : ''}`, () => {
     for (const skip of [false, true]) {
       it(skip ? 'can be skipped through' : 'can be played to the end', () => {
-        const t = theatre({ seed, script: only(m) });
+        const t = theatre({ seed, script: only(m), opened });
         if (skip) t.robot['o'].skip = true;
         t.story.begin();
         const done = t.onward(() => t.story.isDone(m.id) && !t.story.busy);
         expect(done, `stuck after: ${t.robot.log.slice(-6).join(' | ')} — “${t.notes.objectives.at(-1)}”`).toBe(true);
         expect(t.notes.results).toHaveLength(1);
+        // Every beat it says it has, in that order, and there is none to come back to any more.
+        expect(t.notes.beats).toEqual([...m.beats]);
+        expect(t.progress.story.bookmark).toBeNull();
         t.frame();
         // Nothing of it is left on the street, and the car is an ordinary one again.
         expect(t.actors.size).toBe(0);
@@ -45,7 +50,7 @@ for (const seed of SEEDS) for (const m of MISSIONS) {
     }
 
     it('can be left in the middle', () => {
-      const t = theatre({ seed, script: only(m) });
+      const t = theatre({ seed, script: only(m), opened });
       t.story.begin();
       t.until(() => t.story.busy, 60);
       t.until(() => false, 25);
@@ -55,10 +60,13 @@ for (const seed of SEEDS) for (const m of MISSIONS) {
       expect(t.hired.size).toBe(0);
       expect(t.story.s.markers.size).toBe(0);
       expect(t.story.s.hero.held).toBe(false);
-      // And taken up again.
+      // And taken up again, by itself and where it was left.
+      const at = { ...t.progress.story.bookmark! };
+      expect(at.mission).toBe(m.id);
       t.story.begin();
-      t.until(() => t.story.busy, 60);
+      t.frame();
       expect(t.story.mission?.id).toBe(m.id);
+      expect(t.progress.story.bookmark).toEqual(at);
     }, 60_000);
   });
 }

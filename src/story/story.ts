@@ -1,7 +1,8 @@
 /**
  * The story from beginning to end: the advert the first time, then a city to play in with somebody in
  * it holding a question mark over their head, then the next mission, until there are none left. It also
- * runs whatever mission is asked for again from the map.
+ * runs whatever mission is asked for again from the map, and takes up the one that somebody has left in
+ * the middle. Nothing else begins by itself: whoever comes back to a free city keeps it.
  *
  * The app calls it at fixed points of a frame: `steer` between the input and the simulation, `onEvent`
  * for everything that happens, `update` after the play layer, `view` once the chase camera has its
@@ -15,7 +16,7 @@ import { addScaled, dist, normalize, scale, v3 } from '../sim/vec';
 import type { View } from './camera';
 import type { Flow, Task } from './flow';
 import type { StoryHost } from './host';
-import type { Mission } from './mission';
+import { asks, type Mission } from './mission';
 import { highStreet } from './missions/arms';
 import { hourAt } from './missions/kit';
 import { streets, type Moment, type MomentHost } from './moments';
@@ -53,6 +54,19 @@ const MOON_SIZE = [1, 1.2, 1.4, 1.7, 2.1, 2.7, 3.4, 4.4, 6, 9, 2.6];
 /** Degrees above the roofs at the end of the high street. */
 const MOON_HEIGHT = [15, 16, 18, 20, 23, 27, 32, 38, 50, 72, 20];
 const MOON_FACE = [0, 0.04, 0.08, 0.14, 0.2, 0.3, 0.45, 0.6, 0.85, 1, 1];
+
+/** Higher than this above the street (m) nobody can be dived down to: that is the sky, and it is white up there. */
+const SKY = 500;
+const WHITE = '#ffffff';
+/** What is between the stars. */
+const DARK = '#0b1030';
+
+/** Which mission, who has asked for it if somebody has, and the beat of it to begin at. */
+interface Cue {
+  mission: Mission;
+  giver: Actor | null;
+  from: number;
+}
 
 export class Story {
   readonly s: Production;
@@ -96,6 +110,16 @@ export class Story {
   get next(): Mission | null {
     return this.script.missions.find((m) => !this.host.progress.done.includes(m.id)) ?? null;
   }
+  /** The one somebody is in the middle of, also while they are in the menu or on a course: it is where Play goes on. */
+  get left(): Mission | null {
+    return this.page?.mission ?? null;
+  }
+  private get page(): Cue | null {
+    const at = this.host.progress.bookmark;
+    const mission = at && this.script.missions.find((m) => m.id === at.mission);
+    // (From the top, if that beat has been written out of it since.)
+    return mission ? { mission, giver: null, from: Math.max(0, mission.beats.indexOf(at.beat)) } : null;
+  }
   /** The one furthest on that is done: what the papers are still full of. */
   get last(): Mission | null {
     return this.script.missions.filter((m) => this.isDone(m.id)).at(-1) ?? null;
@@ -118,13 +142,48 @@ export class Story {
     this.flow = this.root.run(this.campaign(this.root));
   }
 
-  /** A mission by choice, from the map: at the next opportunity, which is now unless one is on. */
+  /**
+   * Play was pressed, and nobody sees the street yet: the stage is set for whatever comes first, down to the spot the
+   * car stands on, and waits for the first `update`. True when a dive can come down there. None can to the commercial,
+   * to the Moon or into the sky that two missions begin in: those come out of the dark, or out of the white.
+   */
+  ready(): boolean {
+    const { host, s } = this;
+    if (!host.progress.opened && !this.wanted) {
+      // It says itself when the curtain goes up.
+      host.ui.fade(1, 0);
+      return false;
+    }
+    s.hero.update();
+    s.setting = true;
+    this.begin();
+    this.flow?.next();
+    s.setting = false;
+    const dive = !s.away && s.hero.now.altitude < SKY;
+    // The sun and the Moon have as long as the dive takes to get where they are wanted.
+    host.look.snap = !dive;
+    if (!dive) {
+      host.ui.fade(1, 0, s.away ? DARK : WHITE);
+      host.ui.fade(0, 1);
+    }
+    return dive;
+  }
+
+  /** A mission by choice, from the map: now, whichever is on. */
   start(id: string): boolean {
     const m = this.script.missions.find((x) => x.id === id);
     if (!m) return false;
+    if (this.current) this.abort();
     this.wanted = m;
-    if (!this.flow) this.begin();
+    this.begin();
     return true;
+  }
+
+  /** Not now: out of the mission and into the free city. Whoever has asked goes back to where they stood, and waits. */
+  leave(): void {
+    this.abort();
+    this.host.progress.bookmark = null;
+    this.rewards.save();
   }
 
   /** Something else in place of the story: the shots of a film are played by the same rules (tools/trailer). */
@@ -134,7 +193,7 @@ export class Story {
     this.flow = k.run(play(k));
   }
 
-  /** Drop everything (quitting to the menu, another planet): nothing of it is left on the street. */
+  /** Drop everything (quitting to the menu, another planet): nothing of it is left on the street, but the bookmark is in it. */
   abort(): void {
     const { flow, root } = this;
     this.flow = null;
@@ -248,18 +307,20 @@ export class Story {
       p.opened = true;
       this.rewards.save();
       const first = this.script.missions[0];
-      if (first && !this.isDone(first.id)) yield* this.run(first, null);
+      if (first && !this.isDone(first.id)) yield* this.run({ mission: first, giver: null, from: 0 });
     }
-    for (;;) {
-      const go = yield* k.part((r) => this.roam(r));
-      yield* this.run(go.mission, go.giver);
-    }
+    const { page } = this;
+    if (page && !this.wanted) yield* this.run(page);
+    for (;;) yield* this.run(yield* k.part((r) => this.roam(r)));
   }
 
-  /** The city is the player's. Somebody somewhere has a question mark over their head. */
-  private *roam(k: Stage): Flow<{ mission: Mission; giver: Actor | null }> {
+  /**
+   * The city is the player's, for as long as they like. Somebody somewhere has a question mark over their head; until
+   * they get their five, or a mission is picked from the map, nothing takes the car anywhere.
+   */
+  private *roam(k: Stage): Flow<Cue> {
     const { host } = this;
-    if (this.wanted) return this.take(null);
+    if (this.wanted) return this.take();
     if (!this.leads) host.music('play');
     this.quips.gary = true;
     k.own(() => void (this.quips.gary = false));
@@ -283,18 +344,13 @@ export class Story {
       this.preload(['moment', 'free', 'bark']);
       this.street(k, null);
       yield* k.until(() => this.wanted !== null);
-      return this.take(null);
+      return this.take();
     }
     this.preload([...next.scenes, 'title', 'free', 'bark']);
     host.pieces.prepare?.(next.furniture ?? []);
-    if (!next.giver) {
-      // It follows on by itself: at once, or when the game was left in between, in a moment.
-      if (this.leads) return { mission: next, giver: null };
-      yield* k.wait(6);
-      yield* k.until(() => !k.speech.busy || this.wanted !== null);
-      return this.wanted ? this.take(null) : { mission: next, giver: null };
-    }
-    const spot = next.where(k.places);
+    // On the heels of the one before.
+    if (this.leads) return { mission: next, giver: null, from: 0 };
+    const spot = asks(next, k.places);
     this.preload(['moment']);
     this.street(k, [spot.x, spot.z]);
     const giver = host.cast.create(next.giver.who, next.giver.options);
@@ -320,10 +376,10 @@ export class Story {
       })(),
     );
     yield* k.until(() => met || this.wanted !== null);
-    if (!met) return this.take(null);
+    if (!met) return this.take();
     taken = true;
     giver.mark(null);
-    return { mission: next, giver };
+    return { mission: next, giver, from: Math.max(0, next.beats.indexOf(next.giver.beat ?? '')) };
   }
 
   /** Something is always going on somewhere, until a mission wants the street for itself. */
@@ -352,19 +408,27 @@ export class Story {
     this.sidewalk.asked = id;
   }
 
-  private take(giver: Actor | null): { mission: Mission; giver: Actor | null } {
-    const m = this.wanted!;
+  private take(): Cue {
+    const mission = this.wanted!;
     this.wanted = null;
-    return { mission: m, giver };
+    return { mission, giver: null, from: 0 };
   }
 
-  private *run(m: Mission, giver: Actor | null): Flow {
+  private *run({ mission: m, giver, from }: Cue): Flow {
     const { host, s } = this;
     this.leads = false;
     const first = !this.isDone(m.id);
     this.current = m;
     s.photo = null;
     s.photoTaken = false;
+    s.beats = m.beats;
+    s.from = from;
+    s.reached = (beat) => {
+      host.progress.bookmark = { mission: m.id, beat };
+      this.rewards.save();
+    };
+    // In the middle of it, what was to be heard has been put on already.
+    if (from > 0) host.music('play');
     host.controls('stick');
     host.emit({ type: 'missionStart', id: m.id });
     this.preload([...m.scenes, 'title']);
@@ -374,12 +438,11 @@ export class Story {
     const k = new Stage(s);
     if (giver) k.adopt(giver);
     if (m.hour !== undefined) k.look({ hour: hourAt(m.where(k.places), m.hour), snap: true });
-    let finished = false;
     try {
       yield* k.run(m.play(k, giver));
-      finished = true;
+      host.progress.bookmark = null;
       if (first) host.progress.done.push(m.id);
-      host.emit({ type: 'missionEnd', id: m.id, success: true });
+      host.emit({ type: 'missionEnd', id: m.id });
       const unlocked = this.rewards.mission(m, first);
       this.rewards.save();
       const following = this.script.missions[this.script.missions.indexOf(m) + 1];
@@ -391,7 +454,7 @@ export class Story {
       }
       if (!this.leads) yield* this.frontPage(k, m, unlocked);
     } finally {
-      if (!finished) host.emit({ type: 'missionEnd', id: m.id, success: false });
+      s.reached = () => undefined;
       k.end();
       this.current = null;
       this.tidy();

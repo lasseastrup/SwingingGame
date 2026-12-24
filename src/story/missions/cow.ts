@@ -39,6 +39,7 @@ export const cow: Mission = {
   front: { headline: 'COWS DOWN', subhead: 'Farmer: “They do that.” Professor: “They do not.”' },
   scenes: ['cow', 'cowRadio'],
   furniture: ['pen'],
+  beats: ['tryUp', 'roundUp', 'twelve'],
   *play(k, giver) {
     const { a: bo, at } = meet(k, cow, giver, 5);
     const field = meadow(k.places);
@@ -50,9 +51,10 @@ export const cow: Mission = {
     for (let i = 0; i < HERD - 1; i++) grazing(k, field, i);
     const herd = scatter(k, field);
     const perigee = k.actor('perigee', k.places.floor(beside(at.point, at.ahead, 0.4, 0, -2.6, v3()), at.ahead));
-    yield* k.part((k) => tryUp(k, bo, perigee, herd));
-    yield* k.part((k) => roundUp(k, bo, herd));
-    yield* k.part((k) => twelve(k, bo, perigee, field, herd));
+    perigee.play('lookUp');
+    yield* k.beat('tryUp', (k) => tryUp(k, bo, perigee, herd));
+    yield* k.beat('roundUp', (k) => roundUp(k, bo, herd));
+    yield* k.beat('twelve', (k) => twelve(k, bo, perigee, field, herd), () => herd.forEach(landed));
   },
 };
 
@@ -127,19 +129,25 @@ function scatter(k: Stage, field: Spot): Cow[] {
       body.velocity.x = up.x * v;
       body.velocity.y = up.y * v;
       body.velocity.z = up.z * v;
-      if (c.h > 0) return;
-      c.down = true;
-      body.velocity.x = body.velocity.y = body.velocity.z = 0;
-      // On its own feet it walks off, and is in nobody's way.
-      body.grab = body.solid = false;
+      if (c.h <= 0) landed(c);
     });
     out.push(c);
   });
   return out;
 }
 
+/** On its own feet it walks off, and is in nobody's way. */
+function landed(c: Cow): void {
+  const { body, actor } = c;
+  c.h = 0;
+  c.down = true;
+  body.velocity.x = body.velocity.y = body.velocity.z = 0;
+  body.grab = body.solid = false;
+  actor.place(c.foot, c.ahead);
+  actor.play('idle');
+}
+
 function* tryUp(k: Stage, bo: Actor, perigee: Actor, herd: Cow[]): Flow {
-  perigee.play('lookUp');
   yield* k.scene(
     function* (k) {
       k.music('dialogue');
@@ -196,24 +204,23 @@ function* roundUp(k: Stage, bo: Actor, herd: Cow[]): Flow {
     })(),
   );
   const said = ['cow.susan', 'cow.denise', 'cow.dunno'];
-  const landed = new Set<Cow>();
-  while (landed.size < herd.length) {
-    yield* k.until(() => herd.some((c) => c.down && !landed.has(c)));
+  const seen = new Set<Cow>();
+  while (seen.size < herd.length) {
+    yield* k.until(() => herd.some((c) => c.down && !seen.has(c)));
     for (const c of herd) {
-      if (!c.down || landed.has(c)) continue;
-      landed.add(c);
+      if (!c.down || seen.has(c)) continue;
+      seen.add(c);
       o.add();
       const at = c.actor.position(v3());
       k.burst('dust', at, 1.2);
       k.cue('moo', at);
-      k.shout(landed.size === herd.length ? 'THAT’S ALL OF THEM' : 'COW DOWN', landed.size === herd.length ? 'great' : 'good');
-      if (landed.size === 2) k.photograph();
-      c.actor.play('idle');
+      k.shout(seen.size === herd.length ? 'THAT’S ALL OF THEM' : 'COW DOWN', seen.size === herd.length ? 'great' : 'good');
+      if (seen.size === 2) k.photograph();
       // Home is that way.
       c.actor.goTo(bo.position(v3()), 5);
-      const line = said[landed.size - 1];
+      const line = said[seen.size - 1];
       if (line) k.chat(0.3, line);
-      if (landed.size === 4) k.fork(k.call('nana', 'cowRadio.wool', 0.3, 'cowRadio.handy'));
+      if (seen.size === 4) k.fork(k.call('nana', 'cowRadio.wool', 0.3, 'cowRadio.handy'));
     }
   }
   yield* k.wait(1.4);

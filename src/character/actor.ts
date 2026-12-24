@@ -345,7 +345,7 @@ export class Actor {
         this.react('happy', 0.5, 0.7);
         break;
       case 'missionEnd':
-        this.react(e.success ? 'joy' : 'sad', 1.6, 1);
+        this.react('joy', 1.6, 1);
         break;
       case 'waterEnter':
         this.react('surprised', 0.8, 1);
