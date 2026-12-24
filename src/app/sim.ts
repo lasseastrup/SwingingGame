@@ -241,6 +241,10 @@ export class SimAdapter implements SimRuntime {
     this.rig.update(dt, this.sim.previous, this.sim.snapshot, this.sim.alpha, NO_EVENTS);
   }
 
+  putDown(): void {
+    this.sim.putDown();
+  }
+
   cameraPose(out: CameraPose): CameraPose {
     const p = this.rig.pose;
     out.position.set(p.position.x, p.position.y, p.position.z);

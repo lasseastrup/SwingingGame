@@ -789,6 +789,7 @@ export class GameApp {
 
   private startDive(): void {
     if (!this.sim) return;
+    this.sim.putDown();
     this.diveFrom.position.copy(this.pose.position);
     this.diveFrom.target.copy(this.pose.target);
     this.diveFrom.up.copy(this.pose.up);

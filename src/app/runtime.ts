@@ -155,6 +155,8 @@ export interface SimRuntime {
   advance(input: InputFrame, dt: number, nowMs: number): void;
   /** No steps (the dive, pause): only the camera rig eases, by `dt`. */
   idle(dt: number): void;
+  /** Stand on what is right under the wheels, as the first step would have it. */
+  putDown(): void;
   /** The two most recent steps and how far the frame lies between them. */
   readonly prev: PlayerSnapshot;
   readonly current: PlayerSnapshot;

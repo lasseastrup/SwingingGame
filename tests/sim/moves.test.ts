@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../src/contracts/game';
 import { TUNING_PROFILES } from '../../src/sim/tuning';
+import { dist, dot, len } from '../../src/sim/vec';
 import { DT, at, axes, makePlayer, openWorld, setVelocity } from './helpers';
 
 function count(events: GameEvent[], type: GameEvent['type']): number {
@@ -131,6 +132,50 @@ describe('slingshot (DESIGN §3.6)', () => {
     for (let i = 0; i < 30; i++) rig.player.step(DT);
     expect(rig.player.mode).toBe('swinging');
     expect(rig.player.left.attached && rig.player.right.attached).toBe(true);
+  });
+});
+
+describe('being put somewhere (DESIGN §15.9)', () => {
+  it('stands on its wheels without a single step, from a hand’s breadth above them', () => {
+    const { player, tuning } = makePlayer(openWorld());
+    const { east, up } = axes(120, 0);
+    player.spawn(at(120, tuning.standHeight + 0.02, 0), east);
+    expect(player.supported).toBe(false);
+    player.putDown();
+    expect(player.supported).toBe(true);
+    expect(player.mode).toBe('running');
+    expect(player.altitude).toBeCloseTo(tuning.standHeight + 0.02, 3);
+    expect(Math.hypot(player.p.x, player.p.y, player.p.z)).toBeCloseTo(at(120, tuning.standHeight, 0).length(), 3);
+    expect(dot(player.contactNormal, up)).toBeGreaterThan(0.999);
+    expect(player.time).toBe(0);
+  });
+
+  it('stays in the air where there is nothing right under it, and forgets the ground it stood on', () => {
+    const { player, tuning } = makePlayer(openWorld());
+    const { east } = axes(0, 0);
+    player.spawn(at(0, tuning.standHeight, 0), east);
+    player.step(DT);
+    expect(len(player.contactNormal)).toBeCloseTo(1, 6);
+    // Somewhere else, high up: whoever draws it must not lean it on the street it came from.
+    const high = at(300, 12, 0);
+    player.spawn(high, axes(300, 0).east);
+    expect(len(player.contactNormal)).toBe(0);
+    player.putDown();
+    expect(player.supported).toBe(false);
+    expect(player.mode).toBe('airborne');
+    expect(dist(player.p, high)).toBeLessThan(1e-6);
+  });
+
+  it('leaves alone whoever is about to land', () => {
+    const { player, tuning } = makePlayer(openWorld());
+    const { east, up } = axes(0, 0);
+    const low = at(0, tuning.standHeight + 0.2, 0);
+    player.spawn(low, east);
+    setVelocity(player, east.clone().multiplyScalar(20).addScaledVector(up, -4));
+    player.putDown();
+    expect(player.mode).toBe('airborne');
+    expect(dist(player.p, low)).toBeLessThan(1e-6);
+    expect(dot(player.v, up)).toBeCloseTo(-4, 6);
   });
 });
 

@@ -135,6 +135,13 @@ export class Simulation {
     this.respawned = true;
   }
 
+  /** Down onto whatever is right under the hero, without a step: while nobody plays there are none. */
+  putDown(): void {
+    this.player.putDown();
+    this.writeSnapshot(this.snapshot);
+    copyPlayerSnapshot(this.snapshot, this.previous);
+  }
+
   /**
    * Switch the assist profile (DESIGN §7). The current tuning object is overwritten in place with
    * that profile's values, so anything bound to it (the debug panel) stays bound.

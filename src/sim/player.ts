@@ -701,7 +701,29 @@ export class Player {
     // Settle onto whatever is underneath so a spawn on a roof starts running, not falling.
     this.supportCheck(1 / 120, false);
     this.setMode(this.supported ? (this.supportWater ? 'waterRun' : 'running') : 'airborne', false);
+    this.noteContact();
     if (this.ledger) this.ledger.last = this.energy();
+  }
+
+  /** Contact normal for the snapshot: the surface stood on or run along. */
+  private noteContact(): void {
+    if (this.mode === 'wallrun') copy(this.contactNormal, this.wallNormal);
+    else if (this.supported) copy(this.contactNormal, this.supportNormal);
+    else set(this.contactNormal, 0, 0, 0);
+  }
+
+  /**
+   * On its wheels, if there is something right under them: what is only looked at takes no steps, and would hang
+   * there. (Who is in the middle of a flight stays in it.)
+   */
+  putDown(): void {
+    if (this.mode !== 'airborne' || this.left.active || this.right.active || len(this.v) > 0.1) return;
+    // As if it had stood there all along: then the legs reach down for the ground.
+    this.supported = true;
+    this.supportCheck(1 / 120, false);
+    if (!this.supported) return;
+    this.setMode(this.supportWater ? 'waterRun' : 'running', false);
+    this.noteContact();
   }
 
   rope(hand: Hand): Rope {
@@ -3805,10 +3827,7 @@ export class Player {
       rope.recordTheta(tNext, both ? doubleTheta : this.swingAngleOf(rope));
       if (rope === this.left || !both) this.tellSwing(rope, tNext);
     }
-    // Contact normal for the snapshot: the surface stood on or run along.
-    if (this.mode === 'wallrun') copy(this.contactNormal, this.wallNormal);
-    else if (this.supported) copy(this.contactNormal, this.supportNormal);
-    else set(this.contactNormal, 0, 0, 0);
+    this.noteContact();
     this.time = tNext;
     this.modeTime += dt;
   }
