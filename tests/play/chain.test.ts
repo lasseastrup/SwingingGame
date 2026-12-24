@@ -56,6 +56,41 @@ describe('the chain', () => {
     expect(s.play.acts.out.mood).toBe('dizzy');
   });
 
+  it('scores what it was driven through as one kind of thing, by whatever name it had', () => {
+    const s = street();
+    s.play.onEvent({ type: 'vehicleHit', vehicle: 'garbage', position: v(), speed: 14, how: 'crash' });
+    s.play.onEvent({ type: 'vehicleHit', vehicle: 'dnv', position: v(), speed: 14, how: 'crash' });
+    s.frame();
+    expect(s.of('chain').map((e) => e.label)).toEqual(['TOOK THE BINS OUT', 'OVERRULED']);
+    expect(s.play.chain.multiplier).toBe(1);
+  });
+
+  it('through a queue of cars the clock stops for the first of them, and every one is told', () => {
+    const s = street();
+    s.drive(20);
+    const told: string[] = [];
+    const cars = [0, 1, 2, 3].map(() => {
+      const b = s.bodies.add('vehicle');
+      b.active = true;
+      b.onTouch = (how) => void told.push(how);
+      return b;
+    });
+    const slowed: number[] = [];
+    for (const b of cars) {
+      s.sim.touches[0] = { id: b.id, how: 'crash', point: v(), impulse: v(16, 0, 0) };
+      s.sim.touchCount = 1;
+      s.frame();
+      // How much of the next sixth of a second goes by, in real time.
+      let game = 0;
+      for (let i = 0; i < 10; i++) game += s.play.clock.frame(FRAME);
+      slowed.push(1 - game / (10 * FRAME));
+      s.run(0.05);
+    }
+    expect(told).toEqual(['crash', 'crash', 'crash', 'crash']);
+    expect(slowed[0]).toBeGreaterThan(0.15);
+    for (const x of slowed.slice(1)) expect(x).toBeLessThan(0.01);
+  });
+
   it('hang time, wall driving and bus surfing count while they last', () => {
     const s = street();
     s.current.supported = false;

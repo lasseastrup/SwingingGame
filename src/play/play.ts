@@ -17,7 +17,7 @@ import { Chain } from './chain';
 import { GameClock } from './clock';
 import { Foliage } from './foliage';
 import { Hands, nearestOnBody } from './hands';
-import { LEAF_MOVES, PROP_MOVES, TRICK_MOVES, VEHICLE_NAMES, surfingLabel } from './moves';
+import { CRASH_MOVES, LEAF_MOVES, PROP_MOVES, TRICK_MOVES, VEHICLE_NAMES, surfingLabel } from './moves';
 import { Throws } from './throws';
 import type { PlaySim, PlayWorld } from './world';
 
@@ -30,6 +30,8 @@ export const PLAY = {
   dodgeRadius: 3.4,
   /** The same thing touched the same way again counts after this long (s). */
   touchAgain: 0.3,
+  /** Through a whole queue is one crash and not a stutter: the clock stops for it once in this long (s). */
+  crashAgain: 0.8,
   /** Free fall longer than this is worth points when it ends (s). */
   bigAir: 2.4,
   /** On a wall for this long (s). */
@@ -66,6 +68,7 @@ export class Play {
   private readonly hits: PropHit[] = Array.from({ length: 16 }, () => ({ kind: 'bin', position: v3(), speed: 0 }));
   private readonly touched: { id: number; how: string; until: number }[] = Array.from({ length: 8 }, () => ({ id: -1, how: '', until: 0 }));
   private touchedNext = 0;
+  private crashed = -Infinity;
   private readonly jets: Vec3[] = Array.from({ length: 4 }, () => v3());
   private readonly t = v3();
   private readonly q = v3();
@@ -154,13 +157,25 @@ export class Play {
       slot.how = t.how;
       slot.until = this.time + PLAY.touchAgain;
       this.world.bodies.get(t.id)?.onTouch?.(t.how, t.impulse);
-      if (t.how !== 'bump') continue;
+      if (t.how !== 'bump' && t.how !== 'crash') continue;
       const hard = clamp(len(t.impulse) / 24, 0, 1);
       if (hard < 0.15) continue;
-      this.clock.hit(0.15, 0.03 + 0.04 * hard, 0.09);
-      this.sim.punch(1.5 * hard, 0.15 + 0.35 * hard);
-      this.acts.feel(s.speed > 12 ? 'surprised' : 'worried', 0.7);
+      if (t.how === 'crash') this.through(hard);
+      else {
+        this.clock.hit(0.15, 0.03 + 0.04 * hard, 0.09);
+        this.sim.punch(1.5 * hard, 0.15 + 0.35 * hard);
+        this.acts.feel(s.speed > 12 ? 'surprised' : 'worried', 0.7);
+      }
     }
+  }
+
+  /** Right through somebody: a knock that says how heavy they were, and does not take the way out of the car. It begins to like this. */
+  private through(hard: number): void {
+    const first = this.time > this.crashed + PLAY.crashAgain;
+    this.crashed = this.time;
+    if (first) this.clock.hit(0.3, 0.02 + 0.025 * hard, 0.07);
+    this.sim.punch(1.6 * hard, first ? 0.12 + 0.26 * hard : 0.1);
+    this.acts.feel(first ? 'surprised' : 'joy', 0.8);
   }
 
   /** The car's body among bins and people. */
@@ -323,6 +338,7 @@ export class Play {
         if (e.how === 'land') c.add('land', `LANDED ON ${VEHICLE_NAMES[e.vehicle]}`, 25);
         else if (e.how === 'slap') c.add('slap', this.under(this.sim.current) ? 'THIS BAD BOY' : `SLAPPED ${VEHICLE_NAMES[e.vehicle]}`, 10);
         else if (e.how === 'grab') c.add('hitch', `BORROWED ${VEHICLE_NAMES[e.vehicle]}`, 14);
+        else if (e.how === 'crash' && e.vehicle !== 'blimp' && e.vehicle !== 'balloon') c.add('crash', ...CRASH_MOVES[e.vehicle]);
         return;
       case 'collect':
         if (e.kind === 'spark') c.add('spark', 'SHINY', 8);

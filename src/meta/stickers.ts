@@ -124,6 +124,8 @@ const PAGES: readonly Row[] = [
   ['hotAir', 'Drop In', 'Land on a hot-air balloon.', count('land.balloon'), CORAL],
   ['iceCream', 'One Scoop of Car', 'Ride on top of the ice-cream van.', count('land.icecream'), PINK],
   ['hotdog', 'With Everything', 'Ride on top of the hot-dog car.', count('land.hotdog'), MUSTARD],
+  ['rushHour', 'Rush Hour', 'Drive through 100 vehicles. They land on their wheels.', count('vehicle.crash', 100), SKY],
+  ['busStop', 'Bus Stop', 'Drive through a bus.', count('crash.bus'), TEAL],
 
   // ---- Things that were standing there
   ['cone', 'Traffic Management', 'Send 50 cones flying.', count('prop.cone', 50), CORAL],

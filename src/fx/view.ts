@@ -346,6 +346,15 @@ export class FxView implements EffectsView {
       case 'vehicleHit':
         this.vehicle(e.how, e.position, e.speed);
         break;
+      case 'vehicleDown': {
+        // The road feels it; and whoever drove through it would like to see where it went.
+        const hard = Math.min(1, e.speed / 9);
+        thrower.upAt(e.position, tB);
+        thrower.throw(THROWS.shockRing, e.position, tB, 0.7 + 0.9 * hard);
+        thrower.throw(THROWS.wheelDust, e.position, tB, 1.2 + 2 * hard);
+        if (hard > 0.4) thrower.throw(THROWS.crumbs, e.position, tB, 0.6 + hard);
+        break;
+      }
       case 'pickup':
         thrower.throw(THROWS.glints, e.position, f.up, 0.6);
         break;
@@ -791,6 +800,17 @@ export class FxView implements EffectsView {
       thrower.throw(THROWS.bump, at, tB, Math.min(1.7, Math.max(0.3, speed / 9)));
       if (speed > 7) thrower.throw(THROWS.pow, at, tB, 0.8);
       if (speed > 11) thrower.throw(BURSTS.glass, at, tB, 0.4);
+    } else if (how === 'crash') {
+      // At the car's own nose: the middle of a bus is a long way from where it hurts. Up and on with it, the way the car goes.
+      const hard = Math.min(1, speed / 21);
+      this.bodyPoint(tA).addScaledVector(f.forward, 1.3);
+      tB.copy(f.forward).multiplyScalar(0.6).add(f.up).normalize();
+      thrower.throw(THROWS.pow, tA, tB, 0.8 + 1.2 * hard);
+      thrower.throw(THROWS.bump, tA, tB, 0.5 + 1.2 * hard);
+      if (hard > 0.3) {
+        thrower.throw(BURSTS.glass, tA, tB, 0.7 * hard);
+        thrower.throw(BURSTS.bolts, tA, tB, 0.8 * hard);
+      }
     } else if (how === 'grab') thrower.throw(THROWS.smack, at, tB, 0.8);
     else if (how === 'land') {
       for (let w = 0; w < 4; w++) thrower.throw(THROWS.wheelDust, this.footPoint(SIDES[w % 2], tA, w >= 2), f.up, 0.6);

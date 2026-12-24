@@ -294,7 +294,7 @@ export class Actor {
         this.lookBack(e.position);
         break;
       case 'vehicleHit':
-        this.react(e.how === 'grab' || e.how === 'land' ? 'happy' : 'worried', 0.8, 0.9);
+        this.react(e.how === 'grab' || e.how === 'land' ? 'happy' : e.how === 'crash' ? 'surprised' : 'worried', 0.8, 0.9);
         this.lookBack(e.position);
         break;
       case 'nearMiss':

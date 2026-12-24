@@ -267,7 +267,7 @@ export class Career {
       }
       case 'vehicleHit':
         this.count(`vehicle.${e.how}`);
-        if (e.how === 'land') this.count(`land.${e.vehicle}`);
+        if (e.how === 'land' || e.how === 'crash') this.count(`${e.how}.${e.vehicle}`);
         return;
       case 'trickEnd':
         if (e.turns < 1) return;

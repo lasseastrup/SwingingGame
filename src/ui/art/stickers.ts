@@ -431,6 +431,19 @@ interface Glyph {
 const g = (on: Ground, parts: () => Part[], scale = 0.8, y = 0, turn = 0): Glyph => ({ on, parts, scale, y, turn });
 const item = (slot: Parameters<typeof itemArt>[0], id: string) => () => itemArt(slot, id);
 
+/** The car goes straight on. Everybody else goes up. */
+const rushHour = (): Part[] => [
+  part(area(star(50, 62, 40, 20, 11), T.mustard)),
+  ...at(itemArt('paint', 'cherry'), { scale: 0.52, x: 25, y: -23, turn: 152 }),
+  ...at(itemArt('paint', 'taxi'), { scale: 0.56, x: -23, y: -20, turn: -36 }),
+  ...at(carSide(), { scale: 0.78, y: 24 }),
+];
+const busStop = (): Part[] => [
+  part(area(star(50, 60, 42, 21, 11), T.mustard)),
+  ...at(bus(), { scale: 0.78, y: -17, turn: 168 }),
+  ...at(carSide(), { scale: 0.6, y: 33 }),
+];
+
 const GLYPHS: Record<string, Glyph> = {
   // Hands, slapped, shaken and otherwise given
   five: g('burst', () => [whoosh('M4 32Q-2 46 4 60', 'M96 24Q102 38 97 52'), ...gloveParts('open')], 0.86, -1, -6),
@@ -481,6 +494,8 @@ const GLYPHS: Record<string, Glyph> = {
   disco: g('disc', mirrorBall, 0.86),
 
   // Things on wheels, on water and in the way
+  rushHour: g('burst', rushHour, 0.94),
+  busStop: g('shield', busStop, 0.92),
   bus: g('hex', bus, 0.9),
   taxi: g('card', item('paint', 'taxi'), 0.98),
   limo: g('disc', limo, 0.86),

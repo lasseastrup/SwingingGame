@@ -30,7 +30,7 @@ export function street(crowns?: Crowns) {
     slapHeld: false,
     slaps: 0,
     towed: false,
-    touches: [] as { id: number; how: 'bump' | 'land' | 'grab'; point: Vec3; impulse: Vec3 }[],
+    touches: [] as { id: number; how: 'bump' | 'crash' | 'land' | 'grab'; point: Vec3; impulse: Vec3 }[],
     touchCount: 0,
     arms: { left: true, right: true },
     tricksOn: true,

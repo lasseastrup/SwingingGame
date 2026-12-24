@@ -213,6 +213,12 @@ export class CarPose {
           const k = Math.min(1, Math.max(0, (Number.isFinite(e.speed) ? e.speed : 0) / 18));
           this.crumple.v -= 2.4 * k;
           this.bob.v += 1.2 * k;
+        } else if (e.how === 'crash') {
+          // Nose down into it and out again, on its way all the time.
+          const k = Math.min(1, Math.max(0, (Number.isFinite(e.speed) ? e.speed : 0) / 20));
+          this.crumple.v -= 1.7 * k;
+          this.squash.v += 1.1 * k;
+          this.bob.v += 1.5 * k;
         }
         break;
       case 'highFive':
