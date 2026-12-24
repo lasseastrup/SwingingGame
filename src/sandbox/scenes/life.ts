@@ -7,8 +7,9 @@
  *
  * Hooks for the harness: `tod(name)`, `look(kind, yaw, distance, height?)` turns to one of them (yaw in
  * degrees: 0 in front, 90 its left, 180 behind), `row(kinds[], gap?)` lines some up side by side,
- * `lamps(level)`, `lids(level)`, `paint(hex)`, `arms(wave)`, `lod(n | null)`, `count()`, and
- * `say(text, seconds in)` for the blimp. A kind with versions is asked for as `pickup:2`.
+ * `lamps(level)`, `lids(level)`, `paint(hex)`, `arms(wave)`, `lod(n | null)`, `count()`, `roll(degrees)`
+ * turns them over about their length (they are seen from below when they fly), and `say(text, seconds in)`
+ * for the blimp. A kind with versions is asked for as `pickup:2`.
  */
 import * as THREE from 'three';
 import type { SandboxContext } from '../context';
@@ -94,6 +95,7 @@ export default async function life(ctx: SandboxContext): Promise<void> {
   let lids = 0.5;
   let skin = 0;
   let wave = 0;
+  let over = 0;
   let shown: { kind: string; x: number; z: number; yaw: number }[] = [];
   const kindOf = (name: string): VehicleKind => name.split(':')[0] as VehicleKind;
   const place = (): void => {
@@ -107,7 +109,14 @@ export default async function life(ctx: SandboxContext): Promise<void> {
       const fx = f.south.x * cy + f.east.x * sy, fy = f.south.y * cy + f.east.y * sy, fz = f.south.z * cy + f.east.z * sy;
       const lx = f.up.y * fz - f.up.z * fy, ly = f.up.z * fx - f.up.x * fz, lz = f.up.x * fy - f.up.y * fx;
       batch.show(i, shapes.get(s.kind.includes(':') ? s.kind : `${s.kind}:0`)!);
-      batch.place(i, at.x, at.y, at.z, lx, ly, lz, f.up.x, f.up.y, f.up.z, fx, fy, fz);
+      const co = Math.cos(over), so = Math.sin(over), lift = 1.7 * (1 - co) + 0.5 * Math.abs(so);
+      batch.place(
+        i,
+        at.x + f.up.x * lift, at.y + f.up.y * lift, at.z + f.up.z * lift,
+        lx * co + f.up.x * so, ly * co + f.up.y * so, lz * co + f.up.z * so,
+        f.up.x * co - lx * so, f.up.y * co - ly * so, f.up.z * co - lz * so,
+        fx, fy, fz,
+      );
       const k = i * LOOK.size;
       if (show === 'sky') {
         if (s.kind.startsWith('blimp')) {
@@ -202,6 +211,7 @@ export default async function life(ctx: SandboxContext): Promise<void> {
   ctx.hook('lids', (x: number) => ((lids = x), place()));
   ctx.hook('skin', (n: number) => ((skin = n), place()));
   ctx.hook('arms', (x: number) => ((wave = x), place()));
+  ctx.hook('roll', (deg: number) => ((over = (deg * Math.PI) / 180), place()));
   ctx.hook('paint', (hex: number) => ((paintHex = hex), place()));
   ctx.hook('say', (text: string, seconds = 2, ink: number = INK.cream) => {
     ticker?.show(text, ink);

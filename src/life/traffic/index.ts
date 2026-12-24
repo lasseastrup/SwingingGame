@@ -176,7 +176,7 @@ export class CityTraffic implements TrafficSystem {
     this.random = mulberry32(mixSeed(ctx.seed, 0x7a1f));
     const small = this.tier === 'low' || this.tier === 'medium';
     this.atlas = new Atlas(small ? 1024 : 2048, 'traffic');
-    this.batch = new ToyBatch('traffic', { instances: VEHICLES + ARMS, vertices: 145000, indices: 500000, atlas: this.atlas.texture, ground: GROUND_RADIUS - 2 });
+    this.batch = new ToyBatch('traffic', { instances: VEHICLES + ARMS, vertices: 155000, indices: 545000, atlas: this.atlas.texture, ground: GROUND_RADIUS - 2 });
     this.marks = new Decals('traffic-marks', 460);
     this.root.add(this.batch, this.marks);
     for (let i = 0; i < VEHICLES; i++) this.vehicles.push(new Vehicle(i));

@@ -373,7 +373,8 @@ flying like a bin does, and the car drives on in its line, at its speed.
   on its wheels. The heavy ones fly lower. They land on their wheels, look dazed, and drive back to their place, unless
   the car is in it.
 - **It keeps out of the picture.** What flies must not hide the car from the camera: a bus that comes between the two is
-  carried off to the side as if by the wind (`outOfThePicture`).
+  carried off to the side as if by the wind (`outOfThePicture`). And as they are seen from below all day now, vehicles have
+  something there: axles, a shaft, a sump, an exhaust (`underneath` in `models/parts.ts`).
 - **People jump out of the way** of what comes flying (`hurtling`). The learner, the queue behind the cow and
   the other vehicles a mission has hired hop over the car instead and go on with what they were doing, for somebody may be
   sitting on the roof. So does the cow.

@@ -24,6 +24,10 @@ export const S = {
   chromeFlat: stuff(0xb9c4c8, { gloss: 0.8 }),
   trim: stuff(0x3b3a42, { gloss: 0.32 }),
   under: stuff(0x1c1b20, { gloss: 0.08 }),
+  // (Light, because all of it is in the shade of what is above.)
+  pan: stuff(0x918e98, { gloss: 0.12 }),
+  frame: stuff(0x59565f, { gloss: 0.2 }),
+  iron: stuff(0xb9b2a8, { gloss: 0.45 }),
   mouth: stuff(0x211c22, { gloss: 0.3 }),
   lens: stuff(0xfdf4dc, { gloss: 0.72, glow: GLOW.head }),
   pupil: stuff(0x2c2a31, { gloss: 0.72 }),
@@ -350,7 +354,8 @@ export function tub(t: Toy, o: TubShape): void {
   const sides = o.sides ?? body;
   const lined = o.art;
   const belly = t.detail === 0 ? [0.25, 0.5, 0.75] : [0.5];
-  t.loft('z', all, { round: t.detail === 0 ? 3 : 2, b1: belly, left: belly.slice(0, 2), right: belly.slice(0, 2) }, (side) => (side === SIDE.b0 ? S.under : side === SIDE.left || side === SIDE.right ? sides : body), {
+  const inArch = (z: number): boolean => o.arches.some(([c, , r]) => Math.abs(z - c) < r);
+  t.loft('z', all, { round: t.detail === 0 ? 3 : 2, b1: belly, left: belly.slice(0, 2), right: belly.slice(0, 2) }, (side, _pane, j) => (side === SIDE.b0 ? (inArch((all[j].at + all[j + 1].at) / 2) ? S.under : S.pan) : side === SIDE.left || side === SIDE.right ? sides : body), {
     caps: [body, body],
     uv: lined
       ? (_s, _a, b, z, out) => {
@@ -380,6 +385,31 @@ export function tub(t: Toy, o: TubShape): void {
   const lo = Math.min(...o.top.map((p) => p[1])) - 0.08;
   const hw = Math.min(...o.top.map((p) => p[2])) * 0.66;
   t.box(0, (o.floor + lo) / 2 + 0.01, (first[0] + last[0]) / 2, hw, (lo - o.floor) / 2, (last[0] - first[0]) / 2 - 0.2, 0, S.under, { n: 0 });
+  underneath(t, o.floor, hw, first[0], last[0], o.arches.map((a) => a[0]));
+}
+
+/**
+ * What a vehicle has underneath: nobody had ever looked, until somebody drove through the lot of them and they were in
+ * the picture belly up (DESIGN §3.11). Two rails, axles, an engine's sump with the shaft to the back, and an exhaust.
+ */
+export function underneath(t: Toy, floor: number, wide: number, back: number, front: number, axles: readonly number[]): void {
+  if (t.detail === 2) return;
+  const n = t.detail === 0 ? 7 : 4;
+  const nose = Math.max(...axles), tail = axles.length > 1 ? Math.min(...axles) : back + 0.2;
+  // As thick as the vehicle is wide. (The pan bulges a little: well clear of it, or they flicker.)
+  const k = wide / 0.54;
+  const y = floor - 0.035;
+  t.both(() => t.box(wide * 0.72, y, (front + back) / 2, 0.05 * k, 0.03, (front - back) / 2 - 0.3, 0, S.frame, { n: 0, skip: '+y' }));
+  for (const z of axles) t.tube([[-wide - 0.12, y, z], [wide + 0.12, y, z]], 0.045 * k, n, S.iron, { round: false });
+  t.box(0, y - 0.01, nose - 0.32 * k, 0.17 * k, 0.055, 0.3 * k, t.detail === 0 ? 0.045 : 0, S.iron, { n: t.detail === 0 ? 1 : 0 });
+  t.tube([[0, y, nose - 0.55 * k], [0, y, tail]], 0.034 * k, n, S.iron, { round: false });
+  if (axles.length > 1) t.ball(0, y, tail, 0.13 * k, 0.085 * k, 0.13 * k, S.iron, { segments: n + 1, rings: 3 });
+  // The exhaust goes round the back axle, and its silencer is where one always hears it.
+  const x = -wide * 0.36;
+  const can = tail + Math.min(0.95, (nose - tail) * 0.45);
+  t.tube([[x * 0.3, y, nose - 0.5 * k], [x, y, nose - 0.8 * k], [x, y, can]], 0.03 * k, n, S.frame, { round: false });
+  t.tube([[x, y - 0.01, can], [x, y - 0.01, can - 0.42 * k]], 0.085 * k, n + 1, S.chromeFlat);
+  t.tube([[x, y, can - 0.4 * k], [x * 1.25, y - 0.02, tail], [x * 1.25, y, back + 0.1]], 0.03 * k, n, S.frame, { round: false });
 }
 
 export interface CabinShape {

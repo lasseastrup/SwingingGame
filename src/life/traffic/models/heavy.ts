@@ -2,7 +2,7 @@
 import { GLOW, stuff, type Toy } from '../../kit/toy';
 import { SPECS, KIND } from '../specs';
 import { BUS_WINDOWS, INSIDE } from '../art';
-import { CELL, S, blinkers, bumper, cabin, eyes, mirrors, mouth, plate, tails, tub, wheels } from './parts';
+import { CELL, S, blinkers, bumper, cabin, eyes, mirrors, mouth, plate, tails, tub, underneath, wheels } from './parts';
 import { roofText } from './vans';
 
 export function bus(t: Toy): void {
@@ -89,6 +89,8 @@ function chassis(t: Toy, kind: 'truck' | 'garbage', front: number): void {
   const end = spec.length / 2;
   const w = spec.width / 2 - 0.05;
   t.box(0, 0.62, (front - end) / 2 + 0.05, 0.5, 0.13, (front + end) / 2 - 0.1, 0, S.under, { n: 0 });
+  if (t.detail < 2) t.box(0, 0.486, (front - end) / 2 + 0.05, 0.5, 0.004, (front + end) / 2 - 0.1, 0, S.pan, { n: 0, skip: '+y' });
+  underneath(t, 0.485, 0.62, -end + 0.2, front, [-spec.rear]);
   t.box(0, 0.5, -end + 0.1, w - 0.06, 0.1, 0.09, 0.05, S.trim);
   tails(t, w - 0.32, 0.64, -end + 0.04, 0.13, 0.06, { side: true });
   plate(t, 0.5, -end - 0.004, -1, 0.3);
