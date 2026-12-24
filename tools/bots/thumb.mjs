@@ -5,7 +5,7 @@
  * ahead and finds a way. This thumb knows where it wants to go and nothing else; it is late, and not very exact.
  *
  *   node tools/bots/thumb.mjs [starts,corners,houses,rings|all] [--count 100] [--tries 4] [--hand hold,light]
- *                             [--lead 42] [--tune key=value,...] [--jobs 4] [--list]
+ *                             [--lead 42] [--roll 0.2] [--tune key=value,...] [--jobs 4] [--list]
  *
  *   starts   from a standstill on the road in `--count` streets, the stick down the street: when is the car at
  *            swinging speed (18 m/s), and how far has it got after 1, 2, 3 and 4 s?
@@ -18,6 +18,7 @@
  *
  * In the corners `--hand hold` never lets go of HAND, `light` does a moment after it lights up and takes hold again
  * when the car falls. `--lead` is how far down the course the thumb points (m): the less, the later it goes over.
+ * `--roll` is how long the car drives before HAND is pressed for a start (s): most starts are made on the move.
  * `--list` prints every single one. How many starts, corners, houses and rings DESIGN §3 to §5 speaks of is from here.
  */
 import { spawn } from 'node:child_process';
@@ -34,6 +35,7 @@ const asked = argv[0] && !argv[0].startsWith('--') && argv[0] !== 'all' ? argv[0
 const COUNT = Number(arg('count', 100));
 const TRIES = Number(arg('tries', 4));
 const LEAD = Number(arg('lead', 42));
+const ROLL = Number(arg('roll', 0.2));
 const HANDS = String(arg('hand', 'hold,light')).split(',');
 const JOBS = Number(arg('jobs', availableParallelism()));
 const MARK = 'ROW ';
@@ -130,17 +132,18 @@ async function play(name, part, parts) {
       let way = ahead;
       let gone = 0;
       let last = { ...sim.snapshot.position };
-      for (let i = 0; i < 4.2 * 120; i++) {
+      const at = Math.round(ROLL * 120);
+      for (let i = 0; i < at + 4 * 120; i++) {
         const s = sim.snapshot;
         if (world.streetAt(s.position, way, street) && dot(street.direction, way) > 0.7) way = level(street.direction, s.up);
         sim.setStick(way, 1);
-        if (i === 24) press(sim, true);
+        if (i === at) press(sim, true), (gone = 0);
         sim.clearEvents();
         sim.step();
         gone += dot(minus(s.position, last), way);
         last = { ...s.position };
-        if (row.fast === null && dot(s.velocity, way) > 18) row.fast = round(sim.time - 0.2);
-        if (i > 24 && (i - 23) % 120 === 0) row.along.push(round(gone));
+        if (i >= at && row.fast === null && dot(s.velocity, way) > 18) row.fast = round(sim.time - ROLL);
+        if (i > at && (i - at + 1) % 120 === 0) row.along.push(round(gone));
       }
       put(row);
     }
@@ -196,8 +199,8 @@ async function play(name, part, parts) {
   // The ring courses, and the first fourteen numbers that make a course of the day.
   const content = await imp('src/world/content/index.ts');
   const { dailyCourse } = await imp('src/world/content/daily.ts');
-  const { courses } = content.generateContent({ seed: planet.DEFAULT_PLANET_SEED, layout: city.layout, query: world });
-  const days = Array.from({ length: 14 }, (_, i) => dailyCourse(`day${i + 1}`, i + 1, city.layout, world)).filter(Boolean);
+  const { courses } = content.generateContent({ seed: planet.DEFAULT_PLANET_SEED, layout: city.layout, query: city.leafy });
+  const days = Array.from({ length: 14 }, (_, i) => dailyCourse(`day${i + 1}`, i + 1, city.layout, city.leafy)).filter(Boolean);
   const all = [...Object.values(courses).filter((c) => c.kind === 'rings'), ...days];
 
   if (name === 'corners') {

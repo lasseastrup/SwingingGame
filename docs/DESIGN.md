@@ -241,7 +241,7 @@ Pressed **together**, both go elastic and fling the car through the gap at up to
 - **HAND held with the stick at the wall climbs it** (`climbs` in `src/sim/player.ts`), hand over hand and for as long as
   the button is held: over the ledges, over the edge and onto the roof. Whoever swings into a house and does nothing at
   all ends up on top of it (from the street straight at 150 houses, HAND held and the stick up: on the roof of 87 %, half
-  of them within 7 s, and up the wall and over the top of another 9 %). It starts at 13 m/s, and its arms tire: after 5 s
+  of them within 7 s, and up the wall and over the top of another 7 %). It starts at 13 m/s, and its arms tire: after 5 s
   it is 6 m/s, and swinging is the quicker way up. A swing or a landing rests them. A press there is one pull up (5 m/s).
   It keeps away from the ends of a wall (`mindCorners`): house walls stand parallel, up on a small planet does not, and it
   would be round the corner before it was on the roof.
@@ -389,7 +389,9 @@ swing through.
 **A start** is judged differently, too. A car that stands has no arc yet, only the pull of its arm, so its first line is
 the better the more of it goes ahead, and ahead is where the thumb points, not where the hop took the car. Judged like any
 other swing, it took hold of what was beside and above it in one place out of five, and hung there. Now it is at 18 m/s
-1.3 s after the press. In front of a house (within 20 to 40 m) nothing of this applies: there the way is up.
+1.2 s after the press. The same goes for a car that was on its wheels a moment ago (0.35 s), however fast it drove: it
+has speed, and no arc either. From flat out on the road it gets 88 m down the street in the first four seconds, where
+driving on would have been 84. In front of a house (within 20 to 40 m) nothing of this applies: there the way is up.
 
 **A turn** has three rules of its own, since what is late or far away does not get the car round. The arm reaches out at
 once. It takes hold of what is right there, as one does of a lamp post, where a line down a street is never shorter than

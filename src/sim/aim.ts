@@ -27,8 +27,9 @@ export interface AimState {
   heading: Vec3;
   /** Height of the centre of mass above the ground or sea (m). */
   altitude: number;
-  /** What pulls at the car now (m/s²), and the next ring of a course, for the stick's aim (reach.ts). */
+  /** For the stick's aim (reach.ts): what pulls at the car now (m/s²), how long ago it was on its wheels (s), the next ring of a course. */
   gravity?: number;
+  wheels?: number;
   through?: Through;
   /**
    * The other hand's anchor when its line has only just gone out (in flight or attached a moment

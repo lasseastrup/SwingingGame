@@ -245,6 +245,22 @@ describe('holding on is enough (DESIGN §2.4)', () => {
     }
   });
 
+  it('gets going from full driving speed as well: the first swing is faster than driving on would be', () => {
+    let far = 0;
+    const places = [-640, -560, -480, -330, -120, 20, 220, 420];
+    for (const x of places) {
+      const sim = inTheCity(x, 1, 0, 0, 21);
+      run(sim, 0.3);
+      const place = () => localToChart(sim.player.p.x, sim.player.p.y, sim.player.p.z, new THREE.Vector3()).x;
+      const from = place();
+      press(sim);
+      run(sim, 3);
+      expect(place() - from, `from ${x}`).toBeGreaterThan(55);
+      far += place() - from;
+    }
+    expect(far / places.length).toBeGreaterThan(3 * 21);
+  });
+
   it('starts from the road as well: hold, and it is off', () => {
     const sim = inTheCity(-640, 1, 0, 0, 0);
     run(sim, 0.5);

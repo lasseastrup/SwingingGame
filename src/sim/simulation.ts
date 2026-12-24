@@ -322,6 +322,7 @@ export class Simulation {
       return target;
     }
     this.aimState.altitude = this.player.altitude;
+    this.aimState.wheels = this.player.offRoad;
     this.aimState.gravity = this.tuning.gravity * this.player.gravityScale;
     // Pair with the other hand's line if it has only just gone out (a double swing in the making).
     const other = this.player.rope(hand === 'left' ? 'right' : 'left');

@@ -520,6 +520,8 @@ export class Player {
   private driftAir = 0;
   /** A mini-turbo's boost left (s). */
   boost = 0;
+  /** Since it was last on the ground (s). */
+  offRoad = 0;
 
   private readonly turnIn = v3();
   private readonly arcFrom = v3();
@@ -612,6 +614,7 @@ export class Player {
     this.throttle = this.wheelSteer = 0;
     this.driftSide = this.driftTime = this.driftAligned = this.driftAir = 0;
     this.driftLevel = 0;
+    this.offRoad = 0;
     this.boost = 0;
     this.turnRadius = 0;
     this.turnCheckAt = -1;
@@ -2232,6 +2235,7 @@ export class Player {
   /** The boost runs down; a drift ends when a line takes over or the car is off the ground too long. */
   private driveTimers(dt: number): void {
     if (this.boost > 0) this.boost = Math.max(0, this.boost - dt);
+    this.offRoad = this.supported ? 0 : this.offRoad + dt;
     if (this.driftSide === 0) return;
     if (this.left.attached || this.right.attached || !this.stickMode || this.mode === 'stumbling' || this.mode === 'wallrun') {
       this.endDrift(false);

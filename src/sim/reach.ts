@@ -36,12 +36,14 @@ const BEHIND = -3;
 /** For a turn a line may be as short as the way the car goes in this time (s; along a street: `aimMinTime`). */
 const TURN_MIN_TIME = 0.15;
 /**
- * A car slower than the first of these along the ground (m/s) is only starting, one faster than the second swings. A
- * start is the arm's pull and nothing else, as there is no arc yet: the more of the line goes ahead the better the first
- * guess, and the further it gets the car the better the swing.
+ * A car slower than the first of these along the ground (m/s) is only starting, one faster than the second swings;
+ * unless it was on its wheels so short a time ago (s), for then it is only starting at any speed. A start is the arm's
+ * pull and nothing else, as there is no arc yet: the more of the line goes ahead the better the first guess, and the
+ * further it gets the car the better the swing.
  */
 const STARTING = 6;
 const SWINGING = 14;
+const WHEELS = 0.35;
 const START_AHEAD = 6;
 const START_FAR = 1.5;
 /** That takes this much room ahead (m), and half of it is none: in front of a house the way is up. */
@@ -95,6 +97,8 @@ export interface ReachState {
   altitude: number;
   /** What pulls at the car now (m/s²): a cow on a balloon, or the Moon, makes every arc another one. Without it: the tuning's. */
   gravity?: number;
+  /** How long ago it was on its wheels (s); without it: long ago. */
+  wheels?: number;
   /** The next ring of a course. */
   through?: Through;
 }
@@ -131,7 +135,7 @@ export class StickAim {
   private gravity = 0;
   private speed = 0;
   private minDistance = 0;
-  /** How much of this is a start from a standstill (0..1). */
+  /** How much of this is a start (0..1). */
   private start = 0;
   /** How much of a turn to this side is asked for (0..1), and the corner to take it round. */
   private asks = 0;
@@ -189,7 +193,7 @@ export class StickAim {
     this.count = 0;
     projectOnPlane(f, s.velocity, up);
     const along = len(f);
-    this.start = 1 - smoothstep(STARTING, SWINGING, along);
+    this.start = (s.wheels ?? Infinity) < WHEELS ? 1 : 1 - smoothstep(STARTING, SWINGING, along);
     if (wish.amount > 0 && along < STANDING) addScaled(f, f, wish.dir, STANDING - along);
     if (normalize(f, f) < 3) {
       projectOnPlane(f, s.heading, up);
