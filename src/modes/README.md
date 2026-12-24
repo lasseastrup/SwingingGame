@@ -132,7 +132,7 @@ up, down or toward the middle of the street, as little as will do, or dropped wi
 the game's city and seeds 1–7). They hang where a swing down a street goes by itself: higher up than some 16 m
 only the top of an arc gets, for a moment, and a row of rings there cannot be flown. The first one is at 9 m
 (`FIRST_HEIGHT`), because a car that has just left the road is still low when it gets there. How many an ordinary
-thumb flies through at the first try says `node tools/bots/thumb.mjs rings` (86 % here, 78 % on the days). Courses on the Ring start on its carriageway, off the trees of its median. A gate of
+thumb flies through at the first try says `node tools/bots/thumb.mjs rings` (90 % here, 79 % on the days). Courses on the Ring start on its carriageway, off the trees of its median. A gate of
 the City Circuit counts where the hero crosses its angle round the centre between 120 and 340 m out,
 the way the circuit runs: cutting across downtown or round the outside does not.
 
