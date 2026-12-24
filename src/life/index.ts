@@ -7,6 +7,7 @@ import type { Object3D } from 'three';
 import type { GameEvent } from '../contracts/game';
 import type { CrowdSystem, LifeContext, LifeFocus, PropSystem, SkyLifeSystem, TrafficSystem } from '../contracts/life';
 import type { CastSystem } from '../contracts/story';
+import type { Vec3 } from '../contracts/world';
 import type { GameQuality } from '../render/quality';
 import { createCast } from './cast/index';
 import { createCrowd } from './crowd/index';
@@ -14,12 +15,17 @@ import { createProps } from './props/index';
 import { createSkyLife } from './sky/index';
 import { createTraffic } from './traffic/index';
 
+/** People look out for a flying car this far ahead of it (m), and further the faster it comes. */
+const HEADS_UP = 3;
+
 export class CityLife {
   readonly traffic: TrafficSystem;
   readonly crowd: CrowdSystem;
   readonly props: PropSystem;
   readonly sky: SkyLifeSystem;
   readonly cast: CastSystem;
+  /** Nobody is ever run over in this town, by whatever comes flying. */
+  private readonly heads = (at: Readonly<Vec3>, velocity: Readonly<Vec3>): void => void this.crowd.dodge(at, velocity, HEADS_UP);
 
   constructor(readonly ctx: LifeContext) {
     this.traffic = createTraffic(ctx);
@@ -35,6 +41,7 @@ export class CityLife {
 
   update(dt: number, focus: LifeFocus): void {
     this.traffic.update(dt, focus);
+    this.traffic.hurtling?.(this.heads);
     this.crowd.update(dt, focus);
     this.props.update(dt, focus);
     this.sky.update(dt, focus);

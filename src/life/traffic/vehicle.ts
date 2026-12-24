@@ -25,6 +25,24 @@ const DAMP = 2.7;
 /** Sliding on its tyres (m/s²), and how it falls: slower than life, everything hangs a little. */
 const GRIP = 8.5;
 const FALL = 15;
+/**
+ * Driven through (`fling`), it gets out of the hero's lane. Met squarely it goes on ahead of them, faster than they do by
+ * AWAY_SHARE of their speed and AWAY (m/s), and to its side by ASIDE and a share of how hard it was met; it flies FLY_LEAST
+ * upwards at the least and FLY_MOST at most, for a family car. Met at a corner it is shouldered aside, to be clear of the
+ * hero's flank within SHOULDER (s), and stays on its wheels. Down again it skids harder than one that was only shoved.
+ */
+const AWAY_SHARE = 0.1;
+const AWAY = 2;
+const ASIDE = 3;
+const ASIDE_SHARE = 0.07;
+const FLY_LEAST = 1.8;
+const FLY_MOST = 9.5;
+const FLY_SHARE = 0.3;
+const FLY_GRIP = 11;
+const SHOULDER = 0.2;
+/** Half the hero's width and a little air (m); and sticking less than this far into their lane is a corner, not the whole of it. */
+const HERO_WIDE = 0.85;
+const CORNER = 1;
 /** A shove harder than this (m/s, for a family car) tips it out of its seat. */
 const HOLD = 3.4;
 
@@ -70,6 +88,11 @@ export class Vehicle {
   /** A barrel roll in the air: how far round, and how fast. */
   flip = 0;
   private flipV = 0;
+  /** What it turns over about, in its own frame: 1 along it is a barrel roll, 1 across it a somersault. */
+  flipAlong = 1;
+  flipAcross = 0;
+  /** Driven through, and not back on its feet yet. While it flies nothing meets it. */
+  flung = false;
   /** The radius of what it slides over: the road, a footway, somebody's lawn. */
   private floor = 0;
   private clock = 0;
@@ -118,6 +141,7 @@ export class Vehicle {
     this.vx = this.vy = this.vz = 0;
     this.roll = this.pitch = this.heave = this.rollV = this.pitchV = this.heaveV = 0;
     this.air = this.rise = this.flip = this.flipV = this.turning = 0;
+    this.flung = false;
     this.spin = hash * 6;
     this.steer = 0;
     this.lid = 0.5;
@@ -176,37 +200,103 @@ export class Vehicle {
     const share = 1 / this.spec.mass ** 0.8;
     const flat = Math.hypot(fore, right) * share;
     if (flat < HOLD && this.state === STATE.seated) return false;
-    if (this.state !== STATE.loose) {
-      this.state = STATE.loose;
-      this.slide.x = this.vx;
-      this.slide.y = this.vy;
-      this.slide.z = this.vz;
-      this.turning = 0;
-      this.rise = 0;
-      this.air = Math.max(0, this.air);
-      this.flip = this.flipV = 0;
-    }
-    this.clock = 0;
+    this.comeLoose();
     // Along the ground; the rest of it becomes a hop, a big one if the shove was.
     const k = share * 0.95;
     this.slide.x += (a.fx * fore + a.rx * right) * k;
     this.slide.y += (a.fy * fore + a.ry * right) * k;
     this.slide.z += (a.fz * fore + a.rz * right) * k;
     this.rise = Math.min(9, Math.max(this.rise, 0) + Math.max(0, up * share) * 0.8 + Math.max(0, flat - 3) * 0.42);
-    // Off its middle it turns: the lever is the point of the shove along the car, and across it.
+    this.spinBy(this.lever(fore, right, px, py, pz) * share, flat);
+    // Hit hard enough, a light one goes all the way over, and lands on its wheels: this is that town.
+    if (flat > 10.5 && this.flipV === 0 && this.spec.mass < 2) this.turnOver(right > 0 ? 1 : -1, 0);
+    return true;
+  }
+
+  /**
+   * The hero, at (px, py, pz), drove into it and drives on: (ix, iy, iz) is how they come at it, along the ground (m/s).
+   * It gets out of their way, however heavy it is; the heavy ones only fly lower. Hired ones are where their hirer has
+   * them, and are only rocked. True when it left its place.
+   */
+  fling(ix: number, iy: number, iz: number, px: number, py: number, pz: number): boolean {
+    const a = this.at;
+    const { mass, length, height, width } = this.spec;
+    const hard = Math.hypot(ix, iy, iz);
+    this.rock(-(ix * a.rx + iy * a.ry + iz * a.rz) * 0.5, hard * 0.2, (ix * a.fx + iy * a.fy + iz * a.fz) * 0.5);
+    if (this.role === ROLE.hired) return false;
+    this.comeLoose();
+    this.flung = true;
+    const v = this.slide;
+    // The hero's way and speed over the ground, and their left.
+    let wx = ix + v.x, wy = iy + v.y, wz = iz + v.z;
+    const speed = Math.hypot(wx, wy, wz);
+    const k = 1 / (speed > 1 ? speed : hard || 1);
+    if (speed > 1) (wx *= k), (wy *= k), (wz *= k);
+    else (wx = ix * k), (wy = iy * k), (wz = iz * k);
+    const lx = a.uy * wz - a.uz * wy, ly = a.uz * wx - a.ux * wz, lz = a.ux * wy - a.uy * wx;
+    // How far it sticks into their lane, and on which side of it it is.
+    const off = (a.x - px) * lx + (a.y - py) * ly + (a.z - pz) * lz;
+    const deep = HERO_WIDE + (Math.abs(a.rx * lx + a.ry * ly + a.rz * lz) * width + Math.abs(a.fx * lx + a.fy * ly + a.fz * lz) * length) / 2 - Math.abs(off);
+    const full = clamp((deep - CORNER * 0.8) / (CORNER * 0.4), 0, 1);
+    const going = v.x * wx + v.y * wy + v.z * wz, across = v.x * lx + v.y * ly + v.z * lz;
+    // Dead ahead it goes on the way it was going across, or else its own way.
+    const side = Math.abs(off) > 0.3 ? Math.sign(off) : Math.abs(across) > 2 ? Math.sign(across) : this.hash < 0.5 ? -1 : 1;
+    const away = Math.max(going, speed * (1 + AWAY_SHARE) + AWAY) * full + Math.max(going, speed * 0.2) * (1 - full);
+    const aside = side * Math.max(side * across, (ASIDE + ASIDE_SHARE * hard) * full + clamp(deep / SHOULDER, 2.5, 6) * (1 - full));
+    const f = away - going, s = aside - across;
+    v.x += wx * f + lx * s;
+    v.y += wy * f + ly * s;
+    v.z += wz * f + lz * s;
+
+    const light = mass ** -0.3;
+    this.rise = Math.max(this.rise, Math.min(FLY_MOST, FLY_LEAST + FLY_SHARE * hard * full) * light);
+    const fore = (wx * f + lx * s) * a.fx + (wy * f + ly * s) * a.fy + (wz * f + lz * s) * a.fz;
+    const right = (wx * f + lx * s) * a.rx + (wy * f + ly * s) * a.ry + (wz * f + lz * s) * a.rz;
+    const flat = Math.hypot(fore, right);
+    this.spinBy(this.lever(fore, right, px, py, pz) * light * 0.6, flat * 0.6);
+    if (flat < 9 || full < 0.5 || this.flip !== 0) return true;
+    // Over it goes, the way it is sent, if it flies high enough to clear the road with its nose; else about its length.
+    const room = (0.21 * this.rise * this.rise) / FALL;
+    if (room > 0.354 * (length + height) - height / 2) this.turnOver(right / flat, -fore / flat);
+    else this.turnOver((Math.abs(right) > 2 ? right > 0 : this.hash < 0.5) ? 1 : -1, 0);
+    return true;
+  }
+
+  /** Out of its seat, going as it went. */
+  private comeLoose(): void {
+    this.clock = 0;
+    if (this.state === STATE.loose) return;
+    this.state = STATE.loose;
+    this.slide.x = this.vx;
+    this.slide.y = this.vy;
+    this.slide.z = this.vz;
+    this.turning = 0;
+    this.rise = 0;
+    this.air = Math.max(0, this.air);
+    this.flip = this.flipV = 0;
+    this.flung = false;
+  }
+
+  /** Off its middle a shove turns it: by the point of the shove along the car, and across it. Positive is to the left. */
+  private lever(fore: number, right: number, px: number, py: number, pz: number): number {
+    const a = this.at;
     const lx = px - a.x, ly = py - a.y, lz = pz - a.z;
     const along = clamp((lx * a.fx + ly * a.fy + lz * a.fz) / this.spec.length, -0.5, 0.5);
     const across = clamp((lx * a.rx + ly * a.ry + lz * a.rz) / this.spec.length, -0.4, 0.4);
-    // Positive turns to the left. A dead centre hit still spins it a little, its own way.
-    let spin = (-right * along + fore * across) * 1.5 * share;
+    return (-right * along + fore * across) * 1.5;
+  }
+
+  /** A dead centre hit still spins it a little, its own way. */
+  private spinBy(spin: number, flat: number): void {
     if (Math.abs(spin) < 0.9) spin += (this.hash < 0.5 ? -1 : 1) * Math.min(1.6, flat * 0.14);
     this.turning = clamp(this.turning + spin, -8, 8);
-    // Hit hard enough, a light one goes all the way over, and lands on its wheels: this is that town.
-    if (flat > 10.5 && this.flipV === 0 && this.spec.mass < 2) {
-      const time = (2 * this.rise) / FALL;
-      this.flipV = ((right > 0 ? 1 : -1) * Math.PI * 2) / Math.max(0.5, time);
-    }
-    return true;
+  }
+
+  /** Once all the way round, and down on its wheels when it comes down: about its length, or across it. */
+  private turnOver(along: number, across: number): void {
+    this.flipAlong = along;
+    this.flipAcross = across;
+    this.flipV = (Math.PI * 2) / Math.max(0.5, (2 * this.rise) / FALL);
   }
 
   /**
@@ -238,7 +328,7 @@ export class Vehicle {
       // On its wheels again it slides; in the air it only falls.
       if (this.air <= 0 && this.rise <= 0) {
         const s = Math.hypot(v.x, v.y, v.z);
-        const slow = s > 0 ? Math.max(0, s - GRIP * h) / s : 0;
+        const slow = s > 0 ? Math.max(0, s - (this.flung ? FLY_GRIP : GRIP) * h) / s : 0;
         v.x *= slow;
         v.y *= slow;
         v.z *= slow;
@@ -250,10 +340,15 @@ export class Vehicle {
         this.flip += this.flipV * h;
         if (this.air <= 0) {
           this.air = 0;
+          if (this.flung) this.landed = Math.max(this.landed, -this.rise);
           this.heaveV -= Math.min(4, -this.rise * 0.45);
           this.flip = this.flipV = 0;
           this.rise = this.rise < -2.6 ? -this.rise * 0.36 : 0;
-          this.landed = true;
+          if (this.flung) {
+            v.x *= 0.82;
+            v.y *= 0.82;
+            v.z *= 0.82;
+          }
         }
       }
       a.x += v.x * h;
@@ -267,6 +362,7 @@ export class Vehicle {
     if (this.state === STATE.loose && this.air <= 0 && this.rise <= 0 && s < 0.25 && Math.abs(this.turning) < 0.2) {
       this.state = STATE.dazed;
       this.clock = 0.7 + this.hash * 0.8;
+      this.flung = false;
     }
     if (this.state === STATE.dazed) {
       this.clock -= dt;
@@ -274,8 +370,8 @@ export class Vehicle {
     }
   }
 
-  /** Set when it came down hard; whoever makes the dust clears it. */
-  landed = false;
+  /** How hard it came down after somebody drove through it (m/s); whoever makes the noise clears it. */
+  landed = 0;
 
   private turnBy(angle: number): void {
     if (angle === 0) return;
@@ -334,9 +430,10 @@ export class Vehicle {
         a.z += c.normal.z * c.depth;
         const into = v.x * c.normal.x + v.y * c.normal.y + v.z * c.normal.z;
         if (into >= 0) continue;
-        v.x -= c.normal.x * into * 1.5;
-        v.y -= c.normal.y * into * 1.5;
-        v.z -= c.normal.z * into * 1.5;
+        const back = this.flung ? 1.12 : 1.5;
+        v.x -= c.normal.x * into * back;
+        v.y -= c.normal.y * into * back;
+        v.z -= c.normal.z * into * back;
         const side = c.normal.x * a.rx + c.normal.y * a.ry + c.normal.z * a.rz;
         this.turning = clamp(this.turning + side * e * into * 0.35, -8, 8);
         this.rock(side * into * 0.6, 0, 0);
@@ -417,7 +514,13 @@ export class Vehicle {
   sit(): void {
     this.state = STATE.seated;
     this.air = this.rise = this.flip = this.flipV = this.turning = 0;
+    this.flung = false;
     this.settled = false;
+  }
+
+  /** Somebody is in its place: it stays where it is a little longer. */
+  linger(): void {
+    if (this.state === STATE.dazed) this.clock = Math.max(this.clock, 0.4);
   }
 }
 

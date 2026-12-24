@@ -4,8 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { DynamicBody } from '../../src/contracts/life';
+import type { Vec3 } from '../../src/contracts/world';
 import { CityTraffic } from '../../src/life/traffic/index';
-import { ROLE, STATE } from '../../src/life/traffic/vehicle';
+import { ROLE, STATE, type Vehicle } from '../../src/life/traffic/vehicle';
 import { FRAME, activeNear, apart, focusAt, height, lifeContext, stand } from './helpers';
 
 function town(tier: 'high' | 'medium' = 'high') {
@@ -123,6 +124,172 @@ describe('the traffic round the hero', () => {
     expect(rolled).toBeGreaterThan(0.02);
     t.run(4);
     expect(v.still).toBe(true);
+  });
+
+  describe('driven through', () => {
+    /**
+     * The hero comes at `v` at `speed` from `angle` (0: from behind, a quarter turn: from its left), `beside` its middle, and
+     * drives on: straight, or turning at `turn` rad/s towards wherever it flew, which is the worst they can do.
+     */
+    function through(t: ReturnType<typeof town>, v: Vehicle, speed: number, angle = 0, beside = 0, turn = 0) {
+      const a = { ...v.at };
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const way = { x: a.fx * c + a.rx * s, y: a.fy * c + a.ry * s, z: a.fz * c + a.rz * s };
+      const side = { x: a.rx * c - a.fx * s, y: a.ry * c - a.fy * s, z: a.rz * c - a.fz * s };
+      const reach = Math.abs(c) * v.spec.length / 2 + Math.abs(s) * v.spec.width / 2 + 1;
+      const p = t.focus.position;
+      const from = { ...p };
+      for (const k of ['x', 'y', 'z'] as const) p[k] = a[k] - way[k] * reach + side[k] * beside + a[`u${k}`];
+      v.body!.onTouch!('crash', { x: way.x * speed - v.vx, y: way.y * speed - v.vy, z: way.z * speed - v.vz });
+      let top = 0;
+      let inTheWay = 0;
+      let inThePicture = 0;
+      // The camera is where it always is: some way behind, a little late for the turns, and over their head.
+      const now = { ...way };
+      const eye = { ...way };
+      const camera = (): void => {
+        for (const k of ['x', 'y', 'z'] as const) t.focus.camera[k] = p[k] - eye[k] * 8 + a[`u${k}`] * 2.2;
+      };
+      camera();
+      t.run(1.6, () => {
+        const flew = (v.at.x - a.x) * side.x + (v.at.y - a.y) * side.y + (v.at.z - a.z) * side.z;
+        const by = Math.sign(flew) * turn * FRAME;
+        for (const k of ['x', 'y', 'z'] as const) now[k] += side[k] * by;
+        const l = Math.hypot(now.x, now.y, now.z);
+        for (const k of ['x', 'y', 'z'] as const) {
+          now[k] /= l;
+          eye[k] += (now[k] - eye[k]) * 0.05;
+          p[k] += now[k] * speed * FRAME;
+        }
+        camera();
+        top = Math.max(top, v.air);
+        if (v.body && between(v.body, t.focus.camera, p)) inThePicture++;
+        const b = v.body;
+        if (!b || !b.solid) return;
+        const d = { x: p.x - b.position.x, y: p.y - b.position.y, z: p.z - b.position.z };
+        const out = (n: { x: number; y: number; z: number }, h: number) => Math.max(0, Math.abs(d.x * n.x + d.y * n.y + d.z * n.z) - h);
+        if (Math.hypot(out(b.right, b.half.x), out(b.up, b.half.y), out(b.forward, b.half.z)) < 0.45) inTheWay++;
+      });
+      const d = { x: v.at.x - a.x, y: v.at.y - a.y, z: v.at.z - a.z };
+      const ahead = d.x * way.x + d.y * way.y + d.z * way.z;
+      const aside = d.x * side.x + d.y * side.y + d.z * side.z;
+      Object.assign(p, from);
+      return { top, ahead, aside, inTheWay: inTheWay * FRAME, inThePicture: inThePicture * FRAME };
+    }
+
+    /** Whether the box of `b` is on the line from the camera to just short of the hero. */
+    function between(b: DynamicBody, eye: Readonly<Vec3>, p: Readonly<Vec3>): boolean {
+      let near = 0;
+      let far = 0.86;
+      for (const [n, h] of [[b.right, b.half.x], [b.up, b.half.y], [b.forward, b.half.z]] as const) {
+        const from = (eye.x - b.position.x) * n.x + (eye.y - b.position.y) * n.y + (eye.z - b.position.z) * n.z;
+        const by = (p.x - eye.x) * n.x + (p.y - eye.y) * n.y + (p.z - eye.z) * n.z || 1e-9;
+        near = Math.max(near, (-Math.sign(by) * h - from) / by);
+        far = Math.min(far, (Math.sign(by) * h - from) / by);
+      }
+      return near <= far;
+    }
+
+    it('goes flying ahead of the hero and off to its side, comes down, and drives back', () => {
+      const t = town();
+      const v = t.parked();
+      const b = v.body!;
+      const r = through(t, v, 18);
+      const hits = t.events.filter((e) => e.type === 'vehicleHit');
+      expect(hits).toHaveLength(1);
+      expect(hits[0]).toMatchObject({ vehicle: v.spec.kind, how: 'crash' });
+      expect(r.top).toBeGreaterThan(1.2);
+      expect(r.ahead).toBeGreaterThan(12);
+      expect(Math.abs(r.aside)).toBeGreaterThan(2.5);
+      const down = t.events.filter((e) => e.type === 'vehicleDown');
+      expect(down.length).toBeGreaterThan(0);
+      expect(down[0]).toMatchObject({ vehicle: v.spec.kind });
+      expect(t.events.filter((e) => e.type === 'cue' && e.cue === 'honk').length).toBeGreaterThan(1);
+      t.run(14);
+      expect(v.state).toBe(STATE.seated);
+      expect(apart(v.at, v.seat)).toBeLessThan(0.01);
+      expect(v.body).toBe(b);
+    });
+
+    it('is out of the hero’s way at once, and out of the picture, whatever it is, however it was met', () => {
+      const met = new Map<string, number[]>();
+      const hid: number[] = [];
+      for (const angle of [0, 0.5, 1, 1.5]) for (const beside of [-0.8, 0, 0.8]) for (const turn of [0, 0.7]) {
+        const t = town();
+        t.run(1);
+        for (const v of t.traffic.vehicles) {
+          if (!v.body || v.role === ROLE.boat || v.role === ROLE.hired || v.state !== STATE.seated || v.away > 60) continue;
+          const all = met.get(v.spec.kind) ?? [];
+          if (all.length >= 12) continue;
+          met.set(v.spec.kind, all);
+          const r = through(t, v, 20, angle * Math.PI, beside, turn);
+          all.push(turn ? 0 : r.inTheWay);
+          hid.push(r.inThePicture);
+          if (all.length % 3 === 0) break;
+        }
+      }
+      const all = [...met.values()].flat();
+      expect(all.length).toBeGreaterThan(30);
+      // A tenth of a second is what the hero's nose needs to be through it, at the most.
+      expect(all.filter((x) => x > 0.1).length / all.length, JSON.stringify([...met])).toBeLessThan(0.08);
+      expect(Math.max(...all)).toBeLessThan(0.4);
+      // Seeing where one drives comes first: one in twenty may flit past the camera, and none stays there.
+      expect(hid.filter((x) => x > 0.05).length / hid.length, JSON.stringify(hid)).toBeLessThan(0.05);
+      expect(Math.max(...hid)).toBeLessThan(0.3);
+    });
+
+    it('flies lower the heavier it is, but even a bus flies', () => {
+      const t = town();
+      const flight = (kind: string): number => {
+        const v = t.parked();
+        const heavy = t.traffic.vehicles.find((x) => x.body && x.role !== ROLE.hired && x.state === STATE.seated && (kind === 'heavy' ? x.spec.mass >= 2 : false)) ?? v;
+        return through(t, kind === 'heavy' ? heavy : v, 18).top;
+      };
+      const car = flight('car');
+      const bus = flight('heavy');
+      expect(bus).toBeGreaterThan(0.6);
+      expect(bus).toBeLessThan(car);
+    });
+
+    it('only rocks when it is hired: whoever hired it wants it where it is', () => {
+      const t = town();
+      const b = t.traffic.hire('van')!;
+      Object.assign(b.position, t.focus.position);
+      t.run(0.1);
+      const v = t.of(ROLE.hired)[0];
+      b.onTouch!('crash', { x: b.forward.x * 16, y: b.forward.y * 16, z: b.forward.z * 16 });
+      expect(v.state).toBe(STATE.seated);
+      expect(b.mass).toBe(v.spec.mass);
+      expect(t.events.filter((e) => e.type === 'vehicleHit')).toMatchObject([{ vehicle: 'van', how: 'crash' }]);
+    });
+
+    it('does not come back into a place the hero is standing in', () => {
+      const t = town();
+      const v = t.parked();
+      const place = { ...v.seat };
+      through(t, v, 16);
+      Object.assign(t.focus.position, { x: place.x + place.ux, y: place.y + place.uy, z: place.z + place.uz });
+      t.run(15);
+      expect(v.state).not.toBe(STATE.seated);
+      expect(apart(v.at, place)).toBeGreaterThan(4);
+      stand(t.focus, 140, 2);
+      t.run(12);
+      expect(v.state).toBe(STATE.seated);
+    });
+
+    it('tells who has to jump', () => {
+      const t = town();
+      const v = t.parked();
+      const a = v.at;
+      const flying: number[] = [];
+      const look = () => t.traffic.hurtling((at) => void flying.push(apart(at, v.at)));
+      look();
+      expect(flying).toHaveLength(0);
+      v.body!.onTouch!('crash', { x: a.fx * 16, y: a.fy * 16, z: a.fz * 16 });
+      t.run(FRAME);
+      look();
+      expect(flying).toEqual([0]);
+    });
   });
 
   it('leaves no bodies behind when the hero has gone', () => {

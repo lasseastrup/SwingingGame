@@ -4,7 +4,7 @@
  * Who does what:
  * - `roads.ts` the streets as tracks to drive on, `sim.ts` how they are driven (twenty times a
  *   second), `population.ts` who comes and goes, `parking.ts` who stands at the kerb, `boats.ts`.
- * - `vehicle.ts` one vehicle's springs, and what a knock does to it.
+ * - `vehicle.ts` one vehicle's springs, what a knock does to it, and how it flies when it is driven through.
  * - Here: they are drawn (one batch, one sheet of ground marks), given bodies near the hero, and a
  *   character: they wake up, stare, honk, take offence, wave, float.
  *
@@ -64,6 +64,23 @@ const BODY_IN = 72;
 const BODY_OUT = 96;
 /** Ground marks are drawn out to here (m). */
 const MARKS = 130;
+/** One that was driven through is out of the hero's way, and out of the world's, while it is higher than this (m). */
+const OVERHEAD = 0.45;
+/** Nobody drives back into a place with the hero this near to it; and nobody has to who is farther off than UNSEEN and not in sight (m). */
+const TAKEN = 5;
+const UNSEEN = 26;
+/**
+ * And it stays out of the picture between the camera and the hero, with VIEW (m) to spare: what comes in there, or is about
+ * to (this far ahead of the hero, m), is carried off to its side, to be out of it in VIEW_TIME (s), at VIEW_MOST (m/s) at the
+ * most, and gets there at VIEW_PUSH (m/s²).
+ */
+const VIEW = 0.9;
+const VIEW_AHEAD = 2.5;
+const VIEW_TIME = 0.16;
+const VIEW_MOST = 12;
+const VIEW_PUSH = 90;
+/** Down again harder than this (m/s) it is heard. */
+const THUD = 2.5;
 /** From here on the city starts to come off the ground. */
 const LIFTED = 0.02;
 
@@ -144,6 +161,8 @@ export class CityTraffic implements TrafficSystem {
   private readonly due: Due[] = Array.from({ length: 16 }, () => ({ who: -1, life: 0, left: 0, strength: 0 }));
   /** Seconds until anybody may honk again just for being held up. */
   private quiet = 0;
+  /** How many have been driven through lately. */
+  private uproar = 0;
   private readonly seen = (x: number, y: number, z: number): boolean => this.inSight(x, y, z);
   private readonly keep = (c: Car): boolean => {
     const v = this.vehicles[c.index];
@@ -234,6 +253,7 @@ export class CityTraffic implements TrafficSystem {
     if (!this.begun) this.launchBoats();
     this.begun = true;
     this.quiet -= dt;
+    this.uproar = Math.max(0, this.uproar - dt * 0.7);
     this.honkDue(dt);
 
     this.marks.begin();
@@ -480,11 +500,17 @@ export class CityTraffic implements TrafficSystem {
       car.frozen = v.state !== STATE.seated;
     } else if (v.role === ROLE.boat) sail(this.courses[v.index], this.time, this.ctx.query, v.seat);
     else if (v.role === ROLE.hired) this.follow(v);
+    if (v.state === STATE.dazed || v.state === STATE.returning) this.homeward(v, focus.position);
+    else if (v.flung && v.away < 24) this.outOfThePicture(v, dt, focus);
     const a = v.at;
     const fx = a.fx, fy = a.fy, fz = a.fz;
     const before = v.settled;
     if (v.role !== ROLE.parked || v.state !== STATE.seated || !before || !v.still || v.awake > 0) v.move(dt, dip, 0, this.ctx.solid, this.paving);
     else v.vx = v.vy = v.vz = 0;
+    if (v.landed > 0) {
+      if (v.landed > THUD && v.away < MARKS) this.ctx.emit({ type: 'vehicleDown', vehicle: v.spec.kind, position: { x: a.x, y: a.y, z: a.z }, speed: v.landed });
+      v.landed = 0;
+    }
     if (v.state === STATE.loose || v.state === STATE.dazed) v.hazards = Math.max(v.hazards, 0.6);
     if (v.cameBack) {
       v.cameBack = false;
@@ -523,6 +549,49 @@ export class CityTraffic implements TrafficSystem {
     v.wave += ((fan ? 1 : 0) - v.wave) * Math.min(1, dt * 2.5);
     if (v.wave < 0.01) v.wave = 0;
     if (v.wave > 0) v.limb += dt * (3.6 + v.hash * 5 + (v.awake > 0 || near ? 4 : 0));
+  }
+
+  /** Back to its place: not while the hero is there, and by magic when nobody is looking. */
+  private homeward(v: Vehicle, hero: Readonly<Vec3>): void {
+    const { seat: s, at: a } = v;
+    if (Math.hypot(s.x - hero.x, s.y - hero.y, s.z - hero.z) < TAKEN) v.linger();
+    if (v.away < UNSEEN || v.role === ROLE.boat || (this.turn + v.slot) % 8 !== 0) return;
+    if (!this.inSight(a.x, a.y, a.z) && !this.inSight(s.x, s.y, s.z)) v.sit();
+  }
+
+  /** A flying bus fills the screen, and for as long as it does nobody sees where they are driving. */
+  private outOfThePicture(v: Vehicle, dt: number, focus: LifeFocus): void {
+    const { at: a, momentum: m, spec } = v;
+    const p = focus.position, c = focus.camera;
+    // From the hero back to the camera, along the ground; how high the camera is over them; and to the left of that line.
+    let bx = c.x - p.x, by = c.y - p.y, bz = c.z - p.z;
+    const over = bx * a.ux + by * a.uy + bz * a.uz;
+    bx -= a.ux * over;
+    by -= a.uy * over;
+    bz -= a.uz * over;
+    const long = Math.hypot(bx, by, bz);
+    if (long < 1 || long > 30) return;
+    bx /= long;
+    by /= long;
+    bz /= long;
+    const lx = a.uy * bz - a.uz * by, ly = a.uz * bx - a.ux * bz, lz = a.ux * by - a.uy * bx;
+    const dx = a.x - p.x, dy = a.y - p.y, dz = a.z - p.z;
+    const back = dx * bx + dy * by + dz * bz, off = dx * lx + dy * ly + dz * lz;
+    const deep = (Math.abs(a.fx * bx + a.fy * by + a.fz * bz) * spec.length + Math.abs(a.rx * bx + a.ry * by + a.rz * bz) * spec.width) / 2;
+    const wide = (Math.abs(a.fx * lx + a.fy * ly + a.fz * lz) * spec.length + Math.abs(a.rx * lx + a.ry * ly + a.rz * lz) * spec.width) / 2;
+    const into = wide + VIEW - Math.abs(off);
+    if (into <= 0 || back < -deep - VIEW_AHEAD || back > long + deep) return;
+    // Under the line of sight it hides nothing, and nor does it over it. (On its side it is as tall as it was wide.)
+    const middle = v.air + spec.height / 2;
+    const tall = v.flip === 0 ? spec.height / 2 : (spec.height + Math.abs(v.flipAlong) * spec.width + Math.abs(v.flipAcross) * spec.length) / 3;
+    if (middle + tall < 0.8 + over * clamp((back - deep) / long, 0, 1) || middle - tall > 1.6 + over * clamp((back + deep) / long, 0, 1)) return;
+    const across = m.x * lx + m.y * ly + m.z * lz;
+    const side = Math.sign(Math.abs(off) > 0.2 ? off : across) || 1;
+    const more = Math.min(Math.min(VIEW_MOST, into / VIEW_TIME) - side * across, VIEW_PUSH * dt);
+    if (more <= 0) return;
+    m.x += lx * side * more;
+    m.y += ly * side * more;
+    m.z += lz * side * more;
   }
 
   /** A hired one is where its hirer has put its body. */
@@ -596,7 +665,8 @@ export class CityTraffic implements TrafficSystem {
     if (v.flip !== 0) {
       const m = v.spec.height / 2;
       const mx = D.x + D.ux * m, my = D.y + D.uy * m, mz = D.z + D.uz * m;
-      turnAbout(D, D.fx, D.fy, D.fz, v.flip);
+      const c = v.flipAlong, s = v.flipAcross;
+      turnAbout(D, D.fx * c + D.rx * s, D.fy * c + D.ry * s, D.fz * c + D.rz * s, v.flip);
       D.x = mx - D.ux * m;
       D.y = my - D.uy * m;
       D.z = mz - D.uz * m;
@@ -692,6 +762,7 @@ export class CityTraffic implements TrafficSystem {
       b.half.z = v.spec.length / 2;
       b.solid = true;
       b.grab = true;
+      b.mass = v.spec.mass;
       b.surface = 'prop';
       b.active = true;
       b.velocity.x = v.vx;
@@ -712,6 +783,7 @@ export class CityTraffic implements TrafficSystem {
   }
 
   private writeBody(b: DynamicBody, v: Vehicle): void {
+    b.solid = !(v.flung && v.air > OVERHEAD);
     const h = v.spec.height / 2;
     b.position.x = D.x + D.ux * h;
     b.position.y = D.y + D.uy * h;
@@ -769,6 +841,15 @@ export class CityTraffic implements TrafficSystem {
         this.sound(v, 0.8);
         v.hazards = Math.max(v.hazards, 1.4);
       }
+    } else if (how === 'crash') {
+      v.fling(impulse.x, impulse.y, impulse.z, at.x, at.y, at.z);
+      v.hazards = Math.max(v.hazards, 3.2);
+      // First it flies, then it has an opinion; one that was asleep goes off like the alarm it is. The street joins in for
+      // the first of them: by the fifth it has understood.
+      this.honkSoon(v, 0.12, 1);
+      if (v.role === ROLE.parked) for (let i = 1; i < (this.uproar > 2 ? 2 : 4); i++) this.honkSoon(v, 0.12 + i * 0.42, 0.7);
+      if (speed > 14 && this.uproar < 1) this.chord(v, 2);
+      this.uproar++;
     } else {
       // A slap is a flick of the wrist, but what a wrist.
       const k = how === 'slap' ? 1.25 : 1;
@@ -836,7 +917,8 @@ export class CityTraffic implements TrafficSystem {
           const give = (1.55 * into * mine) / (mine + theirs);
           const k = give * theirs;
           o.shove(nx * k, ny * k, nz * k, px + nx * r, py + ny * r, pz + nz * r);
-          const back = (1.55 * into * theirs) / (mine + theirs);
+          // (What the hero has sent flying clears the way for them, and is not stopped by the next in the queue.)
+          const back = ((v.flung ? 0.6 : 1.55) * into * theirs) / (mine + theirs);
           m.x -= nx * back;
           m.y -= ny * back;
           m.z -= nz * back;
@@ -851,6 +933,14 @@ export class CityTraffic implements TrafficSystem {
 
   // -------------------------------------------------------------------------------------------
   // Horns
+
+  hurtling(each: (at: Readonly<Vec3>, velocity: Readonly<Vec3>) => void): void {
+    for (const v of this.vehicles) {
+      if (v.role === ROLE.none || v.role === ROLE.boat || v.state !== STATE.loose || v.air > 2.2) continue;
+      const m = v.momentum;
+      if (m.x * m.x + m.y * m.y + m.z * m.z > 16) each(v.at, m);
+    }
+  }
 
   honk(bodyId: number): void {
     const v = this.vehicleOf(bodyId);
@@ -991,6 +1081,7 @@ export class CityTraffic implements TrafficSystem {
       b.half.x = SPECS[KIND[kind]].width / 2;
       b.half.y = SPECS[KIND[kind]].height / 2;
       b.half.z = SPECS[KIND[kind]].length / 2;
+      b.mass = SPECS[KIND[kind]].mass;
       b.tag = i;
       b.onTouch = (how, impulse) => this.touched(b, how, impulse);
       b.active = true;
