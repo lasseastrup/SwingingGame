@@ -105,11 +105,15 @@ export class MapScreen {
 
   constructor(private readonly hooks: MapHooks) {
     for (let i = 0; i < FOLDS; i++) {
-      const canvas = h('canvas', null);
+      // (Without a size there is nothing on it: `paintRest`.)
+      const canvas = h('canvas', { width: 0, height: 0 });
       const shade = h('i', null);
       const el = h('div', { class: 'mp__fold', style: `left:${(i * FOLD).toFixed(2)}px;width:${(FOLD + LAP).toFixed(2)}px;height:${S.h}px` }, canvas, shade);
       this.folds.push({ el, canvas, shade });
+      // (The graphics card went, and the paint with it: render/canvases.ts.)
+      canvas.addEventListener('contextrestored', () => this.view && this.paintFold(i));
     }
+    this.fine.addEventListener('contextrestored', () => this.sharpen(this.look));
     const hand = (side: 'l' | 'r') => {
       const el = h('div', { class: `mp__hand mp__hand--${side}` });
       // Turned inside, so that the hand itself travels along the sheet.
@@ -400,6 +404,11 @@ export class MapScreen {
     if (ctx) drawMap(ctx, this.plan, scale, { x: S.x + i * FOLD, y: S.y, w: FOLD + LAP, h: S.h });
   }
 
+  /** The folds whose turn has not come yet. */
+  private paintRest(): void {
+    for (let i = 0; i < FOLDS; i++) if (this.folds[i].canvas.width === 0) this.paintFold(i);
+  }
+
   // ---------------------------------------------------------------------------------- Opening it
 
   /** Where the first look comes to rest: the car, and what it should see to next. */
@@ -443,6 +452,8 @@ export class MapScreen {
       // Seen whole for a moment, longer the first time; and then in.
       window.setTimeout(() => {
         this.opening = false;
+        // (A slow device may still be painting, and the flight takes its frames over.)
+        this.paintRest();
         this.ready(pin);
         this.fly(look, 0.85, true);
       }, (T.done + (first ? 0.75 : 0.1)) * 1000),
@@ -496,7 +507,7 @@ export class MapScreen {
     for (const t of this.timers) window.clearTimeout(t);
     this.timers = [];
     cancelAnimationFrame(this.frame);
-    for (let i = 0; i < FOLDS; i++) if (this.folds[i].canvas.width === 0) this.paintFold(i);
+    this.paintRest();
     for (const a of this.lift.getAnimations?.({ subtree: true }) ?? []) a.finish();
     this.ready(pin);
     this.fly(look, 0.5, true);

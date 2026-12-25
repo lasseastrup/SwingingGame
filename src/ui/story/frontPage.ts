@@ -90,8 +90,16 @@ export function frontPage(p: FrontPage): HTMLElement {
 /** A photograph cropped to its box (em) and printed: warm, and made of dots when looked at closely. Without one, who was to take it. */
 export function newsprint(photo: Picture | null, wEm: number, hEm: number, px = 18): HTMLCanvasElement {
   const c = h('canvas', { width: Math.round(wEm * px), height: Math.round(hEm * px) });
+  print(c, photo);
+  // The graphics card may go while it is being read, and the print with it. A photograph fresh from the camera went the
+  // same way (render/canvases.ts), and there is only its photographer to show; one out of the album did not.
+  c.addEventListener('contextrestored', () => print(c, photo instanceof HTMLImageElement ? photo : null));
+  return c;
+}
+
+function print(c: HTMLCanvasElement, photo: Picture | null): void {
   const g = c.getContext('2d');
-  if (!g) return c;
+  if (!g) return;
   const { width: W, height: H } = c;
   const [w, hh] = photo instanceof HTMLImageElement ? [photo.naturalWidth, photo.naturalHeight] : [photo?.width ?? 0, photo?.height ?? 0];
   if (photo && w > 0) {
@@ -118,7 +126,6 @@ export function newsprint(photo: Picture | null, wEm: number, hEm: number, px = 
       g.fillRect(0, 0, W, H);
     }
   }
-  return c;
 }
 
 /** Our photographer, on the job. */

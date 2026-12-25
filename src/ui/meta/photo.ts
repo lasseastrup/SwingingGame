@@ -118,6 +118,11 @@ export class PhotoScreen {
         this.result,
       ),
     );
+    // (The graphics card went, and what was painted with it: render/canvases.ts.)
+    this.overlay.addEventListener('contextrestored', () => {
+      this.framed = '';
+      this.paint();
+    });
     this.gestures();
   }
 
@@ -296,13 +301,15 @@ export class PhotoScreen {
     const list = this.options.filter((o) => o.paint && this.trays.get(this.tool!)?.contains(o.el));
     if (!list.length) return;
     this.sampled = want;
-    for (const o of list) {
-      const c = o.el.querySelector('canvas')!;
-      c.width = SAMPLE.w;
-      c.height = SAMPLE.h;
-      const ctx = c.getContext('2d', { willReadFrequently: true });
-      if (ctx) o.paint!(ctx);
-    }
+    for (const o of list) this.sample(o);
+  }
+
+  private sample({ el, paint }: Option): void {
+    const c = el.querySelector('canvas')!;
+    c.width = SAMPLE.w;
+    c.height = SAMPLE.h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (ctx) paint?.(ctx);
   }
 
   // ------------------------------------------------------------------------------------- Tools
@@ -334,7 +341,10 @@ export class PhotoScreen {
     const el = h('div', { class: `ph__strip ph__strip--${tool}` });
     const add = (key: Option['key'], id: string, name: string, pic: HTMLElement, paint?: Option['paint']) => {
       const b = blocking(h('button', { type: 'button', class: `ph__card ps-press`, 'aria-pressed': 'false', 'data-action': 'photo-pick', 'data-key': key, 'data-id': id }, pic, h('span', null, name)));
-      this.options.push({ key, id, el: b, paint });
+      const option: Option = { key, id, el: b, paint };
+      this.options.push(option);
+      // (After the graphics card has been away every canvas is told by itself, and until then takes no paint.)
+      if (paint) pic.addEventListener('contextrestored', () => this.sample(option));
       el.append(b);
     };
     const sample = () => h('canvas', { 'aria-hidden': 'true' });

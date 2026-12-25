@@ -82,6 +82,10 @@ of a sticker; `paintAt(ctx, parts, …)` puts the same parts on a canvas. Colour
 `drawPhotoFrame(ctx, w, h, frame, info)` (`photo/frames.ts`) draws a frame over a picture that is already on
 the canvas; the finder and the app call the same function.
 
+A canvas that stays on the page (the map's folds, photo mode's samples, the picture in an old front page) can be wiped
+under it, with the browser's graphics process (DESIGN §15.8). Each is told by itself, with `contextrestored`, and takes
+no paint before that: whoever keeps one listens to it and paints it again.
+
 ## The course of the day
 
 A descriptor with `daily` hangs on the wall as a calendar (`screens/dayPoster.ts`): today's date, the days in a
@@ -147,3 +151,4 @@ Checks through real touches (`node tools/shoot.mjs ui --touch --no-shot --query 
 | `hand.mjs` | `show=hud` | "Give a hand": a prompt's button beats the skip layer |
 | `room.mjs` | `show=hud&insets=notch` | talk, a hint, a sticker and the count of high fives: no pin under any of them, and everything back in its place afterwards; the points of a chain fade under a pin |
 | `screens.mjs` | (add `--size`) | every plain screen, with and without a notch |
+| `wiped.mjs` | `show=none` (without `--touch`; `SHOW=map`, `photo`, `cuttings`, `cutting`, `paper`) | what is painted on canvases is there again after the browser's graphics process has died |
