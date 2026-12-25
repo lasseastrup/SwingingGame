@@ -52,7 +52,7 @@ import { ADVERTS, FAME_ADVERTS } from '../world/signs/jokes';
 import { Curtain } from './curtain';
 import { Desk } from './desk';
 import { FramePacer } from './framePacer';
-import { browserName, describeLoss, LossLog } from './losses';
+import { browserName, describeLoss, describeRefusal, LossLog } from './losses';
 import { Orbit } from './orbit';
 import { PhotoMode } from './photo';
 import { Pictures } from './pictures';
@@ -342,6 +342,7 @@ export class GameApp {
     this.renderer.info.autoReset = false;
     this.card = cardOf(this.renderer.getContext() as WebGL2RenderingContext);
     if (this.losses.last) programsOf(this.renderer).width = GENTLE;
+    programsOf(this.renderer).onRefused = () => this.tellQuality();
     this.watch = new PictureWatch(this.renderer.domElement, {
       ...standBy(this.ui, this.losses, () => this.reload()),
       lost: (seen) => {
@@ -997,7 +998,8 @@ export class GameApp {
   private lost(seen: boolean): void {
     if (seen) {
       const { width, height } = this.renderer.domElement;
-      this.losses.note({ during: this.whereabouts, making: programsOf(this.renderer).busy, tier: this.quality.quality.tier, width, height, card: this.card, browser: browserName(navigator.userAgent) });
+      const { busy, refused } = programsOf(this.renderer);
+      this.losses.note({ during: this.whereabouts, making: busy, refused: [...refused], tier: this.quality.quality.tier, width, height, card: this.card, browser: browserName(navigator.userAgent) });
       if (this.quality.ease()) this.followTier();
       this.view.draw(this.quality.pixelRatio);
     }
@@ -1061,7 +1063,8 @@ export class GameApp {
   private tellQuality(): void {
     const { most } = this.quality;
     const { last } = this.losses;
-    this.ui.settings.note(most, last ? describeLoss(last) : null);
+    const { refused } = programsOf(this.renderer);
+    this.ui.settings.note(most, last ? describeLoss(last) : refused.size > 0 ? describeRefusal([...refused], this.card, browserName(navigator.userAgent)) : null);
   }
 
   // -------------------------------------------------------------------------------------------

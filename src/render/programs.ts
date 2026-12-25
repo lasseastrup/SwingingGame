@@ -15,6 +15,9 @@
  *   await programsOf(renderer).run(jobs)     each job compiles something and returns its programs
  *
  * and once that has resolved, all of it can be drawn without a wait.
+ *
+ * And without harm: a program that compiler will not have is called linked all the same, and whoever draws with it
+ * loses the picture. What would be drawn with such a one is left out (`turnedDown`, docs/DESIGN.md §15.7).
  */
 import * as THREE from 'three';
 import { isMobileDevice } from './quality';
@@ -27,6 +30,8 @@ export interface Program {
   isReady(): boolean;
   /** Its first use: checks the link and reads the uniforms' locations. */
   getUniforms(): unknown;
+  /** What the driver had to say about it, once it has been used and if there was anything. */
+  readonly diagnostics?: { readonly runnable: boolean; readonly programLog: string };
 }
 
 /** Compiles something, and returns the programs it is drawn with (finished ones among them do no harm). */
@@ -79,6 +84,11 @@ export class ProgramLine {
    * the slowest; but each takes a core of the player's machine, which has a city to build meanwhile.
    */
   width: number;
+  /** What the driver would not have, by name: whatever is drawn with it is not in the picture. */
+  readonly refused = new Set<string>();
+  /** Told when there is another of those. */
+  onRefused: (() => void) | null = null;
+  private readonly out = new WeakSet<Program>();
   /** Which are on their way, since when (ms). */
   private readonly under = new Map<Program, number>();
   private readonly used = new WeakSet<Program>();
@@ -160,8 +170,19 @@ export class ProgramLine {
   }
 
   private take(p: Program): void {
+    // (Another material may come to it after it has been turned down.)
+    if (this.out.has(p)) this.leaveOut(p);
     if (this.used.has(p) || this.under.has(p)) return;
     this.under.set(p, this.clock.now());
+  }
+
+  private leaveOut(p: Program): void {
+    this.out.add(p);
+    for (const m of drawnWith.get(p) ?? []) m.visible = false;
+    const name = p.name || 'a program';
+    if (this.refused.has(name)) return;
+    this.refused.add(name);
+    this.onRefused?.();
   }
 
   private until(ready: () => boolean): Promise<void> {
@@ -187,6 +208,7 @@ export class ProgramLine {
       if (lost) continue;
       p.getUniforms();
       this.used.add(p);
+      if (turnedDown(p)) this.leaveOut(p);
     }
     for (let i = 0; i < this.waiting.length; ) {
       if (this.waiting[i].ready()) this.waiting.splice(i, 1)[0].go();
@@ -198,6 +220,21 @@ export class ProgramLine {
     }
   }
 }
+
+/**
+ * Whether the driver will not have a program, whatever it says about the link. A browser on Windows translates it and
+ * hands it to Microsoft's compiler; if that turns it down, the program is linked all the same, and it says so nowhere but
+ * in the program's log. The first draw with it costs the page its picture. (The compiler is asked in several ways, one
+ * after the other, and there is no harm in it if one of them goes well: only the last has no other to follow it.)
+ */
+export function turnedDown({ diagnostics }: Program): boolean {
+  if (!diagnostics) return false;
+  const tries = diagnostics.programLog.split('shader compilation failed with').slice(1);
+  return !diagnostics.runnable || tries.some((after) => !/^[^\n]*\n?\s*Retrying with/.test(after));
+}
+
+/** Which materials of the world are drawn with a program. */
+const drawnWith = new WeakMap<Program, Set<THREE.Material>>();
 
 /**
  * Without the extension the first use of a program is the wait for it: one at a time then, with frames in
@@ -230,13 +267,22 @@ export function programsFor(renderer: THREE.WebGLRenderer, materials: Iterable<T
   return out;
 }
 
+function note(p: Program, m: THREE.Material): void {
+  const all = drawnWith.get(p);
+  if (all) all.add(m);
+  else drawnWith.set(p, new Set([m]));
+}
+
 /** Compile `object` as it will be drawn in `scene`, into `target`; returns its programs. */
 export function compileInto(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null, object: THREE.Object3D, camera: THREE.Camera, scene: THREE.Scene): Program[] {
   const before = renderer.getRenderTarget();
   try {
     // (Into a target is another program than onto the canvas: the colours are linear there.)
     renderer.setRenderTarget(target);
-    return programsFor(renderer, renderer.compile(object, camera, scene) as Set<THREE.Material>);
+    const materials = renderer.compile(object, camera, scene) as Set<THREE.Material>;
+    // (A pass over the whole picture is a scene of its own. There is nothing to see without it, so it is never left out.)
+    if (object !== scene) for (const m of materials) for (const p of programsFor(renderer, [m])) note(p, m);
+    return programsFor(renderer, materials);
   } finally {
     renderer.setRenderTarget(before);
   }

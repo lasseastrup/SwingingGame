@@ -44,13 +44,15 @@
  * the rest wait their turn. SHOOT_SLOTS=0 turns the queue off.
  *
  * Prints a JSON report and exits 1 if the page logged an error, threw, or never became ready.
- * Chromium comes from /opt/pw-browsers (override with CHROME=path); nothing is downloaded.
+ * Chromium comes from /opt/pw-browsers (override with CHROME=path); nothing is downloaded. On Windows it is the Chrome
+ * that is installed, drawing through Direct3D (`browser.mjs`).
  */
 import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
+import { browser as browserOf } from './browser.mjs';
 
 const args = parseArgs(process.argv.slice(2));
 if (!args._[0]) {
@@ -80,17 +82,7 @@ if (!baseUrl) {
   baseUrl = server.resolvedUrls.local[0];
 }
 
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME ?? '/opt/pw-browsers/chromium',
-  headless: true,
-  args: [
-    '--use-gl=angle',
-    ...(args.card ? ['--use-angle=gl-egl', '--enable-gpu-rasterization'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
-    '--ignore-gpu-blocklist',
-    '--no-sandbox',
-    '--autoplay-policy=no-user-gesture-required',
-  ],
-});
+const browser = await chromium.launch(browserOf({ card: Boolean(args.card) }));
 
 let exitCode = 0;
 try {

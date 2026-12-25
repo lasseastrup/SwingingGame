@@ -14,6 +14,8 @@ export interface Loss {
   during: string;
   /** Which shader programs the graphics driver had in hand. */
   making: string[];
+  /** Which it had turned down until then, and which were left out of the picture for it (render/programs.ts). */
+  refused: string[];
   tier: QualityTier;
   /** The canvas (pixels). */
   width: number;
@@ -23,6 +25,12 @@ export interface Loss {
   browser: string;
 }
 
+/**
+ * What was written down under an older number counts for nothing any more. To be raised when what used to take the picture
+ * has been found and mended: whoever it happened to is not to go on with less for it. (2: the smoke, which Windows'
+ * compiler would not have, so that it happened on every PC with Windows a few seconds into the menu, and again right after.)
+ */
+export const LOSSES_VERSION = 2;
 /** Losses count, and are told of, for this long (ms). */
 const FRESH = 14 * 24 * 3600_000;
 /** So many of them, and it is not chance. */
@@ -52,7 +60,7 @@ export class LossLog {
     } catch {
       // Then nothing is remembered.
     }
-    if (!isRecord(raw)) return;
+    if (!isRecord(raw) || raw.version !== LOSSES_VERSION) return;
     const since = this.now() - FRESH;
     if (Array.isArray(raw.losses)) for (const l of raw.losses) if (isLoss(l) && l.at > since && l.at <= this.now()) this.losses.push(l);
     this.forgiven = number(raw.forgiven);
@@ -107,7 +115,7 @@ export class LossLog {
   private save(): void {
     const { losses, forgiven, reloaded, calm } = this;
     try {
-      this.store?.setItem(STORAGE_KEYS.losses, JSON.stringify({ losses, forgiven, reloaded, calm }));
+      this.store?.setItem(STORAGE_KEYS.losses, JSON.stringify({ version: LOSSES_VERSION, losses, forgiven, reloaded, calm }));
     } catch {
       // Then it is remembered for as long as the page lives.
     }
@@ -117,9 +125,20 @@ export class LossLog {
 /** One loss in one line, for somebody to read out. */
 export function describeLoss(l: Loss): string {
   const when = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(l.at);
-  const many = l.making.length;
-  const making = many === 0 ? '' : `, ${many === 1 ? 'one shader' : `${many} shaders`} being made (${l.making.slice(0, 3).join(', ')}${many > 3 ? ' …' : ''})`;
-  return `${when}, ${l.during}${making}. ${l.tier[0].toUpperCase()}${l.tier.slice(1)}, ${l.width} × ${l.height}. ${l.card}. ${l.browser}.`;
+  const making = l.making.length === 0 ? '' : `, ${shaders(l.making, 'being made')}`;
+  const refused = l.refused.length === 0 ? '' : `, ${shaders(l.refused, 'turned down')}`;
+  return `${when}, ${l.during}${making}${refused}. ${l.tier[0].toUpperCase()}${l.tier.slice(1)}, ${l.width} × ${l.height}. ${l.card}. ${l.browser}.`;
+}
+
+/** The same for a card that has kept the picture, but would not have some of what is to be in it. */
+export function describeRefusal(refused: readonly string[], card: string, browser: string): string {
+  return `Not in the picture: ${shaders(refused, 'turned down')}. ${card}. ${browser}.`;
+}
+
+/** "3 shaders being made (hero-body, tree, moon)" */
+function shaders(names: readonly string[], what: string): string {
+  const many = names.length;
+  return `${many === 1 ? 'one shader' : `${many} shaders`} ${what} (${names.slice(0, 3).join(', ')}${many > 3 ? ' …' : ''})`;
 }
 
 /** "Chrome 141 on Windows", out of the long line browsers send about themselves. */
@@ -158,5 +177,5 @@ function isLoss(v: unknown): v is Loss {
   if (!isRecord(v)) return false;
   const strings = [v.during, v.tier, v.card, v.browser].every((s) => typeof s === 'string' && s.length > 0);
   const numbers = [v.at, v.width, v.height].every((n) => typeof n === 'number' && Number.isFinite(n));
-  return strings && numbers && Array.isArray(v.making) && v.making.every((s) => typeof s === 'string');
+  return strings && numbers && [v.making, v.refused].every((names) => Array.isArray(names) && names.every((s) => typeof s === 'string'));
 }
