@@ -1,6 +1,6 @@
 /** The play layer (VISION §5): hands, high fives, the chain, what the car carries, and its face. */
 export { HeroActs, newHeroActing } from './acting';
-export { Carry, type CarryOptions } from './carry';
+export { CARRY, Carry, type CarryOptions } from './carry';
 export { CHAIN, Chain } from './chain';
 export { GameClock } from './clock';
 export { FOLIAGE, Foliage } from './foliage';

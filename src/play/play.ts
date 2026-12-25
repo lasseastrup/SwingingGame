@@ -41,6 +41,8 @@ export const PLAY = {
   jetPush: 70,
   jetRadius: 1.9,
   jetHeight: 9,
+  /** A tower caught at the brink is worth points, once in this long (s): it happens to a fast car all the time. */
+  balanceAgain: 9,
   /** Through a tree this fast (a share of `FOLIAGE.full`) is worth points; slower is only untidy. */
   leafy: 0.36,
   /** This many fans in one go and the street applauds. */
@@ -69,6 +71,8 @@ export class Play {
   private readonly touched: { id: number; how: string; until: number }[] = Array.from({ length: 8 }, () => ({ id: -1, how: '', until: 0 }));
   private touchedNext = 0;
   private crashed = -Infinity;
+  private saves = 0;
+  private saved = -Infinity;
   private readonly jets: Vec3[] = Array.from({ length: 4 }, () => v3());
   private readonly t = v3();
   private readonly q = v3();
@@ -108,7 +112,6 @@ export class Play {
   /** Everything back to an ordinary car on an ordinary day. */
   reset(): void {
     this.carry.free();
-    this.carry.onSpill = null;
     this.throws.clear();
     this.hands.offers.clear();
     this.hands.things.clear();
@@ -228,6 +231,14 @@ export class Play {
       this.airTime = this.wallTime = this.rideTime = this.towTime = 0;
       return;
     }
+    if (this.carry.saves !== this.saves) {
+      if (this.carry.saves > this.saves && this.time - this.saved > PLAY.balanceAgain) {
+        this.saved = this.time;
+        this.chain.add('balance', 'BALANCED DIET', 14);
+      }
+      this.saves = this.carry.saves;
+    }
+
     if (s.supported || line) {
       if (this.airTime > PLAY.bigAir) this.chain.add('air', 'HANG TIME', Math.min(60, 10 * this.airTime));
       this.airTime = 0;

@@ -67,7 +67,14 @@ describe('places', () => {
     // Its very tip, not the roof under it.
     expect(needle.height).toBeGreaterThan(170);
     expect(places.query.collideSphere(needle.top, 0.2, [newSphereContact()])).toBe(1);
-    expect(places.landmark('crane')).toBeTruthy();
+    const crane = places.landmark('crane')!;
+    // It lets its hook down where a floor of a house has room to hang: out under the jib, away from the mast.
+    const jib = places.jib(crane, 12, 5)!;
+    expect(len(jib.hook) - len(crane.top)).toBeLessThan(-5);
+    expect(len(jib.hook) - len(crane.top)).toBeGreaterThan(-9);
+    const [hx, hz] = places.chart(jib.hook);
+    expect(Math.hypot(hx - crane.x, hz - crane.z)).toBeGreaterThan(12);
+    expect(places.query.collideSphere(addScaled(v3(), jib.hook, scale(v3(), jib.hook, 1 / len(jib.hook)), -12), 5, [newSphereContact()])).toBe(0);
     const sq = places.square();
     expect(sq.room).toBeGreaterThan(8);
     const m = places.meadow([1, 0.2]);

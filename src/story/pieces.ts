@@ -38,6 +38,8 @@ export type PieceKind =
   | 'longArm'
   /** A hot-air balloon with room for one. */
   | 'balloon'
+  /** A slab on its way to a house that is not there yet, laid for one, on a crane's hook; its rope goes up to `reachTo`. */
+  | 'hungTable'
   /** An ice cream, face down. */
   | 'iceCream'
   /** A parasol, a table and a bus to float past with. */

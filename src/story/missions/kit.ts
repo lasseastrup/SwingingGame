@@ -12,7 +12,7 @@ import { chartLength, pointAlong } from '../../world/content/route';
 import { around, beside, type AroundOptions } from '../camera';
 import type { Flow } from '../flow';
 import type { Mission } from '../mission';
-import type { Places, Spot, Stretch } from '../places';
+import type { Places, Spot } from '../places';
 import type { Ride } from '../ride';
 import type { Stage } from '../stage';
 
@@ -94,13 +94,6 @@ export function* deliver(k: Stage, a: Actor, o: { item: CarryId; label?: string;
     a.play('cheer', 2.6);
     return got!;
   });
-}
-
-/** The nearest bit of road to a point, for something to pull up at. */
-export function roadside(p: Places, near: Vec3): { street: Stretch; along: number } {
-  const [x, z] = p.chart(near);
-  const street = p.stretch([x, z], 36, { turn: 2 });
-  return { street, along: 18 };
 }
 
 /** The unit vector straight up at a point. */

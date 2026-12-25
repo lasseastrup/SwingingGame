@@ -24,6 +24,8 @@ const ALL = [
   { kind: 'beacon', dist: 8, side: 2, up: 2.2, look: 3.2, fov: 52, time: 1.3, seed: 1 },
   { kind: 'arm', dist: 3.6, side: 0.8, up: 1.0, look: 0.95, fov: 42 },
   { kind: 'balloon', dist: 15, side: 6, up: 3, look: 6.6, fov: 58, colour: 0xff6b57 },
+  { kind: 'hungTable', dist: 11, side: 5, up: 7.5, look: 5.5, lift: 4, fov: 52 },
+  { kind: 'hungTable', name: 'hungTableLow', dist: 9, side: 3, up: 1.4, look: 8, lift: 8, fov: 60 },
   { kind: 'iceCream', dist: 2.6, side: 0.7, up: 1.1, look: 0.4, fov: 40 },
   { kind: 'wreckage', dist: 7, side: 3, up: 2.4, look: 1, lift: 2, fov: 50, seed: 1 },
   { kind: 'sunglasses', dist: 1.9, side: 0.3, up: 1.1, look: 1, lift: 1, fov: 40 },

@@ -20,6 +20,13 @@ function clean(t: ReturnType<typeof theatre>): void {
   expect(t.story.s.hero.held).toBe(false);
 }
 
+/** Not every street has room for every scene: the cleaner wants a low roof, and downtown, where the robot begins, has none. */
+function wherever(t: ReturnType<typeof theatre>, moment: string): void {
+  if (moment !== 'cleaner') return;
+  const roof = t.places.roof([0, 0], { min: 10, max: 26 })!;
+  t.story.s.hero.place(t.places.lane(t.places.stretch([roof.x, roof.z], 60), 10));
+}
+
 describe('What goes on in the streets', () => {
   for (const m of MOMENTS) {
     it(`${m.id}: goes well for whoever stops`, () => {
@@ -38,7 +45,7 @@ describe('What goes on in the streets', () => {
       const t = theatre({ script: NOTHING, done: ALL });
       t.story.arrange(m.id);
       t.story.begin();
-      // (Not every street has room for every scene: the cleaner wants a low roof, and downtown has none.)
+      wherever(t, m.id);
       t.until(() => t.story.s.markers.size > 0, 40);
       expect(t.story.s.markers.size).toBeGreaterThan(0);
       // Off to the other side of town, with nobody's hands on the buttons.
@@ -56,6 +63,7 @@ describe('What goes on in the streets', () => {
     const t = theatre({ script: NOTHING, done: ALL });
     t.story.arrange('cleaner');
     t.story.begin();
+    wherever(t, 'cleaner');
     const ground = 'Find him some ground';
     t.until(() => t.notes.objectives.at(-1) === ground, 60);
     expect(t.notes.objectives.at(-1)).toBe(ground);

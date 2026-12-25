@@ -9,7 +9,8 @@
 import type { CityLayout, DistrictId, LandmarkKind, Lot, Point2, StreetLine } from '../contracts/city';
 import { STAND_HEIGHT } from '../contracts/game';
 import type { Vec3, WorldQuery } from '../contracts/world';
-import { newAnchorFeature, newGroundSample, newRayHit, OBJECT_IDS, type AnchorFeature } from '../contracts/world';
+import { newAnchorFeature, newGroundSample, newRayHit, newSphereContact, OBJECT_IDS, type AnchorFeature } from '../contracts/world';
+import { addScaled, copy, v3 } from '../sim/vec';
 import { chartToLocal, frameAt, localToChart, newFrame } from '../world/chart';
 import { chartDirection, chartLength, pointAlong, subRoute } from '../world/content/route';
 import { roofAt } from '../world/content/sparks';
@@ -65,6 +66,7 @@ export class Places {
   private roofList: RoofSpot[] | null = null;
   private readonly ground = newGroundSample();
   private readonly hit = newRayHit();
+  private readonly contacts = [newSphereContact()];
   private readonly frame = newFrame();
   private readonly anchors = Array.from({ length: 48 }, newAnchorFeature);
   private wood: AnchorFeature[] | null = null;
@@ -388,6 +390,45 @@ export class Places {
       best = { lot, x: c.x, z: c.z, top: { x: p.x, y: p.y, z: p.z }, height: Math.hypot(p.x, p.y, p.z) - g };
     }
     return best;
+  }
+
+  /**
+   * Where a crane lets down its hook: a point under its jib, well out from the mast, with `room` round everything that hangs
+   * `drop` metres below that; and which way the jib goes. Null if the jib is nowhere to be found, or nothing is free.
+   */
+  jib(crane: { x: number; z: number; height: number }, drop: number, room: number): { hook: Vec3; ahead: Vec3 } | null {
+    const from = v3();
+    const look = (a: number, r: number): number => {
+      const x = crane.x + Math.cos(a) * r;
+      const z = crane.z + Math.sin(a) * r;
+      const f = frameAt(x, z, this.frame);
+      chartToLocal(x, crane.height + 20, z, from);
+      const down = { x: -f.up.x, y: -f.up.y, z: -f.up.z };
+      return this.query.raycast(from, down, 20 + crane.height * 0.4, this.hit) ? crane.height + 20 - this.hit.distance : 0;
+    };
+    // (This far out there is only the jib: the counterweights are nearer the mast.)
+    let sum = 0;
+    let n = 0;
+    const STEPS = 180;
+    const on = Array.from({ length: STEPS }, (_, i) => look((i / STEPS) * Math.PI * 2, 14) > 0);
+    const start = on.findIndex((is, i) => is && !on[(i + STEPS - 1) % STEPS]);
+    if (start < 0) return null;
+    for (let i = start; on[i % STEPS] && n < STEPS; i++, n++) sum += i;
+    const a = ((sum / n) / STEPS) * Math.PI * 2;
+    for (const r of [15, 17, 13, 19, 21]) {
+      if (look(a, r) === 0) continue;
+      const x = crane.x + Math.cos(a) * r;
+      const z = crane.z + Math.sin(a) * r;
+      const { up } = frameAt(x, z, this.frame);
+      // Its underside, seen from below: the lattice is a good deal deeper than what it is made of.
+      const hook = addScaled(v3(), this.hit.point, up, -5);
+      copy(from, hook);
+      addScaled(hook, hook, up, this.query.raycast(from, up, 5, this.hit) ? this.hit.distance : 3.3);
+      const foot = addScaled(v3(), hook, up, -drop);
+      if (this.query.collideSphere(foot, room, this.contacts) > 0) continue;
+      return { hook, ahead: chartDirection(x, z, Math.cos(a), Math.sin(a)) };
+    }
+    return null;
   }
 
   /** The tip of the spire at a point on a roof, if there is one. */

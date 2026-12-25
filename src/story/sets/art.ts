@@ -23,6 +23,7 @@ const AT = {
   toot: [512, 768, 256, 128],
   gingham: [768, 768, 128, 128],
   two: [896, 768, 128, 128],
+  three: [256, 1024, 128, 128],
   cows: [1024, 800, 512, 160],
   hall: [1536, 576, 512, 512],
   window: [0, 896, 256, 256],
@@ -257,11 +258,8 @@ const PAINT: { [K in keyof typeof AT]: (ink: Ink, w: number, h: number) => void 
       ink.fillRect(0, (i * h) / 8, w, h / 8);
     }
   },
-  two(ink, w, h) {
-    board(ink, w, h, CREAM, '#e2423a', 8);
-    write(ink, 'TABLE', w / 2, 32, w - 36, 24, { color: NIGHT });
-    write(ink, '2', w / 2, 82, w - 40, 56, { color: '#e2423a' });
-  },
+  two: (ink, w, h) => table(ink, w, h, '2'),
+  three: (ink, w, h) => table(ink, w, h, '3'),
   cows(ink, w, h) {
     fill(ink, w, h, '#c89a62');
     ink.strokeStyle = '#a57a46';
@@ -392,6 +390,13 @@ const PAINT: { [K in keyof typeof AT]: (ink: Ink, w: number, h: number) => void 
 };
 
 /** Paints the lot, a picture at a time. */
+/** The number on a table. */
+function table(ink: Ink, w: number, h: number, number: string): void {
+  board(ink, w, h, CREAM, '#e2423a', 8);
+  write(ink, 'TABLE', w / 2, 32, w - 36, 24, { color: NIGHT });
+  write(ink, number, w / 2, 82, w - 40, 56, { color: '#e2423a' });
+}
+
 export function* paintSets(atlas: Atlas): Generator<void> {
   for (const [k, r] of Object.entries(AT) as [keyof typeof AT, readonly [number, number, number, number]][]) {
     atlas.paint(r[0], r[1], r[2], r[3], PAINT[k]);

@@ -5,6 +5,9 @@
  * The load is a bendy tower on a moving tray. It wants to stand along the pull it feels, gravity and
  * the car's own acceleration together, so a gentle swing hardly moves it (at the bottom of one the pull
  * points straight through the car's floor) and a stop at a wall sends it over the bonnet.
+ *
+ * It only ever looks as if it will fall. The arm under it catches it at the brink every time, for it is a
+ * joke and not a test: whoever has to creep about for five pizzas is not swinging through a city.
  */
 import type { Hand, PlayerSnapshot } from '../contracts/game';
 import type { CarryId } from '../contracts/story';
@@ -21,8 +24,12 @@ export const CARRY = {
   /** How fast one box sways (rad/s) and how soon it stops (share of critical); taller towers are slower. */
   sway: 10,
   damping: 0.24,
-  /** Past this lean (rad) something slides off the top. */
-  spill: 0.62,
+  /** As far as it leans (rad), whatever the car does; and what it still has left of its swing when it is caught there. */
+  brink: 0.62,
+  caught: 0.3,
+  /** It has been a near thing from this share of that on, and is all right again below this one. */
+  near: 0.92,
+  safe: 0.45,
   /** Accelerations are felt over about this long (s): the arm is rubber. */
   feel: 0.07,
   /** The simulation ends with a bump now and then (a landing, a hop): no more than this is felt (m/s²). */
@@ -47,11 +54,11 @@ export class Carry {
   /** The lean (rad): about the car's forward axis (+ to its right) and its right axis (+ forward). */
   leanX = 0;
   leanZ = 0;
-  /** Something slid off the top (`count` has dropped by one). */
-  onSpill: (() => void) | null = null;
+  /** It was at the brink and stands again: how often, since the load was taken. */
+  saves = 0;
   private vx = 0;
   private vz = 0;
-  private grace = 0;
+  private teetering = false;
   private readonly lastV = v3();
   private readonly accel = v3();
   private readonly t = v3();
@@ -64,9 +71,9 @@ export class Carry {
     private readonly acts: HeroActs,
   ) {}
 
-  /** How near it is to losing something, 0…1: for the HUD's nerves and the car's face. */
+  /** How near the brink it is, 0…1: for whoever is worried about it. */
   get peril(): number {
-    return this.item === null || this.wobble === 0 ? 0 : clamp(Math.hypot(this.leanX, this.leanZ) / CARRY.spill, 0, 1);
+    return this.item === null || this.wobble === 0 ? 0 : clamp(Math.hypot(this.leanX, this.leanZ) / CARRY.brink, 0, 1);
   }
 
   take(item: CarryId, o: CarryOptions = {}): void {
@@ -77,7 +84,8 @@ export class Carry {
     this.count = o.count ?? 1;
     this.wobble = o.wobble ?? 0;
     this.leanX = this.leanZ = this.vx = this.vz = 0;
-    this.grace = 0.8;
+    this.teetering = false;
+    this.saves = 0;
     this.fresh = true;
     if (!this.roof) {
       this.hands.setFull(this.hand, true);
@@ -146,22 +154,23 @@ export class Carry {
       this.vz += (w * w * (wantZ - this.leanZ) - 2 * CARRY.damping * w * this.vz) * h;
       this.leanX += this.vx * h;
       this.leanZ += this.vz * h;
+      const over = Math.hypot(this.leanX, this.leanZ) / CARRY.brink;
+      if (over <= 1) continue;
+      // The arm gets under it: it stops at the brink, and comes back with a little of what it had.
+      this.leanX /= over;
+      this.leanZ /= over;
+      const out = (this.vx * this.leanX + this.vz * this.leanZ) / (CARRY.brink * CARRY.brink);
+      if (out <= 0) continue;
+      this.vx -= (1 + CARRY.caught) * out * this.leanX;
+      this.vz -= (1 + CARRY.caught) * out * this.leanZ;
     }
-    this.grace = Math.max(0, this.grace - dt);
-    const lean = Math.hypot(this.leanX, this.leanZ);
-    if (lean > CARRY.spill * 0.7) this.acts.feel('worried', 0.4);
-    if (lean < CARRY.spill || this.grace > 0) return;
-    // One slides off, and the rest, relieved of it, swing back.
-    this.grace = 1.1;
-    const k = 0.35;
-    this.leanX *= k;
-    this.leanZ *= k;
-    this.vx *= -0.3;
-    this.vz *= -0.3;
-    this.acts.feel('surprised', 0.8);
-    this.count--;
-    this.onSpill?.();
-    if (this.count <= 0) this.free();
+    const peril = this.peril;
+    if (peril > 0.7) this.acts.feel('worried', 0.4);
+    if (peril > CARRY.near) this.teetering = true;
+    else if (this.teetering && peril < CARRY.safe) {
+      this.teetering = false;
+      this.saves++;
+    }
   }
 
   /** The top of the load, where things come off it (planet-local metres). */

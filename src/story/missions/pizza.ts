@@ -1,19 +1,26 @@
 /**
  * 2. CAR WITH PIZZA? Five of them, in one hand, while the other does the swinging. People on cranes
  * get hungry too. Teaches carrying, throwing, and that the city has an upstairs.
+ *
+ * The tower leans, and Olive with it, but no pizza is ever lost by driving: the tables are the task.
  */
-import { addScaled, v3 } from '../../sim/vec';
+import type { Vec3 } from '../../contracts/world';
+import { addScaled, copy, cross, normalize, projectOnPlane, scale, v3 } from '../../sim/vec';
 import type { Actor, BystanderId } from '../../contracts/story';
-import { around } from '../camera';
+import { around, beside } from '../camera';
 import type { Flow } from '../flow';
 import type { Mission } from '../mission';
 import type { Places, Spot, Stretch } from '../places';
 import type { Objective, Stage } from '../stage';
-import { aboard, above, deliver, hover, laneOf, meet, ringRoad, roadside, titleShot } from './kit';
+import { UP_TO_IT, aboard, above, deliver, hover, laneOf, meet, ringRoad, titleShot, upAt } from './kit';
 
 const ORDERS = 5;
 /** How long a pizza stays a pizza (s). */
 const HOT = 190;
+
+/** So many boxes come out of a van that is driven through (and so many there are in it). */
+const OUT = 4;
+const ABOARD = 16;
 
 function restaurant(p: Places): Stretch {
   return p.stretch([-110, -275], 60, { district: 'oldtown' });
@@ -30,11 +37,12 @@ export const pizza: Mission = {
   reward: { fans: 1500, bolts: 150 },
   front: { headline: 'PIZZA ARRIVES HOT; RESIDENTS SUSPICIOUS', subhead: 'Crane operator: “Finally, a restaurant that looks up”' },
   scenes: ['pizza', 'pizzaRadio'],
-  furniture: ['balloon'],
+  furniture: ['balloon', 'hungTable'],
   beats: ['theOrder', 'balcony', 'upstairs', 'crane', 'bus', 'normsTable'],
   *play(k, giver) {
     const { a: olive, at } = meet(k, pizza, giver);
     k.traffic(0.5);
+    herVan(k);
     yield* k.beat('theOrder', (k) => theOrder(k, olive));
     olive.play('wave');
     yield* k.part((k) => round(k, at));
@@ -43,6 +51,34 @@ export const pizza: Mission = {
     yield* k.call('nana', 'pizzaRadio.mittens', 0.4, 'pizzaRadio.longer');
   },
 };
+
+/**
+ * Her van, in the road where the driver got out of it. Through it, by all means: those in the hand stay
+ * there whatever happens, so the ones that end on the street are its own. Any other van of hers will do.
+ */
+function herVan(k: Stage): void {
+  const at = k.places.lane(restaurant(k.places), 46);
+  if (k.hire('pizza', at)) k.clearRoad(at.point, 16, 120);
+  let left = ABOARD;
+  let told = false;
+  k.on('vehicleHit', (e) => {
+    if (e.vehicle !== 'pizza' || e.how !== 'crash' || left <= 0) return;
+    const up = k.hero.up;
+    k.burst('pizza', e.position, 1.6);
+    k.cue('splat', e.position);
+    k.shout('SPLAT', 'good');
+    for (let n = 0; n < OUT; n++, left--) {
+      // Up out of the roof and on ahead of the car, fanned out: it drives through them as they come down.
+      const v = scale(v3(), k.hero.now.velocity, 0.55 + 0.16 * n);
+      addScaled(v, v, up, 6 + 1.1 * n);
+      const p = beside(e.position, k.hero.ahead, 0.4 * n, 1.4 + 0.25 * n, 0.55 * (n % 2 === 0 ? 1 : -1), v3());
+      k.host.props.spawn('pizzaBox', p, v);
+    }
+    if (told) return;
+    told = true;
+    k.fork(k.speech.say('pizzaRadio.street', { patience: 1.5 }));
+  });
+}
 
 /** You: arms. */
 function* theOrder(k: Stage, olive: Actor): Flow {
@@ -100,18 +136,6 @@ function* round(k: Stage, home: Spot): Flow {
     leaned = k.time;
     k.fork(k.speech.say('pizzaRadio.leaning', { patience: 0.6 }));
   });
-  let spilled = -30;
-  k.play.carry.onSpill = () => {
-    const p = k.play.carry.top(v3());
-    k.burst('pizza', p, 1.2);
-    k.host.props.spawn('pizzaBox', p, { ...k.hero.now.velocity });
-    k.cue('splat', p);
-    k.shout('SPLAT', 'bad');
-    if (k.time - spilled < 30) return;
-    spilled = k.time;
-    k.fork(k.speech.say('pizzaRadio.street', { patience: 1.5 }));
-  };
-  k.fork(refills(k, () => left));
   // In the air with one hand full is what the front page wants.
   k.on('throw', () => {
     if (!k.hero.grounded) k.photograph();
@@ -139,8 +163,10 @@ function* balcony(k: Stage, o: Objective, home: Spot, served: () => void): Flow 
   o.text('Table one is a balcony');
   k.chat(0.4, 'pizzaRadio.balcony');
   const p = v3();
+  const near = () => k.hero.to(a.position(p)) < 24;
+  k.fork(k.teach(UP_TO_IT, () => k.hero.now.haul.on || near(), 2.5, 9));
   // Worth reading near the table, and only there.
-  k.hint({ button: 'slap', action: 'tap', text: 'SLAP to throw it to them' }, () => k.play.carry.item !== null && k.hero.to(a.position(p)) < 24);
+  k.hint({ button: 'slap', action: 'tap', text: 'SLAP to throw it to them' }, () => k.play.carry.item !== null && near());
   yield* deliver(k, a, { item: 'pizza', label: 'Table one', reach: 20 });
   served();
   yield* k.say('pizza.march');
@@ -154,7 +180,7 @@ function* upstairs(k: Stage, o: Objective, home: Spot, served: () => void): Flow
   const [hx, hz] = k.places.chart(k.hero.at);
   const s = k.places.stretch([hx + (to[0] - hx) * 0.45, hz + (to[1] - hz) * 0.45], 40);
   const over = k.places.on(s, 20);
-  const foot = above(over.point, 38);
+  const foot = above(over.point, 34);
   const basket = hover(k, 'balloon', { x: 0.95, y: 0.55, z: 0.95 }, foot, over.ahead, { bob: 0.9, drift: 3 });
   const silk = k.body('balloon', { x: 3.4, y: 3.6, z: 3.4 }, { solid: false });
   const balloon = k.piece('balloon', { ...over, point: foot }, { colour: 0xff6b57 });
@@ -174,21 +200,61 @@ function* upstairs(k: Stage, o: Objective, home: Spot, served: () => void): Flow
       yield* k.call('nana', 'pizzaRadio.smell');
     })(),
   );
-  yield* deliver(k, a, { item: 'pizza', label: 'Table two', reach: 24 });
+  yield* deliver(k, a, { item: 'pizza', label: 'Table two', reach: 28 });
   served();
   yield* k.until(() => smell.done, 6);
   yield* k.say('pizza.allDay');
 }
 
+/** How far under the jib its floor hangs, so that it is no higher than this over the street (m). */
+const LET_DOWN = 9;
+const NO_HIGHER = 28;
+/** Half as wide as that floor, and half as thick (m). */
+const FLOOR: Readonly<Vec3> = { x: 3.6, y: 0.2, z: 3.6 };
+
+/** On its hook hangs a floor that is not part of a house as yet, and on that is a table for one. */
 function* crane(k: Stage, o: Objective, served: () => void): Flow {
   const mark = k.places.landmark('crane', k.places.chart(k.hero.at));
-  const high = k.places.roof(k.places.chart(k.hero.at), { min: 24, max: 80, atLeast: 60 }) ?? k.places.roofs[0];
-  const top = mark ? { ...k.places.floor(mark.top, k.hero.ahead), point: mark.top } : high;
-  const a = guest(k, top, 'crowd3');
+  // (Its tip is well over the jib.)
+  const drop = mark ? Math.max(LET_DOWN, mark.height - 8 - NO_HIGHER) : 0;
+  const jib = mark && k.places.jib(mark, drop, FLOOR.x + 1.5);
+  const a = guest(k, jib ? { ...k.places.floor(jib.hook, jib.ahead), point: jib.hook } : (k.places.roof(k.places.chart(k.hero.at), { min: 24, max: 80, atLeast: 60 }) ?? k.places.roofs[0]), 'crowd3');
+  if (jib) onHook(k, a, jib, drop);
   o.text('Table three is on the crane');
   yield* deliver(k, a, { item: 'pizza', label: 'Table three', reach: 22 });
   served();
   yield* k.say('pizza.anchovy');
+}
+
+/** Hangs that floor on the hook, with somebody in the middle of it: what hangs on a rope swings a little. */
+function onHook(k: Stage, a: Actor, jib: { hook: Vec3; ahead: Vec3 }, drop: number): void {
+  const { hook, ahead } = jib;
+  const table = k.piece('hungTable', null);
+  table.reachTo(hook);
+  const body = k.body('platform', FLOOR);
+  const up = upAt(hook);
+  const aside = cross(v3(), up, ahead);
+  const at = v3();
+  const before = v3();
+  let t = 0;
+  const swing = (dt: number) => {
+    t += dt;
+    copy(before, at);
+    copy(body.up, up);
+    addScaled(body.up, body.up, ahead, 0.03 * Math.sin(t * 0.83));
+    addScaled(body.up, body.up, aside, 0.045 * Math.sin(t * 0.71 + 1));
+    normalize(body.up, body.up);
+    addScaled(at, hook, body.up, -drop);
+    projectOnPlane(body.forward, ahead, body.up);
+    normalize(body.forward, body.forward);
+    cross(body.right, body.forward, body.up);
+    addScaled(body.position, at, body.up, -FLOOR.y);
+    if (dt > 0) for (const c of ['x', 'y', 'z'] as const) body.velocity[c] = (at[c] - before[c]) / dt;
+    table.place(at, body.forward, body.up);
+    a.place(at, body.forward, body.up);
+  };
+  swing(0);
+  k.each(swing);
 }
 
 function* bus(k: Stage, o: Objective, served: () => void): Flow {
@@ -225,8 +291,9 @@ function* normsTable(k: Stage, o: Objective, served: () => void): Flow {
   o.text('Table five would like it plain');
   const p = v3();
   yield* k.part(function* (k) {
-    k.marker(() => norm.head(p), { kind: 'person', label: 'Table five', hidden: () => k.play.carry.item === null });
-    yield* k.until(() => k.play.carry.item !== null && k.hero.to(norm.position(p)) < 13 && k.hero.speed < 20);
+    k.marker(() => norm.head(p), { kind: 'person', label: 'Table five' });
+    // (The picture cuts to the two of them, so a car that only comes swinging past will do.)
+    yield* k.until(() => k.hero.to(norm.position(p)) < 16 && k.hero.speed < 27);
   });
   yield* k.scene(
     function* (k) {
@@ -260,27 +327,4 @@ function* normsTable(k: Stage, o: Objective, served: () => void): Flow {
   norm.play('write');
   k.hero.feel('joy', 2.5);
   yield* k.say('pizzaRadio.sitDown');
-}
-
-/** Dropped them all? Olive has a van, and no illusions. */
-function* refills(k: Stage, left: () => number): Flow {
-  for (;;) {
-    yield* k.until(() => k.play.carry.item === null && left() > 0 && k.play.throws.flights.every((f) => f.item === null) && !k.hero.held);
-    yield* k.wait(0.6);
-    if (left() <= 0) return;
-    yield* k.part(function* (k) {
-      const { street, along } = roadside(k.places, k.hero.at);
-      const at = k.places.lane(street, along);
-      const van = k.hire('pizza', at);
-      const p = v3();
-      k.clearRoad(at.point, 30, 20);
-      k.cue('honk', at.point);
-      k.marker(() => (van ? van.roof(p) : at.point), { label: 'More pizza' });
-      yield* k.until(() => k.hero.to(at.point) < 9);
-      k.play.carry.take('pizza', { hand: 'left', count: left(), wobble: 1 });
-      k.cue('boing', k.hero.at);
-      k.shout('FRESH ONES', 'good');
-      yield* k.wait(1.2);
-    });
-  }
 }

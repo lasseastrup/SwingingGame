@@ -1,6 +1,6 @@
 /**
  * Somebody who is not very good at it. The robot of the other tests never comes second, never waves when
- * it should not and never drops a pizza; players do, and the story has to go on for them as well.
+ * it should not and never drives into anything; players do, and the story has to go on for them as well.
  */
 import { describe, expect, it } from 'vitest';
 import type { Mission } from '../../src/story/mission';
@@ -59,15 +59,20 @@ describe('a player who loses', () => {
     expect(t.play.acts.out.disguise).toBe(false);
   }, 60_000);
 
-  it('drops every pizza there is, and is brought more', () => {
+  it('drives like a lunatic with five pizzas, and has five pizzas', () => {
     const t = upTo(pizza, 'Table one');
-    for (let round = 0; round < 2; round++) {
-      expect(t.untilBy(() => t.play.carry.item === null, 30, () => void (t.play.carry.leanX = 2), false)).toBe(true);
-      // The van comes to where they are, and only once.
-      expect(t.untilBy(() => t.hired.size === 1, 6, () => {}, false), 'no van').toBe(true);
-      expect(t.until(() => t.play.carry.item === 'pizza', 20), 'nothing to be had from it').toBe(true);
-      expect(t.play.carry.count).toBe(5);
-    }
+    // From one wall into the next for a good while, and through every pizza van there is.
+    let n = 0;
+    const mad = () => {
+      t.play.carry.leanX = n % 40 < 20 ? 2 : -2;
+      if (++n % 60 === 0) t.host.emit({ type: 'vehicleHit', vehicle: 'pizza', position: t.sim.current.position, speed: 20, how: 'crash' });
+    };
+    t.untilBy(() => false, 20, mad, false);
+    expect(t.play.carry.item).toBe('pizza');
+    expect(t.play.carry.count).toBe(5);
+    // What fell on the road was the van’s, and Olive has seen it. (Once: a van is not made of pizzas.)
+    expect(t.notes.shouts.filter((s) => s === 'SPLAT').length).toBeGreaterThan(2);
+    expect(times(t, 'four cheese')).toBe(1);
     finished(t, pizza);
   }, 60_000);
 

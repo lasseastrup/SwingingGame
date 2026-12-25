@@ -51,6 +51,7 @@ const SHAPES: Record<string, Build> = {
   glove: (t) => models.glove(t),
   gloveGrip: (t) => models.glove(t, true),
   balloon: models.balloon,
+  hungTable: models.hungTable,
   iceCream: models.iceCream,
   sunglasses: models.sunglasses,
   lostGlove: models.lostGlove,
@@ -152,6 +153,8 @@ export class SetPieces implements PieceMaker {
         return new Sunglasses(this);
       case 'balloon':
         return new Balloon(this, colour);
+      case 'hungTable':
+        return new HungTable(this);
       default:
         return new SetPiece(this, [kind], colour);
     }
@@ -439,6 +442,24 @@ class Balloon extends SetPiece {
     // The burner breathes: a long roar now and then, a pilot light between.
     const roar = Math.max(0, Math.sin(time * 0.9)) ** 3;
     this.look(0, 'head', 0.12 + 0.6 * roar * (0.85 + 0.15 * Math.sin(time * 37)));
+  }
+}
+
+/** Table three, its candles, and the crane's rope from the hook up to where it is let down from. */
+class HungTable extends SetPiece {
+  private readonly rope = new THREE.Color(0x3a3f44);
+
+  constructor(sets: SetPieces) {
+    super(sets, ['hungTable']);
+  }
+
+  protected override live(time: number): void {
+    this.look(0, 'head', 0.6 + 0.12 * Math.sin(time * 9) * Math.sin(time * 5.3));
+    if (!this.drawn || this.end.lengthSq() < 1) return;
+    PATH[0].set(0, models.HOOK + 0.5, 0).applyMatrix4(this.frame);
+    PATH[1].copy(this.end);
+    const e = this.frame.elements;
+    this.sets.hoses.tube(PATH, 2, 6, () => 0.06, () => this.rope, X.set(e[0], e[1], e[2]));
   }
 }
 

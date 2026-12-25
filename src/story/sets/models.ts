@@ -588,6 +588,78 @@ export function balloon(t: Toy): void {
   t.put(0, 0.5, h + 0.09, () => t.panel(0.33, 0.33, ART_AT.two, M.picture));
 }
 
+/** Half as wide as the slab under table three, and the hook over the middle of it (m). */
+export const SLAB = 3.6;
+export const HOOK = 4.9;
+
+/**
+ * Table three: a floor on its way to a house that has not been built yet, set down by nobody and laid for one. The origin
+ * is on top of it, in the middle, where whoever has booked it stands; what is on it keeps to the corners, so that there is
+ * room for a car on all four sides. Seen from the street, which is where most people see it from, it has its number on it.
+ */
+export function hungTable(t: Toy): void {
+  t.shadeLow = 1;
+  t.box(0, -0.2, 0, SLAB, 0.2, SLAB, 0.04, M.stone);
+  for (let i = 0; i < 4; i++) t.put(0, 0, 0, () => t.put(0, -0.2, SLAB + 0.006, () => t.panel(SLAB - 0.04, 0.16, ART_AT.hazard, M.picture)), { yaw: (i * Math.PI) / 2 });
+  t.put(0, -0.406, 0, () => t.panel(2.1, 2.1, ART_AT.three, M.picture), { pitch: Math.PI / 2 });
+  // The ribs it was cast with, round the number.
+  for (const s of [1, -1]) {
+    t.box(s * 2.75, -0.48, 0, 0.16, 0.1, SLAB - 0.25, 0.03, M.stoneDark);
+    t.box(0, -0.48, s * 2.75, SLAB - 0.25, 0.1, 0.16, 0.03, M.stoneDark);
+  }
+  // Four chains to a hook, and the block over that; from there on it is the crane's own rope.
+  for (const x of [1, -1]) for (const z of [1, -1]) {
+    t.box(x * 3.3, 0.06, z * 3.3, 0.14, 0.09, 0.14, 0.03, M.yellow);
+    t.tube([[x * 3.3, 0.1, z * 3.3], [x * 1.62, HOOK * 0.5, z * 1.62], [x * 0.06, HOOK - 0.42, z * 0.06]], 0.035, t.seg(6, 3), M.steel, { round: false });
+  }
+  t.turn([[0, HOOK - 0.56], [0.1, HOOK - 0.52], [0.12, HOOK - 0.42], [0.05, HOOK - 0.34], [0.05, HOOK - 0.1], [0, HOOK - 0.08]], t.seg(10, 5), M.steel);
+  t.box(0, HOOK + 0.2, 0, 0.34, 0.36, 0.2, 0.08, M.yellow);
+  if (t.detail < 2) for (const s of [1, -1]) t.put(0, HOOK + 0.24, s * 0.21, () => t.turn([[0.24, -0.02], [0.24, 0.03], [0.07, 0.05], [0, 0.05]], t.seg(16, 8), M.dark, { axis: 'z' }), { yaw: s > 0 ? 0 : Math.PI });
+  // Whoever has booked likes a bit of light with it: a chandelier, on the same hook.
+  t.tube([[0, HOOK - 0.5, 0], [0, 3.45, 0]], 0.022, 5, M.brass, { round: false });
+  t.turn([[0.03, 3.62], [0.14, 3.5], [0.1, 3.34], [0.03, 3.26], [0, 3.22]], t.seg(12, 6), M.brass);
+  const arms = t.detail === 2 ? 3 : 6;
+  for (let i = 0; i < arms; i++) t.put(0, 0, 0, () => {
+    t.tube([[0.06, 3.42, 0], [0.36, 3.24, 0], [0.66, 3.32, 0], [0.7, 3.46, 0]], 0.022, t.seg(6, 4), M.brass);
+    t.turn([[0.09, 0], [0.07, 0.02], [0.03, 0.03], [0.03, 0.2], [0, 0.21]].map(([r, y]): [number, number] => [r, y + 3.46]), t.seg(8, 5), M.white, {});
+  }, { yaw: (i / arms) * Math.PI * 2 });
+  for (let i = 0; i < arms; i++) {
+    const a = (i / arms) * Math.PI * 2;
+    t.put(Math.cos(a) * 0.7, 3.67, -Math.sin(a) * 0.7, () => t.turn([[0, 0], [0.045, 0.05], [0.03, 0.12], [0, 0.2]], t.seg(7, 4), M.flame));
+  }
+  // The best carpet, under the best guest.
+  t.turn([[1.2, 0], [1.2, 0.018], [1.06, 0.02], [0, 0.022]], t.seg(32, 12), (j) => (j === 1 ? M.brass : M.carpet));
+  // The table: a checked cloth that is a little too big for it, a candle, a glass, one plate.
+  t.put(2.35, 0, -2.3, () => {
+    t.box(0, 0.7, 0, 0.56, 0.03, 0.56, 0.02, M.wood);
+    for (const x of [1, -1]) for (const z of [1, -1]) t.box(x * 0.46, 0.34, z * 0.46, 0.035, 0.34, 0.035, 0.01, M.woodDark);
+    t.put(0, 0.737, 0, () => t.panel(0.6, 0.6, ART_AT.gingham, M.picture), { pitch: -Math.PI / 2 });
+    for (let i = 0; i < 4; i++) t.put(0, 0, 0, () => t.put(0, 0.61, 0.6, () => t.panel(0.6, 0.13, ART_AT.gingham, M.picture)), { yaw: (i * Math.PI) / 2 });
+    t.put(-0.12, 0.74, 0.08, () => t.turn([[0, 0], [0.13, 0.004], [0.2, 0.025], [0.2, 0.03], [0.12, 0.012], [0, 0.01]], t.seg(18, 8), M.white));
+    if (t.detail < 2) t.put(0.3, 0.74, -0.12, () => t.turn([[0.06, 0], [0.012, 0.012], [0.012, 0.1], [0.055, 0.15], [0.05, 0.23], [0.045, 0.23], [0.04, 0.16], [0, 0.13]], t.seg(10, 6), M.sky));
+    t.put(0.24, 0.74, 0.3, () => {
+      t.turn([[0.05, 0], [0.05, 0.02], [0.022, 0.03], [0.022, 0.2], [0, 0.205]], t.seg(8, 5), M.white);
+      t.turn([[0, 0.2], [0.02, 0.23], [0, 0.29]], 5, M.flame);
+    });
+  }, { yaw: 0.35 });
+  t.put(1.5, 0, -2.75, () => {
+    t.box(0, 0.46, 0, 0.23, 0.03, 0.23, 0.03, M.coral);
+    t.box(0, 0.78, -0.22, 0.23, 0.2, 0.025, 0.03, M.coral);
+    for (const x of [1, -1]) for (const z of [1, -1]) t.tube([[x * 0.2, 0.45, z * 0.2], [x * 0.23, 0, z * 0.23]], 0.02, 5, M.woodDark, { round: false });
+  }, { yaw: 1.1 });
+  // A plant, for the atmosphere, of which there is a good deal up here.
+  t.put(-2.65, 0, -2.6, () => {
+    t.turn([[0.2, 0], [0.29, 0.42], [0.32, 0.42], [0.32, 0.5], [0.27, 0.5], [0.25, 0.44], [0, 0.44]], t.seg(14, 7), M.tile);
+    for (const [x, y, z, r] of [[0, 0.95, 0, 0.36], [0.2, 0.72, 0.12, 0.26], [-0.2, 0.74, -0.08, 0.27], [0.02, 1.3, 0.02, 0.25]] as const) t.ball(x, y, z, r, r * 0.92, r, y > 0.9 ? M.leafLight : M.leaf, { segments: 10, rings: 7 });
+  });
+  // And its number again, for whoever comes up on this side.
+  for (const x of [1, -1]) t.put(x * 2.75, 0, 2.7, () => {
+    for (const s of [1, -1]) t.put(0, 0.4, s * 0.06, () => t.panel(0.34, 0.34, ART_AT.three, M.picture), { yaw: s > 0 ? 0 : Math.PI, pitch: -0.14 });
+    t.box(0, 0.4, 0, 0.36, 0.36, 0.02, 0.015, M.wood);
+    for (const q of [1, -1]) t.box(q * 0.3, 0.2, 0, 0.025, 0.2, 0.06, 0.01, M.wood);
+  }, { yaw: x * 0.6 });
+}
+
 /** A piece of a café terrace, as it left: paving, a table, a parasol. There is room on it for a car. */
 export function wreckage(t: Toy, seed: number): void {
   t.shadeLow = 1;

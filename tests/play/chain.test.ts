@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../src/contracts/game';
-import { CHAIN, Chain, GameClock, Throws } from '../../src/play';
+import { CARRY, CHAIN, Chain, GameClock, Throws } from '../../src/play';
 import { FRAME, street, v } from './helpers';
 
 function chain() {
@@ -140,11 +140,9 @@ describe('the clock', () => {
 });
 
 describe('carrying and throwing', () => {
-  it('a tower leans against a turn, comes back, and loses one when it is too much', () => {
+  it('a tower leans against a turn, comes back, and is caught at the brink however it is driven', () => {
     const s = street();
     s.play.carry.take('pizza', { hand: 'left', count: 6, wobble: 1 });
-    let spilt = 0;
-    s.play.carry.onSpill = () => spilt++;
     // A gentle right-hand bend: pulled right (+z), so the load leans left.
     s.run(1);
     for (let i = 0; i < 40; i++) {
@@ -152,18 +150,32 @@ describe('carrying and throwing', () => {
       s.frame();
     }
     expect(s.play.carry.leanX).toBeLessThan(-0.12);
-    expect(spilt).toBe(0);
+    expect(s.play.carry.saves).toBe(0);
     s.run(2);
     expect(Math.abs(s.play.carry.leanX)).toBeLessThan(0.08);
-    // Into a wall.
-    for (let i = 0; i < 18; i++) {
-      s.current.velocity.x -= 40 * FRAME;
-      s.frame();
+    // Into one wall after the other, from every side: it hangs over the edge, and that is all it does.
+    let most = 0;
+    for (let n = 0; n < 12; n++) {
+      const a = n * 2.4;
+      for (let i = 0; i < 18; i++) {
+        s.current.velocity.x -= 60 * FRAME * Math.cos(a);
+        s.current.velocity.z -= 60 * FRAME * Math.sin(a);
+        s.frame();
+        most = Math.max(most, Math.hypot(s.play.carry.leanX, s.play.carry.leanZ));
+      }
+      s.run(0.4);
     }
-    s.run(0.4);
-    expect(spilt).toBeGreaterThan(0);
-    expect(s.play.carry.count).toBe(6 - spilt);
-    expect(s.play.acts.out.carry.count).toBe(6 - spilt);
+    expect(most).toBeGreaterThan(0.98 * CARRY.brink);
+    expect(most).toBeLessThanOrEqual(CARRY.brink + 1e-9);
+    expect(s.play.carry.count).toBe(6);
+    expect(s.play.acts.out.carry.count).toBe(6);
+    // And up it stands again. That was worth something, though not every time.
+    s.run(3);
+    expect(Math.hypot(s.play.carry.leanX, s.play.carry.leanZ)).toBeLessThan(0.05);
+    expect(s.play.carry.saves).toBeGreaterThan(3);
+    const balanced = s.of('chain').filter((e) => e.label === 'BALANCED DIET');
+    expect(balanced.length).toBeGreaterThan(0);
+    expect(balanced.length).toBeLessThan(3);
   });
 
   it('SLAP near somebody who wants it is a throw, and it arrives where they are by then', () => {
