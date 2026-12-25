@@ -5,7 +5,7 @@
 // → menu → a lost and restored WebGL context, with screenshots on the way and the CPU cost of a
 // frame at street level.
 //
-//   node tools/shoot.mjs game --touch --no-shot --script tools/scripts/play.mjs --query quality=medium
+//   node tools/shoot.mjs game --touch --no-shot --script tools/scripts/play.mjs --query "quality=medium&controls=hands"
 //
 // Holds are timed in game time (the `gameTime` hook), not wall time: a software renderer runs the
 // game slower than real time, and a 0.8 s hold must still be a swing rather than a tap. For the
@@ -37,6 +37,13 @@ export async function run(h) {
   await shot('01-menu');
   const load = (await sb('stats')).world?.load;
   h.log(`load ${JSON.stringify(load)}`);
+
+  // (With the story told: a new game begins with the commercial, and its car has no arms yet.)
+  await h.page.evaluate(() => {
+    const { progress } = window.__sandbox.app.story.host;
+    progress.opened = true;
+    progress.done.push('arms', 'pizza', 'hat', 'legs', 'ticket', 'cow', 'disguise', 'friends', 'moon', 'nana');
+  });
 
   // Play, by touch on the menu's button.
   const play = await h.page.locator('[data-action="play"]').first().boundingBox();
