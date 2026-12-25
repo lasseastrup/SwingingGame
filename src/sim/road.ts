@@ -9,7 +9,7 @@
  * - the thumb to a side is a turn to that side, to where it points on the screen, and never back the other way
  *   because the camera has not caught up;
  * - the thumb pulled back is one about turn, back the way the car came, and then on that way for as long as it stays
- *   there: not round and round.
+ *   there: not round and round. Off the glass and pulled back again, it is another.
  *
  * Engine-free, and no part of the simulation: that is told a direction, by whoever drives (`Simulation.setStick`).
  */
@@ -80,6 +80,12 @@ export class RoadSteer {
 
   constructor(private readonly world: WorldQuery) {}
 
+  /** The thumb is off the glass: when it comes down again it means something of its own, whatever it was at before. */
+  rest(): void {
+    this.about = this.fresh = false;
+    this.corner = 0;
+  }
+
   /**
    * One frame: the stick, with the camera looking along `forward`, a unit vector along the ground at the car. Writes
    * the direction the car is to go into `out`, if it is on the road; returns whether it is.
@@ -90,8 +96,7 @@ export class RoadSteer {
     this.low = s.altitude < ROAD.low && s.over !== 'water';
     this.pace = 1;
     if (this.air > ROAD.hop || s.mode === 'wallrun' || s.left.active || s.right.active) {
-      this.about = this.fresh = false;
-      this.corner = 0;
+      this.rest();
       return false;
     }
     const up = s.up;

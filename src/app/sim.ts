@@ -167,6 +167,7 @@ export class SimAdapter implements SimRuntime {
     const { x, y } = stick;
     const amount = Math.min(1, Math.hypot(x, y));
     if (amount <= 0) {
+      this.road.rest();
       this.sim.setStick(null, 0);
       return;
     }

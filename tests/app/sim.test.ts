@@ -240,6 +240,27 @@ describe('the stick behind the shell (DESIGN §2.4)', () => {
     expect(half.events.some((e) => e.type === 'boost')).toBe(true);
   });
 
+  it('turns about every time the thumb is pulled back, whether it was up in between or only off the glass', () => {
+    const a = new SimAdapter(openWorld(), chartSpawn(CITY_LOOP_START[0], CITY_LOOP_START[1]), { ...DEFAULT_SETTINGS });
+    a.setControls('stick');
+    let i = 0;
+    const drive = (y: number, seconds: number): number[] => {
+      for (const end = i + seconds * 60; i < end; i++) {
+        const f = newInputFrame();
+        f.stick.y = y;
+        a.advance(f, 1 / 60, ((i + 1) * 1000) / 60);
+      }
+      const v = a.current.velocity;
+      const l = Math.hypot(v.x, v.y, v.z);
+      return [v.x / l, v.y / l, v.z / l];
+    };
+    const there = drive(1, 1.5);
+    const back = drive(-1, 1.5);
+    expect(dot(back, there)).toBeLessThan(-0.95);
+    drive(0, 0.3);
+    expect(dot(drive(-1, 1.5), there)).toBeGreaterThan(0.95);
+  });
+
   it('jumps on a tap of the action button, through the frame timing like a hand', () => {
     const a = adapter();
     a.setControls('stick');

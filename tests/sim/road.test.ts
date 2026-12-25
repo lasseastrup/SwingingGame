@@ -109,6 +109,18 @@ describe('the thumb on the road', () => {
     // Up again is straight on from there; and back once more is once more about.
     expect(apart(w.thumb(0, 180, 180)!, 180)).toBeLessThan(1e-3);
     expect(apart(w.thumb(180, 180, 180)!, 0)).toBeLessThan(1e-3);
+    // So it is for a thumb that was only lifted in between, without ever having been up.
+    expect(apart(w.thumb(178, 0, 0, 1)!, 0)).toBeLessThan(1e-3);
+    w.road.rest();
+    expect(apart(w.thumb(178, 0, 0)!, 180)).toBeLessThan(1e-3);
+  });
+
+  it('a thumb that comes down anew goes by the picture as it is then, and by no corner it was in before', () => {
+    const w = wheel();
+    w.thumb(0, 0, 0, 2);
+    w.road.rest();
+    // The camera has come round 90° to the left meanwhile, the car with it: to the left is to the left of that.
+    expect(w.thumb(90, 90, 90)!).toBeCloseTo(180, 4);
   });
 
   it('is nobody’s business in the air, on a line or on a wall; a hop is still the road', () => {
