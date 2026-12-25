@@ -4,9 +4,28 @@
  * under a running game would delete the cache its lazy chunks come from.
  */
 
+/** How long a worker may take to say whose this page is (ms). One from before it was ever asked says nothing. */
+const ANSWER = 4000;
+
 /**
- * Register `sw.js` and call `offer(apply)` whenever a new version is installed and waiting.
- * `apply()` activates it and reloads the page. The app calls this in production builds only, e.g.
+ * Whether this page is already what that worker brings. After a release the first visit is the new version from the start,
+ * and only then does the worker notice that there is one: "A new version is ready" would send somebody round once more who
+ * has it on the screen.
+ */
+function isOfThisPage(worker: ServiceWorker): Promise<boolean> {
+  const files = [...document.querySelectorAll<HTMLScriptElement>('script[src]')].map((e) => e.src);
+  for (const e of document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"], link[rel="modulepreload"]')) files.push(e.href);
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = (e) => resolve(e.data === true);
+    setTimeout(() => resolve(false), ANSWER);
+    worker.postMessage({ type: 'WHOSE_PAGE', files }, [port2]);
+  });
+}
+
+/**
+ * Register `sw.js` and call `offer(apply)` whenever a new version is installed and waiting, unless this page is that
+ * version. `apply()` activates it and reloads the page. The app calls this in production builds only, e.g.
  * `registerServiceWorker((apply) => ui.offerUpdate(apply))`.
  */
 export async function registerServiceWorker(offer: (apply: () => void) => void, url = './sw.js'): Promise<ServiceWorkerRegistration | null> {
@@ -16,17 +35,19 @@ export async function registerServiceWorker(offer: (apply: () => void) => void, 
   try {
     const registration = await navigator.serviceWorker.register(url);
     let updateRequested = false;
-    const offerUpdate = (worker: ServiceWorker) =>
+    const offerUpdate = async (worker: ServiceWorker) => {
+      if (await isOfThisPage(worker)) return;
       offer(() => {
         updateRequested = true;
         worker.postMessage({ type: 'SKIP_WAITING' });
       });
-    if (registration.waiting && navigator.serviceWorker.controller) offerUpdate(registration.waiting);
+    };
+    if (registration.waiting && navigator.serviceWorker.controller) void offerUpdate(registration.waiting);
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing;
       worker?.addEventListener('statechange', () => {
         // With no controller this is the first install, not an update: nothing to offer.
-        if (worker.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(worker);
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) void offerUpdate(worker);
       });
     });
     navigator.serviceWorker.addEventListener('controllerchange', () => {

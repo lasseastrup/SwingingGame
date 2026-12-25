@@ -20,7 +20,21 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+  const { type, files } = event.data || {};
+  if (type === 'SKIP_WAITING') self.skipWaiting();
+  // Pages come over the network first, so the first visit after a release is the new version before we are even here. Such a
+  // page has nothing to be offered (src/ui/pwa.ts asks before it does), and as long as no other one is open, nobody is left
+  // who needs the old files: then we take over without a word.
+  if (type === 'WHOSE_PAGE') {
+    const mine = new Set(PRECACHE.map((file) => new URL(file, self.location.href).href));
+    const ours = files.length > 0 && files.every((file) => mine.has(file));
+    event.ports[0].postMessage(ours);
+    if (ours) {
+      event.waitUntil(
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((pages) => (pages.length === 1 ? self.skipWaiting() : undefined)),
+      );
+    }
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -76,9 +90,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Hashed assets: cache first.
+  // Hashed assets: cache first. An address that says which version it wants gets that one or none: a new page may be here
+  // before the new worker is, and the sounds of a pack lie elsewhere in every version of it.
   event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then(
+    caches.match(request, { ignoreSearch: !url.searchParams.has('v') }).then(
       (cached) =>
         cached ||
         fetch(request).then((response) => {
