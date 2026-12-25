@@ -473,12 +473,12 @@ marked in it. Before this and since:
 
 | An ordinary thumb, HAND held, tapped, let go at the light, or only pressed in front of the house | Before | Now |
 | --- | --- | --- |
-| A hundred marked roofs: up there within 40 s | 88 to 98 % | 100 % |
-| Half of them, and nine in ten, after | 9.3 to 11.8 s, 22 to 40 s | 5.6 to 7.2 s, 10 to 15 s |
-| A hundred houses with nothing marked, HAND held: on the roof | 89 %, half of them after 7 s | 94 %, after 2.8 s |
-| All that the ten missions mark up high, on two planets: there within 60 s | 85 to 97 % | 100 % |
-| Half of it, and nine in ten, after | 3 to 5 s, 23 to 60 s | 1.5 to 2.1 s, 10 to 13 s |
-| All that they mark down low | 88 to 100 % | 93 to 100 % |
+| A hundred marked roofs: up there within 40 s | 88 to 98 % | 99 to 100 % |
+| Half of them, and nine in ten, after | 9.3 to 11.8 s, 22 to 40 s | 5.7 to 6.8 s, 9 to 14 s |
+| A hundred houses with nothing marked, HAND held: on the roof | 89 %, half of them after 7 s | 95 %, after 2.8 s |
+| All that the ten missions mark up high, on two planets: there within 60 s | 85 to 97 % | 100 %, but for one who only drives the race to the Needle |
+| Half of it, and nine in ten, after | 3 to 5 s, 23 to 60 s | 1.6 to 2.3 s, 11 to 17 s |
+| All that they mark down low | 88 to 100 % | 100 % |
 
 ## 4. Turning, in practice
 
