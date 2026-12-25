@@ -40,8 +40,8 @@ export interface Backlot {
   readonly world: THREE.Scene;
   /** The numbers anybody may set, by name. */
   dial(name: string, value?: number): Dial;
-  /** The material of things built for a set, given what paints them. */
-  readonly material: THREE.Material;
+  /** The materials of things built for a set (hero/mesh.ts, `PART`), given what paints them. */
+  readonly material: THREE.Material[];
   /** Seconds since the set was entered. */
   time: number;
   /** The car's own switches (surface.ts, OnSet): y draws a shine on its glass. */

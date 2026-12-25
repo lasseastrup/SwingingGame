@@ -7,7 +7,7 @@
  *            ├ body, wheels, arms and gloves
  *            └ hat, eyewear, load, costume (each there only while worn)
  *
- * Every mesh is skinned to one rig (hero/rig.ts) and drawn with one material (hero/shader.ts). Each
+ * Every mesh is skinned to one rig (hero/rig.ts) and drawn with the same materials (hero/shader.ts). Each
  * frame: the actor decides (actor.ts), the pose moves the body on its springs (carPose.ts), the face
  * and the arms follow, and all of it ends as a hundred bone matrices and a few uniforms.
  */
@@ -33,9 +33,10 @@ import type { Slices } from './clay';
 import { AERIAL } from './hero/body';
 import { EYES } from './hero/eyewear';
 import { GLOVE_FINISH, handStyle } from './hero/gloves';
+import { PART } from './hero/mesh';
 import { heroMounts } from './hero/mounts';
 import { BONE, CarRig, riggedMesh } from './hero/rig';
-import { HeroUniforms, createHeroMaterial } from './hero/shader';
+import { HeroUniforms, createHeroMaterials } from './hero/shader';
 import { bodyGeometry, boxGeometry, closeupSlices, dressGloves, dressPaint, emptyGeometry, eyesGeometry, handsGeometry, hatGeometry, loadGeometry, wheelsGeometry } from './hero/wardrobe';
 import { wheelSize } from './hero/wheels';
 import { Worn } from './worn';
@@ -78,7 +79,8 @@ export class CarView implements CharacterView, HeroPoints {
   readonly face: Face;
   readonly rig = new CarRig();
   readonly uniforms = new HeroUniforms();
-  readonly material: THREE.Material;
+  /** One for each part of a geometry (hero/mesh.ts, `PART`). */
+  readonly material: THREE.Material[];
   /** Every mesh there will ever be: what is not worn is only not visible. */
   readonly meshes: Record<'body' | 'wheels' | 'hands' | 'hat' | 'eyes' | 'load' | 'box', THREE.SkinnedMesh>;
   /**
@@ -124,7 +126,7 @@ export class CarView implements CharacterView, HeroPoints {
     this.actor = new Actor(options.seed);
     this.face = new Face(this.rig, this.uniforms, options.seed);
     this.worn = new Worn(this.rig);
-    this.material = createHeroMaterial(this.uniforms);
+    this.material = createHeroMaterials(this.uniforms);
     const mesh = (name: string, g: THREE.BufferGeometry): THREE.SkinnedMesh => {
       const o = riggedMesh(name, g, this.material, this.rig);
       this.chassis.add(o);
@@ -145,6 +147,8 @@ export class CarView implements CharacterView, HeroPoints {
     for (const o of [hat, eyes, load, box]) o.userData.castShadow = 'sharp';
     const shade = (of: THREE.SkinnedMesh, g: THREE.BufferGeometry): THREE.SkinnedMesh => {
       const o = mesh(`${of.name}-shade`, g);
+      // (All that counts is its outline: one material, one draw.)
+      o.material = this.material[PART.kit];
       o.layers.disableAll();
       o.userData.castShadow = 'sharp';
       of.castShadow = of.userData.castShadow = false;
@@ -367,7 +371,7 @@ export class CarView implements CharacterView, HeroPoints {
   dispose(): void {
     // (The geometries are everybody's: hero/wardrobe.ts keeps them.)
     noLongerLike(this);
-    this.material.dispose();
+    for (const m of this.material) m.dispose();
     this.rig.dispose();
     this.root.removeFromParent();
   }

@@ -1,9 +1,10 @@
 /**
  * The car's surface under the studio's lamps, and that of everything built for a set: the same paint,
  * chrome, glass, cloth and lettering as in the city (character/hero/glsl.ts decides what a pixel is
- * made of), lit by softboxes instead of a sun. One program for the car and the whole set.
+ * made of), lit by softboxes instead of a sun. The car and the whole set share its programs, one for each part.
  */
 import * as THREE from 'three';
+import { PART } from '../character/hero/mesh';
 import { type HeroUniforms, patchHero, swap } from '../character/hero/shader';
 import { LAMPS, LIGHT_GLSL, LIGHT_UNIFORMS, type StudioLight } from './light';
 
@@ -72,11 +73,22 @@ vec3 studioPaint(vec3 n, vec3 P) {
   vec3 c = S.color * (1.0 - S.metal) * mix(light, round_, S.soft * 0.75);
   c += S.soft * S.color * pow(1.0 - nov, 2.5) * round_ * 0.35 * ao;
 
-  // The base layer.
+  // The room in its base layer, in all its flakes together and in its clear coat: one place in the program that
+  // looks into it, and nobody looks who has none of the last two.
   float rough = 1.0 - S.gloss;
+  vec3 deep = vec3(0.0), haze = vec3(0.0), top = vec3(0.0);
+  for (int k = 0; k < 3; k++) {
+    if ((k == 1 && S.flake <= 0.0) || (k == 2 && S.coat <= 0.0)) continue;
+    vec3 seen = mirrored(P, R, k == 0 ? max(rough, spread) : k == 1 ? 0.55 : spread);
+    if (k == 0) deep = seen;
+    else if (k == 1) haze = seen;
+    else top = seen;
+  }
+
+  // The base layer.
   vec3 f0 = mix(vec3(0.035), S.color, S.metal);
   vec3 f1 = f0 + (max(vec3(S.gloss * S.gloss), f0) - f0) * graze;
-  c += mirrored(P, R, max(rough, spread)) * open * f1 * mix(S.gloss, 1.0, S.metal);
+  c += deep * open * f1 * mix(S.gloss, 1.0, S.metal);
   vec3 spark = vec3(0.0);
   float dull = sqrt(max(rough, min(spread * spread, 1.0)));
   if (beam > 0.0) spark += uBeamLight * beam * pow(max(-dot(R, uBeamDir), 0.0), mix(900.0, 7.0, dull)) * mix(14.0, 0.7, dull);
@@ -91,7 +103,7 @@ vec3 studioPaint(vec3 n, vec3 P) {
     seen *= (1.0 - smoothstep(0.3, 0.62, length(fract(cell) - 0.5 - 0.4 * fl)));
     vec3 rf = reflect(-V, normalize(N + fl * 0.5));
     vec3 lit = lampSeen(0, P, rf, 0.12) + lampSeen(1, P, rf, 0.12) + roomAt(rf, 0.3) * 0.5;
-    c += S.flake * (seen * min(lit, vec3(7.0)) * 0.042 + 0.02 * mirrored(P, R, 0.55)) * mix(vec3(1.0), S.color * 1.6, 0.7);
+    c += S.flake * (seen * min(lit, vec3(7.0)) * 0.042 + 0.02 * haze) * mix(vec3(1.0), S.color * 1.6, 0.7);
   }
 
   // Behind glass it is dark, but for what falls in.
@@ -109,7 +121,7 @@ vec3 studioPaint(vec3 n, vec3 P) {
 
   // The clear coat, which is where a car lives.
   float fc = (mix(0.075, 0.07, gGlass) + 0.8 * graze) * S.coat;
-  c = c * (1.0 - fc) + (mirrored(P, R, spread) * open + spark * 2.0) * fc;
+  c = c * (1.0 - fc) + (top * open + spark * 2.0) * fc;
   // The cloth of a lamp that is on the set shows what the lamp is doing.
   if (int(vMat.x + 0.5) == K_LIGHT && vMat.w > 239.5 && vMat.w < 246.5) S.glow = min(uLampLight[int(vMat.w - 239.5)].rgb, vec3(1.9)) * S.color;
   // (A hair of chrome brighter than any film can hold would be a row of dots once it is a pixel wide.)
@@ -123,9 +135,14 @@ const COMPOSE = /* glsl */ `
 /** `x`: it stands on the set (and in the car's shadow), `y`: cartoon shine on glass, `z`: a light on in the cabin. */
 export type OnSet = THREE.IUniform<THREE.Vector4>;
 
-/** The one material of a set: for the car, given its uniforms; for the things on the set, given theirs. */
-export function studioMaterial(uniforms: HeroUniforms, light: StudioLight, onSet: OnSet, name: string): THREE.Material {
+/** The materials of a set, by `PART`: for the car, given its uniforms; for the things on the set, given theirs. */
+export function studioMaterials(uniforms: HeroUniforms, light: StudioLight, onSet: OnSet, name: string): THREE.Material[] {
+  return Object.entries(PART).map(([part, k]) => studioMaterial(uniforms, light, onSet, `${name}-${part}`, k));
+}
+
+function studioMaterial(uniforms: HeroUniforms, light: StudioLight, onSet: OnSet, name: string, part: number): THREE.Material {
   const material = new THREE.MeshLambertMaterial({ name });
+  material.defines = { HERO_PART: part };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, light, { uOnSet: onSet });
     patchHero(shader, SHADE, COMPOSE);

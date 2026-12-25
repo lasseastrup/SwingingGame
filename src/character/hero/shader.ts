@@ -1,17 +1,19 @@
 /**
- * The hero's one material: a lit material (render/litMaterial.ts, so the planet's sun, sky and
+ * The hero's material: a lit material (render/litMaterial.ts, so the planet's sun, sky and
  * shadow maps light it like the city) whose surface is drawn by hero/glsl.ts and finished here with
  * reflections: a base layer (metal, rubber, enamel) and a clear coat over it, both mirroring an
  * analytic world: the sky, a warm horizon, a blurred skyline that slides by as the car drives, the
  * ground under it, and the sun. No environment map is rendered or sampled.
  *
- * Every hero mesh shares the material and the program. The uniforms (`HeroUniforms`) are what the
- * wardrobe, the face and the pose write.
+ * It comes as three, one for each part a hero mesh is made of (mesh.ts, `PART`): the same shader with
+ * only that part's kinds of surface in it. Every hero mesh shares them and their three programs. The
+ * uniforms (`HeroUniforms`) are what the wardrobe, the face and the pose write.
  */
 import * as THREE from 'three';
 import { createLitMaterial, planetLighting } from '../../render/litMaterial';
 import { heroDecals } from './decals';
-import { HERO_SURFACE, HERO_VERTEX, HERO_VERTEX_DECL } from './glsl';
+import { HERO_SURFACE, HERO_VERTEX, HERO_VERTEX_DECL, MAX_GRAINS } from './glsl';
+import { PART } from './mesh';
 
 /** Everything the hero's shader is told; one set per car. */
 export class HeroUniforms {
@@ -22,6 +24,9 @@ export class HeroUniforms {
   readonly uIris = { value: new THREE.Color(0x0fa3b8) };
   /** Which pattern the paint has (glsl.ts, paintAt). */
   readonly uPattern = { value: 0 };
+  /** The noises that pattern is made of, two vectors each, and where each of its three sums of them ends (wardrobe.ts, GRAINS). */
+  readonly uGrain = { value: Array.from({ length: 2 * MAX_GRAINS }, () => new THREE.Vector4()) };
+  readonly uGrains = { value: new THREE.Vector3(0, 0, 0) };
   /** Metal of the base coat, clear coat, flakes, metal of the trim. */
   readonly uFinish = { value: new THREE.Vector4(0, 1, 0, 0) };
   /** Where the eyes look (−1 … 1: car's left, up), the pupils' size, how far they turn in. */
@@ -169,12 +174,34 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   vec3 c = S.color * (1.0 - S.metal) * light;
   c += S.soft * S.color * pow(1.0 - nov, 2.5) * (skyE * 0.7 + W.sun * 0.12 * wrap) * nook;
 
-  // Base layer.
+  // Water on the clear coat: it mirrors by the bead's own slope.
+  float drop = 0.0;
+  vec3 coatR = R;
+  float coatEdge = 0.0;
+  if (dot(gBead, gBead) > 1e-5) {
+    vec3 coatN = normalize((vec4(gCoat, 0.0) * viewMatrix).xyz);
+    coatR = reflect(-V, coatN);
+    coatEdge = pow(1.0 - clamp(dot(coatN, V), 0.0, 1.0), 4.0);
+    drop = 0.05;
+  }
+
+  // What three rays meet out there: the base layer's, the one that leaves by the far window, the clear coat's.
+  // (In one loop, for the program's sake: the world written out three times was a third of all this. And what has
+  // no glass or no coat has no use for theirs.)
   float rough = 1.0 - S.gloss;
+  vec3 mirrored = vec3(0.0), beyond = vec3(0.0), shine = vec3(0.0);
+  for (int k = 0; k < 3; k++) {
+    if ((k == 1 && gGlass <= 0.0) || (k == 2 && S.coat <= 0.0)) continue;
+    vec3 seen = heroEnv(k == 0 ? R : k == 1 ? -V : coatR, k == 0 ? rough : k == 1 ? 0.25 : 0.02 + drop);
+    if (k == 0) mirrored = seen;
+    else if (k == 1) beyond = seen;
+    else shine = seen;
+  }
+
+  // Base layer.
   vec3 f0 = mix(vec3(0.035), S.color, S.metal);
   vec3 f1 = f0 + (max(vec3(S.gloss * S.gloss), f0) - f0) * graze;
   float body = mix(S.gloss, 1.0, S.metal);
-  vec3 mirrored = heroEnv(R, rough);
   // (Gold mirrors a golden world: a blue sky in it would come out olive.)
   // (And it is never brown: it finds some light to shine in wherever it is.)
   float golden = S.metal * vivid;
@@ -200,27 +227,18 @@ vec3 heroLight(vec3 n, vec3 sunE, vec3 skyE) {
   if (gGlass > 0.0) {
     // By night somebody has left the light on in there.
     vec3 inLight = skyE * 0.5 + W.sun * (0.12 * max(W.s, 0.0)) + W.night * vec3(0.3, 0.19, 0.1);
-    vec3 beyond = heroEnv(-V, 0.25) * 0.5;
-    c = mix(c, mix(S.inner * inLight, beyond, gThrough) * mix(1.0, 0.8, gPane), gGlass);
+    c = mix(c, mix(S.inner * inLight, 0.5 * beyond, gThrough) * mix(1.0, 0.8, gPane), gGlass);
     // The slanting shine every drawn window has, sliding over the pane as it turns.
     float g = (abs(vRestN.x) > 0.6 ? -vRest.z * sign(vRestN.x) : vRest.x * sign(vRestN.z)) * 0.8 + vRest.y - dot(V, W.ex) * 0.55 - dot(V, W.ez) * 0.55;
-    float shine = smoothstep(0.0, 0.03, abs(fract(g * 0.9) - 0.5) - 0.36) + 0.7 * smoothstep(0.0, 0.03, 0.03 - abs(abs(fract(g * 0.9) - 0.5) - 0.3));
-    c += shine * gGlass * gPane * (W.sky * 0.2 + W.sun * 0.012);
+    float slant = smoothstep(0.0, 0.03, abs(fract(g * 0.9) - 0.5) - 0.36) + 0.7 * smoothstep(0.0, 0.03, 0.03 - abs(abs(fract(g * 0.9) - 0.5) - 0.3));
+    c += slant * gGlass * gPane * (W.sky * 0.2 + W.sun * 0.012);
   }
 
   // Clear coat.
-  float fc = (mix(0.075, 0.065, gGlass) + 0.68 * graze) * S.coat;
-  float drop = 0.0;
-  if (dot(gBead, gBead) > 1e-5) {
-    N = normalize((vec4(gCoat, 0.0) * viewMatrix).xyz);
-    R = reflect(-V, N);
-    fc = mix(0.07, 0.42, pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0)) * S.coat;
-    drop = 0.05;
-  }
-  vec3 shine = heroEnv(R, 0.02 + drop);
+  float fc = (drop > 0.0 ? mix(0.07, 0.42, coatEdge) : mix(0.075, 0.065, gGlass) + 0.68 * graze) * S.coat;
   // (A blue sky over orange paint makes pink. Painters of cars leave it white, and so does this.)
   shine = mix(shine, vec3(dot(shine, third)) * vec3(1.05, 1.0, 0.94), 0.75 * vivid * warm);
-  c = c * (1.0 - fc) + (shine * open + heroSun(R, 0.03 + drop) * shown) * fc;
+  c = c * (1.0 - fc) + (shine * open + heroSun(coatR, 0.03 + drop) * shown) * fc;
   c += gGlint * (W.sky + W.sun * 0.14 + W.night * vec3(0.2, 0.16, 0.12));
   return c + S.glow;
 }
@@ -286,9 +304,14 @@ export function patchHero(shader: Shader, light: string, compose: string): void 
   shader.fragmentShader = fs;
 }
 
-/** A material for hero meshes, reading `uniforms`. Its programs are shared by every such material. */
-export function createHeroMaterial(uniforms: HeroUniforms, name = 'hero'): THREE.Material {
+/** The materials of hero meshes, by `PART`, reading `uniforms`. Their programs are shared by all that are made here. */
+export function createHeroMaterials(uniforms: HeroUniforms, name = 'hero'): THREE.Material[] {
+  return Object.entries(PART).map(([part, k]) => heroMaterial(uniforms, `${name}-${part}`, k));
+}
+
+function heroMaterial(uniforms: HeroUniforms, name: string, part: number): THREE.Material {
   const material = createLitMaterial({ name });
+  material.defines = { HERO_PART: part };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     const planet = planetLighting() !== null;

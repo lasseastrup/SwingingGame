@@ -53,7 +53,8 @@ const triangles = (o: Object3D): { calls: number; tris: number } => {
     if (!mesh.isMesh || !(mesh.layers.mask & 1)) return;
     const n = (mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position')?.count ?? 0) / 3;
     if (n === 0) return;
-    calls++;
+    // (A mesh with several materials is drawn once for each that has some of its triangles.)
+    calls += Array.isArray(mesh.material) ? mesh.geometry.groups.length : 1;
     tris += n;
   });
   return { calls, tris };

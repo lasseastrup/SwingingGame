@@ -36,7 +36,7 @@ import { LAMPS, StudioLight } from './light';
 import { Picture } from './picture';
 import type { Backlot, StageSet, Stance } from './set';
 import { CameraRig, Dial } from './shots';
-import { studioMaterial } from './surface';
+import { studioMaterials } from './surface';
 
 export type SetName = 'advert' | 'garage';
 
@@ -61,12 +61,12 @@ export class Studio implements Backlot {
   readonly dim = new Float32Array(LAMPS).fill(1);
   room = 1;
   readonly stance: Stance = { at: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 0, throttle: 0, steer: 0, air: 0, fall: 0 };
-  readonly material: THREE.Material;
+  readonly material: THREE.Material[];
   readonly acting: HeroActing = newHeroActing();
   time = 0;
   /** Called when something on a set makes a noise: `thud`, `lights`, `ropes`, `chain`; how hard, 0 … 1. */
   onNoise: ((what: string, hard: number) => void) | null = null;
-  private readonly heroMaterial: THREE.Material;
+  private readonly heroMaterial: THREE.Material[];
   private readonly heroOnSet = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly dials = new Map<string, Dial>();
   private readonly sets: Partial<Record<SetName, StageSet>> = {};
@@ -91,13 +91,13 @@ export class Studio implements Backlot {
     this.floor = new Floor(this.light);
     this.picture = new Picture(renderer, this.light, options.samples ?? 4);
     this.camera = new CameraRig(this.picture.now);
-    this.heroMaterial = studioMaterial(hero.uniforms, this.light, this.heroOnSet, 'studio-hero');
+    this.heroMaterial = studioMaterials(hero.uniforms, this.light, this.heroOnSet, 'studio-hero');
     // What the set is painted with: its own copy of the car's paint box.
     const props = new HeroUniforms();
     dressPaint(props, 'classic');
     dressGloves(props, 'white');
     this.setUniforms = props;
-    this.material = studioMaterial(props, this.light, { value: new THREE.Vector4(1, 0, 0, 0) }, 'studio-set');
+    this.material = studioMaterials(props, this.light, { value: new THREE.Vector4(1, 0, 0, 0) }, 'studio-set');
     this.world.name = 'studio';
     this.world.background = null;
     this.platform.add(this.floor.mesh);
@@ -266,8 +266,7 @@ export class Studio implements Backlot {
     for (const s of Object.values(this.sets)) s.dispose();
     this.floor.dispose();
     this.picture.dispose();
-    this.heroMaterial.dispose();
-    this.material.dispose();
+    for (const m of [...this.heroMaterial, ...this.material]) m.dispose();
   }
 
   // --- For the sets -------------------------------------------------------------------------------

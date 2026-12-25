@@ -9,18 +9,18 @@ import type { CarryId } from '../contracts/story';
 import { SHAPES, hideHand, writeHand } from './hero/hands';
 import { loadCount } from './hero/loads';
 import { ARM_RINGS, BONE, CarRig, armBone, riggedMesh } from './hero/rig';
-import { HeroUniforms, createHeroMaterial } from './hero/shader';
+import { HeroUniforms, createHeroMaterials } from './hero/shader';
 import { dressGloves, dressPaint, handsGeometry, loadGeometry } from './hero/wardrobe';
 
 interface Dressed {
-  readonly material: THREE.Material;
+  readonly material: THREE.Material[];
   readonly loadout: Readonly<Loadout>;
 }
 
 /** The car whose material and gloves carried things are drawn with: the last one made. */
 let like: Dressed | null = null;
 /** Where there is no car (a sandbox, a test): white gloves, orange paint. */
-let plain: THREE.Material | null = null;
+let plain: THREE.Material[] | null = null;
 
 export function carriedLike(car: Dressed): void {
   like = car;
@@ -30,12 +30,12 @@ export function noLongerLike(car: Dressed): void {
   if (like === car) like = null;
 }
 
-function plainMaterial(): THREE.Material {
+function plainMaterial(): THREE.Material[] {
   if (plain) return plain;
   const uniforms = new HeroUniforms();
   dressPaint(uniforms, 'classic');
   dressGloves(uniforms, 'white');
-  plain = createHeroMaterial(uniforms, 'carried');
+  plain = createHeroMaterials(uniforms, 'carried');
   return plain;
 }
 

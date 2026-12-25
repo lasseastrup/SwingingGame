@@ -790,8 +790,8 @@ the wardrobe works.
 
 **The car.** A small round car, two colours, headlights for eyes, a grille for a mouth, with black rubber-hose arms in
 white gloves out of its side windows. Three fingers and a thumb, a cyan cuff left and a magenta one right. It is
-modelled in code as clay (`clay.ts`), has about a hundred bones and one material, and is three draw calls and about
-35,000 triangles. It never speaks: everybody talks to it, and it answers with its hands.
+modelled in code as clay (`clay.ts`), has about a hundred bones and one shader in three parts (body, face, everything
+else: §15.7), and is five draw calls and about 35,000 triangles. It never speaks: everybody talks to it, and it answers with its hands.
 
 **How it moves** (`carPose.ts`, `arms.ts`, `face.ts`):
 
@@ -814,7 +814,7 @@ away leaves a spring in its socket.
 
 **What it is told** (`contracts/story.ts`): a gesture (`gestures.ts`), a mood, somewhere to look, something to carry, a
 disguise, arms in or gone. Every pose goes through springs, so gestures start with a wind-up and end with an overshoot.
-**The wardrobe** (§24.3): paints and eyes are numbers in the one material; gloves, hats, wheels and glasses are meshes
+**The wardrobe** (§24.3): paints and eyes are numbers in the one shader; gloves, hats, wheels and glasses are meshes
 built on first use. Changing clothes compiles nothing.
 
 **The first hero** was a person in a suit and a scarf, and its code is still in `src/character/` (`createCharacterView`:

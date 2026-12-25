@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { BufferGeometry } from 'three';
 import type { CarryId } from '../../src/contracts/story';
 import type { EyesId, GlovesId, HatId, WheelsId } from '../../src/contracts/cosmetics';
-import { HeroMesh, KIND } from '../../src/character/hero/mesh';
+import { HeroMesh, KIND, PART, partOf } from '../../src/character/hero/mesh';
 import { bodyGeometry, boxGeometry, eyesGeometry, handsGeometry, hatGeometry, loadGeometry, wheelsGeometry } from '../../src/character/hero/wardrobe';
 import { CATALOGUE } from '../../src/meta/catalogue';
 
@@ -23,6 +23,20 @@ function mixed(g: BufferGeometry): number {
     if (mat[a] !== mat[b] || mat[a] !== mat[c] || mat[a + 3] !== mat[b + 3] || mat[a + 3] !== mat[c + 3]) n++;
   }
   return n;
+}
+
+/** Triangles that no program would draw, or not the one that knows their kind of surface. */
+function misplaced(g: BufferGeometry): number {
+  const mat = g.getAttribute('aMat').array;
+  const idx = g.index!.array;
+  let n = 0;
+  let at = 0;
+  for (const { start, count, materialIndex } of g.groups) {
+    if (start !== at || count === 0) n++;
+    for (let i = start; i < start + count; i++) if (partOf(mat[idx[i] * 4]) !== materialIndex) n++;
+    at = start + count;
+  }
+  return n + idx.length - at;
 }
 
 describe('the car and all it can put on or carry', () => {
@@ -41,6 +55,9 @@ describe('the car and all it can put on or carry', () => {
     made.box = boxGeometry();
     expect(Object.keys(made).length).toBeGreaterThan(100);
     expect(Object.entries(made).filter(([, g]) => mixed(g) > 0).map(([name]) => name)).toEqual([]);
+    // And each is drawn by the one of the three programs that knows what it is made of.
+    expect(Object.entries(made).filter(([, g]) => misplaced(g) > 0).map(([name]) => name)).toEqual([]);
+    expect(made['body false'].groups.map((s) => s.materialIndex)).toEqual([PART.body, PART.face, PART.kit]);
   });
 
   it('gives a triangle on the border corners of its own, and leaves its neighbours theirs', () => {

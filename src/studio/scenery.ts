@@ -129,11 +129,11 @@ export class Scenery {
   private time = 0;
 
   /** All of it, built a few milliseconds at a time. */
-  static *built(material: THREE.Material): Slices<Scenery> {
+  static *built(material: THREE.Material[]): Slices<Scenery> {
     return new Scenery(material, yield* build());
   }
 
-  private constructor(material: THREE.Material, geometry: THREE.BufferGeometry) {
+  private constructor(material: THREE.Material[], geometry: THREE.BufferGeometry) {
     this.mesh = riggedMesh('studio-scenery', geometry, material, this.rig);
     this.mesh.frustumCulled = false;
     const e = Math.PI / 2;

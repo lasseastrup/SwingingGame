@@ -2,8 +2,8 @@
  * The car's rig: every moving part of the hero is a bone, and every mesh of it is skinned to them.
  *
  * Body, wheels, both arms, the gloves' fingers, the hat, whatever it carries: they share one
- * skeleton (one small float texture, uploaded once a frame) and one material, so the hero costs a
- * draw call per mesh and one shader program, whatever it wears, and no vertex is touched on the CPU
+ * skeleton (one small float texture, uploaded once a frame) and the same three materials, so the hero
+ * costs a handful of draw calls and three programs, whatever it wears, and no vertex is touched on the CPU
  * after it has been built. The stock skinning chunks do the work, so the planet's shadow passes
  * (which draw every caster with their own depth material) follow the pose too.
  *
@@ -165,7 +165,7 @@ export class CarRig {
 }
 
 /** A mesh skinned to the rig, drawn in the car's frame (its parent carries the car). */
-export function riggedMesh(name: string, geometry: THREE.BufferGeometry, material: THREE.Material, rig: CarRig): THREE.SkinnedMesh {
+export function riggedMesh(name: string, geometry: THREE.BufferGeometry, material: THREE.Material | THREE.Material[], rig: CarRig): THREE.SkinnedMesh {
   const mesh = new THREE.SkinnedMesh(geometry, material);
   mesh.name = name;
   // 'detached': the bones are in the mesh's own frame, not the world's.

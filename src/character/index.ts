@@ -54,7 +54,7 @@
  *   or zero for the way it is going. The arm is rubber: it reaches as far as it is asked.
  * - `carry` puts a thing in a hand (that hand then only does this) or on the roof; `leanX/Z` lean a tower.
  *   What it has let go of can be drawn anywhere with `createCarried(item, count)`: an object in metres,
- *   its origin at its middle or its grip, +Y up, in the car's own material.
+ *   its origin at its middle or its grip, +Y up, in the car's own materials.
  * - `arms` 0…1 pulls both arms in behind shut windows; `leftGone`/`rightGone` leave an empty sleeve. An arm
  *   that comes back bursts out in about a third of a second, too far, and settles; and it rocks the car,
  *   which has eyes for nothing else until it has tried the fingers (or is told what to do with them).
@@ -62,7 +62,7 @@
  *
  * ## The wardrobe (`Loadout`, contracts/cosmetics.ts)
  *
- * Paints, eyes' art and sleeves are uniforms of the one material; gloves, hats, wheels, glasses and
+ * Paints, eyes' art and sleeves are uniforms the car's materials share; gloves, hats, wheels, glasses and
  * loads are geometries (hero/wardrobe.ts builds each once, on first use, and keeps it). Changing clothes
  * never makes a material, a program or a draw call. Hats have bones of their own and swing (worn.ts).
  *
@@ -77,16 +77,19 @@
  *   the tyres on the contact plane `DEFAULT_CAR_STAND_HEIGHT` (1.0 m) below it, along `contactNormal`;
  *   on a wall-run, `DEFAULT_BODY_RADIUS` (0.45 m, the collision sphere) from the wall. Pass
  *   `createCarView({ standHeight, bodyRadius })` if the simulation's differ.
- * - **Light.** Everything of the car is one material: `createLitMaterial`, whose light is only measured
- *   by three and then painted by the hero's own shader (hero/shader.ts): base coat, flakes, chrome,
- *   clear coat, an analytic city to reflect. Effects take the same light at their own places. Both find
- *   the weather there too: `car.setRain` and the spray behind the wheels need no call from the app.
- *   `car.setNightGlow(0 … 1)` lights the headlamps (DESIGN §9.7).
- * - **Cost.** In the picture the car is three draw calls (body, wheels, hands) and one more for each of
- *   hat, glasses, load and box; again in every shadow map it is in. 36k triangles as it comes, 41k with the
- *   cow on; 136k near the lens on the upper tiers, where the shadow maps still get the 36k. The effects are at most six (particles twice, marks on the ground, ribbons, markers, speed
- *   lines) and none for what is not there. Four programs: the hero's, its shadow's, the particles', the
- *   marks'; plus three small old ones. Together a few tenths of a millisecond, and nothing is allocated.
+ * - **Light.** Everything of the car is one shader: `createLitMaterial`, whose light is only measured
+ *   by three and then painted by the hero's own code (hero/shader.ts): base coat, flakes, chrome,
+ *   clear coat, an analytic city to reflect. It comes as three materials, for the body, the face and
+ *   the rest, each with its own kinds of surface only: as one program it was more than the browser of a
+ *   PC could swallow (hero/mesh.ts, `PART`; docs/DESIGN.md §15.7). Effects take the same light at their
+ *   own places. Both find the weather there too: `car.setRain` and the spray behind the wheels need no
+ *   call from the app. `car.setNightGlow(0 … 1)` lights the headlamps (DESIGN §9.7).
+ * - **Cost.** In the picture the car is five draw calls (the body in its three parts, wheels, hands), seven
+ *   with the most elaborate hat or glasses on, and one or two more for a load or the box; in every shadow map
+ *   it is one a mesh. 36k triangles as it comes, 41k with the cow on; 136k near the lens on the upper
+ *   tiers, where the shadow maps still get the 36k. The effects are at most six (particles twice, marks on
+ *   the ground, ribbons, markers, speed lines) and none for what is not there. Six programs: the hero's
+ *   three, its shadow's, the particles', the marks'; plus three small old ones. Together a few tenths of a millisecond, and nothing is allocated.
  *
  * ## Sandboxes and tests
  *

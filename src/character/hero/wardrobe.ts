@@ -21,6 +21,44 @@ import { buildWheel } from './wheels';
 /** Which pattern the shader draws (hero/glsl.ts, paintAt). */
 export const PATTERN = { none: 0, zebra: 1, cow: 2, leopard: 3, racing: 4, flames: 5, taxi: 6, melon: 7, galaxy: 8, cardboard: 9, moonrock: 10 } as const;
 
+type V3 = readonly [number, number, number];
+
+/** One noise in a paint: how fine it is along each axis, where it starts, how much there is of it, and how far the first sum carries it off. */
+interface Grain {
+  fine: V3;
+  from: V3;
+  much: number;
+  adrift: number;
+}
+
+const each = (v: number | V3): V3 => (typeof v === 'number' ? [v, v, v] : v);
+const noise = (fine: number | V3, from: number | V3 = 0, much = 1, adrift = 0): Grain => ({ fine: each(fine), from: each(from), much, adrift });
+/** Three octaves of it. */
+const cloud = (fine: number | V3, from: number | V3 = 0, adrift = 0): Grain[] =>
+  [
+    [1, 0, 0.55],
+    [2.13, 7.1, 0.29],
+    [4.31, 3.7, 0.16],
+  ].map(([k, off, much]) => noise(each(fine).map((v) => v * k) as unknown as V3, each(from).map((v) => v * k + off) as unknown as V3, much, adrift * k));
+
+/**
+ * The noise each pattern is made of, in up to three sums, which the shader works out in one loop before it
+ * draws (hero/glsl.ts, `paintAt`). Here and not there, because there it cost: a compiler that writes every call
+ * out in full (the one behind a PC's browser) had two dozen noises to write.
+ */
+const GRAINS: Readonly<Partial<Record<number, readonly (readonly Grain[])[]>>> = {
+  [PATTERN.zebra]: [[noise([3, 5, 5])], [noise(2.7, 4)]],
+  [PATTERN.cow]: [[...cloud([2.3, 2.6, 2.1], [3.1, 0.4, 8.2]), noise(9, 0, 0.07)]],
+  [PATTERN.leopard]: [[noise(6)]],
+  // Along the body, across the stripe.
+  [PATTERN.flames]: [[noise([5, 0.7, 0], [0, 0, 2])]],
+  [PATTERN.melon]: [[noise([5, 1.2, 0], [0, 0, 1])], [noise([9, 1, 0], [0, 0, 5])]],
+  // What swirls the gas, the gas, the arms.
+  [PATTERN.galaxy]: [cloud(2.2 * 1.7, 3), cloud(2.2, 0, 1.3), cloud(2.2 * 1.9, 9)],
+  [PATTERN.cardboard]: [[noise(14)]],
+  [PATTERN.moonrock]: [cloud(9), [noise(40)]],
+};
+
 export interface PaintLook {
   /** sRGB. The base coat, the pattern's two other colours, the roof, the bumpers. */
   base: number;
@@ -68,7 +106,17 @@ export function dressPaint(u: HeroUniforms, id: PaintId): void {
   c[3].set(p.roof ?? p.base);
   u.uTrim.value.set(p.trim);
   u.uIris.value.set(p.iris ?? 0x0fa3b8);
-  u.uPattern.value = p.pattern ?? PATTERN.none;
+  const pattern = (u.uPattern.value = p.pattern ?? PATTERN.none);
+  const sums = GRAINS[pattern] ?? [];
+  let k = 0;
+  const ends = [0, 1, 2].map((i) => {
+    for (const { fine, from, much, adrift } of sums[i] ?? []) {
+      u.uGrain.value[2 * k].set(...fine, adrift);
+      u.uGrain.value[2 * k++ + 1].set(...from, much);
+    }
+    return k;
+  });
+  u.uGrains.value.set(ends[0], ends[1], ends[2]);
   u.uFinish.value.set(p.metal ?? 0, p.coat ?? 1, p.flakes ?? 0, p.trimMetal ?? 0);
   u.uMisc.value.y = p.blackwall ? 0 : 1;
 }

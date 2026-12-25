@@ -5,7 +5,7 @@
  * Every vertex says what it is made of. `aTint` is its colour (sRGB) with ambient occlusion in the
  * alpha; `aMat` is a kind of surface (`KIND`: plain, the painted shell, an eye, a knitted sleeve …),
  * how glossy and how metallic it is, and a number for the kind's own use. The one shader reads
- * them (hero/shader.ts), so a chrome bumper, a rubber hose and a sleeping cat are one material.
+ * them (hero/shader.ts), so a chrome bumper, a rubber hose and a sleeping cat are one draw.
  */
 import * as THREE from 'three';
 import { type Clay, type ClayMesh, type ClayOptions, meshClay, occlusion } from '../clay';
@@ -45,6 +45,20 @@ export const KIND = {
   /** Glass over a headlight, on its bone: draws the eye again in its tint. Param: 0 left, 1 right; +2 magnifies. */
   lens: 15,
 } as const;
+
+/**
+ * The three programs that draw all this between them (hero/glsl.ts, `surface()`): the body with its windows, its
+ * mouth and its panel lines; the face, which is the eyes, the tail lamps and whatever else wears the body's paint;
+ * and the kit, which is everything else. It used to be one. The browser of a PC with Windows has every program
+ * translated by a compiler that takes four times as long over twice the length, and that one took it the best part
+ * of a minute, if the graphics card did not give up before.
+ */
+export const PART = { body: 0, face: 1, kit: 2 } as const;
+
+const FACE: readonly number[] = [KIND.paint, KIND.eye, KIND.tail, KIND.lens];
+
+/** Which of them draws this kind of surface. */
+export const partOf = (kind: number): number => (kind === KIND.shell ? PART.body : FACE.includes(kind) ? PART.face : PART.kit);
 
 export interface Look {
   kind?: number;
@@ -452,6 +466,7 @@ export class HeroMesh {
     return this;
   }
 
+  /** The geometry, its triangles in groups: one for each program that draws some of them, numbered by `PART`. */
   build(name: string): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.name = name;
@@ -461,8 +476,16 @@ export class HeroMesh {
     g.setAttribute('aMat', new THREE.Uint8BufferAttribute(this.mat, 4, false));
     g.setAttribute('skinIndex', new THREE.Uint8BufferAttribute(this.si, 4, false));
     g.setAttribute('skinWeight', new THREE.Uint8BufferAttribute(this.sw, 4, true));
-    const n = this.vertices;
-    g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    const sorted: number[] = [];
+    for (const part of Object.values(PART)) {
+      const start = sorted.length;
+      for (let t = 0; t < this.idx.length; t += 3) {
+        // (All three corners are of one kind: what lies between two kinds would be neither.)
+        if (partOf(this.mat[4 * this.idx[t]]) === part) sorted.push(this.idx[t], this.idx[t + 1], this.idx[t + 2]);
+      }
+      if (sorted.length > start) g.addGroup(start, sorted.length - start, part);
+    }
+    g.setIndex(this.vertices > 65535 ? new THREE.Uint32BufferAttribute(sorted, 1) : new THREE.Uint16BufferAttribute(sorted, 1));
     return g;
   }
 }
