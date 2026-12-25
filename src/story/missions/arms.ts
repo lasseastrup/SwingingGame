@@ -3,6 +3,7 @@
  * so does everybody else. Also a cat. Teaches driving, the two buttons, letting go, and not letting go.
  */
 import { around, beside } from '../camera';
+import { UP_TO_IT } from './kit';
 import type { Actor, BystanderId } from '../../contracts/story';
 import type { Mission } from '../mission';
 import type { Stage } from '../stage';
@@ -279,6 +280,7 @@ function* theCat(k: Stage, street: Stretch, pip: Actor, cat: Actor, ledge: Spot,
         yield* k.teach({ button: 'hand', action: 'hold', text: 'Hold HAND to throw an arm and swing' }, () => k.hero.swinging, 0.5);
         yield* k.wait(0.5);
         yield* k.teach({ button: 'hand', action: 'release', text: 'Let go when HAND lights up' }, () => !k.hero.swinging, 0, 4);
+        yield* k.teach(UP_TO_IT, () => k.hero.now.haul.on, 4, 12);
       })(),
     );
     const at = v3();

@@ -4,7 +4,7 @@
  */
 import type { Point2, StreetLine } from '../../contracts/city';
 import type { DynamicBody } from '../../contracts/life';
-import type { Actor, CarryId } from '../../contracts/story';
+import type { Actor, CarryId, PromptView } from '../../contracts/story';
 import type { Vec3 } from '../../contracts/world';
 import { addScaled, copy, cross, len, normalize, projectOnPlane, scale, v3 } from '../../sim/vec';
 import { GROUND_RADIUS } from '../../world/chart';
@@ -68,6 +68,9 @@ export function aboard(k: Stage, a: Actor, r: Ride, back = 0): void {
   follow();
   k.each(follow);
 }
+
+/** How to get up to what is marked, however high it is (DESIGN §3.12). */
+export const UP_TO_IT: PromptView = { button: 'hand', action: 'hold', text: 'Point at the marker and hold HAND' };
 
 /** Hand something over: a marker, somebody waving, a throw that lands. Until it is theirs. */
 export function* deliver(k: Stage, a: Actor, o: { item: CarryId; label?: string; reach?: number; ready?: () => boolean }): Flow<{ distance: number; flying: boolean }> {
