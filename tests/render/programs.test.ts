@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { Breath, castersOnce, drawnOnce, ProgramLine, programsFor, type Program } from '../../src/render/programs';
+import { Breath, castersOnce, compileInto, drawnOnce, ProgramLine, programsFor, turnedDown, type Program } from '../../src/render/programs';
 
 /** A driver that takes its time over each program, and a clock that only moves when somebody waits. */
 function driver({ parallel = true } = {}) {
@@ -15,7 +15,8 @@ function driver({ parallel = true } = {}) {
   class Fake implements Program {
     readonly made = state.now;
     used = 0;
-    constructor(readonly name: string, readonly takes: number) {
+    diagnostics?: { runnable: boolean; programLog: string };
+    constructor(readonly name: string, readonly takes: number, private readonly log = '') {
       all.push(this);
       state.most = Math.max(state.most, all.filter((p) => !p.finished).length);
     }
@@ -32,6 +33,8 @@ function driver({ parallel = true } = {}) {
         state.now = this.made + this.takes;
       }
       this.used++;
+      // (What three reads at the first use, and not before.)
+      if (this.log) this.diagnostics = { runnable: true, programLog: this.log };
     }
   }
   const later = (go: () => void, ms: number) => void waiting.push({ at: state.now + ms, go });
@@ -51,8 +54,16 @@ function driver({ parallel = true } = {}) {
       next.go();
     }
   };
-  return { state, line, all, pass, program: (name: string, takes: number) => new Fake(name, takes) };
+  return { state, line, all, pass, program: (name: string, takes: number, log?: string) => new Fake(name, takes, log) };
 }
+
+/** What Chrome 159 on Windows writes into a program's log: the compiler's words, once for each way it was asked in. */
+const WAYS = ['default', 'skip validation', 'skip optimization'];
+const X4532 = '(236,12-121): error X4532: cannot map expression to vs_5_0 instruction set\n\n';
+const windows = (failed: number, shader = 'vs_5_0') =>
+  WAYS.slice(0, failed)
+    .map((way, i) => `${X4532}Warning: D3D shader compilation failed with ${way} flags. (${shader})\n${WAYS[i + 1] ? ` Retrying with ${WAYS[i + 1]}\n` : ''}`)
+    .join('');
 
 describe('programs on their way', () => {
   it('are finished one by one, never used early, and never too many at a time', async () => {
@@ -185,6 +196,60 @@ describe('programs on their way', () => {
     await d.pass();
     expect(over).toBe(true);
     expect(d.all.length).toBe(1);
+  });
+});
+
+describe('a program that the driver turns down', () => {
+  const said = (programLog: string, runnable = true) => turnedDown({ isReady: () => true, getUniforms: () => null, diagnostics: { runnable, programLog } });
+
+  it('is known by what its log says, whatever it says about the link', () => {
+    expect(said(windows(3))).toBe(true);
+    // One of the ways went well: no harm done.
+    expect(said(windows(1))).toBe(false);
+    expect(said(windows(2))).toBe(false);
+    // Both shaders of a program write into one log.
+    expect(said(windows(3) + windows(1, 'ps_5_0'))).toBe(true);
+    expect(said(windows(2) + windows(3, 'ps_5_0'))).toBe(true);
+    expect(said(windows(1) + windows(2, 'ps_5_0'))).toBe(false);
+    // It has something to say about good ones too.
+    expect(said('(129,1): warning X4000: use of potentially uninitialized variable (f_sunReaches)')).toBe(false);
+    expect(said('', false)).toBe(true);
+    expect(turnedDown({ isReady: () => true, getUniforms: () => null })).toBe(false);
+  });
+
+  it('is not drawn with: what would be is left out of the picture, and the rest is there', async () => {
+    const d = driver();
+    const smoke = d.program('particles', 300, windows(3));
+    const street = d.program('traffic', 100, windows(1));
+    const pass = d.program('Film', 100, windows(3));
+    const material = (program: Program) => Object.assign(new THREE.MeshBasicMaterial(), { program });
+    const things = [smoke, smoke, street, smoke].map((p) => new THREE.Mesh(new THREE.BufferGeometry(), material(p)));
+    const renderer = {
+      getRenderTarget: () => null,
+      setRenderTarget: () => {},
+      compile: (o: THREE.Object3D) => new Set(('material' in o ? [o] : o.children).map((c) => (c as THREE.Mesh).material)),
+      properties: { get: (m: ReturnType<typeof material>) => ({ programs: new Map([['a kind of thing', m.program]]) }) },
+    } as never;
+    const [scene, camera] = [new THREE.Scene(), new THREE.Camera()];
+    const screen = new THREE.Scene().add(new THREE.Mesh(new THREE.BufferGeometry(), material(pass)));
+    const compile = (o: THREE.Object3D, into = scene) => () => compileInto(renderer, null, o, camera, into);
+    const seen = () => things.map((o) => o.material.visible);
+    let ok = false;
+    void d.line.run([...things.slice(0, 3).map((o) => compile(o)), compile(screen, screen)]).then((v) => {
+      // Whoever has waited for it finds it gone already.
+      expect(seen()).toEqual([false, false, true, true]);
+      ok = v;
+    });
+    await d.pass();
+    // It is no reason to begin again.
+    expect(ok).toBe(true);
+    expect([...d.line.refused]).toEqual(['Film', 'particles']);
+    // Without a pass there would be no picture at all.
+    expect((screen.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>).material.visible).toBe(true);
+    // And who comes to it later is told as well.
+    void d.line.run([compile(things[3])]);
+    await d.pass();
+    expect(seen()).toEqual([false, false, true, false]);
   });
 });
 

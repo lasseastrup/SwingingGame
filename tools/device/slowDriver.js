@@ -12,6 +12,10 @@
  *
  *   node tools/shoot.mjs game --init tools/device/slowDriver.js --query 'quality=low&driver=600' --script tools/scripts/story.mjs
  *
+ * And `&refuse=particles,moon` (names of materials) are programs it will not have, in the way of a browser on Windows:
+ * they are linked, only their log says what Microsoft's compiler said, and the first draw with one takes the picture
+ * away. A second later there is a graphics card again; whether the game gets to it is `tools/scripts/lost.mjs`'s to say.
+ *
  * What it is for: a program compiled at its first draw is a hitch on a phone. On such a PC it can be the end of
  * the picture (docs/DESIGN.md §15.7, §15.8).
  */
@@ -21,7 +25,8 @@
   // (The harness's browser cannot make programs in the background, or does not say so. This one can.)
   const PARALLEL = 'KHR_parallel_shader_compile';
   const COMPLETION_STATUS = 0x91b1;
-  const all = (window.__slowDriver = { ms, programs: [], waits: [] });
+  const refuse = new Set((new URLSearchParams(location.search).get('refuse') ?? '').split(',').filter(Boolean));
+  const all = (window.__slowDriver = { ms, programs: [], waits: [], refused: [] });
   const made = new WeakMap();
   const source = new WeakMap();
   const state = () => {
@@ -71,6 +76,25 @@
   P.getSupportedExtensions = function () {
     return [...new Set([...(own.call(this) ?? []), PARALLEL])];
   };
+  // What a refusal looks like in Chrome 159: once for each way in which the compiler was asked.
+  const WAYS = ['default', 'skip validation', 'skip optimization'];
+  const words = WAYS.map((way, i) => `(236,12-121): error X4532: cannot map expression to vs_5_0 instruction set\n\nWarning: D3D shader compilation failed with ${way} flags. (vs_5_0)\n${WAYS[i + 1] ? ` Retrying with ${WAYS[i + 1]}\n` : ''}`).join('');
+  wrap('getProgramInfoLog', ([p]) => (refuse.has(made.get(p)?.name) ? words : undefined));
+  const drawn = new WeakMap();
+  wrap('useProgram', ([p]) => void drawn.set(document, p));
+  for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
+    const draw = P[name];
+    P[name] = function (...a) {
+      const m = made.get(drawn.get(document));
+      if (!m || !refuse.has(m.name)) return draw.apply(this, a);
+      if (this.isContextLost()) return;
+      all.refused.push({ name: m.name, at: Math.round(performance.now()), during: state() });
+      console.error(`the picture is gone: drew with ${m.name}, which the driver had turned down (${state()})`);
+      const card = this.getExtension('WEBGL_lose_context');
+      card.loseContext();
+      setTimeout(() => card.restoreContext(), 1000);
+    };
+  }
   for (const name of ['getProgramInfoLog', 'getActiveUniform', 'getActiveAttrib', 'getUniformLocation', 'getAttribLocation']) wrap(name, ([p]) => early(p, name));
   wrap('useProgram', ([p]) => early(p, 'drew with it'));
 })();

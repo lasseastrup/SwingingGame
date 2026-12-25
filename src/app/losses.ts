@@ -14,6 +14,8 @@ export interface Loss {
   during: string;
   /** Which shader programs the graphics driver had in hand. */
   making: string[];
+  /** Which it had turned down until then, and which were left out of the picture for it (render/programs.ts). */
+  refused: string[];
   tier: QualityTier;
   /** The canvas (pixels). */
   width: number;
@@ -117,9 +119,20 @@ export class LossLog {
 /** One loss in one line, for somebody to read out. */
 export function describeLoss(l: Loss): string {
   const when = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(l.at);
-  const many = l.making.length;
-  const making = many === 0 ? '' : `, ${many === 1 ? 'one shader' : `${many} shaders`} being made (${l.making.slice(0, 3).join(', ')}${many > 3 ? ' …' : ''})`;
-  return `${when}, ${l.during}${making}. ${l.tier[0].toUpperCase()}${l.tier.slice(1)}, ${l.width} × ${l.height}. ${l.card}. ${l.browser}.`;
+  const making = l.making.length === 0 ? '' : `, ${shaders(l.making, 'being made')}`;
+  const refused = l.refused.length === 0 ? '' : `, ${shaders(l.refused, 'turned down')}`;
+  return `${when}, ${l.during}${making}${refused}. ${l.tier[0].toUpperCase()}${l.tier.slice(1)}, ${l.width} × ${l.height}. ${l.card}. ${l.browser}.`;
+}
+
+/** The same for a card that has kept the picture, but would not have some of what is to be in it. */
+export function describeRefusal(refused: readonly string[], card: string, browser: string): string {
+  return `Not in the picture: ${shaders(refused, 'turned down')}. ${card}. ${browser}.`;
+}
+
+/** "3 shaders being made (hero-body, tree, moon)" */
+function shaders(names: readonly string[], what: string): string {
+  const many = names.length;
+  return `${many === 1 ? 'one shader' : `${many} shaders`} ${what} (${names.slice(0, 3).join(', ')}${many > 3 ? ' …' : ''})`;
 }
 
 /** "Chrome 141 on Windows", out of the long line browsers send about themselves. */
@@ -158,5 +171,5 @@ function isLoss(v: unknown): v is Loss {
   if (!isRecord(v)) return false;
   const strings = [v.during, v.tier, v.card, v.browser].every((s) => typeof s === 'string' && s.length > 0);
   const numbers = [v.at, v.width, v.height].every((n) => typeof n === 'number' && Number.isFinite(n));
-  return strings && numbers && Array.isArray(v.making) && v.making.every((s) => typeof s === 'string');
+  return strings && numbers && [v.making, v.refused].every((names) => Array.isArray(names) && names.every((s) => typeof s === 'string'));
 }

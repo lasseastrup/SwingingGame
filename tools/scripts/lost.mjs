@@ -27,6 +27,10 @@
  *
  * With `--init tools/device/slowDriver.js` and `driver=300` it is an error if anything is drawn before the driver has
  * finished with it: that is what the second loss used to come from.
+ *
+ * KILL=refused, with that and `refuse=particles,moon` too, is a driver that will not have some of the programs, which costs
+ * the picture with the first thing drawn (as it was on every PC with Windows, by the smoke): the game has to do without
+ * them, in the menu and in the street, and Settings to say so.
  */
 import { VIEWS, draw } from './look.mjs';
 import { stand, toTheMoon } from './moon.mjs';
@@ -261,7 +265,32 @@ export async function run(h) {
     await plays('after waiting');
   };
 
+  const refused = async () => {
+    await playable();
+    await h.wait(2500);
+    const how = () => h.page.evaluate(() => {
+      const { app } = window.__sandbox;
+      const small = document.querySelector('.sg__small');
+      return { losses: app.watch.losses, there: app.watch.state === 'there', small: small?.hidden ? '' : small?.textContent, drawn: window.__slowDriver.refused.map((r) => r.name) };
+    });
+    const names = new URL(h.page.url()).searchParams.get('refuse').split(',');
+    for (const where of ['menu', 'street']) {
+      if (where === 'street') {
+        await street({ timeOfDay: 'golden' });
+        await sb('live');
+        await h.key.down('KeyW');
+        await h.wait(3000);
+        await h.key.up('KeyW');
+      }
+      const now = await how();
+      const { light } = await h.page.evaluate(picture, 'after');
+      await h.shot(`refused-${where}`);
+      say(now.losses === 0 && now.there && now.drawn.length === 0 && light > 1 && names.every((n) => now.small.includes(n)), `${where}, without ${names.join(' and ')}: ${now.losses} losses, light ${light}, Settings: ${now.small || 'nothing'}`);
+    }
+  };
+
   if (process.env.KILL === 'pictures') await pictures();
+  else if (process.env.KILL === 'refused') await refused();
   else if (process.env.KILL) await kill(process.env.KILL);
   else for (const when of (process.env.WHEN || 'film,menu,street,night,garage').split(',')) await (MOMENTS[when] ? still(when) : underWay(when));
   if (troubles.length) throw new Error(`${troubles.length} not good: ${troubles.join(' | ')}`);

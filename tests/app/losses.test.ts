@@ -1,10 +1,10 @@
 /** What a device remembers of the times its graphics card let go of the picture, and what follows from it. */
 import { describe, expect, it } from 'vitest';
-import { browserName, describeLoss, LossLog, type Loss } from '../../src/app/losses';
+import { browserName, describeLoss, describeRefusal, LossLog, type Loss } from '../../src/app/losses';
 import { MemoryStore, STORAGE_KEYS } from '../../src/ui/storage';
 
 const DAY = 24 * 3600_000;
-const loss = (more: Partial<Loss> = {}): Omit<Loss, 'at'> => ({ during: 'in the menu', making: [], tier: 'high', width: 1920, height: 1080, card: 'ANGLE (NVIDIA)', browser: 'Chrome 143 on Windows', ...more });
+const loss = (more: Partial<Loss> = {}): Omit<Loss, 'at'> => ({ during: 'in the menu', making: [], refused: [], tier: 'high', width: 1920, height: 1080, card: 'ANGLE (NVIDIA)', browser: 'Chrome 143 on Windows', ...more });
 
 function device() {
   const store = new MemoryStore();
@@ -89,7 +89,10 @@ describe('the record of losses', () => {
     const line = describeLoss({ at, ...loss({ making: ['car body', 'car face', 'studio floor', 'sky'] }) });
     expect(line).toMatch(/^24 Dec, \d\d:07, in the menu, 4 shaders being made \(car body, car face, studio floor …\)\. High, 1920 × 1080\. ANGLE \(NVIDIA\)\. Chrome 143 on Windows\.$/);
     expect(describeLoss({ at, ...loss({ making: ['sky'] }) })).toContain('one shader being made (sky).');
+    expect(describeLoss({ at, ...loss({ making: ['sky'], refused: ['particles', 'moon'] }) })).toContain('in the menu, one shader being made (sky), 2 shaders turned down (particles, moon). High');
     expect(describeLoss({ at, ...loss() })).toContain('in the menu. High');
+    // Nothing went, but something is missing.
+    expect(describeRefusal(['particles'], 'ANGLE (NVIDIA)', 'Chrome 143 on Windows')).toBe('Not in the picture: one shader turned down (particles). ANGLE (NVIDIA). Chrome 143 on Windows.');
   });
 
   it('knows the browsers by what they say about themselves', () => {
