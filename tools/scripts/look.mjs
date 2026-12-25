@@ -177,7 +177,7 @@ function readTarget(name) {
 }
 
 /** In the page: set the look, stand the camera where `at` says and draw one frame. */
-async function draw({ at, look, settle, keep, passes }) {
+export async function draw({ at, look, settle, keep, passes }) {
   const chart = await import('/src/world/chart.ts');
   const { newLook } = await import('/src/contracts/look.ts');
   const app = window.__sandbox.app;

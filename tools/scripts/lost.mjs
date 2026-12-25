@@ -20,9 +20,15 @@
  * without a picture and has to say so. (three.js says so too: three errors on the console belong to it.) KILL=wait
  * has the patience to see whether the game comes back by itself, as the card says (two minutes).
  *
+ * KILL=pictures kills it once in the middle of the city and looks at what the game paints for itself: shop signs, the
+ * screens with a photograph on them, what is on the vehicles, the hill behind the commercial, and a photograph taken
+ * afterwards. The process takes all 2D canvases with it, which a card that is only taken away does not
+ * (src/render/canvases.ts). To be done in both kinds of browser, with and without `--card`, and with `quality=low`.
+ *
  * With `--init tools/device/slowDriver.js` and `driver=300` it is an error if anything is drawn before the driver has
  * finished with it: that is what the second loss used to come from.
  */
+import { VIEWS, draw } from './look.mjs';
 import { stand, toTheMoon } from './moon.mjs';
 
 export async function run(h) {
@@ -92,12 +98,15 @@ export async function run(h) {
     },
   };
   /** Without the interface, which is in front of a game that is paused. */
-  const shot = async (name) => {
+  const bare = async (name) => {
     const ui = (on) => h.page.evaluate((on) => void (document.querySelector('.ps-ui').style.opacity = on ? '' : '0'), on);
     await ui(false);
-    await h.page.evaluate(picture, 'shown');
     await h.shot(name);
     await ui(true);
+  };
+  const shot = async (name) => {
+    await h.page.evaluate(picture, 'shown');
+    await bare(name);
   };
   const still = async (when) => {
     await playable();
@@ -168,15 +177,42 @@ export async function run(h) {
   // -------------------------------------------------------------------------------------------
   // The real thing
 
+  const shown = () => until(() => window.__sandbox?.app?.watch.state === 'there' && !window.__sandbox.app.ui.loader.visible);
+
+  const pictures = async () => {
+    const still = () => h.page.evaluate(() => window.__sandbox.app.renderer.setAnimationLoop(null));
+    const see = async (name, when, where) => {
+      if (where) await h.page.evaluate(draw, { at: where, look: { rain: 0, wet: 0 }, settle: 0 });
+      return h.page.evaluate(seen, { name, when });
+    };
+    await playable();
+    await still();
+    await street({ timeOfDay: 'day' });
+    await h.page.evaluate(downToTheTraffic);
+    await sb('ff', 6, 30, false);
+    const views = { shops: { ...VIEWS.oldtown, turn: 35, y: 2.2 }, avenue: VIEWS.street, screen: { screen: 0 }, vehicle: await h.page.evaluate(besideTheLargest), set: null, photograph: null };
+    await see('avenue', 'before', views.avenue);
+    await h.page.evaluate(seen, { name: 'photograph', when: 'before', hang: true });
+    const was = {};
+    for (const [name, where] of Object.entries(views)) {
+      was[name] = await see(name, 'before', where);
+      if (name !== 'photograph') await bare(`${name}-before`);
+    }
+    await h.killGraphics();
+    await until(() => window.__sandbox.contextLost());
+    await shown();
+    await still();
+    for (const [name, where] of Object.entries(views)) {
+      const now = await see(name, 'after', where);
+      if (name !== 'photograph') await bare(`${name}-after`);
+      // (Missing pictures come to 2.8 % of a street and more, moving water and film grain to 1.7 %.)
+      say(was[name].light > 4 && now.differ < now.pixels / 40, `${name}: ${((100 * now.differ) / now.pixels).toFixed(2)} % of it is not as it was, light ${was[name].light} → ${now.light}`);
+    }
+  };
+
   const kill = async (how) => {
     await playable();
     await h.wait(3500);
-    const cdp = await h.page.context().browser().newBrowserCDPSession();
-    const strike = async () => {
-      const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
-      for (const p of processInfo) if (p.type === 'GPU') process.kill(p.id, 'SIGKILL');
-    };
-    const shown = () => until(() => window.__sandbox?.app?.watch.state === 'there' && !window.__sandbox.app.ui.loader.visible);
     const plays = async (after) => {
       await playable();
       await h.wait(1500);
@@ -194,14 +230,14 @@ export async function run(h) {
     const { tier } = await about();
     let t = Date.now();
     const since = () => `${((Date.now() - t) / 1000).toFixed(1)} s`;
-    await strike();
+    await h.killGraphics();
     await until(() => window.__sandbox.contextLost());
     await shown();
     h.log(`killed once: painted again after ${since()} (tier ${tier} → ${(await about()).tier})`);
     if (how === '1') return plays('killed once');
     await h.wait(1500);
     t = Date.now();
-    await strike();
+    await h.killGraphics();
     await until(() => document.querySelector('.sb.is-open') !== null);
     await h.shot('killed-twice');
     const { card } = await about();
@@ -225,7 +261,8 @@ export async function run(h) {
     await plays('after waiting');
   };
 
-  if (process.env.KILL) await kill(process.env.KILL);
+  if (process.env.KILL === 'pictures') await pictures();
+  else if (process.env.KILL) await kill(process.env.KILL);
   else for (const when of (process.env.WHEN || 'film,menu,street,night,garage').split(',')) await (MOMENTS[when] ? still(when) : underWay(when));
   if (troubles.length) throw new Error(`${troubles.length} not good: ${troubles.join(' | ')}`);
 }
@@ -233,12 +270,13 @@ export async function run(h) {
 /** In the page: the moment as it is, drawn a few times (what one frame leaves to the next has to settle), and how it differs from the one before. */
 function picture(which) {
   const { app } = window.__sandbox;
-  const canvas = app.renderer.domElement;
-  const { width, height } = canvas;
+  const { width, height } = app.renderer.domElement;
   for (let i = 0; i < 6; i++) app.step(0, performance.now());
-  const copy = Object.assign(document.createElement('canvas'), { width, height }).getContext('2d', { willReadFrequently: true });
-  copy.drawImage(canvas, 0, 0);
-  const { data } = copy.getImageData(0, 0, width, height);
+  // (Read back, not copied: once its graphics process has died Chrome may hand out black for a copy.)
+  const gl = app.renderer.getContext();
+  const data = new Uint8Array(width * height * 4);
+  app.renderer.setRenderTarget(null);
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
   const seen = (window.__seen ??= {});
   seen[which] = data;
   let light = 0, differ = 0, most = 0;
@@ -251,4 +289,74 @@ function picture(which) {
     most = Math.max(most, d);
   }
   return { pixels: width * height, light: +(light / (width * height * 3)).toFixed(1), differ, most };
+}
+
+/** In the page: a view (the camera's as it stands, the commercial's set, or a photograph as the story takes it), and how it differs from the one before. */
+async function seen({ name, when, hang = false }) {
+  const { app } = window.__sandbox;
+  const { renderer, world, studio } = app;
+  let { width, height } = renderer.domElement;
+  let data;
+  if (name === 'photograph') {
+    const taken = world.photograph(960, 600);
+    world.render(renderer, app.camera, 0);
+    const c = await taken;
+    if (hang) world.signs.photo(c, 'CAR WITH ARMS SEEN');
+    ({ width, height } = c);
+    ({ data } = c.getContext('2d').getImageData(0, 0, width, height));
+  } else {
+    if (name === 'set') {
+      studio.enter('advert');
+      studio.shot('wide');
+      studio.cue('lightsOn');
+      for (let t = 0; t < 2; t += 1 / 30) studio.update(1 / 30);
+      studio.render(renderer);
+      studio.leave();
+    } else world.render(renderer, app.camera, 0);
+    const gl = renderer.getContext();
+    data = new Uint8Array(width * height * 4);
+    renderer.setRenderTarget(null);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  }
+  const all = (window.__views ??= {});
+  if (when === 'before') all[name] = data;
+  let light = 0, differ = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    light += data[i] + data[i + 1] + data[i + 2];
+    if (Math.max(Math.abs(data[i] - all[name][i]), Math.abs(data[i + 1] - all[name][i + 1]), Math.abs(data[i + 2] - all[name][i + 2])) > 8) differ++;
+  }
+  return { pixels: width * height, light: +(light / (width * height * 3)).toFixed(1), differ };
+}
+
+/** In the page: puts the car on a street in the middle of the city. There is no traffic anywhere but round it, and none under a roof it stands on. */
+async function downToTheTraffic() {
+  const { chartToLocal } = await import('/src/world/chart.ts');
+  const { layout } = await window.__sandbox.app.world.playable;
+  let at = null, best = Infinity;
+  for (const { points } of layout.streets) {
+    for (let i = 1; i < points.length; i++) {
+      const [a, b] = [points[i - 1], points[i]];
+      const d = Math.hypot((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      if (d < best) [best, at] = [d, [a, b]];
+    }
+  }
+  const [a, b] = at;
+  const from = chartToLocal((a[0] + b[0]) / 2, 1, (a[1] + b[1]) / 2, { x: 0, y: 0, z: 0 });
+  const to = chartToLocal(b[0], 1, b[1], { x: 0, y: 0, z: 0 });
+  const xyz = (p) => [p.x, p.y, p.z];
+  window.__sandbox.teleport(xyz(from), xyz({ x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }));
+}
+
+/** In the page: where to stand to have the largest vehicle there is in front of one, for look.mjs. */
+async function besideTheLargest() {
+  const { localToChart } = await import('/src/world/chart.ts');
+  const { slots } = window.__sandbox.app.story.host.bodies;
+  const size = (b) => b.half.x * b.half.y * b.half.z;
+  const [b] = slots.filter((x) => x?.active && x.kind === 'vehicle').sort((a, z) => size(z) - size(a));
+  const at = (away) => {
+    const { position: p, right: r } = b;
+    return { ...localToChart(p.x + r.x * away, p.y + r.y * away, p.z + r.z * away, { x: 0, y: 0, z: 0 }) };
+  };
+  const from = at(b.half.x + 6), to = at(0);
+  return { x: from.x, z: from.z, y: 2.2, yaw: (Math.atan2(to.x - from.x, from.z - to.z) * 180) / Math.PI, pitch: -4, fov: 60 };
 }

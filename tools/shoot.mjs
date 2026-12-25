@@ -20,6 +20,9 @@
  *                                `strictGl.js`: a graphics card that forgives nothing; `slowDriver.js`: one
  *                                whose driver takes its time over a program, and tells who did not wait
  *                                for it; `shown.js`: every frame the player gets to see
+ *   --card                       a browser that has the graphics card draw everything, 2D canvases too, as it
+ *                                does on a real computer (Mesa's software driver stands in for the card;
+ *                                slower, and not needed for anything but what becomes of those canvases)
  *   --url http://host:port/      use a running dev server instead of starting one
  *   --timeout 120000             ms to wait for the scene to be ready
  *   --no-shot                    skip the default screenshot (when the script takes its own)
@@ -31,6 +34,8 @@
  *   h.touch.down(id, x, y) / h.touch.move(id, x, y) / h.touch.up(id) / h.touch.tap(x, y, ms)
  *                          multi-touch through Chrome's touch emulation (needs --touch)
  *   h.key.down(code) / h.key.up(code) / h.key.press(code, ms)
+ *   h.killGraphics()       the browser's graphics process dies, as it does on a computer whose graphics driver has
+ *                          crashed. There is a new one a second later; the third time Chrome does without
  *   h.wait(ms)
  *   h.log(...)             add a line to the report
  *
@@ -78,7 +83,13 @@ if (!baseUrl) {
 const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? '/opt/pw-browsers/chromium',
   headless: true,
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox', '--autoplay-policy=no-user-gesture-required'],
+  args: [
+    '--use-gl=angle',
+    ...(args.card ? ['--use-angle=gl-egl', '--enable-gpu-rasterization'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
+    '--ignore-gpu-blocklist',
+    '--no-sandbox',
+    '--autoplay-policy=no-user-gesture-required',
+  ],
 });
 
 let exitCode = 0;
@@ -124,6 +135,12 @@ try {
       return path;
     },
     sandbox: (fn, ...a) => page.evaluate(([f, a2]) => window.__sandbox[f](...a2), [fn, a]),
+    killGraphics: async () => {
+      const cdp = await browser.newBrowserCDPSession();
+      const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
+      for (const p of processInfo) if (p.type === 'GPU') process.kill(p.id, 'SIGKILL');
+      await cdp.detach();
+    },
     touch: {
       down: async (id, x, y) => {
         const p = { id, x, y };
