@@ -142,6 +142,12 @@ const PRESS_BUFFER = 0.15;
 const SNAP_DOWN = 0.35;
 /** Fastest step up onto a ledge while running (m/s), so a vault is not a one-step pop. */
 const STEP_UP_SPEED = 7;
+/**
+ * Up on to a step (`vault`) goes at least this fast (m/s) who is meant to get on it: from its edge, a wheel's breadth over it, the car is
+ * over it before it has fallen back. And the top of a step may be this much lower than where it was met (m): it is round.
+ */
+const STEP_ON = 2.2;
+const STEP_ROUND = 0.15;
 /** Moving up faster than this (m/s) is a jump: the feet do not stick to the ground. */
 const JUMP_SPEED = 1.0;
 /** Contact normals steeper than this (n·up) are floors, flatter than −this ceilings (cos 53°). */
@@ -379,14 +385,14 @@ const IN_STREET = 4;
 const BELOW = 8;
 const BELOW_SLOPE = 0.5;
 const SLOWLY = 11;
+/** On the same roof as it and as near as this (m) is there, whatever stands beside it. */
+const BY_IT = 6;
 /** What an arm holds on to is what is marked, no further than this from the mark (m). */
 const AT_MARK = 16;
 /** Who stands no further than this in front of a wall (m) stands at its foot. */
 const AT_FOOT = 3;
 /** A street that goes on this much the thumb's way (cosine) is what the thumb means; looked for so far short of a house, and so much further on (m). */
 const STREET_ON = 0.5;
-/** On the same roof as it and as near as this (m) is there, whatever stands beside it. */
-const BY_IT = 6;
 /** With the thumb further than this off the way it goes (cosine of 22°) a fast car turns; and goes on doing so for so long after (s), if a house comes in between. */
 const STRAIGHT = 0.927;
 const TURN_HOLDS = 0.8;
@@ -1434,12 +1440,6 @@ export class Player {
     return offer.on;
   }
 
-  /** Whoever only holds on to HAND is on the way round a corner, or was a moment ago: the house in between is not what the thumb is at. */
-  private inTurn(): boolean {
-    return this.time - this.turnsAt < TURN_HOLDS;
-  }
-
-  /** Is it in a turn, fast? */
   /** Nothing on the straight way there, for a car on this roof, that is higher than what it drives up on to. */
   private drivesTo(place: Vec3): boolean {
     const { t0: from, t1: way, hit, tuning: T } = this;
@@ -1448,6 +1448,12 @@ export class Player {
     return far < BY_IT || !this.world.raycast(from, way, far, hit) || hit.objectId >= OBJECT_IDS.DYNAMIC || hit.surface === 'tree';
   }
 
+  /** Whoever only holds on to HAND is on the way round a corner, or was a moment ago: the house in between is not what the thumb is at. */
+  private inTurn(): boolean {
+    return this.time - this.turnsAt < TURN_HOLDS;
+  }
+
+  /** Is it in a turn, fast? */
   private mindTurns(): void {
     if (this.supported || this.mode === 'wallrun' || this.stickAmount < 0.3 || !this.thumbPoints()) return;
     projectOnPlane(this.t0, this.v, this.up);
@@ -3942,7 +3948,8 @@ export class Player {
           this.passTrunk(c, remaining, dt);
           continue;
         }
-        if (!(this.stickMode && this.mode === 'wallrun') && this.vault(c)) continue;
+        // (Lifted on to it: what else was touched down there is touched no more, or will be found anew.)
+        if (!(this.stickMode && this.mode === 'wallrun') && this.vault(c)) break;
         const depth = Math.min(remaining, c.depth);
         // Pushed out of one wall and into the one across from it: no room.
         if (dot(last, c.normal) < -0.7) this.keepOutOfCrack(last, c.normal, depth);
@@ -4005,25 +4012,57 @@ export class Player {
   }
 
   /**
-   * Low clutter is vaulted, not collided with (DESIGN §3.7): a contact low on the body whose top is
-   * within a step of the feet lifts the hero onto it instead of stopping them.
+   * Low clutter is vaulted, not collided with (DESIGN §3.7): what is met low on the body, ends within a step of the
+   * wheels and has room on it lifts the car onto it instead of stopping it. That is for a car that goes there, or whose
+   * driver means it to. One that leans at it or comes down past it stays beside it: it would be lifted, fall back,
+   * and be lifted again, faster every time and never standing on anything.
    */
   private vault(c: SphereContact): boolean {
     const T = this.tuning;
-    const up = this.up;
-    const footUp = dot(this.p, up) - T.standHeight;
+    const { up, p, v, hit } = this;
+    const moves = c.objectId >= OBJECT_IDS.DYNAMIC;
+    const footUp = dot(p, up) - T.standHeight;
     const contactHeight = dot(c.point, up) - footUp;
-    if (contactHeight > T.stepUpHeight || dot(c.normal, up) > (c.objectId >= OBJECT_IDS.DYNAMIC ? RIM : FLOOR_UP)) return false;
+    // (Under a car that stands, a contact this upright is a floor, and the wheels are on it. Under one that comes down it
+    // is the edge of one, and the wheels are beside it.)
+    if (contactHeight > T.stepUpHeight || dot(c.normal, up) > (moves || !this.supported ? RIM : FLOOR_UP)) return false;
     // Look down onto the obstacle from just above a step's height, a little inside it.
     const s = this.t2;
     set(s, c.point.x - c.normal.x * 0.25 + up.x * (T.stepUpHeight - contactHeight + 0.3), c.point.y - c.normal.y * 0.25 + up.y * (T.stepUpHeight - contactHeight + 0.3), c.point.z - c.normal.z * 0.25 + up.z * (T.stepUpHeight - contactHeight + 0.3));
     set(this.t1, -up.x, -up.y, -up.z);
-    if (!this.world.raycast(s, this.t1, T.stepUpHeight + 0.6, this.hit)) return false;
-    if (dot(this.hit.normal, up) < FLOOR_UP) return false;
-    const top = dot(this.hit.point, up) - footUp;
-    if (top > T.stepUpHeight || top < 0) return false;
-    addScaled(this.p, this.p, up, top + 0.02);
+    if (!this.world.raycast(s, this.t1, T.stepUpHeight + 0.6, hit)) return false;
+    if (dot(hit.normal, up) < FLOOR_UP) return false;
+    const top = dot(hit.point, up) - footUp;
+    // It reaches up to where it was met at the least. What is lower is something else: the ground a house stands on.
+    if (top > T.stepUpHeight || top < 0 || top < contactHeight - STEP_ROUND) return false;
+    const lift = top + 0.02;
+    // Is there room over it, or does it go on up? `gap`: how far the car's middle is from being over its edge.
+    const on = this.t1;
+    projectOnPlane(on, c.normal, up);
+    normalize(on, on);
+    set(on, -on.x, -on.y, -on.z);
+    const gap = Math.max(0, dot(c.point, on) - dot(p, on));
+    addScaled(s, p, up, lift);
+    const room = this.world.raycast(s, on, gap + 0.05 + T.bodyRadius, hit) ? hit.distance : Infinity;
+    if (room < gap + 0.2) return false;
+    const V = this.bodyV;
+    set(V, 0, 0, 0);
+    if (moves && this.world.velocityOf?.(c.objectId, V) && this.framed) addScaled(V, V, this.frameV, -1);
+    const into = dot(v, on) - dot(V, on);
+    if (into < STEP_ON && !(moves && this.onto === c.objectId)) {
+      if (room < Infinity || !this.means(on)) return false;
+      // Over it before it has fallen back to its edge, and what it fell with is spent.
+      addScaled(v, v, on, STEP_ON - into);
+      addScaled(v, v, up, Math.max(0, dot(V, up) - dot(v, up)));
+    }
+    addScaled(p, p, up, lift);
     return true;
+  }
+
+  /** Whether that way, a level one, is where the car is meant to go: by the thumb, or by its own nose when it has none. */
+  private means(way: Vec3): boolean {
+    if (this.stickMode) return this.stickAmount > 0.3 && this.stickAlong() && dot(this.stickHere, way) > 0.5;
+    return this.mode === 'running' && dot(this.heading, way) > 0.7;
   }
 
   /** Classify one contact normal and take the velocity into it out. */

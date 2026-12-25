@@ -237,7 +237,13 @@ Pressed **together**, both go elastic and fling the car through the gap at up to
 
 ### 3.7 Ground, roofs, walls, water
 
-- **Ledges** up to 1.1 m high are driven over. Driving off a roof is a leap that keeps the speed.
+- **Ledges** up to 1.1 m high are driven over (`vault`). Driving off a roof is a leap that keeps the speed.
+- **The edge of a roof,** or of anything else that is flat on top, is met with half of the car over it and its middle still
+  outside. If it goes there, or the thumb is at it, it is on it: of cars that fall straight down there 94 % (it was 15 %), of
+  those that come in slowly all (61 %). If not it comes down beside it. And a ledge is one only if it reaches up to where the car
+  meets it and has room on it, or it is part of the wall. The car used to be lifted on to it all the same, found nothing
+  under its wheels, and was lifted again: at the rim of a roof, at a bench or at the foot of any wall it could hang in the air
+  for a second or for a minute, and neither drive nor fall.
 - **Walls, with the stick,** are roads, and banked curves. However the car meets one, its wheels are on it, and the speed
   it had into the wall goes where the stick points on it: up it as on a ramp, or along it as round a banked corner, a
   little way up the bank at first (`takeWall`). Turned, not added to what it already did that way, or touching walls would

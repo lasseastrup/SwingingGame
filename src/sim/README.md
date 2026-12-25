@@ -206,7 +206,8 @@ input due this step → timers and buffered presses → lines in flight (attach:
 a tap's pull, the release boost → forces (gravity, quadratic drag, soft catch, slingshot elastic, the
 swing's or the pump, steering, running, wall-run) → integrate → line constraints (slack
 take-up and pay-out, reel, position projection, radial velocity, energy guard) →
-collision (sweep ray, sphere push-out, low-ledge vault, legs on ground/roofs) → contacts become
+collision (sweep ray, sphere push-out, up a low ledge or on to an edge if it goes there and there is room
+(`vault`), legs on ground/roofs) → contacts become
 modes (landing/roll, wall-run, head-on bounce or run-up, water, roof-edge leap, slingshot release)
 → heading and mode → flow, near misses, footsteps → swing-angle history → aim (30 Hz per hand, and the way
 up a house, interleaved) → snapshot.
