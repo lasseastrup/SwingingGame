@@ -115,6 +115,8 @@ tested alone can be built alone.
 4. After larger changes a session of the real game from the menu and back (`tools/scripts/flow.mjs`,
    `play.mjs`), the bots on the real city (`realbots.mjs`), and the budgets (`perf.mjs`, `load.mjs`; DESIGN
    §16).
+5. After a change to shaders, or to when things are drawn: a graphics driver that takes its time
+   (`tools/device/slowDriver.js`) and one that goes away (`lost.mjs`).
 
 ## 7. Branches, commits, publishing
 
@@ -204,7 +206,7 @@ those marked °.
 | **Planet, streets, buildings** `tests/planet`, `roads`, `buildings`, `world`, `chart`, `streets` | plan and city are the same for a seed; no dead ends, no lot on a road or on another lot; the building generator against its golden files; colliders closed; what stands in the squares is solid where it looks it; signs that fit and never repeat | `tools/scripts/views.mjs`, `tour.mjs`, `signs.mjs`, `tools/city/plan.mjs` |
 | **City life** `tests/life` | ten minutes of traffic without a crash or a jam; what is driven through is out of the way at once, and home again soon; people on pavements and crossings, hands where a glove passes; things fly, land and are put back; the blimp clear of every roof; crowds that make no garbage | `?scene=life`, `cast` |
 | **The car** `tests/character`, `studio` | no jump in any pose or gesture, no broken number, palms exactly where they were told to be, everything in the shop at the same few draw calls, no garbage, its cost | `?scene=car`, `tools/scripts/hero.mjs`, `studio.mjs` |
-| **Picture** `tests/render`, `app` | tiers share their programs and never change what the simulation sees; Auto finds the size that fits and leaves it alone; the canvas is never given a size after it was drawn; no shader hands on what is not a colour; weather and hour glide; even frames at 60, 120 and 30 Hz | `tools/scripts/look.mjs`, `quality.mjs`, `perf.mjs`, `flash.mjs`, `invalid.mjs` |
+| **Picture** `tests/render`, `app` | tiers share their programs and never change what the simulation sees; no program is long, all are made before their first draw, and again after the graphics card has been away; Auto finds the size that fits and leaves it alone; the canvas is never given a size after it was drawn; no shader hands on what is not a colour; weather and hour glide; even frames at 60, 120 and 30 Hz | `tools/scripts/look.mjs`, `quality.mjs`, `lost.mjs`, `perf.mjs`, `flash.mjs`, `invalid.mjs` |
 | **Interface** `tests/ui` | titles and texts fit, saves survive rubbish, old versions and a full or forbidden store, controls never overlap, everything one can earn or buy has a picture | `tests/ui/harness/`: menus by touch, keys and pad, rotation, contrast, room for everything, cost of a frame |
 | **Sound** `tests/audio` | keys, chords, timing, which sound gives way to which; a band that waits for nobody; every line recorded as it is now written | `tools/audio/levels.mjs`, `check.mjs`, `tools/voice/check.mjs`° |
 | **The whole** `tests/app` | the real city, planet and simulation together, with a masher swinging through them; photographs with and without a database; a camera that points nowhere | `tools/scripts/flow.mjs`, `play.mjs`, `load.mjs` |
@@ -225,10 +227,19 @@ honest rest. [`DEVICE-TEST.md`](DEVICE-TEST.md) is the shortest way to shorten i
   The first report from somebody who has one was of single black frames and of clouds that flicker: software
   rendering had shown neither. Both were found by making it stricter (`tools/device/strictGl.js`) and by looking
   at every frame instead of at pictures (`tools/device/shown.js`); there will be more of that kind.
+- **The second report came from a PC:** Chrome, a white flash in the menu after some five seconds, then no planet
+  and a Play button that did nothing. The last part is what a browser does to a page that has lost the graphics
+  card twice (DESIGN §15.8), and killing the graphics process twice in here gives exactly that picture. What
+  killed it there is not proven. The car's shader is the likeliest cause: it reached the driver just then, and
+  took Microsoft's compiler 49 s when that was finally asked (under Wine, [`tools/shaders`](../tools/shaders/README.md)).
+  It takes 5 s now, nobody waits for it, and a loss is survived. A large monitor may have done its part: on a 4K
+  one the picture alone took 690 MB of the card's memory, and has a most now (DESIGN §27.4). If it happens again,
+  Settings → Picture says what was going on.
 - **Loading.** Menu in 3 s and playable in 8 s on an iPhone 12 are targets, not measurements.
   `src/world/buildings/city.ts` notes that the number of workers is worth measuring on a phone.
 - **Memory.** 300 MB on the GPU and about 60 MB of sound are budgets and sums. Whether iOS lets it all stand
-  beside the page itself is unknown; if not, the context is lost and comes back (tested only by force).
+  beside the page itself is unknown; if not, the graphics card goes away and comes back (tested only by force,
+  in the browser of the harness).
 - **Heat, battery, twenty minutes at a time.** And vibration, a gamepad on a phone, a call in the middle, the
   silent switch.
 

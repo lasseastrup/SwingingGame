@@ -18,6 +18,7 @@ runs the chain. `src/app/world.ts` feeds it the camera and the hero.
 | `precipitation.ts` | Rain and snow in the air: one instanced draw. |
 | `post/` | The passes: `PostChain.ts` says what runs when, and its header why in that order. |
 | `quality.ts`, `gpuTimer.ts` | The tiers, and how Auto moves between them. |
+| `programs.ts` | The line that shader programs stand in on their way through the graphics driver: whatever is going to be drawn is compiled there first. |
 
 ## The look
 
@@ -84,6 +85,7 @@ The same programs everywhere: a tier is uniforms, counts and sizes, so changing 
 | | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |
 | Pixel ratio, multisamples | 0.6–1, none | 0.75–1.5, 2 | 1–2, 4 | 1–2, 4 |
+| Pixels at most, however large the screen (`maxPixels`) | 2.1 million | 3.7 | 5.2 | 8.3 |
 | Shadow maps: planet, hero (two squares) | 1024, 512 | 2048, 1024 | 2048, 2048 | 4096, 4096 |
 | Clouds (size, twice that from space; steps) | ¼, 20 | 0.3, 28 | 0.4, 38 | ½, 56 |
 | Contact shadows, beams | – | 2×2, 5 | 2×3, 9 | 3×5, 16 |
@@ -108,6 +110,16 @@ screen's light is kept in bytes, and no target needs more than half floats (iOS 
 - A shadow sampler that nothing is bound to fails the draw: `shadows.ts` always binds a map that has been drawn.
 - `smoothstep(a, b, x)` with a > b is undefined in GLSL: some phones give 0. Write `1.0 - smoothstep(b, a, x)`; a test
   reads the shaders for it.
+- **A function that is called in ten places is ten functions** to the compiler of a PC with Windows, and so is all that
+  it calls. A few lines of noise in a paint that is asked for in four places made a shader that took it 49 s, and in
+  here nothing was to be seen of that. `tests/app/graphicsCard.test.ts` weighs every program of the game, says which
+  functions a heavy one is made of, and draws the line at 5,000 instructions; how to keep a shader short is in DESIGN
+  §15.7, the numbers are in [`tools/shaders/README.md`](../../tools/shaders/README.md).
+- **Whatever is drawn has to be compiled first** (`PlanetWorld.precompile`, `Studio.precompile`): a program depends on
+  the material, on the kind of object (instanced or not, with texture coordinates or not) and on the target. The same
+  test draws the city, the sets and a wet night on film, and names what was only compiled then.
+- **The graphics card can go away at any moment** (DESIGN §15.8). What was only ever drawn on it, and what remembers that
+  it has been uploaded or compiled, has to be told: `onContextLost`.
 
 What made the picture go black for a frame, on graphics cards and not in the harness:
 
@@ -156,3 +168,7 @@ It also compiles a shader in no time. On a PC with Windows that takes seconds, a
 it is finished stands there until it is, and the whole browser with them. `tools/device/slowDriver.js` is a graphics
 driver that finishes nothing before its time, and names everybody who did not wait for it. After a new material, a new
 kind of object, or a change to `precompile` or `programs.ts`: with `story.mjs`, `meta.mjs` or whatever else gets it drawn.
+
+`tools/scripts/lost.mjs` takes the graphics card away, in the film, the menu, the street, the garage, on the Moon, and
+while things are still being made, and compares the picture before with the one after; `KILL=1` and `KILL=2` do it by
+killing the browser's own graphics process, once and twice.

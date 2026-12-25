@@ -1144,7 +1144,17 @@ with an edge therefore only counts if no face has a better claim to it, however 
 - **From high up**, the buildings' cells are drawn merged by sector and the roads from a coarser build.
 - **Repeated things are instanced**, one draw per system. A tier changes uniforms and counts, never a program.
 - **No mesh building on the main thread**: workers, or a few milliseconds a frame.
-- **Shaders** are compiled before their first draw, in the background where the browser can.
+- **Shaders are compiled before their first draw**, in the background where the browser can: a few at a time, in one line
+  for everybody (`src/render/programs.ts`). Nobody draws with one, or asks anything of it, before it is finished: whoever
+  does waits for the graphics driver, and on a PC the whole browser waits along.
+- **Shaders are kept short.** A browser on Windows has every one of them compiled by Microsoft's compiler, which knows no
+  functions: each call is written out in full, with everything that it calls in turn. The car's one program had 16,200
+  instructions that way and took 49 s, the garage's 41 s, and no phone and no test had ever noticed. Now none has more
+  than 5,000 (`tests/app/graphicsCard.test.ts` holds every program of the game to that), the longest takes 5 s, and all of
+  them together 46 s where it was 115, on one core in the container. What keeps a shader short: ask for a costly thing in
+  one place, and tell that place what for; go over things that are alike in a loop, which counts once; put into a table
+  what is always the same; give parts that have little in common a program each.
+  [`tools/shaders/README.md`](../tools/shaders/README.md) has the numbers and how they were taken.
 - **For phones:** closed meshes with back faces culled, compact vertex formats, no `discard` in opaque shaders (but for
   the ten trees nearest the lens, §9.6), a pixel ratio well below the screen's.
 
@@ -1161,8 +1171,22 @@ with an edge therefore only counts if no face has a better claim to it, however 
   the picture goes under it.
 - **The picture follows the box it is in**, as observed after layout and checked every half second, because iOS can
   report a rotation before the new layout exists.
-- **Hidden page:** pause, and the sound is suspended. **Lost WebGL context** (iOS does it when memory is short): pause,
-  and everything is uploaded again when it returns.
+- **Hidden page:** pause, and the sound is suspended.
+- **The graphics card can go away** (a "lost WebGL context"), with all that was on it: a phone takes it from a page when
+  memory is short, a PC when its graphics driver has fallen over something. Mostly there is another one a second later.
+  But Chrome takes a page that has lost it twice within two minutes for the cause and gives that page none any more,
+  neither on the old canvas nor on a new one. Pressing F5 ends that at once; a page that reloads itself has to wait until
+  two minutes have passed. (Measured, by killing the browser's graphics process.) So:
+  - The game pauses and saves, the loader comes down (*Painting it all again*), and nothing is drawn until everything has
+    been compiled anew, two programs at a time. Drawing at once asks the driver for all of it in one frame, which is how a
+    second loss used to follow the first.
+  - From then on less is asked of the card: a tier lower (§27.4), programs in twos, and no garage made ready before
+    somebody goes there. A device where it keeps happening starts a tier lower.
+  - If there is none to be had, a card says so (**CAR WITH PICTURE?**): what helps at once, and how long it will be
+    otherwise. As soon as a new page would have a picture, this one reloads itself, at most once in ten minutes. A game
+    that is started while the browser still says no shows the same card.
+  - The device remembers the last losses for two weeks (`src/app/losses.ts`): when, what the game was doing, which shaders
+    were being made, on which card. Settings → Picture shows the last one in small print, for somebody to read out.
 
 ### 15.9 Testing
 
@@ -1173,7 +1197,8 @@ with an edge therefore only counts if no face has a better claim to it, however 
 | City life | `tests/life/` | ten minutes of traffic without a crash or a jam; people on the pavement, hands where a glove passes; no garbage made |
 | Sound | `tests/audio/` | levels, keys, timing; every line recorded as it is written |
 | Bots | `tools/bots/`, `tools/scripts/realbots.mjs`, `tools/modes/play.mjs` | speed, time on the ground, corners, every course |
-| The real game in a browser | `tools/shoot.mjs` with `tools/scripts/*.mjs` | headless Chromium with software WebGL: screenshots, console errors, a mission at a time (`story.mjs`), the flow through the menus (`flow.mjs`) |
+| What is asked of a graphics card | `tests/app/graphicsCard.test.ts` | city, life, car, effects and sets on a card that exists on paper: no shader program is long, all are made before the first picture that needs them, nobody wants anything of one that is not finished, and all are made again after a loss; the picture fits into the card's memory on any monitor |
+| The real game in a browser | `tools/shoot.mjs` with `tools/scripts/*.mjs` | headless Chromium with software WebGL: screenshots, console errors, a mission at a time (`story.mjs`), the flow through the menus (`flow.mjs`), a graphics card that goes away at every stage (`lost.mjs`) |
 | The interface with real touches | `tests/ui/harness/` | multi-touch, rotation, keyboard, contrast, cost of a frame |
 
 A test that is expected to fail (`it.fails`) records a target that is not met. What none of this can tell is in PLAN
@@ -1203,6 +1228,7 @@ For tools the game hangs its hooks on `window.__sandbox` (see `installHooks`). T
 | `ff(seconds, fps, draw)` | runs the game ahead without waiting for the clock |
 | `teleport(position, heading)`, `teleportNear(x, z)` | puts the car somewhere |
 | `snapshot()`, `events()`, `stats()`, `timing()`, `measure(frames)` | what is going on, what it costs |
+| `loseContext()`, `restoreContext()` | takes the graphics card away, and gives it back; the second resolves when everything is painted again (§15.8) |
 
 `tools/film.mjs` films the game frame by frame with a stopped clock, so that it is smooth however slow the machine is;
 `tools/trailer/` holds the shots of the trailer. Both use the same hooks.
@@ -1215,7 +1241,7 @@ For tools the game hangs its hooks on `window.__sandbox` (see `installHooks`). T
 | Triangles, main pass | 900,000 | 3 million |
 | Triangles, the two squares of shadow round the car | 650,000 | 1 million |
 | Main thread per frame | 9 ms on an iPhone 14, of which at most 1.5 ms of simulation | 6 ms |
-| GPU memory | 300 MB | 900 MB |
+| GPU memory | 300 MB | 900 MB, 1 GB on a 4K monitor |
 | Allocation in hot paths | none | none |
 | Work on the main thread at once | 8 ms | 8 ms |
 | Download before play | 4 MB; voices are loaded as they are needed | |
@@ -1639,6 +1665,8 @@ curve, grade, grain, lens).
 | | Low | Medium | High | Ultra |
 | --- | --- | --- | --- | --- |
 | Pixel ratio, samples | 0.6–1, none | 0.75–1.5, 2 | 1–2, 4 | 1–2, 4 |
+| Pixels at most, as many as a monitor of | 2.1 million, Full HD | 3.7, 2560 × 1440 | 5.2, 3440 × 1440 | 8.3, 4K |
+| What it draws into takes, on a phone; at most | 20, 66 MB | 75, 235 MB | 160, 470 MB | 310, 900 MB |
 | Shadow maps: planet, car | 1024, 512 | 2048, 1024 | 2048, 2048 | 4096, 4096 |
 | Clouds: size (twice that from space), steps | 0.25, 20 | 0.3, 28 | 0.4, 38 | 0.5, 56 |
 | Contact shadows, beams | – | 2×2, 5 | 2×3, 9 | 3×5, 16 |
@@ -1651,12 +1679,19 @@ curve, grade, grain, lens).
 size for contact shadows and beams and nine to eleven ever smaller ones for the bloom; rain adds one, focus another.
 What costs a phone most is pixels, so the pixel ratio is the first thing to go.
 
+**A large monitor is not drawn pixel for pixel.** 4K is eight times a phone's picture, and with four samples and all the
+passes each pixel takes up to 90 bytes: High took 690 MB there, and 1.1 GB on a 5K one, which not every PC has to give.
+So each tier has a most, and beyond that the screen is taken for a smaller one (`pixelRatiosFor`), for Auto as well.
+
 **Auto** starts on Medium on phones and tablets and on High elsewhere, looks for the pixel ratio that fits the frame
 time, and then leaves it alone: it remembers what was too much, stops short of it on the way back up, and tries it again
 after 15 s, and after twice as long each time it still is. When a step down makes nothing faster the smallest picture is
 tried, and if that does not help either it is not the pixels (a display held at 30 Hz): everything back, and still for a
 while. When the smallest is too slow it drops a tier. A desktop with time to spare climbs to Ultra. Switching compiles
 nothing, and the canvas gets its new size right before a frame is drawn, because giving it one wipes it.
+
+A graphics card that has let go of the picture (§15.8) gets a tier less than it had, whatever the setting, and Auto does
+not climb any more. Settings says so beside the quality; whoever then chooses one gets what they chose.
 
 ## 28. The studio
 
