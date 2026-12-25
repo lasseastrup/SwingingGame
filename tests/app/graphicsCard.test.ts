@@ -122,6 +122,21 @@ describe('the shader programs of the whole game', () => {
     for (const name of ['hero-body', 'studio-set-body', 'building-massing', 'puppet', 'TerrainMaterial']) expect(heaviest(name), name).toBeGreaterThan(2000);
   });
 
+  it('ask a shadow map for nothing that Direct3D does not have', () => {
+    // A level of its own (`textureLod`). In a corner's shader Windows' compiler has no word for it; the browser finds out
+    // when the first thing is drawn with it, and lets go of the picture. So it was on every PC with Windows, by the smoke.
+    const wrong = card.programs.flatMap(({ name, vertex, fragment }) =>
+      [vertex, fragment].flatMap((source) =>
+        [...source.matchAll(/\btexture(?:Proj)?Lod(?:Offset)?\s*\(\s*(\w+)/g)]
+          // (What kind of map that is, whoever declared it last says: a parameter, or the uniform of that name.)
+          .filter((m) => /Shadow\s/.test([...source.slice(0, m.index).matchAll(new RegExp(`\\bsampler\\w+\\s+${m[1]}\\b`, 'g'))].pop()?.[0] ?? ''))
+          .map((m) => `${name}: ${m[0]}`),
+      ),
+    );
+    expect([...new Set(wrong)]).toEqual([]);
+    expect(card.programs.filter((p) => /sampler2DShadow/.test(p.vertex)).map((p) => p.name)).toContain('particles');
+  });
+
   it('are all made before anything is drawn with them, and nobody wants anything of one before it is finished', () => {
     const { length } = card.programs;
     expect(length).toBeGreaterThan(50);
