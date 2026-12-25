@@ -161,10 +161,16 @@ float fcHash(vec2 p) {
   q += dot(q, q.yzx + 33.33);
   return fract((q.x + q.y) * q.z);
 }
+// (fcHash at the four corners of p's cell, all at once: the same noise for a quarter of the instructions. There are
+// sixteen of these in here, and the compiler behind a PC's browser writes every one of them out.)
 float fcNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(fcHash(i), fcHash(i + vec2(1.0, 0.0)), f.x), mix(fcHash(i + vec2(0.0, 1.0)), fcHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  vec4 x = fract(vec4(i.x, i.x + 1.0, i.x, i.x + 1.0) * 0.1031), y = fract(vec4(i.yy, i.yy + 1.0) * 0.1031);
+  vec4 d = x * (x + 2.0 * y + 66.66) + 33.33 * y;
+  vec4 h = fract((x + y + 2.0 * d) * (x + d));
+  h.xy = mix(h.xy, h.zw, f.y);
+  return mix(h.x, h.y, f.x);
 }
 vec3 fcHex(float v) {
   float r = floor(v / 65536.0), g = floor(mod(v / 256.0, 256.0)), b = mod(v, 256.0);
@@ -439,52 +445,48 @@ vec3 facadeShade(vec3 N, vec3 V) {
   float high = length(vFacP) - 700.0;      // above the ground, nearly: enough for grime
   vec2 lean = vec2(0.0);
   vec3 U = vFacUp;
+  vec3 wall = sParam(0).rgb, trim = sParam(1).rgb;
+  bool facade = kind < 1.5, roof = !facade && kind < 2.5, plain = kind > 3.5;
+  bool flatTop = !facade && abs(dot(N, U)) > 0.985;
+  vec3 T = flatTop ? vFacFront : normalize(cross(N, U)), S = cross(T, N);
 
-  if (kind > 1.5) {
-    if (kind < 2.5) return fcRoofed(N, more.z, grain);
-    bool flatTop = abs(dot(N, U)) > 0.985;
-    vec3 T = flatTop ? vFacFront : normalize(cross(N, U)), S = cross(T, N);
-    vec2 q = vec2(dot(vFacP, T), dot(vFacP, S));
-    vec3 c;
-    if (kind < 3.5) {
-      c = sParam(1).rgb * (0.94 + 0.12 * fcNoise(q * 0.8));
-    } else {
-      c = sParam(0).rgb;
-      if (!flatTop) fcWall(mat, q, vec2(grain), c, lean);
-      c *= 1.0 - 0.34 * exp(-max(high, 0.0) * 1.3);
-    }
-    vec3 n = normalize(N + T * lean.x + S * lean.y);
-    fcN = n;
-    // A flat roof's rim, once it is thinner than a pixel: whether one of a pixel's samples lands on it is chance, and
-    // from orbit the edges of all the city's roofs blinked. By then it is part of the roof.
-    float rim = vFac.x > 0.0 ? 1.0 - smoothstep(0.5, 1.5, vFac.x / wide) : 0.0;
-    if (rim > 0.0) {
-      c = mix(c, fcRoofed(U, more.z, grain), rim);
-      fcN = normalize(mix(n, fcN, rim));
-    }
-    return c;
-  }
+  // Roofs, and a flat roof's rim once it is thinner than a pixel: whether one of a pixel's samples lands on that is
+  // chance, and from orbit the edges of all the city's roofs blinked. By then it is part of the roof.
+  float rim = !facade && !roof && vFac.x > 0.0 ? 1.0 - smoothstep(0.5, 1.5, vFac.x / wide) : 0.0;
+  vec3 above = vec3(0.0);
+  if (roof || rim > 0.0) above = fcRoofed(roof ? N : U, more.z, grain);
+  if (roof) return above;
 
   vec4 sp = sParam(4), run = sParam(5);    // window: gap (<0: fixed width), width, sill, head; run: storey, bands, height, parapet
-  vec3 wall = sParam(0).rgb, trim = sParam(1).rgb;
   // Under multisampling a fragment at a quad's edge can lie beside it, by many metres where the wall is seen from above:
   // that is not the storey underneath, nor anything over the top (1.1 m of parapet, or a curb of 0.3).
   float v = clamp(vFac.y, 0.0, run.z + (run.w > 1.5 ? 0.3 : 1.1));
   // From afar that top is less than a pixel, and a pixel on it now and then would blink: it is one with the storey below.
   if (f.y > 1.2) v = min(v, run.z - 0.01);
   float u = vFac.x, uS = vFac.z, uE = vFac.w, bay = vFac2.x, h = run.x;
-  vec3 T = normalize(cross(N, U));
   float H = more.x + v;                    // metres above the ground
+  bool top = facade && v >= run.z;
+
+  // What the wall is made of, for every kind of wall there is. (One place that asks: it is the longest function of
+  // them all, and three calls of it were three copies in the program.) Trim is bare paint.
+  vec2 q = vec2(dot(vFacP, T), dot(vFacP, S));
+  vec3 c = plain || (facade && !(top && run.w > 1.5)) ? wall : trim;
+  if (facade || (plain && !flatTop)) fcWall(mat, facade ? vec2(u, top ? v : H) : q, facade ? f : vec2(grain), c, lean);
+  if (!facade) {
+    if (plain) c *= 1.0 - 0.34 * exp(-max(high, 0.0) * 1.3);
+    else c *= 0.94 + 0.12 * fcNoise(q * 0.8);
+    vec3 n = normalize(N + T * lean.x + S * lean.y);
+    fcN = rim > 0.0 ? normalize(mix(n, fcN, rim)) : n;
+    return mix(c, above, rim);
+  }
+
   fcAt = vec2(u, H);
   // Dirt gathers where the wall meets the street, and the street is darker than the roofs.
   float shade = (1.0 - 0.36 * exp(-max(H, 0.0) * 1.2)) * mix(0.86, 1.0, smoothstep(0.0, 20.0, H));
-  bool top = v >= run.z;
   float fl = floor(v / h), lv = v - fl * h;
   if (top) {
     // The parapet above the last storey: the wall goes on, with its coping.
-    vec3 c = run.w > 1.5 ? trim : wall;
     float up = v - run.z, coping = run.w > 1.5 ? 0.0 : fcSpan(up, 1.0, 1.1, f.y);
-    fcWall(mat, vec2(u, v), f, c, lean);
     c *= 1.0 - 0.45 * smoothstep(0.62, 1.0, up) * fcSpan(up, 0.62, 1.0, f.y);
     c = mix(c, trim, coping);
     lean *= 1.0 - coping;
@@ -492,8 +494,6 @@ vec3 facadeShade(vec3 N, vec3 V) {
     return c * shade;
   }
 
-  vec3 c = wall;
-  fcWall(mat, vec2(u, H), f, c, lean);
   c *= shade;
   // Corner stones.
   if ((bits & 32) != 0) {
