@@ -1,5 +1,4 @@
-# The menu in the Chrome of a real Windows, on Direct3D 11 (in software: these machines have no graphics card).
-# Runs on this branch only, and publishes nothing.
+# A trial of the lasting check, on this branch only: publishes nothing.
 name: The menu on Windows
 
 on:
@@ -14,32 +13,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  menu:
+  shaders:
     runs-on: windows-latest
-    timeout-minutes: 14
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: public-grown, SIZE: 640x360, GROW: 2560x1271, SECONDS: 60, PLAY: 40, QUERY: '?quality=medium' }
-          - { name: public-long, SIZE: 640x360, SECONDS: 150, PLAY: 60, QUERY: '?quality=low' }
-    name: ${{ matrix.name }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - shell: pwsh
-        run: npm install --no-audit --no-fund --no-save --prefix tools/windows playwright-core@1.56.1
-      - shell: pwsh
-        working-directory: tools/windows
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run tests/app/graphicsCard.test.ts
         env:
-          URL: https://lasseastrup.github.io/SwingingGame/${{ matrix.QUERY }}
-          SIZE: ${{ matrix.SIZE }}
-          SECONDS: ${{ matrix.SECONDS }}
-          TRACE: ${{ matrix.TRACE }}
-          PLAY: ${{ matrix.PLAY }}
-          GROW: ${{ matrix.GROW }}
-          FLAGS: ${{ matrix.FLAGS }}
-          SHOT: 1
-        run: node probe.mjs
+          SHADERS: shots/shaders
+      - run: node tools/shaders/ask.mjs shots/shaders
+  walk:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: small, SIZE: 320x180 }
+          - { name: middling, SIZE: 480x270 }
+    name: walk-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node tools/shoot.mjs game --size ${{ matrix.SIZE }} --dpr 1 --no-shot --timeout 300000 --query quality=low --script tools/scripts/lost.mjs --out shots/windows
+        env:
+          KILL: never
+          WHEN: film,menu,street,night,rain,garage,moon
+      - if: always()
+        shell: bash
+        run: for f in shots/windows/*.png; do echo "PICTURE $f $(base64 -w0 "$f")"; done
