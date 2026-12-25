@@ -19,9 +19,9 @@ export async function run(h) {
     h.ff(0.2);
   });
   // The garage, over the menu.
-  await run(() => {
+  await run(async () => {
     const h = window.__sandbox;
-    h.app.desk.openGarage();
+    await h.garage();
     h.ff(1.2);
   });
   await shot('garage');

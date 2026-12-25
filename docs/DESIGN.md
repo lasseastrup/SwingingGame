@@ -1231,6 +1231,7 @@ The whole game is measured by hand, before and after a change:
 | `node tools/shoot.mjs game --touch --no-shot --script tools/scripts/perf.mjs` | draws and triangles by pass and by kind, main-thread time, in eight views on each tier |
 | the same with `--init tools/device/phoneGl.js` | what lies in GPU memory on each tier, what is sent to it per frame, and everything that asks more of WebGL 2 than its smallest device must give |
 | the same with `tools/scripts/load.mjs`, on a production build | every stage of loading, long tasks on the main thread |
+| `--init tools/device/slowDriver.js`, with any script, `&driver=400` in `--query` | whoever draws with a shader program before the graphics driver is finished with it, or asks it anything (§15.7) |
 | `--init tools/device/shown.js --script tools/scripts/flash.mjs` | every frame that is darker or lighter than those round it |
 | `--init tools/device/strictGl.js --script tools/scripts/invalid.mjs` | pixels that are no colour, answers the shading language leaves open, and corners that are nowhere, on a graphics card that forgives nothing |
 | `--script tools/scripts/cost.mjs`, before a change and after | how much work the shaders are, in seven views |

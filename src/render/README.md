@@ -151,3 +151,8 @@ one sees what it holds back; `&lookups=1` counts textures that are asked behind 
 triangles without a size everywhere; `&vertices=1` looks for corners that are nowhere). `tools/device/shown.js` keeps
 every frame the canvas is left with, and `tools/scripts/flash.mjs` plays with it and tells of those that are darker or
 lighter than the ones round them. After a change to a shader or to when things are drawn, both.
+
+It also compiles a shader in no time. On a PC with Windows that takes seconds, and whoever draws with a program before
+it is finished stands there until it is, and the whole browser with them. `tools/device/slowDriver.js` is a graphics
+driver that finishes nothing before its time, and names everybody who did not wait for it. After a new material, a new
+kind of object, or a change to `precompile` or `programs.ts`: with `story.mjs`, `meta.mjs` or whatever else gets it drawn.

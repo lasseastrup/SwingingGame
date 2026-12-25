@@ -61,8 +61,7 @@ export async function run(h) {
       }
     }
     if (places.includes('garage')) {
-      await h.page.evaluate(() => void (window.__sandbox.app.garageReady = false));
-      await h.page.evaluate(() => window.__sandbox.app.desk.openGarage());
+      await sb('garage');
       await sb('ff', 1.2, 30, true);
       await report(h, 'garage');
       const things = await h.page.evaluate(() => window.__sandbox.app.career.garage((x) => x).entries.map(({ item }) => [item.slot, item.id]));

@@ -17,8 +17,9 @@
  *   --init <file.js>[,<file.js>]  plain scripts that are in the page before anything of its own runs.
  *                                `tools/device/phoneGl.js`: a phone's WebGL, which reports what a phone
  *                                would refuse (its findings are the report's `phone`, and errors);
- *                                `strictGl.js`: a graphics card that forgives nothing; `shown.js`: every
- *                                frame the player gets to see
+ *                                `strictGl.js`: a graphics card that forgives nothing; `slowDriver.js`: one
+ *                                whose driver takes its time over a program, and tells who did not wait
+ *                                for it; `shown.js`: every frame the player gets to see
  *   --url http://host:port/      use a running dev server instead of starting one
  *   --timeout 120000             ms to wait for the scene to be ready
  *   --no-shot                    skip the default screenshot (when the script takes its own)
