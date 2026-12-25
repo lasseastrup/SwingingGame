@@ -1155,6 +1155,17 @@ with an edge therefore only counts if no face has a better claim to it, however 
   one place, and tell that place what for; go over things that are alike in a loop, which counts once; put into a table
   what is always the same; give parts that have little in common a program each.
   [`tools/shaders/README.md`](../tools/shaders/README.md) has the numbers and how they were taken.
+- **Nothing is asked for that Direct3D does not have.** That same compiler may turn a shader down, and then nobody is
+  told: the browser calls the program linked, puts the reason into its log, and lets go of the picture at the first draw
+  with it. It was the smoke. Its vertex shader looked into a shadow map with `textureLod`, for which there is no
+  instruction (X4532); the plain `texture` does the same there, and is fine. So every PC with Windows lost the picture in
+  the moment the city was ready, had it painted again, lost it over the first puff once more, and was kept from the
+  graphics card after that (§15.8). Three things stand against another one:
+  - `tests/app/graphicsCard.test.ts` reads every program of the game for a look of that kind.
+  - Before anything is published a machine with Windows is asked: its browser compiles every program
+    (`tools/shaders/ask.mjs`), and the game is walked through in it (`KILL=never` with `tools/scripts/lost.mjs`).
+  - Should one get through all the same, the game reads that log too, and leaves out whatever would be drawn with such a
+    program (`turnedDown` in `src/render/programs.ts`). Then there is no smoke, and Settings says why.
 - **For phones:** closed meshes with back faces culled, compact vertex formats, no `discard` in opaque shaders (but for
   the ten trees nearest the lens, §9.6), a pixel ratio well below the screen's.
 
@@ -1173,10 +1184,11 @@ with an edge therefore only counts if no face has a better claim to it, however 
   report a rotation before the new layout exists.
 - **Hidden page:** pause, and the sound is suspended.
 - **The graphics card can go away** (a "lost WebGL context"), with all that was on it: a phone takes it from a page when
-  memory is short, a PC when its graphics driver has fallen over something. Mostly there is another one a second later.
-  But Chrome takes a page that has lost it twice within two minutes for the cause and gives that page none any more,
-  neither on the old canvas nor on a new one. Pressing F5 ends that at once; a page that reloads itself has to wait until
-  two minutes have passed. (Measured, by killing the browser's graphics process.) So:
+  memory is short, a PC when its graphics driver has fallen over something, or the browser over one of our own shaders
+  (§15.7). Mostly there is another one a second later. But Chrome takes a page that has lost it twice within two minutes
+  for the cause and gives that page none any more, neither on the old canvas nor on a new one. Pressing F5 ends that at
+  once; a page that reloads itself has to wait until two minutes have passed. And after the third time no page gets one,
+  until the whole browser has been closed and opened again. (Measured, by killing the browser's graphics process.) So:
   - The game pauses and saves, the loader comes down (*Painting it all again*), and nothing is drawn until everything has
     been compiled anew, two programs at a time. Drawing at once asks the driver for all of it in one frame, which is how a
     second loss used to follow the first.
@@ -1192,7 +1204,9 @@ with an edge therefore only counts if no face has a better claim to it, however 
     otherwise. As soon as a new page would have a picture, this one reloads itself, at most once in ten minutes. A game
     that is started while the browser still says no shows the same card.
   - The device remembers the last losses for two weeks (`src/app/losses.ts`): when, what the game was doing, which shaders
-    were being made, on which card. Settings → Picture shows the last one in small print, for somebody to read out.
+    were being made and which had been turned down, on which card. Settings → Picture shows the last one in small print,
+    for somebody to read out. When a cause has been found and mended, `LOSSES_VERSION` goes up by one, and what was
+    written down before counts for nothing: nobody goes on with less for a fault that is gone.
 
 ### 15.9 Testing
 
@@ -1203,8 +1217,9 @@ with an edge therefore only counts if no face has a better claim to it, however 
 | City life | `tests/life/` | ten minutes of traffic without a crash or a jam; people on the pavement, hands where a glove passes; no garbage made |
 | Sound | `tests/audio/` | levels, keys, timing; every line recorded as it is written |
 | Bots | `tools/bots/`, `tools/scripts/realbots.mjs`, `tools/modes/play.mjs` | speed, time on the ground, corners, every course |
-| What is asked of a graphics card | `tests/app/graphicsCard.test.ts` | city, life, car, effects and sets on a card that exists on paper: no shader program is long, all are made before the first picture that needs them, nobody wants anything of one that is not finished, and all are made again after a loss; the picture fits into the card's memory on any monitor |
+| What is asked of a graphics card | `tests/app/graphicsCard.test.ts` | city, life, car, effects and sets on a card that exists on paper: no shader program is long, none asks for what Direct3D does not have, all are made before the first picture that needs them, nobody wants anything of one that is not finished, and all are made again after a loss; the picture fits into the card's memory on any monitor |
 | The real game in a browser | `tools/shoot.mjs` with `tools/scripts/*.mjs` | headless Chromium with software WebGL: screenshots, console errors, a mission at a time (`story.mjs`), the flow through the menus (`flow.mjs`), a graphics card that goes away at every stage, and one whose process dies and takes the painted pictures along (`lost.mjs`) |
+| The same on Windows | `.github/workflows/pages.yml`: `tools/shaders/ask.mjs`, `lost.mjs` with `KILL=never` | through Direct3D and Microsoft's shader compiler: no program is turned down, and the graphics card is there from the commercial to the Moon |
 | The interface with real touches | `tests/ui/harness/` | multi-touch, rotation, keyboard, contrast, cost of a frame |
 
 A test that is expected to fail (`it.fails`) records a target that is not met. What none of this can tell is in PLAN
@@ -1264,6 +1279,7 @@ The whole game is measured by hand, before and after a change:
 | the same with `--init tools/device/phoneGl.js` | what lies in GPU memory on each tier, what is sent to it per frame, and everything that asks more of WebGL 2 than its smallest device must give |
 | the same with `tools/scripts/load.mjs`, on a production build | every stage of loading, long tasks on the main thread |
 | `--init tools/device/slowDriver.js`, with any script, `&driver=400` in `--query` | whoever draws with a shader program before the graphics driver is finished with it, or asks it anything (§15.7) |
+| the same with `&refuse=particles` and `KILL=refused` for `tools/scripts/lost.mjs` | whether the game does without a shader that the driver turns down, as a browser on Windows does it (§15.7) |
 | `--init tools/device/shown.js --script tools/scripts/flash.mjs` | every frame that is darker or lighter than those round it |
 | `--init tools/device/strictGl.js --script tools/scripts/invalid.mjs` | pixels that are no colour, answers the shading language leaves open, and corners that are nowhere, on a graphics card that forgives nothing |
 | `--script tools/scripts/cost.mjs`, before a change and after | how much work the shaders are, in seven views |
