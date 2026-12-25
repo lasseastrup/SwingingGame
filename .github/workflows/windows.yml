@@ -1,0 +1,44 @@
+# The menu in the Chrome of a real Windows, on Direct3D 11 (in software: these machines have no graphics card).
+# Runs on this branch only, and publishes nothing.
+name: The menu on Windows
+
+on:
+  push:
+    branches: [claude/practical-brahmagupta-cfupqx]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows
+  cancel-in-progress: true
+
+jobs:
+  menu:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: traced, SIZE: 960x540, SECONDS: 40, TRACE: 1, QUERY: '?quality=medium' }
+          - { name: large, SIZE: 2560x1271, SECONDS: 150, QUERY: '?quality=medium' }
+          - { name: auto, SIZE: 1280x720, SECONDS: 120, QUERY: '' }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - shell: pwsh
+        run: npm install --no-save --no-audit --no-fund --ignore-scripts --prefix tools/windows playwright-core@1.56.1
+      - shell: pwsh
+        working-directory: tools/windows
+        env:
+          URL: https://lasseastrup.github.io/SwingingGame/${{ matrix.QUERY }}
+          SIZE: ${{ matrix.SIZE }}
+          SECONDS: ${{ matrix.SECONDS }}
+          TRACE: ${{ matrix.TRACE }}
+          FLAGS: ${{ matrix.FLAGS }}
+          SHOT: 1
+        run: node probe.mjs
