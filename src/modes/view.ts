@@ -35,8 +35,12 @@ const LINE = new THREE.Vector3(2.4, 2.1, 1.2);
 
 /** Seconds a collected spark or a passed ring takes to pop, and a missed ring to be gone. */
 const POP = 0.35;
-/** A spark is never drawn smaller than this angle across (rad), so it reads from far off. */
+/**
+ * A spark is never drawn smaller than the first of these angles (rad), so it reads from far off, nor larger than the
+ * second: the camera comes along behind the hero, right through where the spark was.
+ */
 const SPARK_MIN_ANGLE = 0.008;
+const SPARK_MAX_ANGLE = 0.12;
 const SPARK_SIZE = 0.7;
 
 type Mode = FreeSwingMode | ChallengeMode | null;
@@ -167,6 +171,7 @@ attribute float aPop;
 uniform float uTime;
 uniform float uSize;
 uniform float uMinAngle;
+uniform float uMaxAngle;
 varying vec3 vNormalV;
 varying vec3 vViewDir;
 varying float vPop;
@@ -177,7 +182,9 @@ void main() {
   float phase = fract(sin(dot(instanceMatrix[3].xyz, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2831853;
   float dist = length(cameraPosition - centre);
   float metre = length((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
-  float size = max(uSize * metre, dist * uMinAngle) * (1.0 + 2.2 * aPop) * step(aPop, 0.999);
+  // Collected it flares up, and shrinks away.
+  float pop = (1.0 + 4.0 * aPop) * (1.0 - aPop) * (1.0 - aPop);
+  float size = min(max(uSize * metre, dist * uMinAngle) * pop, dist * uMaxAngle) * step(aPop, 0.999);
   // A slow spin about the local up, so the facets catch the light.
   float a = uTime * 0.9 + phase;
   vec3 ax = normalize(cross(up, abs(up.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
@@ -236,6 +243,7 @@ class SparkMesh {
         uTime: { value: 0 },
         uSize: { value: SPARK_SIZE },
         uMinAngle: { value: SPARK_MIN_ANGLE },
+        uMaxAngle: { value: SPARK_MAX_ANGLE },
         uCore: { value: SPARK_CORE },
         uRim: { value: SPARK_RIM },
         // A wide warm rim round a white-hot core.
