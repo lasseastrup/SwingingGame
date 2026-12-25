@@ -50,8 +50,8 @@ export const KIND = {
  * The three programs that draw all this between them (hero/glsl.ts, `surface()`): the body with its windows, its
  * mouth and its panel lines; the face, which is the eyes, the tail lamps and whatever else wears the body's paint;
  * and the kit, which is everything else. It used to be one. The browser of a PC with Windows has every program
- * translated by a compiler that takes four times as long over twice the length, and that one took it the best part
- * of a minute, if the graphics card did not give up before.
+ * translated by a compiler that writes out each call of a function, and that one took it the best part of a minute,
+ * if the graphics card did not give up before.
  */
 export const PART = { body: 0, face: 1, kit: 2 } as const;
 
