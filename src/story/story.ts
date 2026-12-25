@@ -11,8 +11,8 @@
 import type { Point2 } from '../contracts/city';
 import type { GameEvent, InputFrame } from '../contracts/game';
 import type { Actor, WaypointView } from '../contracts/story';
-import type { Vec3 } from '../contracts/world';
-import { addScaled, dist, normalize, scale, v3 } from '../sim/vec';
+import { newGroundSample, type Vec3 } from '../contracts/world';
+import { addScaled, copy, dist, len, normalize, scale, v3 } from '../sim/vec';
 import type { View } from './camera';
 import type { Flow, Task } from './flow';
 import type { StoryHost } from './host';
@@ -55,6 +55,11 @@ const MOON_SIZE = [1, 1.2, 1.4, 1.7, 2.1, 2.7, 3.4, 4.4, 6, 9, 2.6];
 const MOON_HEIGHT = [15, 16, 18, 20, 23, 27, 32, 38, 50, 72, 20];
 const MOON_FACE = [0, 0.04, 0.08, 0.14, 0.2, 0.3, 0.45, 0.6, 0.85, 1, 1];
 
+/** A mark further than this above the ground (m) is up on something: nobody's head is there who stands in the street. */
+const HIGH = 5;
+/** Whoever has been as near a mark as this (m along the ground, however high above it) for so long (s) has not just come by. */
+const AROUND = 70;
+const STAYS = 7;
 /** Higher than this above the street (m) nobody can be dived down to: that is the sky, and it is white up there. */
 const SKY = 500;
 const WHITE = '#ffffff';
@@ -79,6 +84,15 @@ export class Story {
   private readonly views: WaypointView[] = [];
   private shown = 0;
   private readonly projected = { x: 0, y: 0, behind: false };
+  /**
+   * The marked places, as of the last `present`, for the arms (`Simulation.setGoals`): in reach of one, HAND goes
+   * there. In the free city a mark is an offer, and counts if it is up high: on a roof, or in the air. Down in the
+   * streets HAND is for swinging, whoever stands there and waves; but who swings round and round over somebody's head
+   * wants to get down to them.
+   */
+  readonly goals: readonly Vec3[] = Array.from({ length: 8 }, () => v3());
+  goalCount = 0;
+  private readonly under = newGroundSample();
   private night = 0;
   private rain = 0;
   /** The mission just played runs straight into the next. */
@@ -267,9 +281,15 @@ export class Story {
     const { host, s } = this;
     const { width, height } = host.screen;
     let n = 0;
+    this.goalCount = 0;
     for (const m of s.markers) {
       if (m.hidden?.()) continue;
       const at: Vec3 = typeof m.at === 'function' ? m.at() : m.at;
+      const far = dist(at, s.hero.at);
+      const over = len(s.hero.at) - len(at);
+      if (far * far - over * over > AROUND * AROUND) m.away = s.time;
+      const meant = !m.aside && (this.busy || this.isHigh(at) || s.time - m.away > STAYS);
+      if (meant && this.goalCount < this.goals.length) copy(this.goals[this.goalCount++], at);
       const v = (this.views[n] ??= { id: '', kind: 'objective', x: 0, y: 0, offScreen: false, angle: 0, distance: 0 });
       host.project(at, this.projected);
       const p = this.projected;
@@ -283,7 +303,7 @@ export class Story {
       v.id = m.id;
       v.kind = m.kind;
       v.label = m.label;
-      v.distance = dist(at, s.hero.at);
+      v.distance = far;
       v.offScreen = p.behind || Math.abs(dx) > mx || Math.abs(dy) > my;
       const k = v.offScreen ? Math.min(mx / Math.max(1, Math.abs(dx)), my / Math.max(1, Math.abs(dy))) : 1;
       v.x = cx + dx * k;
@@ -293,6 +313,11 @@ export class Story {
     }
     if (n > 0 || this.shown > 0) host.ui.waypoints(this.views, n);
     this.shown = n;
+  }
+
+  /** Out of reach from the street: up there somebody waits for whoever has arms. */
+  private isHigh(at: Vec3): boolean {
+    return len(at) - this.host.query.groundAt(at, this.under).radius > HIGH;
   }
 
   // -------------------------------------------------------------------------------------------

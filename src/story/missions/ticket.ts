@@ -346,7 +346,7 @@ function* returnToSender(k: Stage, norm: Actor): Flow {
     });
   }
   norm.play('point');
-  k.marker(() => vans[0].sender.mouth(v3()), { label: 'Norm' });
+  k.marker(() => vans[0].sender.mouth(v3()), { label: 'Norm', aside: true });
   let turn = 0;
   while (sent < RETURNS) {
     const van = vans[turn++ % vans.length];
@@ -419,7 +419,7 @@ function* clampomatic(k: Stage, norm: Actor): Flow {
   k.music('boss');
   const clamps = new Clamps(k);
   const o = k.objective('Stop the Clamp-o-Matic', 3);
-  k.marker(() => above(body.position, 4), { label: 'Clamp-o-Matic', hidden: () => heat > 0 });
+  k.marker(() => above(body.position, 4), { label: 'Clamp-o-Matic', hidden: () => heat > 0, aside: true });
   let hits = 0;
   const sender: Sender = {
     mouth: (out) => beside(body.position, body.forward, 4.2, 0.4, 0, out),

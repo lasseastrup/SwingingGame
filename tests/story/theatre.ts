@@ -13,6 +13,7 @@ import { newLifeFocus } from '../../src/life';
 import { createCast } from '../../src/life/cast';
 import { buildHeadlessCity, type HeadlessCity } from '../../src/modes/bot/world';
 import { Play } from '../../src/play';
+import { cross, dot, normalize, projectOnPlane, sub, v3 } from '../../src/sim/vec';
 import type { StoryHost, StudioSet } from '../../src/story/host';
 import type { Mission } from '../../src/story/mission';
 import { NO_PIECES } from '../../src/story/pieces';
@@ -242,6 +243,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       focus.time += gdt;
       cast.update(gdt, focus);
     }
+    sim.setGoals(story.goals, story.goalCount, !story.busy);
     sim.advance(f, gdt, now);
     for (const e of sim.events) queue.push(e);
     play.update(gdt);
@@ -252,8 +254,20 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     story.view(dt, pose);
     story.present();
   }
+  /** Where a thumb goes that points at a place as the picture shows it. */
+  function thumbAt(p: Vec3): { stick: number; aside: number } {
+    const { position, up } = sim.current;
+    const ahead = v3();
+    const right = v3();
+    const to = v3();
+    normalize(ahead, projectOnPlane(ahead, sub(ahead, pose.target, pose.position), up));
+    cross(right, ahead, up);
+    projectOnPlane(to, sub(to, p, position), up);
+    const a = Math.atan2(dot(to, right), dot(to, ahead));
+    return { stick: Math.cos(a), aside: Math.sin(a) };
+  }
   return {
-    story, robot, notes, sim, play, host, progress, frame, places, groups, actors, hired, bodies, cast, underfoot,
+    thumbAt, story, robot, notes, sim, play, host, progress, frame, places, groups, actors, hired, bodies, cast, underfoot,
     get subtitle() {
       return subtitle;
     },

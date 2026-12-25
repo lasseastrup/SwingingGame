@@ -1110,6 +1110,8 @@ export class GameApp {
     const gdt = play ? play.clock.frame(dt) : dt;
     if (play) play.chain.audience = career.audience;
     this.updateLife(sim, world, gdt);
+    // What a mission has marked, the arms know of; a challenge has its rings.
+    if (story) sim.setGoals(story.goals, told ? story.goalCount : 0, !story.busy);
     sim.advance(told ? story.steer(input, now) : input, gdt, now);
     for (const e of sim.events) this.queue.push(e);
     this.runMode(sim, gdt);

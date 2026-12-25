@@ -223,7 +223,8 @@ function* chase(k: Stage, flight: Flight): Flow {
   k.music('chase');
   k.look({ wind: 0.9 });
   const o = k.objective('Catch the hat', 3);
-  k.marker(() => flight.at, { label: 'Hat', hidden: () => !flight.on });
+  // (HAND does not go straight to it: it is a chase.)
+  k.marker(() => flight.at, { label: 'Hat', hidden: () => !flight.on, aside: true });
   k.hint({ button: 'slap', action: 'tap', text: 'SLAP to grab it' }, () => flight.on && dist(k.hero.at, flight.at) < 13);
   k.chat(5, 'hatRadio.corner', 9, 'hatRadio.firstHat');
   for (let n = 1; n <= 3; n++) {

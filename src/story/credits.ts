@@ -90,7 +90,7 @@ function* names(k: Stage, home: Home): Flow {
   let shown = -1;
   const count = (what: string) => k.host.stat(what);
   // Through the name, not up to it.
-  k.marker(() => above(onTheWay(places, home, Math.min(end, at(next) + 5)).point, 1.6), { hidden: () => next >= CREDITS.length });
+  k.marker(() => above(onTheWay(places, home, Math.min(end, at(next) + 5)).point, 1.6), { hidden: () => next >= CREDITS.length, aside: true });
   const passed = (d: number): boolean => {
     const s = onTheWay(places, home, d);
     return dot(sub(v3(), hero.at, s.point), s.ahead) > 0 && hero.to(s.point) < APART;

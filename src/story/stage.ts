@@ -42,6 +42,10 @@ export interface Marker {
   label?: string;
   /** Out of sight while this says so. */
   hidden?: () => boolean;
+  /** Only pointed at: nowhere the car is to go, so HAND does not take it there. */
+  aside?: boolean;
+  /** When the car was last well away from it (s of story time). The story keeps this itself. */
+  away: number;
   remove(): void;
 }
 
@@ -473,9 +477,9 @@ export class Stage {
     if (this.s.asks === p) this.ask(null);
   }
 
-  /** Something to go to. It may move. */
-  marker(at: At, o: { kind?: WaypointView['kind']; label?: string; hidden?: () => boolean } = {}): Marker {
-    const m: Marker = { id: this.s.nextId(), kind: o.kind ?? 'objective', at, label: o.label, hidden: o.hidden, remove: () => undefined };
+  /** Something to go to. It may move. In reach of it HAND takes the car there (DESIGN §3.12), unless it is only pointed at. */
+  marker(at: At, o: { kind?: WaypointView['kind']; label?: string; hidden?: () => boolean; aside?: boolean } = {}): Marker {
+    const m: Marker = { id: this.s.nextId(), kind: o.kind ?? 'objective', at, label: o.label, hidden: o.hidden, aside: o.aside, away: this.s.time, remove: () => undefined };
     this.s.markers.add(m);
     m.remove = this.own(() => this.s.markers.delete(m));
     return m;
