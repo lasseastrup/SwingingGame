@@ -50,8 +50,14 @@ export interface Notes {
   fades: string[];
 }
 
-/** `walking`: the cast go where they are sent, as they do in the game. It costs time, and only a race needs it. */
-export function theatre(o: { seed?: number; script: StoryScript; done?: string[]; opened?: boolean; bookmark?: StoryProgress['bookmark']; studio?: StudioSet | null; walking?: boolean }) {
+/** What two thumbs do in a frame: the buttons, and how far the stick is pushed straight up and to the right. */
+export type Thumbs = Readonly<Robot['fingers'] & { aside?: number }>;
+
+/**
+ * `walking`: the cast go where they are sent, as they do in the game. It costs time, and only a race needs it.
+ * `skip`: the robot has no patience for scenes.
+ */
+export function theatre(o: { seed?: number; script: StoryScript; done?: string[]; opened?: boolean; bookmark?: StoryProgress['bookmark']; studio?: StudioSet | null; walking?: boolean; skip?: boolean }) {
   const city = cityOf(o.seed);
   const bodies = new Bodies();
   const underfoot = new Underfoot(city.query);
@@ -199,7 +205,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       if (at && at.beat !== notes.beats.at(-1)) notes.beats.push(at.beat);
     },
   });
-  const robot = new Robot(story, { skip: false, teleport: (p, a) => sim.teleport(p, a) });
+  const robot = new Robot(story, { skip: o.skip ?? false, teleport: (p, a) => sim.teleport(p, a) });
   const input: InputFrame = newInputFrame();
   const pose = newPose();
   let now = 1000;
@@ -219,13 +225,15 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
     state.since = now;
     list.push({ kind: down ? 'press' : 'release', time: now });
   };
-  /** One frame of the game, as the app runs it. */
-  function frame(dt = FRAME, drive = true): void {
+  /** One frame of the game, as the app runs it: by the robot, by nobody, or by these thumbs. */
+  function frame(dt = FRAME, drive: boolean | Thumbs = true): void {
     now += dt * 1000;
-    if (drive) robot.update(dt);
-    button(input.action, input.actions, drive && robot.fingers.hand);
-    button(input.slap, input.slaps, drive && robot.fingers.slap);
-    input.stick.y = drive ? robot.fingers.stick : 0;
+    if (drive === true) robot.update(dt);
+    const fingers: Thumbs | false = drive === true ? robot.fingers : drive;
+    button(input.action, input.actions, fingers && fingers.hand);
+    button(input.slap, input.slaps, fingers && fingers.slap);
+    input.stick.x = fingers ? (fingers.aside ?? 0) : 0;
+    input.stick.y = fingers ? fingers.stick : 0;
     const f = story.steer(input, now);
     const gdt = play.clock.frame(dt);
     if (o.walking) {

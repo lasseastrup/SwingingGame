@@ -89,6 +89,9 @@ export class Speech {
     private readonly ui: Pick<StoryUI, 'subtitle' | 'voiceLevel'>,
   ) {}
 
+  /** How often everybody has been told to be quiet. */
+  private hushed = 0;
+
   /** Somebody has the floor. */
   get busy(): boolean {
     return this.current !== null;
@@ -106,8 +109,10 @@ export class Speech {
   /** Say a line and wait until it is said. A line already under way is waited for first. */
   *say(id: string, o: SayOptions = {}): Flow {
     const asked = this.clock;
+    const { hushed } = this;
     while (this.current) {
       yield;
+      if (this.hushed !== hushed) return;
       if (o.patience !== undefined && this.clock - asked > o.patience) return;
     }
     const s = this.start(id, o, !o.unwritten);
@@ -179,8 +184,9 @@ export class Speech {
     this.voice.place(s.handle, dot(this.d, this.right), far);
   }
 
-  /** Everybody be quiet. */
+  /** Everybody be quiet, and whoever was waiting for a chance to speak too: a scene that is skipped has nobody to wait for. */
   hush(): void {
+    this.hushed++;
     this.voice.stopAll();
     for (const s of this.spoken) this.bodies.get(s.speaker)?.mouth(0);
     this.spoken.length = 0;
