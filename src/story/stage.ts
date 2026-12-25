@@ -78,6 +78,8 @@ export class Production {
   /** Deeds too physical for the robot that plays the story when nobody else does (robot.ts). */
   readonly wishes = new Set<Wish>();
   objective: Objective | null = null;
+  /** What the bubble beside the buttons says. */
+  asks: PromptView | null = null;
   /** The picture for the front page. */
   photo: HTMLCanvasElement | null = null;
   photoTaken = false;
@@ -431,24 +433,21 @@ export class Stage {
   }
 
   prompt(p: PromptView | null): void {
-    this.ui.prompt(p);
+    this.ask(p);
     // Holding a button is how a scene is skipped: not while holding a button is what it asks for.
     if (this.s.skip) this.ui.cinema(true, p?.action === 'hold' ? undefined : this.s.skip);
-    if (p) this.own(() => this.ui.prompt(null));
+    if (p) this.own(() => this.asked(p));
   }
 
-  /** A reminder that shows itself only while it is of use. */
+  /** A reminder that shows itself only while it is of use, and nothing else is being said there. */
   hint(p: PromptView, when: () => boolean): () => void {
-    let on = false;
-    const show = (now: boolean) => {
-      if (now === on) return;
-      on = now;
-      this.ui.prompt(now ? p : null);
-    };
-    const off = this.each(() => show(when()));
+    const off = this.each(() => {
+      if (!when()) this.asked(p);
+      else if (!this.s.asks) this.ask(p);
+    });
     return this.own(() => {
       off();
-      show(false);
+      this.asked(p);
     });
   }
 
@@ -456,13 +455,22 @@ export class Stage {
   *teach(p: PromptView, done: () => boolean, after = 1.2, timeout = Infinity): Flow<boolean> {
     if (yield* this.until(done, after)) return true;
     if (this.s.fast) return false;
-    this.ui.prompt(p);
-    const off = this.own(() => this.ui.prompt(null));
+    this.ask(p);
+    const off = this.own(() => this.asked(p));
     try {
       return yield* this.until(done, timeout);
     } finally {
       off();
     }
+  }
+
+  /** There is one bubble: whoever asks last has it, and whoever is done takes away only what they have said themselves. */
+  private ask(p: PromptView | null): void {
+    this.s.asks = p;
+    this.ui.prompt(p);
+  }
+  private asked(p: PromptView): void {
+    if (this.s.asks === p) this.ask(null);
   }
 
   /** Something to go to. It may move. */
