@@ -107,7 +107,7 @@ for it.
 | Input | On the ground | In the air |
 | --- | --- | --- |
 | **Stick** (left half; its base appears under the thumb and stays there, 52 px of travel; beyond that only the direction counts) | drives where it points, as the camera sees it (§3.10) | says where to: which arm goes, what it takes hold of, how the car leans on the line. With no line it is a nudge |
-| **HAND** (right half) | tap: hop. Hold: leap, throw an arm at the marked anchor and swing | hold: swing, hand over hand, for as long as it is held. Tap: one pull of the arm (§3.5). On a wall with the stick at it: climb, hand over hand; with the stick elsewhere: jump off into the next swing (§3.7) |
+| **HAND** (right half) | tap: hop. Hold: leap, throw an arm at the marked anchor and swing. With the stick at a house, or at a marked place: up there, tap or hold (§3.12) | the same with the stick at a house or a marked place. Else hold: swing, hand over hand, for as long as it is held. Tap: one pull of the arm (§3.5). On a wall with the stick elsewhere: jump off into the next swing (§3.7) |
 | **SLAP** (right half, further in) | tap: slap or high-five the best thing near, or honk. Hold: both arms out. Pressed in a turn: a slide (§3.10) | tap or hold: a trick chosen by the stick (§23.3) |
 
 - A touch in the right half means the button whose centre is nearer, so a thumb that misses the drawing still hits. Two
@@ -118,10 +118,11 @@ for it.
 - **Holding on is enough** (`handOverHand` in `src/sim/player.ts`). With the stick pushed and HAND held, the arms take
   turns by themselves: one lets go at the end of its arc, 40° past the bottom, and the other reaches out when the car
   falls again; high above the road it waits for a good fall first, up to 13 m/s, because that is where the speed is, and
-  low over it, with no flight to come, it does not wait at all. The stick pushed over to the other side changes arms at
-  once (§4). With the stick let go the car hangs on the one line and swings to and fro.
+  low over it, with no flight to come, it does not wait at all. The stick pushed over to the other side, or pulled back,
+  changes arms at once (§4). With the stick let go the car hangs on the one line and swings to and fro.
 - **It goes on whatever happens** (`reachOn`). Nothing in reach yet, a wall, a landing: the held button keeps looking, and
-  from the road the car hops off again after a quarter of a second. Nobody has to let go of HAND to begin again.
+  from the road the car hops off again after a quarter of a second. Nobody has to let go of HAND to begin again. Only up
+  on a roof, and by a marked place, it has arrived, and stays (§3.12).
 - **A press takes what there is.** The marker shows only what is worth it (§5.2). Somebody who presses without one wants a
   line now, so the arm takes the best there is, good or not. It misses only where there is nothing at all.
 - **Letting go oneself is better** (§3.4): a player who does is about a fifth faster than one who only holds on.
@@ -165,6 +166,11 @@ fixed **120 Hz**; the picture interpolates between two steps.
   from 38 m/s (a tenth more for each level of flow).
 - **Winding in** happens only when the arc would otherwise end in the road, and only as fast as it must. The bottom of
   the arc stays 2.5 m above it.
+- **The lift** (`arcFloor`). Low over the road that is not enough: whoever starts there swung on from arc to arc just over
+  the traffic and never got up among the houses. So an arm that takes hold of a car low down winds in a little more: the
+  bottom of the arc comes to lie up to 8 m higher than the car was, as high as 11 m. From 20 m up it may swoop right down
+  to the traffic again, which is where the speed is. It takes no more than a third off a line, less off a fast car's, and
+  nothing in a turn or on the way to a ring of a course.
 - **A wall beside the swing** is looked for 30 times a second. The pull lets up in time, and the car leans away.
 
 ### 3.3 Two hands: the line, and what helps it
@@ -203,7 +209,7 @@ to earn anything, so mashing does not pay.
 - **With the stick** the best moment is as late as one dares: the last stretch before the arm would let go by itself, at
   40° (30° in a slow swing, whose end is only waiting). It is told: the HAND button lights up, and a note sounds. The
   light is on for the last 13°, or for as many as the car goes through in 0.32 s if that is more, but never before the
-  bottom of the arc: that is how long an eye and a thumb need. When it was 13° and nothing else, it was on for 0.19 s, and
+  bottom of the arc, nor while the arm still winds in: that is how long an eye and a thumb need. When it was 13° and nothing else, it was on for 0.19 s, and
   only the quick ever had a perfect one. Now whoever answers it 0.05 to 0.4 s late gets about two in three
   (`tests/sim/swing.test.ts`).
 - Before the light a release earns up to 60 % of the boost, more the later it comes, and each has its own use: low down is
@@ -238,13 +244,11 @@ Pressed **together**, both go elastic and fling the car through the gap at up to
   be a way to fly. It drives where the stick points, up or along, and its wheels turn what speed it has that way. On the
   wheels alone that lasts 1.5 s at half its weight, and then the car comes off the wall. Nothing on a wall ends a run.
   From the road it takes 11 m/s into the wall to go up it.
-- **HAND held with the stick at the wall climbs it** (`climbs` in `src/sim/player.ts`), hand over hand and for as long as
-  the button is held: over the ledges, over the edge and onto the roof. Whoever swings into a house and does nothing at
-  all ends up on top of it (from the street straight at 150 houses, HAND held and the stick up: on the roof of 87 %, half
-  of them within 7 s, and up the wall and over the top of another 7 %). It starts at 13 m/s, and its arms tire: after 5 s
-  it is 6 m/s, and swinging is the quicker way up. A swing or a landing rests them. A press there is one pull up (5 m/s).
-  It keeps away from the ends of a wall (`mindCorners`): house walls stand parallel, up on a small planet does not, and it
-  would be round the corner before it was on the roof.
+- **HAND with the stick at the wall** goes up it (§3.12): in one pull if the edge of the roof is in reach, else in several.
+  Where there is none to be had, under a ledge or before a wall that is no house, the car climbs for as long as HAND is
+  held (`climbs` in `src/sim/player.ts`), at 13 m/s, and a press is one short pull (5 m/s). It keeps away from the ends of a
+  wall (`mindCorners`): house walls stand parallel, up on a small planet does not, and it would be round the corner before
+  it was on the roof.
 - **With the stick along the wall, away from it or let go,** a press jumps off (9 m/s out, 7 m/s up) into the next swing,
   and so does a held HAND.
 - **Walls are not smooth,** and the wheels know. They feel ahead (`feelAhead`) and roll over whatever stands out as far as
@@ -329,7 +333,14 @@ points, straight on is somewhere else at every moment of a corner: the car swing
 - **Down a side street is into that street.** With the thumb 38° or more over and a street about there, the car takes the
   street, comes out along the middle of it, and stays in it for the 0.7 s a thumb needs to notice. Keys know nothing
   between straight on and half over, so W and A together mean the side street as well.
-- **Pulled back is one about turn**, and then on that way for as long as it is held; not round and round.
+- **Pulled back is one about turn**, and then on that way for as long as it is held; not round and round. Every time the
+  thumb comes down afresh it means something of its own: let go and pulled back again, it is another about turn. In the
+  air it is the same, and from the one to the other (`RoadSteer.meant`): a thumb that stays back goes on meaning what it
+  meant when it got there, wherever the camera has come round to since. It used to go by the picture up there, so that back
+  was the other way again as soon as the car had come round: eight seconds of it, and the car was where it had been.
+  A thumb that follows something is another matter, for that may well be behind the car once more by then. So it means
+  something new as soon as it moves on by 16° (it may tremble and wander, slowly); and whatever is marked (§3.12), or the
+  next ring, is what it means whenever it is at it, however long it has been back.
 
 Up on a roof and out on the water all of that holds but the streets: none of them is followed there, and a turn goes to
 where the thumb points.
@@ -397,6 +408,70 @@ use a stick (§3.10):
 | Hidden from the camera by something with wheels | 0.6 %, 1.4 % of the time | 0.6 %, 1.1 % |
 | The camera jumps because something is behind the car, times a minute | 0.8, 0.4 | 0.1, 0 |
 
+### 3.12 Up a house, and to what is marked
+
+Half of what the story asks for is on a roof, and getting there was the hardest thing in the city: swing up beside the
+house, let go at the right moment, turn in the air, and mostly come down again on the other side. Now it is something
+HAND does. **With the thumb at a house HAND means its roof**: one long arm takes hold of the edge up there, pulls the car
+up in one go, swings it over and puts it down on its wheels. In the code that is the *haul* (`src/sim/haul.ts`).
+
+- **It is told beforehand.** The marker sits on the edge of that roof, and chevrons on the HAND button point up. Then a tap
+  is enough; and a press a quarter of a second after the chance has gone by still counts, for that is what it was for.
+- **Nothing of it is left to luck.** It is offered only when the whole way has been looked at: a curve from where the car
+  is, a little out from the wall, over the edge and in, to a spot with room for a car. That is the way it then flies,
+  whatever it weighs. The arm pulls with 75 m/s² up to 27 m/s and slows before the edge, or the car would be thrown over
+  the house. With the thumb pulled away from the wall it lets go halfway.
+- **How far.** A house no more than 22 m off from the road, or 28 m in flight, and more or less square on (48°). The arm is
+  48 m long for this. A house taller than that takes several pulls: the hand takes hold of the wall as high up as it
+  gets, and from there the other one goes on by itself. One press means the whole of the house, however tall it is.
+- **What does not mean a house.** Above 10 m/s only the one the car flies straight at does, with the thumb where it goes:
+  with the thumb over it is taking a corner, and the house is only in between. Nor does one where the street goes on round
+  a bend, or one behind the next ring of a course.
+- **Up there it has arrived.** With HAND held it stays on the roof instead of throwing the next line, and with the thumb
+  still pushing as it did for the way up it drives there gently (9 m/s for 2.5 s, or until the thumb lets go). Driven off
+  the edge it swings on. Who only came by in full swing with a house in the way gets over it, takes a breath, and is off.
+
+**What a mission has marked** (§19.3) the thumb means whenever it is about at it, within 60°, or let go, or the car right
+over the place; and HAND goes there from up to 60 m off (`findPlace`), whatever else stands round about:
+
+- **On a roof**: up over the edge on this side of it; or from above, down on to it, from up to 40 m off along the ground. If
+  there is a house in between, or only the corner of one, it goes over that, or round: over another edge of the same roof, up
+  to 80° to either side. It puts the car down in front of the place, beside it, or a bit further in, wherever there is a roof
+  under all of the car, and never on whoever stands there. It goes there in the middle of a turn too, and lets a flight alone
+  that comes down there by itself.
+- **On something that hangs in the air**, a step of the stair to the Moon or the table on the crane's hook: on to it over
+  whichever side is free. As most of that is hardly wider than the car, it only creeps there until the thumb has let go once.
+- **On somebody who floats**: to them and on past, near enough for a hand.
+- **On what floats and is nothing to stand on**, a cow or a balloon: it is left hanging from it by five metres of line for as
+  long as HAND is held, and goes where that goes. Once it stands on the ground the arm lets go by itself. What flies past and
+  is not marked is a hold like those on the houses: let go of when the swing is over, or the car would go round and round a
+  balloon for good.
+- **Down in the street** a car on the road drives. From the air or from a roof, 6 m or more above it, HAND takes the car
+  down there, on its wheels, with a hop over the edge of its own roof if there is one in the way. Lower than that a held HAND
+  throws no line, and the car comes down by itself. It used to be kept up there, going round and round over what it wanted to
+  get to. Nor does the thumb mean a house that is only behind it.
+- **In the free city** a mark is an offer, and nobody has to go there: it has to be pointed at (35°). HAND goes to one that is
+  up on something, and lets be what is in the street, until the car has been about it, within 70 m, for 7 s: who stays that
+  long has not just come by.
+- **HAND still held from before a scene** counts again half a second after it, if the thumb is pushing: whoever never let go
+  means to go on.
+
+On something that moves, the whole way goes along with it. A SLAP in the hop over the edge is no trick but a slap or a
+throw: somebody may be waiting right there.
+
+`node tools/bots/thumb.mjs roofs` sends an ordinary thumb to marked roofs 14 to 60 m up, from streets 50 to 100 m off;
+`houses` runs at houses with nothing marked; `node tools/bots/marks.mjs` plays every mission and goes to everything that is
+marked in it. Before this and since:
+
+| An ordinary thumb, HAND held, tapped, let go at the light, or only pressed in front of the house | Before | Now |
+| --- | --- | --- |
+| A hundred marked roofs: up there within 40 s | 88 to 98 % | 100 % |
+| Half of them, and nine in ten, after | 9.3 to 11.8 s, 22 to 40 s | 5.6 to 7.2 s, 10 to 15 s |
+| A hundred houses with nothing marked, HAND held: on the roof | 89 %, half of them after 7 s | 94 %, after 2.8 s |
+| All that the ten missions mark up high, on two planets: there within 60 s | 85 to 97 % | 100 % |
+| Half of it, and nine in ten, after | 3 to 5 s, 23 to 60 s | 1.5 to 2.1 s, 10 to 13 s |
+| All that they mark down low | 88 to 100 % | 93 to 100 % |
+
 ## 4. Turning, in practice
 
 - **Corners with the stick.** Push it down the side street some 30 to 45 m before the junction, HAND held or pressed
@@ -404,6 +479,9 @@ use a stick (§3.10):
   street. From 36° off the way the car goes that is a turn and no lean: a line on the other side lets go at once, and an
   arm that is free reaches out at once, without waiting for the car to fall (§5.2). Whoever knows no more than that takes
   nine corners out of ten.
+- **Back the way it came.** Pull the stick right back. The arm reaches out behind the car (§5.2), stops it in half a second,
+  and swings it round and back. Whoever overshoots what they were after is on the way there again after a second and
+  10 to 17 m further on.
 - **What is no turn** (`StickSwing.turns`). A car that flies askew in its street is as far off the way the thumb points as
   one at a corner. But a thumb that points along that street wants to go down the middle of it, and up to 48° a lean gets
   it there; the arm keeps its hold. The same goes for a slow car, which a lean takes round quickly: below 16 m/s the 36°
@@ -425,7 +503,8 @@ avenue, and how often a held arm comes out cleanly in the side street, from four
 ## 5. Aim assist: choosing anchors
 
 Nobody aims. Each hand always has a current anchor, recomputed 30 times a second and drawn in the world as a marker.
-What you see is what you get. Never offered, in either scheme: the ground, the sea and open terrain, and anchors nearer
+What you see is what you get. With the thumb at a house or at a marked place there is nothing to choose: the arm goes up
+there (§3.12), and the marker says so. Never offered, in either scheme: the ground, the sea and open terrain, and anchors nearer
 than 0.45 s of travel (at least 6 m). Trees in the parks and in the countryside are anchors: an arm takes hold of a
 crown, though a car goes through it (§9.6).
 
@@ -461,7 +540,8 @@ With one button the player says where to, not what to hold on to, so the game ha
 swing through.
 
 1. **Looking.** 16 rays to that arm's side and up, out to 70 m; in a turn, 12 more further round and 8 at the near corner
-   of the next street that way (`src/sim/corners.ts`); and the features near the car.
+   of the next street that way (`src/sim/corners.ts`), or, with the stick pulled back, 15 behind the car; and the features
+   near the car.
 2. **A first guess** puts them in order. Going straight on: a line that would sweep down to about 7 m above the road,
    catches early, and does not pull much to the side. In a turn: near the corner's edge and not far above the car.
 3. **Swinging them in the head.** The best five in sight that are at least 4 m apart are swung with the very model of
@@ -474,14 +554,22 @@ swing through.
 **A start** is judged differently, too. A car that stands has no arc yet, only the pull of its arm, so its first line is
 the better the more of it goes ahead, and ahead is where the thumb points, not where the hop took the car. Judged like any
 other swing, it took hold of what was beside and above it in one place out of five, and hung there. Now it is at 18 m/s
-1.2 s after the press. The same goes for a car that was on its wheels a moment ago (0.35 s), however fast it drove: it
-has speed, and no arc either. From flat out on the road it gets 88 m down the street in the first four seconds, where
-driving on would have been 84. In front of a house (within 20 to 40 m) nothing of this applies: there the way is up.
+0.7 s after the press. The same goes for a car that was on its wheels a moment ago (0.35 s), however fast it drove: it
+has speed, and no arc either. From flat out on the road it gets 92 m down the street in the first four seconds, where
+driving on would have been 84. In front of a house (within 20 to 40 m) nothing of this applies: there the way is up
+(§3.12).
 
 **A turn** has three rules of its own, since what is late or far away does not get the car round. The arm reaches out at
 once. It takes hold of what is right there, as one does of a lamp post, where a line down a street is never shorter than
 the way of half a second. And an arm that hangs on the right side already, but on the wrong thing (on the next block, with
 the side street in between), changes its grip as soon as there is something clearly better for the turn (`stickGrip`).
+
+**Back**, which is 115° or more off the way the car goes, is a turn like that, only that what gets the car there stands
+behind it. Nothing behind the car used to be offered at all: with the stick pulled back the arm still took the next hold
+ahead, and the car flew on for as long as it took to swing out. Now it looks there, on both sides, for either arm will do;
+the faster the car the further back, for on a short line it comes round into the front it holds on to. `thumb.mjs turns`
+is the measure: a car in full swing, and what its thumb wants is suddenly behind it. It is on its way there (8 m/s) after
+1.0 to 1.1 s, nine times in ten within 2.4. That was 1.8 to 2.7 s, and 3.5 to 4.9.
 
 **The next ring of a course** is known to the arm as well (`Simulation.setThrough`), because a player who follows a line of
 rings points about that way and not exactly at them. A swing that goes through it counts for more (`aimThrough`), and so
@@ -543,11 +631,11 @@ sweeps low over the street with the car, and looks up at the sky on the way out.
 | Low over the road | comes down with the hero by up to 0.9 m, and lets it move in the picture as it does in the street |
 | Banks | up to 7° into a turn, and up to 8° towards the line the car hangs from |
 | Shakes | at most 0.35 m and 2.5°; trembles a little from 25 m/s |
-| Up a wall | turns to face it, looks 38° up it and stands 40 % further back |
+| Up a wall | turns to face it, looks 38° up it and stands 40 % further back; hauled up a house the same, and level again over the last 16 to 5 m below the edge |
 
 - **A wall is a road folded up.** Going up it counts as going at it, so the view turns to face the wall, and the stick
-  pushed up goes on meaning up the wall. While the car climbs hand over hand it turns there 2.5 times harder: a slanting
-  climb straightens out.
+  pushed up goes on meaning up the wall. While an arm pulls the car up (§3.12) it turns there 2.5 times harder, and the view
+  is on the roof before the car is.
 - **Never inside a wall.** Rays look where the camera is, where a fall will take it in 0.4 s and where a turn will in
   0.12 s. With no room behind, it climbs over the hero (25° or 50°, at most 70° down); otherwise it slides in along the
   line of sight and comes back out more slowly. Trees, lamps and other furniture it passes through.
@@ -817,7 +905,8 @@ Quiet until something happens; the middle of the screen belongs to the car.
 
 The colours of the hands are the same everywhere: cyan left, magenta right. In the world, anchor markers show where a
 hand would go (a ring left, a diamond right); with the stick only the arm that is next has one, faint until it is time to
-let go of the last. When it is, the HAND button lights up under the thumb (§3.4). A frame of play creates no elements and
+let go of the last. When it is, the HAND button lights up under the thumb (§3.4). When HAND would take the car up a house
+or to a marked place (§3.12), chevrons on the button point up. A frame of play creates no elements and
 reads no layout.
 
 ### 12.3 Feedback
@@ -1221,6 +1310,10 @@ vehicles, markers, a sky, a rule) belongs to it and is cleared away when it ends
 | Picture and sound | `look`, `turn`, `photograph`, `burst`, `cue`, `music`, `visit` (another world) |
 | Scenes | `scene`, `converse`, `answer`, `closeUp`, `overCar`, `overThem`, `portrait`, `moonView`, `drive` |
 
+**Markers** are more than signposts: what they mark is where HAND goes (§3.12; `Story.goals`, no more than eight). One that
+only says where something is, a rival to be raced or a van to be followed, is made with `aside: true`, and the arms leave
+it alone.
+
 **Beats.** A mission is a row of `k.beat(name, script, before)`. Taken up at its third beat, it passes over the first two
 and calls the third one's `before`, which arranges what those would have left behind: where the car stands, what it
 carries, who is there already and who hangs on to whom. Coming from the second beat, all that has happened by itself, and
@@ -1263,9 +1356,10 @@ hears it.
 
 ### 19.8 Furniture, vehicles, another world
 
-`pieces.ts` and `sets/` make 22 kinds of stage furniture (podium, clamps, Nana's house, letters as big as a car),
-instanced, with room for 192 at once; a mission names what it needs (`furniture`) and it is built between frames
-beforehand. `ride.ts` is a hired vehicle: it hops over whoever drives into it (§3.11). `visit` swaps the ground for a ball with a relief: the Moon (`sets/moon.ts`).
+`pieces.ts` and `sets/` make 23 kinds of stage furniture (podium, clamps, Nana's house, a table on a crane's hook, letters
+as big as a car), instanced, with room for 192 at once; a mission names what it needs (`furniture`) and it is built between
+frames beforehand. `ride.ts` is a hired vehicle: it hops over whoever drives into it (§3.11). `visit` swaps the ground for a
+ball with a relief: the Moon (`sets/moon.ts`).
 
 ### 19.9 The robot
 
@@ -1295,7 +1389,7 @@ MISSION=pizza DONE=arms EVERY=3 FOR=120 node tools/shoot.mjs game --size 1280x64
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | **A CAR.** (`advert.ts`) | – | The commercial. Somebody asks for a hand; two arrive; the set collapses; you fall towards the planet | one press | the fine print: "Hill not included." | – |
 | 1 | **CAR WITH ARMS?** `arms` | – (Pip), 16.9 | Pip holds a hand up, then a whole street does; a cat has to come down from a roof | driving, SLAP, HAND, letting go | a city that has waited for this | 500, 100 |
-| 2 | **CAR WITH PIZZA?** `pizza` | Olive, 14.4 | Five pizzas before they are cold: a balcony, a balloon, a crane, the roof of a bus, Norm's table | carrying, throwing; the city has an upstairs | people on cranes get hungry too | 1,500, 150 |
+| 2 | **CAR WITH PIZZA?** `pizza` | Olive, 14.4 | Five pizzas before they are cold: a balcony, a balloon, a table on a crane's hook, the roof of a bus, Norm's table | carrying, throwing; the city has an upstairs | people on cranes get hungry too | 1,500, 150 |
 | 3 | **CAR WITH HAT?** `hat` | Mayor, 9.4 | A chase after a hat along the ring road, then the Mayor's speech, in five gestures | a chase, gestures | the best speech the town has ever been given | 3,000, 200 |
 | 4 | **CAR WITH LEGS?** `legs` | Legs, 15.6 | A race over the roofs to the Needle against the professional | swinging with speed | the rival has a full stop where the car has a question | 6,000, 250 |
 | 5 | **CAR WITH TICKET?** `ticket` | Norm, 17.7 | Shake a clamp off, send eight back, then the Clamp-o-Matic, three rounds | slapping things out of the air | "That was the whole budget" | 10,000, 300 |
@@ -1307,8 +1401,12 @@ MISSION=pizza DONE=arms EVERY=3 FOR=120 node tools/shoot.mjs game --size 1280x64
 
 - **The first and the last** follow on the commercial and on the Moon by themselves; Pip asks only whoever has walked out
   of them (§19.1). In the first, hers is then the high five it is about, and nobody falls out of the sky a second time.
-- **What can go wrong:** the race (4) can be lost and the test (7) failed, and both start again from near by. Pizzas
-  (2), friends (8) and height (9) can be lost and are got back.
+- **What can go wrong:** the race (4) can be lost and the test (7) failed, and both start again from near by. Friends (8)
+  and height (9) can be lost and are got back. Pizzas (2) cannot (§23.4).
+- **What is up high hangs where a car gets to.** Table three (2) is a slab on the crane's hook, 7 m square and about 30 m
+  over the street, and not the tip of the mast, where there is no room for anybody else (`Places.jib`). The stair to the
+  Moon (9) winds round the Needle, but down among the houses each step hangs where there is room round it and a clear way
+  from the one below (`loose` in `missions/moon.ts`). `tests/story/marks.test.ts` goes up both on several planets.
 - **The credits** (`credits.ts`) are a road with twelve names in letters as big as the car, which can be driven over.
   The fine print uses the player's own numbers. After them the Moon waves, and after the Moon comes the morning, with
   sunglasses.
@@ -1376,7 +1474,8 @@ hands palms are taken by themselves.
 In this order: something carried is **thrown** to whoever in reach wants it; else the best thing near is **slapped**
 (something of the story's, a palm, a loose thing within 3.7 m, a vehicle within 3.9 m, a wall within 3.2 m); else, on
 the road, it is the **horn**; in free air with nothing in reach it is a **trick**. Held near a vehicle's bumper, a hand
-holds on and is **towed**; pressed in a turn the car **slides** round it (§3.10), and does not hoot.
+holds on and is **towed**; pressed in a turn the car **slides** round it (§3.10), and does not hoot. In the hop over the edge
+of a roof (§3.12) it is a slap or a throw, and never a trick.
 
 ### 23.3 Tricks
 
@@ -1386,9 +1485,15 @@ wipes out for 1.1 s.
 
 ### 23.4 Carrying and throwing
 
-What is carried costs the hand that holds it: that arm throws no lines. A tower leans with every turn and drops its
-topmost piece when it leans too far. A load on the roof leaves both hands free. A throw always arrives: what the player
-does is get near enough and look good.
+What is carried costs the hand that holds it: that arm throws no lines. A load on the roof leaves both hands free. A throw
+always arrives: what the player does is get near enough and look good.
+
+**Driving never costs a load.** A tower leans with every turn, further and further, until everybody is sure that it falls;
+then the arm gets under it, and it comes back up (`CARRY.brink`, 0.62 rad). That is worth points (BALANCED DIET, 14), and
+the car looks worried in the meantime. It used to drop its topmost piece there, and whoever drove as one does in this city
+kept running out of pizzas; but whoever has to creep about for five of them is not swinging through a city. What there is
+to the round is where the tables are. The mess that belongs to it comes from somewhere else: the restaurant's own van
+stands in the road, full of pizzas.
 
 ### 23.5 Time
 
@@ -1409,7 +1514,7 @@ leaves the points.
 | --- | --- |
 | Lines | swing 5 to 13, perfect release 20 and more in a row, slingshot 30, zip 6 |
 | Tricks | 16 to 24 a turn, jazz hands 6 for each half second |
-| Hands | high five 14, perfect 28, more in a row; a slap 10; holding on 14; a delivery 25 to 45 |
+| Hands | high five 14, perfect 28, more in a row; a slap 10; holding on 14; up a house 10; a tower caught at the brink 14; a delivery 25 to 45 |
 | Wheels | drift 10, 20, 35 by its charge; through a vehicle 6 to 16 by its size; landing on one 25; riding on one or behind one 12 a second |
 | Places | near miss 12, wall drive 15, water 15, through a crown 6 to 8, hang time up to 60, a glove or a billboard 60 |
 

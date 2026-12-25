@@ -17,7 +17,8 @@ import { CameraRig, Simulation } from './sim';
 | `swing.ts` | `StickSwing`: the stick's swing, a pendulum with an arm that gives (DESIGN §3.2) |
 | `reach.ts` | `StickAim`: what the stick's next line takes hold of, by swinging the best few in its head (DESIGN §5.2) |
 | `corners.ts` | `SideStreet`: the near corner of the next street to one side, for a turn |
-| `road.ts` | `RoadSteer`: what the thumb means while the car is on the road (DESIGN §3.10) |
+| `haul.ts` | `HaulFinder` and `HaulPath`: the way up a house, or to what is marked, and the car along it (DESIGN §3.12) |
+| `road.ts` | `RoadSteer`: what the thumb means while the car is on the road, and pulled back anywhere (DESIGN §3.10) |
 | `aim.ts` | `AimAssist`: the anchor each of two hands fires at (DESIGN §5.1) |
 | `camera.ts` | `CameraRig`: the chase camera (DESIGN §8), engine-free |
 | `tuning.ts` | `Tuning`: every number, per assist profile, as data (DESIGN §3.9) |
@@ -96,6 +97,9 @@ machine, the collisions and the tricks, and part ways in what a line does:
   held or in mid-flight (`turnsInFlight`). An arm on the right side changes its grip when the next hold would be better
   by `stickGrip`: while the thumb is over, `updateAim` has the aim swing the line that holds as well
   (`StickAim.worthOf`), and leaves the difference to what it would reach for in `player.better`.
+- **Back** is further off than `BACK` (`swing.ts`): a turn as well, for which `StickAim.behind` looks behind the car. Either
+  arm will do, all of the pull counts, and a line that holds gives way to a better one by `stickGrip`, too; without one the
+  car swings back on the line it has.
 - **A ring to go through** is `sim.setThrough(ring | null)`: the shell gives it the next ring of a course
   (`ChallengeMode.through`) every frame. `swing.ts` takes the line through it for the middle of the street, `reach.ts`
   counts swings that thread it (`aimThrough`), and `flight` in `player.ts` says whether the arm should wait.
@@ -113,12 +117,29 @@ machine, the collisions and the tricks, and part ways in what a line does:
   points on it (`wayOnWall`) and adds none. The wheels are held to it at the distance `rideWall` measures,
   `feelAhead` lifts them over what stands out (`LEDGES`, up to 2.2 m) before they get there, `rollRound`
   takes them round a bend with all their speed, and `rampUp` up a wall that stands across the way.
-  **Climbing** is `climbs`: HAND held and the thumb at the wall. Then there is no end to it, only `climbPace`
-  getting slower (`climbTire`, `climbSpeed`), a press is a `heave`, and `mindCorners` keeps the car on the
-  wall. The snapshot says so (`climbing`), and the camera, the arms and the sound of the steps go by that.
+  **Climbing** is `climbs`: HAND held and the thumb at the wall, where no arm finds a hold further up (below).
+  Then there is no end to it, a press is a `heave`, and `mindCorners` keeps the car on the wall. The snapshot
+  says so (`climbing`), and the camera, the arms and the sound of the steps go by that.
+- **Up a house** (DESIGN §3.12) is the *haul*. `lookUp` asks `HaulFinder` as often as the arms look for their hold, one
+  step after them, and leaves the answer in `player.offer`; the snapshot has it as `haul`, and as the target of the next
+  hand, so the marker needs to know nothing. `looksUp` says what the thumb means: a marked place (`goalMeant`), a house
+  (`atHouse`), or something else after all (`inTurn`, `streetGoesOn`, `ringBelow`). `haul` starts it, `haulStep` moves the
+  car along `HaulPath` instead of the forces, the line and the collisions; at its end the car has the speed of the hop
+  (`overEdge`), or is on the wall (`pulledUp`), or hangs from what floats there (`hangOn`). `finder.stage` says how far
+  a search got when it found nothing.
+- **Marked places** are `sim.setGoals(points, count, offers)`, once a frame; the arm goes to one from up to `goalReach` off.
+  What is only an `offer` (whoever has something to ask, in the free city) has to be pointed at. `findPlace` finds out what
+  a mark is on: a roof (`overEdge`, over the edge in front, else one of `TURNS` round, one more at every look, so that no
+  look costs much), a roof or a street further down (`down`, to one of the spots in `BY`), something that hangs in the air
+  (`onto`), somebody who floats (`upTo`). Goals also stop a held HAND from throwing lines where none helps (`comesDown`,
+  `landsAtGoal`), and from throwing the next one on the roof the car was going to (`arrived`, `atGoal`; `passing` is a car
+  that is only on its way over).
+- **What a line hangs on may move.** One that is marked, or was pulled up to (`rope.hung`), keeps hold for as long as HAND
+  does. Anything else that flies past is let go of like a hold on a house, however long HAND is held.
 - On the ground the car drives (`drive`, DESIGN §3.10).
 
-Its numbers stand together in `tuning.ts` ("The stick's swing"). `tests/sim/swing.test.ts` holds it to
+Its numbers stand together in `tuning.ts` ("The stick's swing"; `haul*` for the way up). `tests/sim/haul.test.ts` and
+`aloft.test.ts` hold it to getting on to roofs and to what hangs in the air. `tests/sim/swing.test.ts` holds it to
 being a pendulum, to getting about with one held button, and to no wall and no tapping being a way to
 make speed out of nothing; `tests/sim/stick.test.ts` plays the buttons on the stand-in grid.
 
@@ -126,9 +147,11 @@ make speed out of nothing; `tests/sim/stick.test.ts` plays the buttons on the st
 
 `player.ts` drives (`drive`, `driftStep`, `driveTimers`): it is given a direction and a push, turns the nose there, and
 the tyres take the car along. `road.ts` works out that direction from the thumb, the camera, the nose and the streets,
-and is no part of the simulation: the app's adapter (`src/app/sim.ts`) asks it once a frame, before `setStick`. Bots,
-scripts and ghosts give `setStick` a direction of their own. Its numbers are `ROAD`, the car's are `drive*` and `drift*`
-in `tuning.ts`.
+and is no part of the simulation: the app's adapter (`src/app/sim.ts`) asks it once a frame, before `setStick`. In the
+air it only says where the thumb points (`meant`), which is where the camera has it, unless the thumb is pulled back:
+that goes on meaning what it did when it got there, until it moves on, or is at something that is marked and the car
+is not on the way there any more (`setMarks`, `ring`). Bots, scripts and ghosts give `setStick` a direction of their own.
+Its numbers are `ROAD`, the car's are `drive*` and `drift*` in `tuning.ts`.
 
 What the car meets on its wheels: a wall the thumb is at is driven up (`takeWall`), along any other it goes on
 (`glance`); round a trunk it swerves (`passTrunk`); through whatever has a mass it drives on (`crash`, DESIGN §3.11), and
@@ -163,9 +186,12 @@ pop; trees and furniture are passed through), trauma shake. It frames the hero, 
   low the arcs sweep, how long the arms hold, how many corners are taken; `--draw` draws the runs from
   above and from the side, `--record` keeps them for `tools/scripts/replay.mjs`, which films them in
   the game, `--tune key=value` tries a number.
-- `node tools/bots/thumb.mjs [starts,corners,houses,rings]`: the same thumb a hundred times over at what goes
+- `node tools/bots/thumb.mjs [starts,corners,turns,houses,roofs,rings]`: the same thumb a hundred times over at what goes
   wrong for a player and not for a bot. How many starts get going, how many corners are taken, houses
-  climbed and rings flown through; it takes `--tune` as well.
+  climbed, marked roofs reached and rings flown through, and how soon it has turned round; it takes `--tune` as well.
+- `node tools/bots/marks.mjs [--missions …] [--hand hold,tap,light,drive]`: every mission by that thumb, which goes to
+  whatever is marked, with the story's robot to do what is to be done there. How soon does the car get to each mark?
+  `--see "Table two"` says what it does on the way to one.
 - `node tools/bots/drive.mjs [open,streets,things,traffic]`: a late and slightly askew thumb on the road, through the app's
   own adapter and camera: how much room a turn takes and what the car does after it, how many corners of the real
   streets are taken without touching a house, how near it comes to what it drives to, and what the traffic costs it
@@ -175,14 +201,15 @@ pop; trees and furniture are passed through), trauma shake. It frames the hero, 
 ## The step (DESIGN §15.5 order)
 
 input due this step → timers and buffered presses → lines in flight (attach: length, carry, zip)
+→ on its way up a house, one step along that path and nothing else; else
 → with the stick, the swing's steering; with two hands, hold to turn, street steering and the carry →
 a tap's pull, the release boost → forces (gravity, quadratic drag, soft catch, slingshot elastic, the
 swing's or the pump, steering, running, wall-run) → integrate → line constraints (slack
 take-up and pay-out, reel, position projection, radial velocity, energy guard) →
 collision (sweep ray, sphere push-out, low-ledge vault, legs on ground/roofs) → contacts become
 modes (landing/roll, wall-run, head-on bounce or run-up, water, roof-edge leap, slingshot release)
-→ heading and mode → flow, near misses, footsteps → swing-angle history → aim (30 Hz per hand,
-interleaved) → snapshot.
+→ heading and mode → flow, near misses, footsteps → swing-angle history → aim (30 Hz per hand, and the way
+up a house, interleaved) → snapshot.
 
 Swing angle θ is the line's angle from straight down, positive while rising: lines hang to the side
 as well as ahead, so the swing is a spherical pendulum and this is the measure whose minimum is the

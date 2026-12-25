@@ -198,8 +198,8 @@ those marked °.
 
 | Part | What the tests hold | What the tools show |
 | --- | --- | --- |
-| **Movement** `tests/sim`, `review`, `physics` | the same input gives the same run, at any frame rate; every change of energy has a cause; lines never stretch past their limit; ten minutes of random input without getting stuck, through a wall or off the numbers; the camera never behind one; releases, zips, drifts, tricks, buses to stand on | `tools/bots/feel.mjs`°, `thumb.mjs`°, `drive.mjs`°, `run.mjs`°, `corners.mjs`°, `bench.mjs`°, `diagnose.mjs`°, `tools/scripts/realbots.mjs`°, `tools/camera/jank.mjs`° |
-| **Hands, story, career** `tests/play`, `story`, `meta` | every mission played to its end by the robot, skipped, left in the middle, with nothing left on the street, and taken up again at every beat; a free city in which nothing begins by itself; every street moment met, and passed by; the commercial, the credits; every line one breath long and read as it is written; prices, unlocks, stickers, lost gloves | `tools/scripts/story.mjs`, `moments.mjs`, `moon.mjs`, `sets.mjs`, `meta.mjs` |
+| **Movement** `tests/sim`, `review`, `physics` | the same input gives the same run, at any frame rate; every change of energy has a cause; lines never stretch past their limit; ten minutes of random input without getting stuck, through a wall or off the numbers; the camera never behind one; releases, zips, drifts, tricks, buses to stand on; one press and the car is up on that roof, or at what is marked, and never against the thumb | `tools/bots/feel.mjs`°, `thumb.mjs`°, `drive.mjs`°, `run.mjs`°, `corners.mjs`°, `bench.mjs`°, `diagnose.mjs`°, `tools/scripts/realbots.mjs`°, `tools/camera/jank.mjs`° |
+| **Hands, story, career** `tests/play`, `story`, `meta` | every mission played to its end by the robot, skipped, left in the middle, with nothing left on the street, and taken up again at every beat; a round of pizzas by a thumb that only points at the marks, with nothing lost on the way; a free city in which nothing begins by itself; every street moment met, and passed by; the commercial, the credits; every line one breath long and read as it is written; prices, unlocks, stickers, lost gloves | `tools/bots/marks.mjs`°, `tools/scripts/story.mjs`, `moments.mjs`, `moon.mjs`, `sets.mjs`, `meta.mjs` |
 | **Courses** `tests/modes` | rings hang clear of the houses, no gate can be skipped, no lap cheated; the planner bot finishes three of the courses, one of them with the stick, and a recorded run replays exactly; every day has a course that the bot has driven | `tools/modes/play.mjs`°, `medals.mjs`°, `daily.mjs`°, `shots.mjs` |
 | **Planet, streets, buildings** `tests/planet`, `roads`, `buildings`, `world`, `chart`, `streets` | plan and city are the same for a seed; no dead ends, no lot on a road or on another lot; the building generator against its golden files; colliders closed; what stands in the squares is solid where it looks it; signs that fit and never repeat | `tools/scripts/views.mjs`, `tour.mjs`, `signs.mjs`, `tools/city/plan.mjs` |
 | **City life** `tests/life` | ten minutes of traffic without a crash or a jam; what is driven through is out of the way at once, and home again soon; people on pavements and crossings, hands where a glove passes; things fly, land and are put back; the blimp clear of every roof; crowds that make no garbage | `?scene=life`, `cast` |
@@ -240,11 +240,13 @@ honest rest. [`DEVICE-TEST.md`](DEVICE-TEST.md) is the shortest way to shorten i
   guess and its flight unreal, while every bot was content: they had measured speed and corners. Since then the
   stick's swing is a pendulum (DESIGN §3.2), and `tools/bots/feel.mjs` measures what that player meant: how hard
   the car is pushed by something nobody sees, how suddenly, how far the travel is from where the thumb points,
-  how late a thumb may be; `thumb.mjs` counts the starts, corners, houses and rings that come off. The same player
+  how late a thumb may be; `thumb.mjs` counts the starts, corners, houses, marked roofs and rings that come off. The same player
   then found the car on the road sliding about and out of hand, and kept running into the crowns of trees: `drive.mjs`
   measures the first with a thumb that is late and askew (DESIGN §3.10), and crowns are leaves now (§9.6). Then it
-  was the traffic that kept stopping the car, seven times a minute: now it flies (§3.11). Those numbers are good now.
-  Whether it is fun is for that player to say.
+  was the traffic that kept stopping the car, seven times a minute: now it flies (§3.11). Then roofs: every bot could
+  get on to one, because a bot plans; that player struggled. A thumb that plans nothing missed up to one marked roof in
+  eight, and needed up to 40 s for others. Now HAND does it (§3.12), and `marks.mjs` sends such thumbs to everything the
+  missions mark. Those numbers are good now. Whether it is fun is for that player to say.
 - **Difficulty and fun.** The robot proves that a mission can be finished. What takes skill it is granted. How
   long a person needs, where they get lost, and whether they laugh, nobody has seen.
 - **Other people.** English is the only language, and nobody has tried the menus with a screen reader.

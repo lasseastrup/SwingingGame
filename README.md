@@ -33,10 +33,13 @@ come as subtitles only.)
 | **Look round** | | C looks behind; drag with the right mouse button for anywhere else | right stick; press it to look behind |
 | **Pause** | top left | P or Esc | Start |
 
-- **HAND** takes hold. Hold it and you swing, and as long as you do the arms take turns. The stick says where to:
-  push it down a side street and the arm on that side takes you round the corner. When the button lights up, let go,
-  and you leave faster than you came. A tap in the air is one quick pull; on the road it is a hop. Walls are roads
-  that got up: drive into one, or keep HAND held and climb it to the roof.
+- **HAND** takes hold. Hold it and you swing, and as long as you do the arms take turns. The stick says where
+  to: push it down a side street and the arm on that side takes you round the corner; pull it back, and one gets
+  hold of something behind you and swings you round. When the button lights up, let go, and you leave faster
+  than you came. A tap in the air is one quick pull; on the road it is a hop. Walls are roads that got up, for
+  anyone who drives into one.
+- **Up a house:** push the stick at it and press HAND, and the arms take you up on to its roof, however tall it is.
+  Arrows on the button say so beforehand. It goes to whatever a mission has marked, too: point at that and hold HAND.
 - **SLAP** is for people. Somebody holds a hand up: slap it. It also slaps what can be slapped, throws what
   you are carrying, sounds the horn when there is nothing better to do, and in the air does a trick, which you
   choose with the stick. Held down it puts both arms out, for everybody on the way.
