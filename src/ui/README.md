@@ -15,6 +15,7 @@ imports no simulation, renderer or audio.
 | `story/` | dialogue, calls, cinema bars, fades, the newspaper |
 | `hud/` | the HUD and the touch controls; `layout.ts` is where the buttons are |
 | `screens/`, `overlays.ts`, `nav.ts` | front end, loader, dialogs, toasts, the glove that points |
+| `standBy.ts` | the card for when there is no picture and none to be had (DESIGN §15.8) |
 | `meta/`, `photo/` | garage, album, map, photo mode, and the moments (a sticker, a new name) |
 | `copy/` | every joke that is not in the script |
 | `styles/` | one sheet per area, joined and injected by `createUI` |
@@ -55,6 +56,8 @@ right of the screen to the planet, right of `.ps-menu__col`; the garage leaves t
 | `hud.setControls`, `setStick`, `setSlap`, `buttons`, `press` | the controls |
 | `hud.setInput('touch' \| 'keys' \| 'pad')` | which glyphs hints show. The interface finds out by itself (`device.ts`) until this is called |
 | `show`, `back`, `screen` | screens by name; `garage`, `album`, `map`, `photo` ask the app (`onGarageOpen` …), which answers through `ui.meta` |
+| `standBy.show(options)`, `hide` | that card: what helps, how long it will be, and a button (`onReload`) once a new page would have a picture. May be told every second |
+| `settings.note(most, small)` | beside the quality: that it is held at no more than `most` for now, and what happened, in small print |
 | `pause.open`, `results.finish`, `results.open`, `challenges`, `tutorial`, `loader`, `rotate`, `settings`, `progress`, `offerUpdate`, `toast`, `rearmGesture` | as documented in `index.ts` |
 
 The interface makes its own sounds by name, in step with what is seen:
@@ -100,8 +103,10 @@ today's is done the menu's Courses carry a leaf with the date.
 ## What is kept
 
 `localStorage`: `pocketswing.settings`, `pocketswing.progress` (`Progress`), `pocketswing.album` (the stickers that
-have been watched going in), `pocketswing.day` (the last day looked at on the calendar, and seen stamped). Every read is checked field by field, unreadable data is kept aside under
-`<key>.corrupt`, and without storage the game runs from memory and says so in the settings.
+have been watched going in), `pocketswing.day` (the last day looked at on the calendar, and seen stamped), and
+`pocketswing.losses` (the times the graphics card let go of the picture, `src/app/losses.ts`). Every read is checked
+field by field, unreadable data is kept aside under `<key>.corrupt`, and without storage the game runs from memory and
+says so in the settings.
 
 ## The first paint, icons, updates
 
@@ -115,7 +120,8 @@ have been watched going in), `pocketswing.day` (the last day looked at on the ca
 `?scene=ui&show=<state>` opens any state by name, over a photograph of the game (`backdrop=downtown | oldtown |
 night | warm | none | world`), with `insets=`, `controls=hands`, `progress=none`, `unlock=all`. The states and their
 options are in `dev/workbench.ts`: `title`, `drop`, `play`, `chain`, `say`, `call`, `cinema`, `result`, `garage`, `album`,
-`map`, `photo`, `sticker`, `fame`, `challenges` (`done`, `run`, `away`), `press` …
+`map`, `photo`, `sticker`, `fame`, `challenges` (`done`, `run`, `away`), `press`, `standby` (`why`, `left`, `ready`,
+`key`), `held` …
 
 ```bash
 # several states as one contact sheet

@@ -3,7 +3,7 @@
  * prompt, as plain DOM and CSS over the canvas. It receives data and emits callbacks; it knows
  * nothing about the simulation or the renderer. See README.md in this directory for the API.
  */
-import type { ControlScheme, CueId, GameEvent, Hand, PlayerSnapshot, Progress, Settings } from '../contracts/game';
+import type { ControlScheme, CueId, GameEvent, Hand, PlayerSnapshot, Progress, QualityLevel, Settings } from '../contracts/game';
 import { css } from './styles';
 import { MetaView, type MetaScreen } from './meta';
 import { StoryView } from './story';
@@ -24,6 +24,7 @@ import { NewPlanetScreen } from './screens/newPlanet';
 import { PauseScreen, type PauseOptions } from './screens/pause';
 import { ResultsScreen } from './screens/results';
 import { SettingsScreen, type SettingChange } from './screens/settings';
+import { StandByCard, type StandByOptions } from './standBy';
 import { Preferences } from './storage';
 import { isUiTarget } from './target';
 import type { TutorialStep } from './tutorial';
@@ -45,6 +46,7 @@ export { parseInsets, type Insets } from './safeArea';
 export { registerServiceWorker } from './pwa';
 export { logoSvg } from './logo';
 export type { PauseOptions, PauseStats } from './screens/pause';
+export type { StandByOptions } from './standBy';
 
 /** Screens that sit on the menu, and Back returns to whatever opened them. */
 const SUBSCREENS = new Set<ScreenName>(['challenges', 'settings', 'newplanet', 'credits']);
@@ -124,6 +126,8 @@ export interface UI {
     hide(): void;
     readonly visible: boolean;
   };
+  /** There is no picture and none to be had: a card with what brings it back, over everything. `show` may be called every second. */
+  readonly standBy: { show(o: StandByOptions): void; hide(): void };
   readonly rotate: {
     /** True while the rotate-your-phone card is up: keep the game paused. */
     readonly blocked: boolean;
@@ -134,6 +138,8 @@ export interface UI {
     get(): Readonly<Settings>;
     /** Change a setting from the app (saved, shown, and reported through onSettingsChange). */
     set<K extends keyof Settings>(key: K, value: Settings[K]): void;
+    /** Beside the quality: that it is held at no more than `most` for now, and what happened, in small print. */
+    note(most: Exclude<QualityLevel, 'auto'> | null, small: string | null): void;
   };
   readonly progress: {
     get(): Progress;
@@ -183,6 +189,8 @@ class UIShell implements UI {
   private readonly tutorialView: TutorialView;
   private readonly loaderView = new Loader();
   private readonly rotateCard = new RotateCard();
+  /** Drawn when it is needed, which is hardly ever. */
+  private standByCard: StandByCard | null = null;
   private readonly dialog = new Dialog();
   private readonly toastView = new Toast();
   readonly story: StoryView;
@@ -203,6 +211,7 @@ class UIShell implements UI {
   readonly challenges: UI['challenges'];
   readonly tutorial: UI['tutorial'];
   readonly loader: UI['loader'];
+  readonly standBy: UI['standBy'];
   readonly rotate: UI['rotate'];
   readonly settings: UI['settings'];
   readonly progress: UI['progress'];
@@ -415,6 +424,18 @@ class UIShell implements UI {
         return loader.visible;
       },
     };
+    this.standBy = {
+      show: (o) => {
+        const card = (this.standByCard ??= new StandByCard());
+        if (!card.el.isConnected) this.root.insertBefore(card.el, this.rotateCard.el);
+        card.show(o);
+        this.nav.sync();
+      },
+      hide: () => {
+        this.standByCard?.hide();
+        this.nav.sync();
+      },
+    };
     const self = this;
     this.rotate = {
       get blocked() {
@@ -425,6 +446,10 @@ class UIShell implements UI {
     this.settings = {
       get: () => this.prefs.settings,
       set: (key, value) => this.changeSetting(key, value, false),
+      note: (most, small) => {
+        this.settingsScreen.tell(most, small);
+        if (this.screen === 'settings') this.settingsScreen.render(this.prefs.settings, this.prefs.persistent);
+      },
     };
     this.progress = {
       get: () => this.prefs.progress,
@@ -548,7 +573,9 @@ class UIShell implements UI {
 
   /** What has the player's attention and the keys: null while that is the game. */
   private layer(): HTMLElement | null {
-    if (this.blocked || this.loaderView.visible) return null;
+    if (this.blocked) return null;
+    if (this.standByCard?.open) return this.standByCard.el;
+    if (this.loaderView.visible) return null;
     if (this.dialog.open) return this.dialog.el;
     // A pause may be put over the front page.
     if (this.story.paper.open && this.screen === 'play') return this.story.paper.el;
@@ -558,6 +585,7 @@ class UIShell implements UI {
 
   /** Esc or B, in a menu. */
   private goBack(): boolean {
+    if (this.standByCard?.open) return true;
     if (this.dialog.open) {
       this.dialog.close(false);
       this.nav.sync();
@@ -700,6 +728,10 @@ class UIShell implements UI {
       case 'toast-close':
         this.ui('close');
         this.toastView.hide();
+        return;
+      case 'reload':
+        this.ui('tap');
+        this.cb.onReload?.();
         return;
       case 'dialog-ok':
         this.dialog.close(true);

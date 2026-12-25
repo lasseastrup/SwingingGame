@@ -179,6 +179,8 @@ export interface UICallbacks extends Partial<MetaCallbacks> {
    * stay paused; when it appears during play the UI also opens the pause screen and calls onPause.
    */
   onRotate?(blocked: boolean): void;
+  /** The stand-by card's button (`ui.standBy`): load the page afresh. */
+  onReload?(): void;
   /** UI sounds: `{ type: 'ui', action }` for every tap, open, close, back and toggle. */
   onEvent?(e: GameEvent): void;
 }

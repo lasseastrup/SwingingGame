@@ -18,11 +18,13 @@ export interface LogoOptions {
   title?: string;
   /** The question has been answered. */
   finished?: boolean;
+  /** Another word in place of "ARMS?". */
+  word?: string;
 }
 
 /** The title as an SVG string that scales to its box. */
 export function logoSvg(o: LogoOptions = {}): string {
-  const word = o.finished ? 'ARMS.' : 'ARMS?';
+  const word = o.word ?? (o.finished ? 'ARMS.' : 'ARMS?');
   const a = wordArt(LEAD, { paint: PAINTS.teal });
   const b = wordArt(word, { paint: PAINTS.orange });
   const y = (a.height - TUCK * 100) * RATIO;
@@ -31,7 +33,7 @@ export function logoSvg(o: LogoOptions = {}): string {
   const at = (s: string, x: number, top: number, width: number, height: number) =>
     s.replace('<svg ', `<svg x="${n(x)}" y="${n(top)}" width="${n(width)}" height="${n(height)}" `).replace(/ role="img" aria-label="[^"]*"/, '');
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(y + b.height)}" role="img" aria-label="${o.title ?? `Car With ${o.finished ? 'Arms.' : 'Arms?'}`}">` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(w)} ${n(y + b.height)}" role="img" aria-label="${o.title ?? `Car With ${word[0]}${word.slice(1).toLowerCase()}`}">` +
     `${at(a.svg, 5, 0, a.width * RATIO, a.height * RATIO)}${at(b.svg, 0, y, b.width, b.height)}</svg>`
   );
 }

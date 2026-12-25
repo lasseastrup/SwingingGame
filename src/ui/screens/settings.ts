@@ -65,6 +65,9 @@ export class SettingsScreen {
   private readonly tabs: HTMLElement[];
   private readonly panels: HTMLElement[];
   private readonly note = h('p', { class: 'sg__saved', 'data-role': 'storage-note' });
+  /** The graphics card let go of the picture: no more than this for now, and what happened (`tell`). */
+  private most: Exclude<QualityLevel, 'auto'> | null = null;
+  private readonly happened = h('p', { class: 'sg__small', hidden: true });
   private current: Settings | null = null;
 
   constructor(private readonly change: SettingChange) {
@@ -80,7 +83,7 @@ export class SettingsScreen {
         this.toggle('subtitles', 'Subtitles', 'What was said, along the bottom'),
       ),
       panel('driving', this.segment('controls', 'Controls', CONTROL_OPTIONS), this.segment('assist', 'Swing assist', ASSIST_OPTIONS), this.toggle('anchorMarkers', 'Show what a hand would grab', 'A small ring on the building')),
-      panel('picture', this.segment('timeOfDay', 'Time of day', TIME_OPTIONS), this.segment('quality', 'Quality', QUALITY_OPTIONS)),
+      panel('picture', this.segment('timeOfDay', 'Time of day', TIME_OPTIONS), this.segment('quality', 'Quality', QUALITY_OPTIONS), this.happened),
       panel(
         'comfort',
         this.toggle('cameraShake', 'Camera shake', 'The camera feels it too'),
@@ -115,6 +118,13 @@ export class SettingsScreen {
     this.el.style.setProperty('--tab', TABS[i].colour);
   }
 
+  /** What there is to know about the quality besides what was chosen; shown with the next `render`. */
+  tell(most: Exclude<QualityLevel, 'auto'> | null, small: string | null): void {
+    this.most = most;
+    this.happened.hidden = small === null;
+    this.happened.textContent = small && `*${small}`;
+  }
+
   /** Show these settings (on open, and after each change). */
   render(s: Settings, persistent: boolean): void {
     this.current = s;
@@ -124,6 +134,8 @@ export class SettingsScreen {
       seg.el.querySelectorAll<HTMLElement>('[role="radio"]').forEach((b, j) => b.setAttribute('aria-checked', String(j === i)));
       seg.note.textContent = seg.options[i].note;
     }
+    const held = QUALITY_OPTIONS.find((o) => o.value === this.most);
+    if (held) this.segs.get('quality')!.note.textContent = `Held at ${held.label} for now: the graphics card dropped the picture. Choose another, and it is yours.`;
     for (const [key, el] of this.toggles) el.setAttribute('aria-checked', String(s[key]));
     for (const [key, sl] of this.sliders) {
       const v = s[key];

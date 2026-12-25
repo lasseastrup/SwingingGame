@@ -45,6 +45,10 @@ const COLOURS: Record<string, TitleCard['colour']> = {
   'ARMS?': 'coral', 'PIZZA?': 'teal', 'HAT?': 'sky', 'LEGS?': 'pink', 'TICKET?': 'mustard', 'COW?': 'sky', 'DISGUISE?': 'mustard', 'FRIENDS?': 'pink', 'WHEELS?': 'teal', 'MOON?': 'night',
 };
 
+/** The small print about a graphics card that let go, as long as it gets. */
+const LOST =
+  '24 Dec, 21:07, in the menu, before the city was ready, 6 shaders being made (car body, car face, studio floor …). High, 2560 × 1440. ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER (0x000021C4) Direct3D11 vs_5_0 ps_5_0, D3D11). Chrome 143 on Windows.';
+
 /** Lines out of the script, one for everybody who speaks. */
 const LINES: Record<SpeakerId, [name: string, text: string, channel: VoiceChannel]> = {
   gary: ['The Announcer', 'Introducing the only car you will ever need. Probably.', 'announcer'],
@@ -408,6 +412,18 @@ export class Workbench {
         return true;
       case 'loaded':
         this.ui.loader.hide();
+        return true;
+      case 'standby': {
+        const key = o.key === undefined ? 'F5' : String(o.key) || null;
+        if (o.on === 0) this.ui.standBy.hide();
+        else this.ui.standBy.show({ why: o.why === 'off' ? 'off' : 'blocked', left: num(o.left, 103), ready: Boolean(o.ready), key, small: o.small === undefined ? LOST : String(o.small) || null });
+        return true;
+      }
+      case 'held':
+        // Settings, on a device whose graphics card has let go of the picture.
+        this.ui.settings.note('medium', LOST);
+        this.ui.show('settings');
+        this.ui.root.querySelector<HTMLElement>('[data-tab="picture"]')?.click();
         return true;
       case 'toast':
         if (o.update) this.ui.offerUpdate(() => undefined);

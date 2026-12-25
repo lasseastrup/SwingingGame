@@ -27,6 +27,8 @@ export const STORAGE_KEYS = {
   album: 'pocketswing.album',
   /** The last day whose course the player has looked at (`dayOf`), and the last they saw stamped. */
   day: 'pocketswing.day',
+  /** When the graphics card let go of the picture, and what the game was doing (app/losses.ts). */
+  losses: 'pocketswing.losses',
 } as const;
 
 /** Version of the saved settings envelope. Bump it and add a migration when the meaning of a field changes. */

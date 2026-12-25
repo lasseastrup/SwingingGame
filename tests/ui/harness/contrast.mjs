@@ -48,6 +48,13 @@ const PAGES = [
   ['toast', 'toast', {}, 900],
   ['tutorial', 'tutorial', {}, 1200],
   ['loader', 'loading', {}, 1500],
+  ['no picture', 'standby', {}, 900],
+  ['no picture to be had', 'standby', { why: 'off' }, 900],
+  ['no picture, on a phone', 'standby', { key: '' }, 900],
+  ['the picture again', 'standby', { ready: 1 }, 900],
+  [null, 'standby', { on: 0 }, 100],
+  [null, 'loaded', {}, 600],
+  ['settings, held', 'held', {}, 900],
   ['rotate', 'rotate', {}, 900],
 ];
 
