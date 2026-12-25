@@ -180,6 +180,11 @@ describe('carrying and throwing', () => {
     expect(s.of('throw').length).toBe(1);
     expect(s.of('slap').length).toBe(0);
     expect(s.play.carry.count).toBe(1);
+    // A thumb that comes down twice does not throw them the next table's as well.
+    s.press();
+    s.frame();
+    expect(s.of('throw').length).toBe(1);
+    expect(s.play.carry.count).toBe(1);
     const f = s.play.throws.flights.find((x) => x.item === 'pizza')!;
     let near = Infinity;
     s.run(1.5, () => {

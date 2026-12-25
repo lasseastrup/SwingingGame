@@ -106,8 +106,8 @@ export class Robot {
     }
     for (const c of play.throws.catchers) {
       if (!c.at(this.p)) continue;
-      // Empty hands first go and get something: that is what is marked then.
-      if (c.wants && play.carry.item !== c.wants) continue;
+      // Empty hands first go and get something: that is what is marked then. (And one is enough.)
+      if ((c.wants && play.carry.item !== c.wants) || play.throws.comes(c)) continue;
       this.be(this.p, 8);
       play.carry.use();
       c.caught(12, true);

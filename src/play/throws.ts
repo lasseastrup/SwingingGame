@@ -61,13 +61,14 @@ export class Throws {
 
   /**
    * Who would get a throw from `p` now, looking along `ahead` (unit): the nearest who wants `item`, those
-   * in front before those behind. Their place goes to `at`.
+   * in front before those behind. Their place goes to `at`. Nobody who has one on its way to them already: a thumb
+   * that comes down twice is not to throw them somebody else's.
    */
   best(item: CarryId, p: Vec3, ahead: Vec3, at: Vec3): Catcher | null {
     let best: Catcher | null = null;
     let bestCost = Infinity;
     for (const c of this.catchers) {
-      if ((c.wants && c.wants !== item) || !c.at(this.t)) continue;
+      if ((c.wants && c.wants !== item) || this.comes(c) || !c.at(this.t)) continue;
       const d = dist(this.t, p);
       if (d > c.reach) continue;
       sub(this.d, this.t, p);
@@ -79,6 +80,12 @@ export class Throws {
       copy(at, this.t);
     }
     return best;
+  }
+
+  /** One is on its way to them. */
+  comes(to: Catcher): boolean {
+    for (const f of this.pool) if (f.item !== null && f.to === to) return true;
+    return false;
   }
 
   /** `seconds` is how long it takes, for those who have to be given a chance. */
