@@ -120,12 +120,14 @@ vec3 about(vec3 v, vec3 axis, float a) {
 }
 
 #ifdef PLANET
-// Whether the sun gets to it: one lookup in the map round the hero.
+// Whether the sun gets to it: one lookup in the map round the hero. (Not by \`textureLod\`, though a corner of a triangle has
+// no level but the first: for a shadow map, Direct3D has that in pixels only. Windows' compiler turned the whole program
+// down, and with the first puff of smoke the browser dropped the picture: docs/DESIGN.md §15.7.)
 float reaches(vec3 p) {
   if (uShadowNearOn < 0.5) return 1.0;
   vec3 q = (uShadowMatrixMid * vec4(p, 1.0)).xyz;
   if (max(abs(q.x), abs(q.y)) > 0.98 || abs(q.z) > 1.0) return 1.0;
-  return textureLod(uShadowMapNear, vec3(q.x * 0.25 + 0.75, q.y * 0.5 + 0.5, q.z * 0.5 + 0.5 - uShadowBias.y), 0.0);
+  return texture(uShadowMapNear, vec3(q.x * 0.25 + 0.75, q.y * 0.5 + 0.5, q.z * 0.5 + 0.5 - uShadowBias.y));
 }
 #endif
 
