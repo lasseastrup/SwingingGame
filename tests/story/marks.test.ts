@@ -57,10 +57,13 @@ describe('what a mission has marked', () => {
     expect(t.story.s.markers.size).toBe(3);
     expect(t.story.goalCount).toBe(1);
     expect(dist(t.story.goals[0], at.roof)).toBeLessThan(0.01);
+    // (What is only pointed at a thumb may be at all the same.)
+    expect(t.story.markCount).toBe(2);
     // Once it is over there is nothing to go to any more.
     t.story.abort();
     t.frame(FRAME, false);
     expect(t.story.goalCount).toBe(0);
+    expect(t.story.markCount).toBe(0);
   }, 60_000);
 
   it('is where HAND goes: a thumb straight up and one press, and the car is on that roof', () => {

@@ -15,7 +15,7 @@ import type { AnchorFeature, AnchorKind, GroundSample, RayHit, Vec3, WorldQuery 
 import { OBJECT_IDS, newAnchorFeature, newGroundSample, newRayHit } from '../contracts/world';
 import { SideStreet } from './corners';
 import { Rope } from './rope';
-import { StickSwing, arcFloor, newThrough, turnAsked, type SwingBody, type Through, type Wish } from './swing';
+import { BACK, StickSwing, arcFloor, newThrough, turnAsked, type SwingBody, type Through, type Wish } from './swing';
 import { dragCoefficient, type Tuning } from './tuning';
 import { DEG, addScaled, clamp, copy, cross, dot, len, lerp, normalize, projectOnPlane, set, smoothstep, sub, v3 } from './vec';
 
@@ -25,6 +25,9 @@ const STRAIGHT_SIDES = DEGS(8, 15, 24, 36);
 const STRAIGHT_UPS = DEGS(20, 31, 42, 54);
 const TURN_SIDES = DEGS(32, 52, 74, 95);
 const TURN_UPS = DEGS(10, 24, 40);
+/** And back the way it came: to either side of where the thumb points. */
+const BACK_SIDES = DEGS(-40, -20, 0, 20, 40);
+const BACK_UPS = DEGS(12, 26, 42);
 /** Round a corner: this far short of its edge, and this far above the car (m). */
 const CORNER_SHORT = [1.2, 4] as const;
 const CORNER_UPS = [1, 5, 10, 16] as const;
@@ -143,6 +146,8 @@ export class StickAim {
   private start = 0;
   /** How much of a turn to this side is asked for (0..1), and the corner to take it round. */
   private asks = 0;
+  /** The thumb is pulled right back: the arm may take hold of something behind the car, and keeps hold of it. */
+  private back = false;
   private worth = WORTH;
   private hasCorner = false;
   private readonly next: SideStreet;
@@ -215,11 +220,12 @@ export class StickAim {
       if (this.world.raycast(o, f, START_ROOM, this.hit) && this.hit.surface !== 'ground') this.start *= smoothstep(0.5 * START_ROOM, START_ROOM, this.hit.distance);
     }
     const toward = Math.atan2(dot(this.want, side), dot(this.want, f));
-    this.asks = turnAsked(toward);
+    this.back = Math.abs(toward) > BACK;
+    this.asks = this.back ? 1 : turnAsked(toward);
     this.course = s.through ?? null;
     // Round a corner it holds on to what is right there, as one does to a lamp post; the arm gives.
     this.minDistance = Math.max(MIN_DISTANCE, this.speed * lerp(T.aimMinTime, TURN_MIN_TIME, this.asks));
-    this.hasCorner = this.asks > 0.3 && this.next.find(this.p, f, side, up);
+    this.hasCorner = this.asks > 0.3 && !this.back && this.next.find(this.p, f, side, up);
 
     if (target.valid && target.kind !== 'body') this.weigh(target.point, target.normal, target.kind, target.objectId, true, true);
     if (this.hasCorner) {
@@ -235,6 +241,7 @@ export class StickAim {
     }
     this.fan(STRAIGHT_SIDES, STRAIGHT_UPS, this.asks > 0.5 ? 2 : 1);
     if (this.asks > 0.3) this.fan(TURN_SIDES, TURN_UPS, 1);
+    if (this.back) this.behind();
     const n = this.queryFeatures(o, T.aimRange);
     for (let i = 0; i < n; i++) {
       const a = this.features[i];
@@ -330,6 +337,20 @@ export class StickAim {
     }
   }
 
+  /** The fan the way the thumb points, back over the car. */
+  private behind(): void {
+    const { want: w, up, tmp: l } = this;
+    cross(l, up, w);
+    for (const a of BACK_SIDES) {
+      const ca = Math.cos(a), sa = Math.sin(a);
+      for (const e of BACK_UPS) {
+        const ce = Math.cos(e), se = Math.sin(e);
+        set(this.dir, ce * (ca * w.x + sa * l.x) + se * up.x, ce * (ca * w.y + sa * l.y) + se * up.y, ce * (ca * w.z + sa * l.z) + se * up.z);
+        this.look();
+      }
+    }
+  }
+
   /** A first guess at a candidate, or nothing if no swing could hang from it. */
   private weigh(point: Vec3, normal: Vec3, kind: AnchorKind | 'surface', objectId: number, needsSight: boolean, incumbent: boolean): void {
     if (this.count >= MAX_CANDIDATES) return;
@@ -341,11 +362,13 @@ export class StickAim {
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (d < this.minDistance || d > T.aimRange) return;
     const aside = dx * this.side.x + dy * this.side.y + dz * this.side.z;
-    if (aside < T.aimWrongSide * d) return;
     const ahead = dx * f.x + dy * f.y + dz * f.z;
-    if (ahead < BEHIND) return;
     const h = dx * up.x + dy * up.y + dz * up.z;
-    const k = this.asks;
+    const flatly = Math.sqrt(Math.max(1e-6, d * d - h * h));
+    // Behind, where the thumb is, either hand will do.
+    const back = this.back && ahead < 0 && dx * this.want.x + dy * this.want.y + dz * this.want.z > 0.7 * flatly;
+    if (!back && (aside < T.aimWrongSide * d || ahead < BEHIND)) return;
+    const k = back ? 1 : this.asks;
     // Round a corner the line may go out level; to hang from, an anchor has to be overhead.
     if (h < T.aimMinHeight * (1 - k)) return;
     this.world.groundAt(point, this.ground);
@@ -366,7 +389,10 @@ export class StickAim {
     }
     if (k > 0) {
       let turn: number;
-      if (this.hasCorner) {
+      if (back) {
+        // The faster it goes the further back: on a short line it comes round into the front it holds on to.
+        turn = 1.8 - Math.abs(flatly - 14 - 0.8 * this.speed) / 24 - Math.abs(h - 10) / 18;
+      } else if (this.hasCorner) {
         // Round this corner: near its edge, and not far above the car, which will have come down by then.
         const c = this.next.corner;
         const cx = point.x - c.x, cy = point.y - c.y, cz = point.z - c.z;
@@ -512,7 +538,8 @@ export class StickAim {
         copy(this.from, g.p);
       }
       theta = this.swing.angleOf(rope);
-      if (theta > ARC_END && dot(g.v, g.up) > 0) break;
+      // (With the thumb pulled back the arm holds on, and the car swings back.)
+      if (theta > ARC_END && dot(g.v, g.up) > 0 && Math.abs(this.swing.off) < BACK) break;
     }
     const t = g.time;
     if (ring.on && struck < 0.5) {

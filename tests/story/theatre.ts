@@ -244,6 +244,7 @@ export function theatre(o: { seed?: number; script: StoryScript; done?: string[]
       cast.update(gdt, focus);
     }
     sim.setGoals(story.goals, story.goalCount, !story.busy);
+    sim.setMarks(story.marks, story.markCount, !story.busy);
     sim.advance(f, gdt, now);
     for (const e of sim.events) queue.push(e);
     play.update(gdt);

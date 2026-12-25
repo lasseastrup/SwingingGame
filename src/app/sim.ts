@@ -50,9 +50,8 @@ export class SimAdapter implements SimRuntime {
   private readonly actionPool: ActionEvent[] = [];
   private readonly slapPool: ActionEvent[] = [];
   private controls: ControlScheme = 'hands';
-  // Scratch for the stick's direction: the camera's forward and right along the ground, and the result.
+  // Scratch for the stick's direction: the camera's forward along the ground, and the result.
   private readonly fwd = new THREE.Vector3();
-  private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly steer = new THREE.Vector3();
   /** Where the thumb points, before the road makes anything of it. */
@@ -161,7 +160,7 @@ export class SimAdapter implements SimRuntime {
 
   /**
    * The stick (x right, y up the screen) as a direction for the simulation: the camera's forward
-   * along the ground at the hero for up, its right for right; or what the road makes of it.
+   * along the ground at the hero for up, its right for right (`RoadSteer.meant`); or what the road makes of it.
    */
   private steerFrom(stick: StickState, dt: number): void {
     const { x, y } = stick;
@@ -177,12 +176,11 @@ export class SimAdapter implements SimRuntime {
     fwd.addScaledVector(up, -fwd.dot(up));
     if (fwd.lengthSq() < 1e-8) fwd.set(this.sim.snapshot.heading.x, this.sim.snapshot.heading.y, this.sim.snapshot.heading.z);
     fwd.normalize();
-    // Right = forward × up (left would be up × forward, as the simulation has it).
-    const right = this.right.crossVectors(fwd, up).normalize();
-    const points = this.points.copy(right).multiplyScalar(x).addScaledVector(fwd, y).normalize();
-    this.keepMeaning(x, y, points);
     const steer = this.steer;
-    if (!this.road.steer(stick, fwd, this.sim.snapshot, dt, steer)) steer.copy(points);
+    const onRoad = this.road.steer(stick, fwd, this.sim.snapshot, dt, steer);
+    const points = this.points.copy(this.road.meant);
+    this.keepMeaning(x, y, points);
+    if (!onRoad) steer.copy(points);
     this.sim.setStick(steer, amount * this.road.pace, points);
   }
 
@@ -214,10 +212,15 @@ export class SimAdapter implements SimRuntime {
 
   setThrough(ring: { center: Vec3; normal: Vec3; radius: number } | null): void {
     this.sim.setThrough(ring);
+    this.road.ring = ring && ring.center;
   }
 
   setGoals(at: readonly Vec3[], count: number, offers: boolean): void {
     this.sim.setGoals(at, count, offers);
+  }
+
+  setMarks(at: readonly Vec3[], count: number, offers: boolean): void {
+    this.road.setMarks(at, count, offers);
   }
 
   setArms(left: boolean, right: boolean): void {
@@ -301,6 +304,7 @@ export class SimAdapter implements SimRuntime {
   teleport(position: Vec3, heading: Vec3): void {
     this.sim.spawn(position, heading);
     this.rig.reset(this.sim.snapshot);
+    this.road.rest();
   }
 
   applySettings(s: Settings): void {

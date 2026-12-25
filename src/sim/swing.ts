@@ -195,6 +195,8 @@ export class StickSwing {
       this.wallAt = b.time + this.lookEvery;
       this.room = this.look(side, speed, T);
     }
+    // Back the way it came: what it holds on to is what pulls it there, on whichever side that is.
+    if (Math.abs(off) > BACK) over = 0;
     over = 1 - (1 - over) * this.room;
     if (this.room < 0.5 && toward < 40 * DEG) leanWant = clamp(leanWant - side * T.lean * (1 - 2 * this.room), -T.lean, T.lean);
 
@@ -257,8 +259,7 @@ export class StickSwing {
    * back in the middle of that street, and that takes no more than a lean.
    */
   private asksTurn(leans: number): boolean {
-    const off = Math.abs(this.off);
-    return off > lerp(leans, Math.max(leans, STRAYED), this.means) && off < BACK;
+    return Math.abs(this.off) > lerp(leans, Math.max(leans, STRAYED), this.means);
   }
 
   /**

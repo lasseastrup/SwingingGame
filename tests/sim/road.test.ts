@@ -115,6 +115,70 @@ describe('the thumb on the road', () => {
     expect(apart(w.thumb(178, 0, 0)!, 180)).toBeLessThan(1e-3);
   });
 
+  it('pulled back in the air it is one about turn as well, and the same one from the road into the air and down again', () => {
+    const w = wheel();
+    const meant = (left: number, view: number, seconds = FRAME) => {
+      w.thumb(left, w.s.supported ? 0 : 90, view, seconds);
+      const { east, south } = axes(0, 0);
+      const m = new THREE.Vector3().copy(w.road.meant);
+      return Math.atan2(-m.dot(south), m.dot(east)) / DEG;
+    };
+    w.s.supported = false;
+    meant(0, 0, 0.5);
+    // While the thumb is on its way there it is where it points; from then on that, wherever the camera has got to.
+    expect(apart(meant(140, 0, 0.05), 140)).toBeLessThan(1e-3);
+    expect(apart(meant(165, 0, 0.2), 165)).toBeLessThan(1e-3);
+    expect(apart(meant(170, 60, 0.4), 165)).toBeLessThan(1e-3);
+    // (No thumb lies still: it may wander.)
+    expect(apart(meant(178, 120, 1), 165)).toBeLessThan(1e-3);
+    expect(apart(meant(-172, 165, 2), 165)).toBeLessThan(1e-3);
+    // It comes down on the road like that: there too.
+    w.s.supported = true;
+    expect(apart(w.thumb(180, 165, 165)!, 165)).toBeLessThan(1e-3);
+    // To a side it is where it points again, by the picture as it is now; and back once more is once more about.
+    w.s.supported = false;
+    w.thumb(0, 165, 165, 0.5);
+    expect(apart(meant(90, 165), 255)).toBeLessThan(1e-3);
+    expect(apart(meant(180, 165), 345)).toBeLessThan(1e-3);
+    // Askew in the street, and off again once the car is round: along the street, as it went.
+    const s = wheel(streets, 0, 0);
+    s.thumb(170, 5, 5, 0.3);
+    expect(apart(s.thumb(170, 180, 100, 0.3)!, 180)).toBeLessThan(0.5);
+    s.s.supported = false;
+    s.thumb(170, 180, 180, 1);
+    const { east } = axes(0, 0);
+    expect(new THREE.Vector3().copy(s.road.meant).dot(east)).toBeLessThan(-0.9999);
+  });
+
+  it('pulled back in the air at something that moves on, or that is marked, it means that and not what it did at first', () => {
+    const w = wheel();
+    const { east, south } = axes(0, 0);
+    const meant = (left: number, view: number, seconds = FRAME) => {
+      w.thumb(left, view, view, seconds);
+      const m = new THREE.Vector3().copy(w.road.meant);
+      return Math.atan2(-m.dot(south), m.dot(east)) / DEG;
+    };
+    w.s.supported = false;
+    meant(0, 0, 0.5);
+    // Whatever it was after is on the other side of the car now, and the thumb has gone along.
+    expect(apart(meant(170, 0, 1), 170)).toBeLessThan(1e-3);
+    expect(apart(meant(-150, 90), 300)).toBeLessThan(1e-3);
+    // Back at a place 40 m to the west. The car comes round, and by it, and the camera with it: the thumb has not moved.
+    w.thumb(0, 0, 0, 0.5);
+    const there = { ...at(-40, 0, 0) };
+    w.road.setMarks([there], 1, false);
+    expect(apart(meant(180, 0, 0.5), 180)).toBeLessThan(1e-3);
+    expect(apart(meant(180, 90, 0.5), 180)).toBeLessThan(1e-3);
+    Object.assign(w.s.position, { ...at(-60, 0.45, 0) });
+    expect(apart(meant(180, 180), 0)).toBeLessThan(1);
+    // Only an offer, and far off, it is nothing to turn round for a second time.
+    w.thumb(0, 180, 180, 0.5);
+    w.road.setMarks([there], 1, true);
+    Object.assign(w.s.position, { ...at(80, 0.45, 0) });
+    expect(apart(meant(180, 180, 0.5), 0)).toBeLessThan(1);
+    expect(apart(meant(180, 0, 0.5), 0)).toBeLessThan(1);
+  });
+
   it('a thumb that comes down anew goes by the picture as it is then, and by no corner it was in before', () => {
     const w = wheel();
     w.thumb(0, 0, 0, 2);

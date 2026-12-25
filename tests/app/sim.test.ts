@@ -1,6 +1,7 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, newInputFrame, type GameEvent, type Hand, type InputEvent, type InputFrame } from '../../src/contracts/game';
-import { SimAdapter } from '../../src/app/sim';
+import { SimAdapter, newPose } from '../../src/app/sim';
 import { CITY_LOOP_START, chartSpawn } from '../../src/sim';
 import { buildPlaceholderWorld } from '../../src/world/placeholder';
 import { at, axes, chartBox, openWorld } from '../sim/helpers';
@@ -259,6 +260,45 @@ describe('the stick behind the shell (DESIGN §2.4)', () => {
     expect(dot(back, there)).toBeLessThan(-0.95);
     drive(0, 0.3);
     expect(dot(drive(-1, 1.5), there)).toBeGreaterThan(0.95);
+  });
+
+  it('turns about in full swing as well, once, and goes on that way for as long as the thumb is left back', () => {
+    const a = adapter();
+    a.setControls('stick');
+    const wall = { ms: 0 };
+    const seen = { spin: 0, last: null as number[] | null };
+    const pose = newPose();
+    /** HAND held and the thumb there, for so long: which way the car went over the last second. */
+    const go = (y: number, seconds: number): number[] => {
+      let from = a.current.position;
+      for (let i = 0; i < seconds * 60; i++) {
+        if (i === (seconds - 1) * 60) from = { ...a.current.position };
+        wall.ms += 1000 / 60;
+        const f = newInputFrame();
+        if (!a.sim.player.actionDown() && i === 0) f.actions = [{ kind: 'press', time: wall.ms - 5 }];
+        f.action.down = true;
+        f.stick.y = y;
+        a.advance(f, 1 / 60, wall.ms);
+        // How far the view has turned in all, one way or the other.
+        a.cameraPose(pose);
+        const { up } = a.current;
+        const l = pose.target.clone().sub(pose.position);
+        const h = l.addScaledVector(new THREE.Vector3().copy(up), -l.dot(up)).normalize().toArray();
+        if (seen.last) seen.spin += (Math.acos(Math.min(1, dot(h, seen.last))) * 180) / Math.PI;
+        seen.last = h;
+      }
+      const p = a.current.position;
+      const d = [p.x - from.x, p.y - from.y, p.z - from.z];
+      const n = Math.hypot(d[0], d[1], d[2]);
+      return d.map((c) => c / n);
+    };
+    const there = go(1, 3);
+    seen.spin = 0;
+    expect(dot(go(-1, 3), there)).toBeLessThan(-0.8);
+    expect(dot(go(-1, 3), there)).toBeLessThan(-0.8);
+    expect(seen.spin).toBeLessThan(270);
+    // And up again is on, that way.
+    expect(dot(go(1, 2), there)).toBeLessThan(-0.8);
   });
 
   it('jumps on a tap of the action button, through the frame timing like a hand', () => {

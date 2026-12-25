@@ -92,6 +92,9 @@ export class Story {
    */
   readonly goals: readonly Vec3[] = Array.from({ length: 8 }, () => v3());
   goalCount = 0;
+  /** And every place that shows a marker, for the thumb (`RoadSteer.setMarks`). */
+  readonly marks: readonly Vec3[] = Array.from({ length: 16 }, () => v3());
+  markCount = 0;
   private readonly under = newGroundSample();
   private night = 0;
   private rain = 0;
@@ -281,7 +284,7 @@ export class Story {
     const { host, s } = this;
     const { width, height } = host.screen;
     let n = 0;
-    this.goalCount = 0;
+    this.goalCount = this.markCount = 0;
     for (const m of s.markers) {
       if (m.hidden?.()) continue;
       const at: Vec3 = typeof m.at === 'function' ? m.at() : m.at;
@@ -290,6 +293,7 @@ export class Story {
       if (far * far - over * over > AROUND * AROUND) m.away = s.time;
       const meant = !m.aside && (this.busy || this.isHigh(at) || s.time - m.away > STAYS);
       if (meant && this.goalCount < this.goals.length) copy(this.goals[this.goalCount++], at);
+      if (this.markCount < this.marks.length) copy(this.marks[this.markCount++], at);
       const v = (this.views[n] ??= { id: '', kind: 'objective', x: 0, y: 0, offScreen: false, angle: 0, distance: 0 });
       host.project(at, this.projected);
       const p = this.projected;

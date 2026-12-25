@@ -1014,6 +1014,69 @@ describe('wheels follow a wall wherever it goes (DESIGN §3.7)', () => {
   });
 });
 
+describe('back the way it came (DESIGN §5.2)', () => {
+  /** Down the avenue in full swing for `seconds`, HAND held; then the thumb right back, HAND held or tapped: how soon the car is on its way back (s), and how much further it got until then (m). */
+  const about = (from: number, speed: number, h: number, seconds: number, taps: boolean): { after: number; further: number } => {
+    const sim = inTheCity(from, h, 0, 0, speed);
+    press(sim);
+    run(sim, seconds);
+    const where = (s: Simulation) => localToChart(s.snapshot.position.x, s.snapshot.position.y, s.snapshot.position.z, new THREE.Vector3());
+    const start = where(sim).x;
+    const begun = sim.time;
+    let further = 0;
+    let after = Infinity;
+    let down = true;
+    let since = sim.time;
+    run(sim, 6, [], (s) => {
+      const { x, z } = where(s);
+      s.setStick(toward(x, z, Math.PI), 1);
+      if (taps && s.time - since > (down ? 0.4 : 0.25)) {
+        if (down) release(s);
+        else press(s);
+        down = !down;
+        since = s.time;
+      }
+      further = Math.max(further, x - start);
+      const v = s.snapshot.velocity;
+      const back = toward(x, z, Math.PI);
+      if (v.x * back.x + v.y * back.y + v.z * back.z > 8) after = s.time - begun;
+      return after < Infinity;
+    });
+    return { after, further };
+  };
+
+  it('pulled right back, the arm takes hold of something behind the car, and it is soon on its way there', () => {
+    for (const taps of [false, true]) {
+      const all = [];
+      for (const speed of [18, 25, 31]) for (let i = 0; i < 6; i++) all.push(about(-560 + 47 * i, speed, 10 + 4 * (i % 4), 0.8 + 0.3 * i, taps));
+      const after = all.map((a) => a.after).sort((a, b) => a - b);
+      const further = all.map((a) => a.further).sort((a, b) => a - b);
+      const name = taps ? 'tapped' : 'held';
+      expect(after[after.length >> 1], name).toBeLessThan(1.7);
+      expect(after[after.length - 2], name).toBeLessThan(3);
+      expect(further[further.length >> 1], name).toBeLessThan(22);
+    }
+  });
+
+  it('a car that is slow by then does not reach ahead for it, to be drawn on the wrong way', () => {
+    for (const speed of [4, 5, 7, 9]) {
+      // (Between two crossings: there are houses behind it.)
+      for (const from of [-420, -389, -358, -215]) {
+        const sim = inTheCity(from, 24, 0, 0, speed, Math.PI, -4);
+        run(sim, 0.05);
+        press(sim);
+        let to: THREE.Vector3 | null = null;
+        run(sim, 2, [], (s, now) => {
+          const hand = now.flatMap((e): Hand[] => (e.type === 'lineFired' ? [e.hand] : []))[0];
+          if (hand) to = new THREE.Vector3().copy(s.snapshot[hand].anchor).sub(s.player.p);
+          return to !== null;
+        });
+        expect(to, `at ${from}, ${speed} m/s`).not.toBeNull();
+        expect(to!.dot(toward(from, 0, Math.PI)), `at ${from}, ${speed} m/s`).toBeGreaterThan(8);
+      }
+    }
+  });
+});
 
 describe('what the hand reaches for (DESIGN §5.2)', () => {
   it('has nothing to reach for in the open', () => {

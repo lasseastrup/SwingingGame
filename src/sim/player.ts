@@ -1148,7 +1148,8 @@ export class Player {
       projectOnPlane(f, this.v, this.up);
       if (normalize(f, f) < 2) copy(f, this.heading);
       const off = this.angleTo(f, this.stickHere);
-      if (Math.abs(off) > this.tuning.stickSide * DEG) hand = off > 0 ? 'left' : 'right';
+      // (Straight behind is no side: either arm will do, and it is not to be another one at every turn of the head.)
+      if (Math.abs(off) > this.tuning.stickSide * DEG && Math.abs(off) < BEHIND) hand = off > 0 ? 'left' : 'right';
     }
     const other: Hand = hand === 'left' ? 'right' : 'left';
     if (!this.targets.target(hand).valid && this.targets.target(other).valid) hand = other;
@@ -1202,13 +1203,16 @@ export class Player {
     const leash = rope.hung || (rope.bodyId >= 0 && this.isMarked(rope.anchor));
     if (leash && !this.leashed(rope)) return;
     const off = this.swing.off;
-    // Pulled right back, the stick means back: the car swings to and fro.
-    if (Math.abs(off) > BACK && !leash) return;
+    const better = this.better > T.stickGrip && this.time - this.betterAt < 0.05;
+    // Pulled right back, the stick means back. The line brings the car there by itself, at the end of its arc; what stands
+    // behind it does so sooner.
+    const back = Math.abs(off) > BACK;
+    if (back && !leash && !better) return;
     const theta = this.swing.angleOf(rope);
     const side = hand === 'left' ? 1 : -1;
     // Over to the other side, or to this one with a better hold for it than the one it has: round this corner
     // and not the next.
-    const over = !leash && this.swing.turns(T) && (this.nextHand() !== hand ? -off * side > 0 : this.better > T.stickGrip && this.time - this.betterAt < 0.05);
+    const over = !leash && (back || (this.swing.turns(T) && (this.nextHand() !== hand ? -off * side > 0 : better)));
     // (Hanging there and going nowhere, with the thumb at something, is no swing any more either.)
     const still = len(this.v) < STILL && this.time - rope.attachedAt > STILL_FOR;
     const end = leash || still || (!this.winds(rope) && ((theta > this.armEnd() * DEG && climb > 0) || (theta > 20 * DEG && climb < 1.5 && len(this.v) < T.holdSlow)));
@@ -1331,7 +1335,7 @@ export class Player {
     projectOnPlane(f, this.v, this.up);
     if (normalize(f, f) < 3) copy(f, this.heading);
     const off = this.angleTo(f, this.stickHere);
-    return turnAsked(hand === 'left' ? off : -off);
+    return Math.abs(off) > BACK ? 1 : turnAsked(hand === 'left' ? off : -off);
   }
 
   /** The thumb is over to one side of the way the car goes: a turn is what is asked for. */

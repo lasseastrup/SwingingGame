@@ -180,6 +180,8 @@ export interface SimRuntime {
   setThrough(ring: { center: Vec3; normal: Vec3; radius: number } | null): void;
   /** The places HAND goes to, of those the story has marked, the first `count` of them; `offers`: nobody has to go there now. */
   setGoals(at: readonly Vec3[], count: number, offers: boolean): void;
+  /** And every place that shows a marker: what a thumb means that is at it. */
+  setMarks(at: readonly Vec3[], count: number, offers: boolean): void;
 
   // What the play layer and the story do to the hero (VISION §4, §5).
   /** Which arms there are to throw: one may be carrying something, or be gone. */

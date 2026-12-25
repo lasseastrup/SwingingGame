@@ -9,14 +9,16 @@
  * - the thumb to a side is a turn to that side, to where it points on the screen, and never back the other way
  *   because the camera has not caught up;
  * - the thumb pulled back is one about turn, back the way the car came, and then on that way for as long as it stays
- *   there: not round and round. Off the glass and pulled back again, it is another.
+ *   there: not round and round. Off the glass and pulled back again, it is another. That holds in the air as well,
+ *   and from the one to the other (`meant`). Only what is marked counts for more: that is what a thumb means that is
+ *   at it, wherever the car has got to in the meantime (`setMarks`).
  *
  * Engine-free, and no part of the simulation: that is told a direction, by whoever drives (`Simulation.setStick`).
  */
 import type { PlayerSnapshot, StickState } from '../contracts/game';
 import type { StreetSample, Vec3, WorldQuery } from '../contracts/world';
 import { newStreetSample } from '../contracts/world';
-import { DEG, addScaled, clamp, copy, normalize, projectOnPlane, rotateAround, set, signedAngle, smoothstep, v3 } from './vec';
+import { DEG, addScaled, clamp, copy, dot, normalize, projectOnPlane, rotateAround, set, signedAngle, smoothstep, sub, v3 } from './vec';
 
 export const ROAD = {
   /** The thumb straight up is straight on; from here to `turnFrom` (deg) it becomes a turn to where it points. */
@@ -45,9 +47,20 @@ export const ROAD = {
   easeFrom: 35,
   easeTo: 90,
   ease: 0.7,
-  /** Pulled back further than this (deg) it is an about turn, until it is back within that. */
+  /**
+   * Pulled back further than this (deg) it is an about turn, until it is back within that. A thumb needs so long to
+   * get there (s). At rest it wanders a little, slowly (s); in the air, one that moves by more than this (deg) is after
+   * something that has moved on as well. On the road the car is round when its nose is this near to the way (deg).
+   */
   about: 135,
   aboutOver: 110,
+  aboutIn: 0.15,
+  aboutRests: 1,
+  aboutMoves: 16,
+  aboutRound: 20,
+  /** A thumb within this of a marked place (deg) means that; a mere offer has to be this near (m), or half the city is one. */
+  atMark: 35,
+  offerNear: 70,
   /** Off the ground for less than this (s) it is still on the road. */
   hop: 0.2,
   /** Further than this above the ground (m) it is on a roof, and the street beside the house is none of its business. */
@@ -59,12 +72,26 @@ export const ROAD = {
 export class RoadSteer {
   /** How much of its push the thumb means, as of the last `steer`. */
   pace = 1;
-  /** Pulled back: the way the car goes for as long as it stays so. */
+  /**
+   * Where the thumb points, as of the last `steer`, on the road or not: a unit vector along the ground. Pulled back it
+   * goes on meaning what it meant when it got there. The camera comes round after the car, and by what it shows, back
+   * would be the other way again before the car is well under way: it would go round and round and get nowhere.
+   */
+  readonly meant = v3();
+  /** For how long the thumb has been pulled back (s), and where it rests there (rad, + to the left). */
+  private back = 0;
+  private at = 0;
+  /** The next ring of a course, if there is one: marked as well. */
+  ring: Vec3 | null = null;
+  private marks: readonly Vec3[] = [];
+  private markCount = 0;
+  private marksReach = 0;
+  /** On the road with the thumb pulled back: the car goes `way`. */
   private about = false;
   /** Round a corner: the side (−1 right, 1 left; 0: none), and how long ago it was round it (s; −1: it is not yet). */
   private corner = 0;
   private round = -1;
-  /** The way of either. */
+  /** The way of an about turn, or of a corner. */
   private readonly way = v3();
   private air = 0;
   /** Down in the streets, and not on a roof or out on the water. */
@@ -82,6 +109,19 @@ export class RoadSteer {
 
   /** The thumb is off the glass: when it comes down again it means something of its own, whatever it was at before. */
   rest(): void {
+    this.back = 0;
+    this.leave();
+  }
+
+  /** The places that show a marker, the first `count` of them; `offers`: nobody has to go there now. Once a frame; they are only looked at. */
+  setMarks(at: readonly Vec3[], count: number, offers: boolean): void {
+    this.marks = at;
+    this.markCount = count;
+    this.marksReach = offers ? ROAD.offerNear : Infinity;
+  }
+
+  /** Off the road: what it was about there is over. */
+  private leave(): void {
     this.about = this.fresh = false;
     this.corner = 0;
   }
@@ -91,15 +131,30 @@ export class RoadSteer {
    * the direction the car is to go into `out`, if it is on the road; returns whether it is.
    */
   steer(stick: Readonly<StickState>, forward: Vec3, s: PlayerSnapshot, dt: number, out: Vec3): boolean {
+    const up = s.up;
+    // (Angles are + to the left, as the simulation has them.)
+    const thumb = -Math.atan2(stick.x, stick.y);
+    const far = Math.abs(thumb) / DEG;
+    const meant = this.meant;
+    if (!this.about && Math.cos(thumb - this.at) < Math.cos(ROAD.aboutMoves * DEG)) this.back = 0;
+    if (this.back > ROAD.aboutIn && this.leavesMark(rotateAround(this.points, forward, up, thumb), s.position, up)) {
+      this.back = 0;
+      this.about = false;
+    }
+    this.back = far > ROAD.about || (this.back > 0 && far > ROAD.aboutOver) ? this.back + dt : 0;
+    const off = Math.atan2(Math.sin(thumb - this.at), Math.cos(thumb - this.at));
+    this.at += off * (this.back <= ROAD.aboutIn || this.about ? 1 : 1 - Math.exp(-dt / ROAD.aboutRests));
+    if (this.back > ROAD.aboutIn) normalize(meant, projectOnPlane(meant, meant, up), forward);
+    else rotateAround(meant, forward, up, thumb);
+
     const on = s.supported && !s.left.active && !s.right.active && s.mode !== 'stumbling';
     this.air = on ? 0 : this.air + dt;
     this.low = s.altitude < ROAD.low && s.over !== 'water';
     this.pace = 1;
     if (this.air > ROAD.hop || s.mode === 'wallrun' || s.left.active || s.right.active) {
-      this.rest();
+      this.leave();
       return false;
     }
-    const up = s.up;
     const seen = this.seen;
     if (!this.fresh || ROAD.late <= 0) copy(seen, forward);
     else {
@@ -111,18 +166,19 @@ export class RoadSteer {
     const nose = this.nose;
     projectOnPlane(nose, s.heading, up);
     normalize(nose, nose, forward);
-    // (Angles are + to the left from here on, as the simulation has them.)
-    const thumb = -Math.atan2(stick.x, stick.y);
-    const far = Math.abs(thumb) / DEG;
 
-    if (far > ROAD.about || (this.about && far > ROAD.aboutOver)) {
+    if (this.back > 0) {
+      const way = this.way;
       if (!this.about) {
         this.about = true;
-        set(this.way, -forward.x, -forward.y, -forward.z);
+        // Here it is straight back, however askew the thumb is; but whoever comes down with it there goes on as they came.
+        if (this.back > ROAD.aboutIn) copy(way, meant);
+        else set(way, -forward.x, -forward.y, -forward.z);
       }
       this.corner = 0;
-      this.follow(s);
-      copy(out, this.way);
+      // Once the car is round, that and the bends of its street are what the thumb means: whoever takes off goes on along it.
+      if (Math.abs(this.follow(s)) < ROAD.aboutRound * DEG && this.back > ROAD.aboutIn) copy(meant, way);
+      copy(out, way);
       return true;
     }
     this.about = false;
@@ -155,6 +211,21 @@ export class RoadSteer {
     const turns = smoothstep(ROAD.straight, ROAD.turnFrom, far);
     rotateAround(out, nose, up, straight + (points - straight) * turns);
     return true;
+  }
+
+  /**
+   * Is the thumb at a marked place, and what it meant so far leads away from that? The car has come by it on its way
+   * back then, or has come round to it, and by the picture it is behind the car as much as before.
+   */
+  private leavesMark(points: Vec3, p: Vec3, up: Vec3): boolean {
+    if (this.ring && this.leaves(this.ring, Infinity, points, p, up)) return true;
+    for (let i = 0; i < this.markCount; i++) if (this.leaves(this.marks[i], this.marksReach, points, p, up)) return true;
+    return false;
+  }
+
+  private leaves(mark: Vec3, reach: number, points: Vec3, p: Vec3, up: Vec3): boolean {
+    const to = projectOnPlane(this.ahead, sub(this.ahead, mark, p), up);
+    return normalize(to, to) < reach && dot(to, points) > Math.cos(ROAD.atMark * DEG) && dot(to, this.meant) < 0.5;
   }
 
   /** Is there a street where the thumb points, `points` (rad) off the nose, that is not this one? Then it is that one. */
