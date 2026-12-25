@@ -25,6 +25,12 @@ export interface Loss {
   browser: string;
 }
 
+/**
+ * What was written down under an older number counts for nothing any more. To be raised when what used to take the picture
+ * has been found and mended: whoever it happened to is not to go on with less for it. (2: the smoke, which Windows'
+ * compiler would not have, so that it happened on every PC with Windows a few seconds into the menu, and again right after.)
+ */
+export const LOSSES_VERSION = 2;
 /** Losses count, and are told of, for this long (ms). */
 const FRESH = 14 * 24 * 3600_000;
 /** So many of them, and it is not chance. */
@@ -54,7 +60,7 @@ export class LossLog {
     } catch {
       // Then nothing is remembered.
     }
-    if (!isRecord(raw)) return;
+    if (!isRecord(raw) || raw.version !== LOSSES_VERSION) return;
     const since = this.now() - FRESH;
     if (Array.isArray(raw.losses)) for (const l of raw.losses) if (isLoss(l) && l.at > since && l.at <= this.now()) this.losses.push(l);
     this.forgiven = number(raw.forgiven);
@@ -109,7 +115,7 @@ export class LossLog {
   private save(): void {
     const { losses, forgiven, reloaded, calm } = this;
     try {
-      this.store?.setItem(STORAGE_KEYS.losses, JSON.stringify({ losses, forgiven, reloaded, calm }));
+      this.store?.setItem(STORAGE_KEYS.losses, JSON.stringify({ version: LOSSES_VERSION, losses, forgiven, reloaded, calm }));
     } catch {
       // Then it is remembered for as long as the page lives.
     }
