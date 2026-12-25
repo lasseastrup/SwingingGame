@@ -261,9 +261,6 @@ float shadowTent5(highp sampler2DShadow map, vec3 c, vec2 texel) {
   s += w2.x * w2.y * texture(map, vec3((base + o2) * texel, c.z));
   return s / 144.0;
 }
-float shadowTent(highp sampler2DShadow map, vec3 c, vec2 texel) {
-  return uShadowTaps == 4 ? shadowTent3(map, c, texel) : shadowTent5(map, c, texel);
-}
 
 // The planet-wide map at p; apart = 1 counts only what blocks the light from ten metres off or more.
 float shadowFar(vec3 p, vec3 n, float slope, float apart) {
@@ -284,8 +281,8 @@ float sunShadowMap(vec3 p, vec3 n) {
   float use = smoothstep(0.0, 0.12, ndl);
   if (use <= 0.0) return 1.0;
   float slope = 1.0 + 2.5 * (1.0 - ndl);
-  float s = 1.0;
-  float near = 0.0;
+  float s = 1.0, standsBy = 1.0;
+  bool near = false, soft = false;
   if (uShadowNearOn > 0.5) {
     vec3 q = (uShadowMatrixNear * vec4(p + n * (uShadowTexel.w * slope), 1.0)).xyz;
     // The squares dissolve into each other over their outer tenth, by dithering: one lookup a pixel.
@@ -297,22 +294,24 @@ float sunShadowMap(vec3 p, vec3 n) {
       bias = uShadowBias.y;
     }
     if (sharp || (max(abs(q.x), abs(q.y)) < edge && abs(q.z) < 1.0)) {
-      near = 1.0;
+      near = true;
       vec2 texel = uShadowNearTexel;
       // Keep the tent inside its own half of the map.
       vec2 uv = clamp(q.xy * 0.5 + 0.5, texel.y * 3.0, 1.0 - texel.y * 3.0);
       vec3 c = vec3(uv.x * 0.5 + (sharp ? 0.0 : 0.5), uv.y, q.z * 0.5 + 0.5 - bias);
-      s = shadowTent(uShadowMapNear, c, texel);
-      if (uShadowTaps == 16 && uAway.w == 0.0) {
-        // A tower's shadow is soft by the time it lands, a car's under its wheels is not. The coarse
-        // planet-wide map gives the soft one (blockers over ten metres off); what the sharp map adds
-        // beyond the same blockers is what stands close by. (Away from home there is no such map.)
-        float distant = shadowTent3(uShadowMapNear, vec3(c.xy, c.z - uShadowSoft.y), texel);
-        s = shadowFar(p, n, slope, 1.0) * clamp(1.0 - (distant - s), 0.0, 1.0);
-      }
+      // A tower's shadow is soft by the time it lands, a car's under its wheels is not. The coarse
+      // planet-wide map gives the soft one (blockers over ten metres off); what the sharp map adds
+      // beyond the same blockers is what stands close by. (Away from home there is no such map.)
+      soft = uShadowTaps == 16 && uAway.w == 0.0;
+      bool few = uShadowTaps == 4;
+      float coarse = few || soft ? shadowTent3(uShadowMapNear, vec3(c.xy, c.z - (soft ? uShadowSoft.y : 0.0)), texel) : 0.0;
+      s = few ? coarse : shadowTent5(uShadowMapNear, c, texel);
+      if (soft) standsBy = clamp(1.0 - (coarse - s), 0.0, 1.0);
     }
   }
-  if (near < 0.5) s = shadowFar(p, n, slope, 0.0);
+  // (Every map is asked for in one place, whatever for: this is part of every lit program in the game, and the
+  // compiler behind a PC's browser writes out each call of a function anew.)
+  if (soft || !near) s = shadowFar(p, n, slope, soft ? 1.0 : 0.0) * standsBy;
   return mix(1.0, s, use);
 }
 // Whether the key light reaches a point in the air: one lookup, for beams through the haze.
