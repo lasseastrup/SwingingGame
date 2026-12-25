@@ -21,30 +21,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: fixed-large, SIZE: 2560x1271, SECONDS: 60, QUERY: '?quality=medium' }
-          - { name: fixed-traced, SIZE: 960x540, SECONDS: 40, TRACE: 1, PLAY: 60, QUERY: '?quality=medium' }
-          - { name: fixed-auto, SIZE: 1280x720, SECONDS: 60, PLAY: 40, QUERY: '' }
+          - { name: public-grown, SIZE: 640x360, GROW: 2560x1271, SECONDS: 60, PLAY: 40, QUERY: '?quality=medium' }
+          - { name: public-long, SIZE: 640x360, SECONDS: 150, PLAY: 60, QUERY: '?quality=low' }
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npx vite build
       - shell: pwsh
-        run: |
-          Start-Process -FilePath npx.cmd -ArgumentList 'vite','preview','--port','4188','--strictPort','--host','127.0.0.1' -WindowStyle Hidden
-          for ($i = 0; $i -lt 40; $i++) { try { Invoke-WebRequest http://127.0.0.1:4188/ -UseBasicParsing | Out-Null; break } catch { Start-Sleep 1 } }
+        run: npm install --no-audit --no-fund --no-save --prefix tools/windows playwright-core@1.56.1
       - shell: pwsh
         working-directory: tools/windows
         env:
-          URL: http://127.0.0.1:4188/${{ matrix.QUERY }}
+          URL: https://lasseastrup.github.io/SwingingGame/${{ matrix.QUERY }}
           SIZE: ${{ matrix.SIZE }}
           SECONDS: ${{ matrix.SECONDS }}
           TRACE: ${{ matrix.TRACE }}
           PLAY: ${{ matrix.PLAY }}
+          GROW: ${{ matrix.GROW }}
           FLAGS: ${{ matrix.FLAGS }}
           SHOT: 1
         run: node probe.mjs

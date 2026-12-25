@@ -44,12 +44,15 @@ say(`card: ${await page.evaluate(() => { const g = document.createElement('canva
 await process_('page open');
 const state = () => page.evaluate(() => { const s = window.__sandbox, a = s?.app; return a ? { state: a.state, playable: s.playable, watch: a.watch?.state, losses: a.watch?.losses, tier: a.quality?.quality.tier, frames: a.frameCount, loader: !!document.querySelector('.ld.is-open'), card: !!document.querySelector('.sb.is-open'), size: `${a.renderer.domElement.width}x${a.renderer.domElement.height}` } : null; }).catch((e) => ({ failed: e.message.split('\n')[0] }));
 let ready = 0, before = 0, at = Date.now();
-const until = Date.now() + 1000 * (seconds + 240);
+const until = Date.now() + 1000 * (seconds + 420);
 let n = 0;
 while (Date.now() < until && (!ready || Date.now() < ready + 1000 * seconds)) {
   await page.waitForTimeout(5000);
   const s = await Promise.race([state(), new Promise((r) => setTimeout(() => r({ silent: true }), 20000))]);
-  if (!ready && s?.playable && !s.loader) { ready = Date.now(); say('THE CITY IS READY'); }
+  if (!ready && s?.playable && !s.loader) {
+    ready = Date.now(); say('THE CITY IS READY'); await process_('  ');
+    if (env.GROW) { const [w, h] = env.GROW.split('x').map(Number); await page.setViewportSize({ width: w, height: h }); say(`the window is ${env.GROW} now`); }
+  }
   const fps = s?.frames ? ((s.frames - before) / ((Date.now() - at) / 1000)).toFixed(1) : '-'; before = s?.frames ?? before; at = Date.now();
   if (n++ % 2 === 0 || !ready) { say(`${JSON.stringify(s)} ${fps} frames/s`); await process_('  '); }
 }
