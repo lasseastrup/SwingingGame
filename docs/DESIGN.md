@@ -420,7 +420,8 @@ up in one go, swings it over and puts it down on its wheels. In the code that is
 - **Nothing of it is left to luck.** It is offered only when the whole way has been looked at: a curve from where the car
   is, a little out from the wall, over the edge and in, to a spot with room for a car. That is the way it then flies,
   whatever it weighs. The arm pulls with 75 m/s² up to 27 m/s and slows before the edge, or the car would be thrown over
-  the house. With the thumb pulled away from the wall it lets go halfway.
+  the house. With the thumb pulled away from the wall it lets go halfway. It sets off the way the car goes; but however fast
+  that is coming down, its wheels stay above the street.
 - **How far.** A house no more than 22 m off from the road, or 28 m in flight, and more or less square on (48°). The arm is
   48 m long for this. A house taller than that takes several pulls: the hand takes hold of the wall as high up as it
   gets, and from there the other one goes on by itself. One press means the whole of the house, however tall it is.

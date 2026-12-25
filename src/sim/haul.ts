@@ -16,7 +16,7 @@
  * Engine-free and allocation-free: all scratch lives on the instances.
  */
 import type { RayHit, SphereContact, Vec3, WorldQuery } from '../contracts/world';
-import { OBJECT_IDS, newRayHit, newSphereContact } from '../contracts/world';
+import { OBJECT_IDS, newGroundSample, newRayHit, newSphereContact } from '../contracts/world';
 import type { Tuning } from './tuning';
 import { addScaled, clamp, copy, cross, dot, len, lerpV, normalize, projectOnPlane, set, smoothstep, sub, v3 } from './vec';
 
@@ -157,9 +157,10 @@ export class HaulPath {
 
   /**
    * Lay it from `p`, where the car is going at `v`, up to the haul's edge, bent so far out from the wall; or down on to the
-   * roof, so steeply, and with such a hop at the start.
+   * roof, so steeply, and with such a hop at the start. `street`: how far from the planet's centre the car's own is when it
+   * stands in the street there (m).
    */
-  lay(p: Vec3, v: Vec3, h: Haul, gravity: number, T: Tuning, bend = 1, hop = 0): void {
+  lay(p: Vec3, v: Vec3, h: Haul, street: number, gravity: number, T: Tuning, bend = 1, hop = 0): void {
     const { a, b, c, d, up, w, q, end } = this;
     normalize(up, h.hold);
     copy(a, p);
@@ -223,6 +224,11 @@ export class HaulPath {
     addScaled(b, a, w, first);
     addScaled(b, b, h.out, bow * (1 - smoothstep(1, 5, dot(q, h.out))));
     addScaled(b, b, up, hop);
+    // However fast the car is coming down, its wheels do not go through the street.
+    const floor = Math.min(street, len(a));
+    let low = 0;
+    for (let t = 1 / SAMPLES; t < 0.6; t += 1 / SAMPLES) low = Math.max(low, (floor - len(this.at(t, q))) / (3 * t * (1 - t) * (1 - t)));
+    addScaled(b, b, up, low);
     // How long it is, as far as each sample.
     let far = 0;
     copy(w, a);
@@ -592,9 +598,10 @@ export class HaulFinder {
 
   /** The way down on to it, as straight and as shallow as there is room. */
   private steep(p: Vec3, v: Vec3, gravity: number, T: Tuning, out: Haul, hops: number): boolean {
+    const street = this.street(p, T);
     for (let i = 0; i < hops; i++) {
       for (const slope of SLOPES) {
-        this.path.lay(p, v, out, gravity, T, slope, HOPS[i]);
+        this.path.lay(p, v, out, street, gravity, T, slope, HOPS[i]);
         if (!this.path.clear(this.world, out, gravity, this.hit, this.contacts)) continue;
         this.bend = slope;
         this.stage = 'way';
@@ -607,8 +614,9 @@ export class HaulFinder {
 
   /** The curve up there, bent out from the wall as far as there is room. */
   private way(p: Vec3, v: Vec3, gravity: number, T: Tuning, out: Haul): boolean {
+    const street = this.street(p, T);
     for (const bend of BENDS) {
-      this.path.lay(p, v, out, gravity, T, bend);
+      this.path.lay(p, v, out, street, gravity, T, bend);
       if (!this.path.clear(this.world, out, gravity, this.hit, this.contacts)) continue;
       this.bend = bend;
       this.stage = 'way';
@@ -617,6 +625,12 @@ export class HaulFinder {
     }
     return false;
   }
+
+  /** How far from the planet's centre the car is when it stands in the street under `p`. */
+  private street(p: Vec3, T: Tuning): number {
+    return this.world.groundAt(p, this.ground).radius + T.standHeight;
+  }
+  private readonly ground = newGroundSample();
 
   /**
    * What there is to hold on to over the point the thumb is at; by the corner of a house, a step to the side of it: as the

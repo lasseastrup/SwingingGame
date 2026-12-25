@@ -85,6 +85,26 @@ describe('HAND at a house is the way up it (DESIGN §3.12)', () => {
     }
   });
 
+  it('however fast the car was coming down in front of it, its wheels do not go through the street', () => {
+    for (const down of [12, 25, 40]) {
+      for (const y of [1.2, 1.7, 3, 6]) {
+        for (const far of [4, 9, 14]) {
+          const name = `from ${y} m up and ${far} m off, falling at ${down} m/s`;
+          const sim = onTheRoad([house(18)], far);
+          sim.player.spawn(at(0, y, far), toward(0, far, NORTH));
+          sim.player.standing = false;
+          setVelocity(sim.player, axes(0, far).up.multiplyScalar(-down));
+          press(sim);
+          let low = Infinity;
+          const told = run(sim, 3, (s) => ((low = Math.min(low, where(s.player.p).y)), onRoof(18)(s)));
+          expect(onRoof(18)(sim), name).toBe(true);
+          expect(hauls(told).length, name).toBe(1);
+          expect(low, name).toBeGreaterThan(0.9);
+        }
+      }
+    }
+  });
+
   it('offers it in good time, and says what the hand would take hold of', () => {
     const sim = onTheRoad([house(18)], 14);
     run(sim, 0.1);
