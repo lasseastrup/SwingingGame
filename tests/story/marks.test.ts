@@ -101,7 +101,13 @@ describe('what a mission has marked', () => {
         return t.story.goalCount > 0;
       };
       expect(meant(5)).toBe(false);
-      expect(meant(5)).toBe(true);
+      // (Swung off for a moment and back is still about them.)
+      const there = { ...t.sim.current.position };
+      t.sim.teleport(here, t.sim.current.heading);
+      expect(meant(2)).toBe(false);
+      t.sim.teleport(there, t.sim.current.heading);
+      expect(meant(1.5)).toBe(false);
+      expect(meant(3)).toBe(true);
       expect(dist(t.story.goals[0], at)).toBeLessThan(0.5);
       t.sim.teleport(here, t.sim.current.heading);
       t.frame(FRAME, false);

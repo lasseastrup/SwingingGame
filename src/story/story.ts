@@ -12,7 +12,7 @@ import type { Point2 } from '../contracts/city';
 import type { GameEvent, InputFrame } from '../contracts/game';
 import type { Actor, WaypointView } from '../contracts/story';
 import { newGroundSample, type Vec3 } from '../contracts/world';
-import { addScaled, copy, dist, len, normalize, scale, v3 } from '../sim/vec';
+import { addScaled, clamp, copy, dist, len, normalize, scale, v3 } from '../sim/vec';
 import type { View } from './camera';
 import type { Flow, Task } from './flow';
 import type { StoryHost } from './host';
@@ -57,9 +57,13 @@ const MOON_FACE = [0, 0.04, 0.08, 0.14, 0.2, 0.3, 0.45, 0.6, 0.85, 1, 1];
 
 /** A mark further than this above the ground (m) is up on something: nobody's head is there who stands in the street. */
 const HIGH = 5;
-/** Whoever has been as near a mark as this (m along the ground, however high above it) for so long (s) has not just come by. */
+/**
+ * Whoever has been as near a mark as this (m along the ground, however high above it) for so long (s) has not just come by.
+ * Swung off too far and coming round again they are not back at the start: it takes twice as long to be forgotten.
+ */
 const AROUND = 70;
 const STAYS = 7;
+const STAYED = 10;
 /** Higher than this above the street (m) nobody can be dived down to: that is the sky, and it is white up there. */
 const SKY = 500;
 const WHITE = '#ffffff';
@@ -96,6 +100,8 @@ export class Story {
   readonly marks: readonly Vec3[] = Array.from({ length: 16 }, () => v3());
   markCount = 0;
   private readonly under = newGroundSample();
+  /** Story time at the last `present` (s). */
+  private presented = 0;
   private night = 0;
   private rain = 0;
   /** The mission just played runs straight into the next. */
@@ -284,14 +290,17 @@ export class Story {
     const { host, s } = this;
     const { width, height } = host.screen;
     let n = 0;
+    const dt = Math.max(0, s.time - this.presented);
+    this.presented = s.time;
     this.goalCount = this.markCount = 0;
     for (const m of s.markers) {
       if (m.hidden?.()) continue;
       const at: Vec3 = typeof m.at === 'function' ? m.at() : m.at;
       const far = dist(at, s.hero.at);
       const over = len(s.hero.at) - len(at);
-      if (far * far - over * over > AROUND * AROUND) m.away = s.time;
-      const meant = !m.aside && (this.busy || this.isHigh(at) || s.time - m.away > STAYS);
+      const about = far * far - over * over < AROUND * AROUND;
+      m.about = clamp(m.about + (about ? dt : -dt / 2), 0, STAYED);
+      const meant = !m.aside && (this.busy || this.isHigh(at) || (about && m.about > STAYS));
       if (meant && this.goalCount < this.goals.length) copy(this.goals[this.goalCount++], at);
       if (this.markCount < this.marks.length) copy(this.marks[this.markCount++], at);
       const v = (this.views[n] ??= { id: '', kind: 'objective', x: 0, y: 0, offScreen: false, angle: 0, distance: 0 });

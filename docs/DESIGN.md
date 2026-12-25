@@ -460,7 +460,7 @@ over the place; and HAND goes there from up to 60 m off (`findPlace`), whatever 
   get to. Nor does the thumb mean a house that is only behind it.
 - **In the free city** a mark is an offer, and nobody has to go there: it has to be pointed at (35°). HAND goes to one that is
   up on something, and lets be what is in the street, until the car has been about it, within 70 m, for 7 s: who stays that
-  long has not just come by.
+  long has not just come by. Swung off too far and back again it goes on counting; further off the time runs down half as fast.
 - **HAND still held from before a scene** counts again half a second after it, if the thumb is pushing: whoever never let go
   means to go on.
 
