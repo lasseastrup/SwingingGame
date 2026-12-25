@@ -29,11 +29,12 @@
  * finished with it: that is what the second loss used to come from.
  *
  * KILL=never takes nothing away: the moments of WHEN, one after the other, and the graphics card has to be there all the
- * time, and to have wanted every program. That is for a machine with Windows, where the game is drawn through Direct3D.
+ * time, and to have wanted every program. That is for a machine with Windows, where the game is drawn through Direct3D
+ * (.github/workflows/pages.yml).
  *
- * KILL=refused, with that `--init` and `refuse=particles,moon` too, is a driver that will not have some of the programs, which costs
- * the picture with the first thing drawn (as it was on every PC with Windows, by the smoke): the game has to do without
- * them, in the menu and in the street, and Settings to say so.
+ * KILL=refused, with that `--init` and `refuse=particles,moon` too, is a driver that will not have some of the programs,
+ * which costs the picture with the first thing drawn (as it was on every PC with Windows, by the smoke): the game has to
+ * do without them, in the menu and in the street, and Settings to say so.
  */
 import { VIEWS, draw } from './look.mjs';
 import { stand, toTheMoon } from './moon.mjs';
@@ -299,6 +300,10 @@ export async function run(h) {
     // (The city takes minutes where the processor draws, and has the shaders to compile besides.)
     await until(() => window.__sandbox?.playable === true, null, 600000);
     await h.wait(5000);
+    // (Which is why the window may be small until now. But the menu has its planet beside the buttons: it needs some room.)
+    const { width } = h.page.viewportSize();
+    if (width < 640) await h.page.setViewportSize({ width: 640, height: 360 });
+    await h.wait(1500);
     const t = Date.now();
     for (const when of moments) {
       await h.page.evaluate(() => window.__sandbox.app.renderer.setAnimationLoop(null));
