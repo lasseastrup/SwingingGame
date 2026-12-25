@@ -4,22 +4,27 @@
  * come off, and how soon? The planner bot (src/modes/bot/planner.ts) cannot tell, because it looks three seconds
  * ahead and finds a way. This thumb knows where it wants to go and nothing else; it is late, and not very exact.
  *
- *   node tools/bots/thumb.mjs [starts,corners,houses,rings|all] [--count 100] [--tries 4] [--hand hold,light]
+ *   node tools/bots/thumb.mjs [starts,corners,turns,houses,roofs,rings|all] [--count 100] [--tries 4] [--hand hold,light]
  *                             [--lead 42] [--roll 0.2] [--tune key=value,...] [--jobs 4] [--list]
  *
  *   starts   from a standstill on the road in `--count` streets, the stick down the street: when is the car at
  *            swinging speed (18 m/s), and how far has it got after 1, 2, 3 and 4 s?
  *   corners  every corner of the ring courses and of fourteen courses of the day, `--tries` times each, coming down
  *            the street in full swing: is the car well into the new street 4.5 s after it was 30 m before the corner?
+ *   turns    in full swing down a street, and what it wants is suddenly behind it, 120 to 250 m off: how soon is it on its
+ *            way there (8 m/s), and how much further off has it got until then? Through the app's own adapter and camera.
  *   houses   from the street straight at `--count` houses, the stick up (through the real camera) and HAND held:
  *            does it get onto the roof?
+ *   roofs    from a street 50 to 100 m off to a roof that is marked, 14 to 60 m up, as a mission would have it: through
+ *            the app's own adapter and camera, the thumb about at the mark. When does the car stand by it?
  *   rings    the same courses ring by ring, the thumb at the next ring and judging by eye whether the car would fly
  *            through it from here: how many are flown through at the first try?
  *
- * In the corners `--hand hold` never lets go of HAND, `light` does a moment after it lights up and takes hold again
- * when the car falls. `--lead` is how far down the course the thumb points (m): the less, the later it goes over.
+ * `--hand`, for corners, turns and roofs: `hold` never lets go of HAND, `light` does a moment after it lights up and takes hold
+ * again when the car falls, `tap` presses it for half a second again and again, and `drive` stays on the road and presses
+ * it in front of the house. `--lead` is how far down the course the thumb points (m): the less, the later it goes over.
  * `--roll` is how long the car drives before HAND is pressed for a start (s): most starts are made on the move.
- * `--list` prints every single one. How many starts, corners, houses and rings DESIGN §3 to §5 speaks of is from here.
+ * `--list` prints every single one. How many starts, corners, houses, roofs and rings DESIGN §3 to §5 speaks of is from here.
  */
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
@@ -30,13 +35,17 @@ import { runnerImport } from 'vite';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2);
 const arg = (name, d) => (argv.includes(`--${name}`) ? argv[argv.indexOf(`--${name}`) + 1] : d);
-const PLAYS = ['starts', 'corners', 'houses', 'rings'];
+const PLAYS = ['starts', 'corners', 'turns', 'houses', 'roofs', 'rings'];
 const asked = argv[0] && !argv[0].startsWith('--') && argv[0] !== 'all' ? argv[0].split(',') : PLAYS;
 const COUNT = Number(arg('count', 100));
 const TRIES = Number(arg('tries', 4));
 const LEAD = Number(arg('lead', 42));
 const ROLL = Number(arg('roll', 0.2));
-const HANDS = String(arg('hand', 'hold,light')).split(',');
+const HANDS = arg('hand', '').split(',').filter(Boolean);
+const HANDS_OF = { corners: ['hold', 'light'], turns: ['hold', 'tap', 'light'], roofs: ['hold', 'tap', 'light', 'drive'] };
+/** So long a marked roof is tried for, and to turn round (s). */
+const PATIENCE = 40;
+const ROUND = 20;
 const JOBS = Number(arg('jobs', availableParallelism()));
 const MARK = 'ROW ';
 
@@ -50,6 +59,7 @@ async function tell(name) {
   const rows = lines.flat().sort((a, b) => a.n - b.n);
   const some = (f) => rows.filter(f).length;
   const share = (n, of = rows.length) => `${Math.round((100 * n) / of)} %`;
+  const hands = HANDS.length ? HANDS : HANDS_OF[name];
   if (argv.includes('--list')) for (const r of rows) console.log(' ', JSON.stringify(r));
   if (name === 'starts') {
     const after = (i, p) => middle(rows.map((r) => r.along[i]), p).toFixed(0);
@@ -58,14 +68,28 @@ async function tell(name) {
         `down the street after 1 / 2 / 3 / 4 s: ${[0, 1, 2, 3].map((i) => after(i)).join(' / ')} m (a tenth less than ${[0, 1, 2, 3].map((i) => after(i, 0.1)).join(' / ')})`,
     );
   } else if (name === 'corners') {
-    for (const hand of HANDS) {
+    for (const hand of hands) {
       const all = rows.filter((r) => r.hand === hand);
       const ok = all.filter((r) => r.time !== null);
       console.log(`corners, ${hand}: ${ok.length} of ${all.length} taken (${share(ok.length, all.length)}) in ${middle(ok.map((r) => r.time)).toFixed(2)} s; ${share(all.filter((r) => r.walls).length, all.length)} with a wall on the way`);
     }
+  } else if (name === 'turns') {
+    for (const hand of hands) {
+      const all = rows.filter((r) => r.hand === hand);
+      const time = all.map((r) => r.time ?? ROUND);
+      const lost = all.map((r) => r.lost);
+      console.log(`turned round, ${hand}: ${share(all.filter((r) => r.time !== null).length, all.length)} of ${all.length}; half of them on the way back within ${middle(time).toFixed(1)} s, nine in ten within ${middle(time, 0.9).toFixed(1)}; until then ${middle(lost).toFixed(0)} m further off, a tenth more than ${middle(lost, 0.9).toFixed(0)}`);
+    }
   } else if (name === 'houses') {
     const up = rows.filter((r) => r.end === 'roof');
     console.log(`houses: ${rows.length}; on a roof ${up.length} (${share(up.length)}), over it ${some((r) => r.end === 'over')}, off the wall ${some((r) => r.end === 'off')}, never at one ${some((r) => r.end === 'none')}; after ${middle(up.map((r) => r.time)).toFixed(1)} s, a tenth later than ${middle(up.map((r) => r.time), 0.9).toFixed(1)}`);
+  } else if (name === 'roofs') {
+    for (const hand of hands) {
+      const all = rows.filter((r) => r.hand === hand);
+      // Whoever never gets there counts as the whole time, or they would flatter the middle.
+      const time = all.map((r) => r.time ?? PATIENCE);
+      console.log(`marked roofs, ${hand}: ${share(all.filter((r) => r.time !== null).length, all.length)} of ${all.length}; half of them within ${middle(time).toFixed(1)} s, nine in ten within ${middle(time, 0.9).toFixed(1)}`);
+    }
   } else if (name === 'rings') {
     for (const [what, list] of [['courses', rows.filter((r) => !r.id.startsWith('day'))], ['the days', rows.filter((r) => r.id.startsWith('day'))]]) {
       const sum = (f) => list.reduce((k, r) => k + f(r), 0);
@@ -196,6 +220,134 @@ async function play(name, part, parts) {
     return;
   }
 
+  if (name === 'roofs') {
+    const { SimAdapter, newPose } = await imp('src/app/sim.ts');
+    const { DEFAULT_SETTINGS, newInputFrame } = await imp('src/contracts/game.ts');
+    const { Places } = await imp('src/story/places.ts');
+    const places = new Places(city.layout, city.leafy);
+    const roofs = places.roofs.filter((r) => r.height >= 14 && r.height <= 60);
+    const rng = new random.Rng(777);
+    const hands = HANDS.length ? HANDS : HANDS_OF.roofs;
+    for (let n = 0, k = 0; k < COUNT; k++) {
+      const roof = roofs[Math.floor(rng.range(0, roofs.length - 1e-6))];
+      const a = rng.range(0, 2 * Math.PI);
+      const far = rng.range(50, 100);
+      const lane = places.lane(places.stretch([roof.x + Math.cos(a) * far, roof.z + Math.sin(a) * far], 40, { minWidth: 6 }), 20);
+      const seed = Math.floor(rng.range(1, 1e6));
+      for (const hand of hands) {
+        if (n++ % parts !== part) continue;
+        const sim = new SimAdapter(world, { position: places.stand(lane), heading: { ...lane.ahead } }, DEFAULT_SETTINGS);
+        sim.setControls('stick');
+        Object.assign(sim.sim.tuning, tune);
+        // The mark is over the head of whoever waits there.
+        sim.setGoals([add(roof.point, unit(roof.point), 2)], 1);
+        put({ n, hand, high: Math.round(roof.height), time: upTo(sim, roof.point, hand, new random.Rng(seed), newInputFrame(), newPose()) });
+      }
+    }
+    return;
+  }
+
+  if (name === 'turns') {
+    const { SimAdapter, newPose } = await imp('src/app/sim.ts');
+    const { DEFAULT_SETTINGS, newInputFrame } = await imp('src/contracts/game.ts');
+    const { Places } = await imp('src/story/places.ts');
+    const places = new Places(city.layout, city.leafy);
+    const rng = new random.Rng(4242);
+    const hands = HANDS.length ? HANDS : HANDS_OF.turns;
+    for (let n = 0, k = 0; k < COUNT; k++) {
+      const lane = places.lane(places.stretch([rng.range(-300, 300), rng.range(-300, 300)], 60, { minWidth: 6 }), 5);
+      const seed = Math.floor(rng.range(1, 1e6));
+      const swings = rng.range(2.5, 5);
+      const back = rng.range(120, 250);
+      const aside = rng.range(-0.5, 0.5);
+      for (const hand of hands) {
+        if (n++ % parts !== part) continue;
+        const sim = new SimAdapter(world, { position: places.stand(lane), heading: { ...lane.ahead } }, DEFAULT_SETTINGS);
+        sim.setControls('stick');
+        Object.assign(sim.sim.tuning, tune);
+        const thumb = thumbOf(sim, hand, new random.Rng(seed), newInputFrame(), newPose());
+        const row = { n, hand, at: chartOf(lane.point), time: null, lost: 0 };
+        // Down the street, and then that way again.
+        const ahead = add(lane.point, lane.ahead, 400);
+        let t = 0;
+        for (; t < swings; t += 1 / 60) thumb(ahead, t);
+        const way = level(sim.current.velocity, sim.current.up);
+        const from = { ...sim.current.position };
+        const goal = add(add(from, way, -back * Math.cos(aside)), cross(way, sim.current.up), back * Math.sin(aside));
+        const off = () => len(minus(goal, sim.current.position));
+        const begun = off();
+        for (const end = t + ROUND; t < end; t += 1 / 60) {
+          thumb(goal, t);
+          row.lost = Math.max(row.lost, round(off() - begun));
+          const to = level(minus(goal, sim.current.position), sim.current.up);
+          if (dot(sim.current.velocity, to) < 8) continue;
+          row.time = round(t - end + ROUND);
+          break;
+        }
+        put(row);
+      }
+    }
+    return;
+  }
+
+  /** The thumb about at a place, HAND after its own fashion. When the car stands there (s), or null. */
+  function upTo(sim, place, hand, rng, input, pose) {
+    const thumb = thumbOf(sim, hand, rng, input, pose);
+    for (let t = 0; t < PATIENCE; t += 1 / 60) {
+      const s = sim.current;
+      const off = minus(place, s.position);
+      const high = dot(off, s.up) + 1;
+      if (s.supported && Math.abs(high) < 3 && len(add(off, s.up, 1 - high)) < 10) return round(t);
+      thumb(place, t);
+    }
+    return null;
+  }
+
+  /** A thumb that points about at a place, looks anew ten times a second, and uses HAND after its own fashion: one frame of it. */
+  function thumbOf(sim, hand, rng, input, pose) {
+    const dt = 1 / 60;
+    let now = 1000;
+    let held = false;
+    let since = 0;
+    let due = Infinity;
+    let look = 0;
+    let moved = 0;
+    return (place, t) => {
+      now += dt * 1000;
+      const s = sim.current;
+      const off = minus(place, s.position);
+      const high = dot(off, s.up) + 1;
+      const flat = add(off, s.up, 1 - high);
+      const far = len(flat);
+      if (t >= look) {
+        look = t + 0.1;
+        sim.cameraPose(pose);
+        const ahead = level(minus(pose.target, pose.position), s.up);
+        const a = Math.atan2(dot(flat, cross(ahead, s.up)), dot(flat, ahead)) + rng.range(-0.15, 0.15);
+        input.stick.x = Math.sin(a);
+        input.stick.y = Math.cos(a);
+      }
+      for (const e of sim.events) if (e.type === 'swingSweet') due = t + rng.range(0.1, 0.3);
+      const falls = dot(s.velocity, s.up) < 0;
+      if (s.speed > 6) moved = t;
+      const stuck = t - moved > 1.2;
+      let wants = true;
+      if (hand === 'tap') wants = held ? t - since < 0.55 : t - since > 0.25;
+      else if (hand === 'light') wants = held ? t < due : s.supported || (falls && t - since > 0.25) || t - since > 1.2;
+      else if (hand === 'drive') wants = (far < 32 && high > 4) || (stuck && (held ? t - since < 1.5 : t - since > 0.6));
+      input.actions.length = 0;
+      if (wants !== held) {
+        held = wants;
+        since = t;
+        due = Infinity;
+        input.action.down = held;
+        input.action.since = now;
+        input.actions.push({ kind: held ? 'press' : 'release', time: now });
+      }
+      sim.advance(input, dt, now);
+    };
+  }
+
   // The ring courses, and the first fourteen numbers that make a course of the day.
   const content = await imp('src/world/content/index.ts');
   const { dailyCourse } = await imp('src/world/content/daily.ts');
@@ -209,7 +361,7 @@ async function play(name, part, parts) {
       const path = new bot.CoursePath(course.path);
       for (const corner of cornersOf(path)) {
         for (let k = 0; k < TRIES; k++) {
-          for (const hand of HANDS) if (n++ % parts === part) put({ n, id: course.id, at: Math.round(corner), hand, ...bend(path, corner, hand, new random.Rng(random.mixSeed(Math.round(corner), k + 1)))});
+          for (const hand of HANDS.length ? HANDS : HANDS_OF.corners) if (n++ % parts === part) put({ n, id: course.id, at: Math.round(corner), hand, ...bend(path, corner, hand, new random.Rng(random.mixSeed(Math.round(corner), k + 1)))});
         }
       }
     }
