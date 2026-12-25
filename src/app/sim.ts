@@ -13,7 +13,9 @@
  * the releases of a thumb lifted during the pause or of the hands the input layer lets go when the
  * app goes to the background. So each frame, a hand the simulation still holds whose finger was up
  * when the frame began is let go first: otherwise its line stays on after a resume, and the next
- * press on that side is ignored. The two round buttons are treated the same way.
+ * press on that side is ignored. The two round buttons are treated the same way. And the other way round:
+ * a thumb that never left HAND while a scene had the car, or while the car was put back on the road, need
+ * not come up and down again. With the stick pushed as well it means what it holds.
  *
  * **The stick turns with the camera** (DESIGN §2.4): up on the stick is where the camera looks,
  * along the ground at the hero, right is its right. The simulation gets that direction each frame.
@@ -31,6 +33,8 @@ const NO_EVENTS: readonly GameEvent[] = [];
 const HANDS: readonly Hand[] = ['left', 'right'];
 /** A thumb within 40° of where it was has not moved (cosine). */
 const STEADY = 0.77;
+/** HAND held since before the player had the car counts after this long with the stick pushed (s): whoever skipped a scene that way lets go sooner. */
+const STILL_HELD = 0.5;
 
 export class SimAdapter implements SimRuntime {
   readonly sim: Simulation;
@@ -39,6 +43,8 @@ export class SimAdapter implements SimRuntime {
   private clockMs = 0;
   private lastEventMs = 0;
   private lastSlapMs = 0;
+  /** For how long HAND has been held with the stick pushed, and the simulation knows nothing of it (s). */
+  private unheard = 0;
   private readonly mapped: InputFrame = newInputFrame();
   private readonly pool: InputEvent[] = [];
   private readonly actionPool: ActionEvent[] = [];
@@ -112,7 +118,11 @@ export class SimAdapter implements SimRuntime {
         const t = this.clockMs - Math.max(0, nowMs - e.time);
         this.lastEventMs = this.queueButton(m.actions, this.actionPool, e.kind, Math.min(this.clockMs, Math.max(t, start, this.lastEventMs)));
       }
-      this.steerFrom(input.stick, dt);
+      const { stick, action } = input;
+      const holds = action.down && input.actions.length === 0 && !this.sim.player.actionDown() && stick.x * stick.x + stick.y * stick.y > 0.09;
+      this.unheard = holds ? this.unheard + dt : 0;
+      if (this.unheard > STILL_HELD) this.lastEventMs = this.queueButton(m.actions, this.actionPool, 'press', Math.max(start, this.lastEventMs));
+      this.steerFrom(stick, dt);
     } else {
       for (let h = 0; h < HANDS.length; h++) {
         const hand = HANDS[h];

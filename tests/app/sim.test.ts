@@ -262,6 +262,38 @@ describe('the stick behind the shell (DESIGN §2.4)', () => {
     expect(events.some((e) => e.type === 'lineFired')).toBe(false);
     expect(a.current.supported).toBe(false);
   });
+
+  it('a thumb that is on HAND from before a scene counts again, once the stick is pushed as well', () => {
+    const a = adapter();
+    a.setControls('stick');
+    const wall = { ms: 0 };
+    const events: GameEvent[] = [];
+    play(a, 1, events, wall);
+    events.length = 0;
+    // The scene is over, and the thumb came down on the button while it lasted: the simulation has not heard of it.
+    const held = (seconds: number, stick: number) => {
+      for (let i = 0; i < Math.round(seconds * 60); i++) {
+        wall.ms += 1000 / 60;
+        const f = newInputFrame();
+        f.action.down = true;
+        f.stick.y = stick;
+        a.advance(f, 1 / 60, wall.ms);
+        events.push(...a.events);
+      }
+    };
+    const pressed = () => events.some((e) => e.type === 'leap' || e.type === 'lineFired');
+    // Whoever only holds it, as one does to skip the scene, wants nothing of the car.
+    held(1.5, 0);
+    expect(pressed()).toBe(false);
+    held(0.3, 1);
+    expect(pressed()).toBe(false);
+    held(0.4, 1);
+    expect(pressed()).toBe(true);
+    expect(a.sim.player.actionDown()).toBe(true);
+    // And up it comes, as ever.
+    play(a, 0.1, events, wall);
+    expect(a.sim.player.actionDown()).toBe(false);
+  });
 });
 
 describe('the thumb at a house, behind the shell (DESIGN §3.12)', () => {
