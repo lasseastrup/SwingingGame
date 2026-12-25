@@ -87,7 +87,7 @@ export interface GameAppOptions {
 }
 
 /** Which way the car turns for which shelf of the garage, and how far up the picture goes so that the price tag hides nothing of it. */
-const SHELF_SHOTS: Partial<Record<CosmeticSlot, readonly [shot: string, lift: number]>> = {
+const SHELF_SHOTS: Partial<Record<CosmeticSlot | 'home', readonly [shot: string, lift: number]>> = {
   paint: ['paint', 0.1],
   gloves: ['gloves', 0.2],
   hat: ['hat', 0.42],
@@ -128,6 +128,8 @@ interface FrameProfile {
 
 /** How often the view's size is checked against the container's, whatever the events said (s). */
 const FIT_EVERY = 0.5;
+/** How much of the loader's way is the city's. The rest is the wait for the graphics driver: what it has been given to compile. */
+const CITY_SHARE = 0.8;
 
 export class GameApp {
   state: AppState = 'loading';
@@ -198,6 +200,8 @@ export class GameApp {
   private ropes = false;
   /** Nothing is left to be made for the garage: going there is a cut. */
   private garageReady = false;
+  /** Somebody is in there, or at the door: which shelf is open, and none yet at first. */
+  private shopping: CosmeticSlot | 'home' | null = null;
   private contextLost = false;
 
   private time = 0;
@@ -354,7 +358,7 @@ export class GameApp {
     const token = ++this.loadToken;
     this.enter('loading');
     const progress: ProgressFn = (f, label) => {
-      if (token === this.loadToken) this.ui.loader.progress(f, label);
+      if (token === this.loadToken) this.ui.loader.progress(f * CITY_SHARE, label);
     };
     let world: WorldRuntime;
     try {
@@ -424,16 +428,23 @@ export class GameApp {
     // Its start is the shell's spawn (the same roof as content.freeSpawn, but facing east along the avenues).
     this.freeSwing = createFreeSwing(content, this.ui.progress.get(), { spawn: playable.spawn });
     this.setMode(this.freeSwing);
-    // Compile what play draws (the hero, effects, markers, sparks) while the menu keeps turning,
-    // then draw it once under the menu for the buffers. The hero stays hidden till then: the menu's
-    // frames would draw it, a speck on the planet, and compile its shaders in one of them.
-    if (character) character.root.visible = false;
-    await world.precompile(this.camera);
+    // Compile what play draws (the street's life, the hero, effects, markers, sparks) while the menu
+    // keeps turning, then draw it once under the menu for the buffers. All of it stays hidden till then:
+    // the menu's frames would draw it, specks on the planet, and wait for its shaders in one of them. In
+    // a new game the commercial comes first, and nothing in that may stall either.
+    world.dynamicGroup.visible = false;
+    // (Dust and sparks look which light they are in when they are told of a frame, and not before.)
+    this.poseEffects(this.sim, 0, 1);
+    const film = this.story && !this.ui.progress.get().story.opened ? this.studio : null;
+    const painted = [0, film ? 0 : 1];
+    const painting = (what: 0 | 1) => (done: number) => {
+      painted[what] = done;
+      if (token === this.loadToken) this.ui.loader.progress(CITY_SHARE + ((1 - CITY_SHARE) * (painted[0] + painted[1])) / 2, 'Painting the car');
+    };
+    await Promise.all([world.precompile(this.camera, painting(0)), film?.precompile(this.renderer, ['advert'], painting(1))]);
     if (token !== this.loadToken) return;
-    if (character) character.root.visible = true;
+    world.dynamicGroup.visible = true;
     this.warmUp();
-    // The commercial comes first in a new game, and nothing in it may stall.
-    if (this.story && !this.ui.progress.get().story.opened) this.studio?.precompile(this.renderer, ['advert']);
     this.hooks.playable = true;
     this.hooks.info.playableAt ??= performance.now();
     if (this.wantPlay && this.state === 'menu') {
@@ -669,7 +680,7 @@ export class GameApp {
     this.state = state;
     this.stateTime = 0;
     if (state !== 'pause' && state !== 'menu') {
-      this.stand = null;
+      this.stand = this.shopping = null;
       if (this.studio?.current === 'garage') this.studio.leave();
     }
     const audio = this.views.audio;
@@ -958,11 +969,29 @@ export class GameApp {
 
   /**
    * The garage is got ready while somebody looks at the menu or has paused, a little every frame: its
-   * door is on both screens, and behind it are a second's work of clay and a set to be lit.
+   * door is on both screens, and behind it are a second's work of clay and a set to be lit. Whoever is
+   * at the door before it is has the shelves already, and the planet behind them for that long.
    */
-  private openGarage(): void {
-    if (this.garageReady || !this.studio || !this.hooks.playable) return;
-    this.garageReady = this.studio.warm(this.renderer, 'garage', 3);
+  private readyGarage(): void {
+    const { studio, shopping } = this;
+    const { playable } = this.hooks;
+    if (!studio || !(playable || shopping)) return;
+    this.garageReady ||= studio.warm(this.renderer, 'garage', shopping ? 10 : 3);
+    // (Until the city is playable the car is not to be had: it is being put into it.)
+    if (!this.garageReady || !shopping || !playable || studio.active) return;
+    studio.enter('garage');
+    // The shelves have the left half of the screen.
+    studio.set('shiftX', 0.46);
+    this.showSide(studio, 0);
+    // Whatever was about to happen in the street is out of the picture for now.
+    if (this.state === 'menu') this.showPlayViews(true);
+  }
+
+  /** The car turned to us as the shelf that is open wants it, over so many seconds. */
+  private showSide(studio: StudioRuntime, seconds: number): void {
+    const [shot, lift] = (this.shopping && SHELF_SHOTS[this.shopping]) || AT_HOME;
+    studio.shot(shot, seconds);
+    studio.set('shiftY', lift, seconds);
   }
 
   /** The last frame's timestamp (ms); the harness resets it when it restarts the loop. */
@@ -1001,7 +1030,7 @@ export class GameApp {
       world.applyCamera(this.camera, this.pose, 'orbit');
       t1 = t2 = performance.now();
       world.update(dt, this.camera, this.pose, null);
-      this.openGarage();
+      this.readyGarage();
     } else if (this.state === 'dive') {
       this.input.poll();
       sim.idle(dt);
@@ -1068,7 +1097,7 @@ export class GameApp {
       this.poseEffects(sim, 0, sim.alpha);
       t2 = performance.now();
       world.update(0, this.camera, this.pose, sim.current.position);
-      this.openGarage();
+      this.readyGarage();
     }
     this.modesView?.update(this.state === 'play' || this.state === 'dive' ? dt : 0);
     const t3 = performance.now();
@@ -1082,7 +1111,8 @@ export class GameApp {
       this.ui.update(this.state === 'play' ? dt : 0, sim.current, this.hudInfo);
     }
     const t4 = performance.now();
-    if (!this.skipDraw) {
+    // (Behind the loader nobody sees it, and the time is better spent on what it is up for.)
+    if (!this.skipDraw && !this.ui.loader.visible) {
       if (this.studio?.active) this.studio.render(this.renderer);
       else world.render(this.renderer, this.camera, dt);
     }
@@ -1187,14 +1217,9 @@ export class GameApp {
         const { studio } = this;
         this.views.audio?.setScene(on ? 'garage' : this.state === 'menu' ? 'menu' : this.state === 'play' ? 'play' : 'pause');
         if (studio) {
-          if (on && !studio.active) {
-            studio.enter('garage');
-            // The shelves have the left half of the screen.
-            studio.set('shiftX', 0.46);
-            studio.set('shiftY', AT_HOME[1]);
-            // Whatever was about to happen in the street is out of the picture for now.
-            if (this.state === 'menu') this.showPlayViews(true);
-          } else if (!on && studio.current === 'garage') {
+          this.shopping = on ? 'home' : null;
+          if (on) this.readyGarage();
+          else if (studio.current === 'garage') {
             studio.leave();
             if (this.state === 'menu') this.showPlayViews(false);
           }
@@ -1206,12 +1231,9 @@ export class GameApp {
       },
       pose: (side, opinion) => {
         const { studio } = this;
+        if (side && this.shopping) this.shopping = side;
         if (studio?.current !== 'garage') return;
-        if (side) {
-          const [shot, lift] = SHELF_SHOTS[side] ?? AT_HOME;
-          studio.shot(shot, 0.7);
-          studio.set('shiftY', lift, 0.7);
-        }
+        if (side) this.showSide(studio, 0.7);
         if (opinion) studio.cue(opinion);
       },
       get missions() {
@@ -1681,6 +1703,11 @@ export class GameApp {
     /** Spoken lines take as long in fast-forward as they do in the game. */
     h.gameClock = () => (this.views.audio?.voice as { follow?(clock: () => number): void } | undefined)?.follow?.(() => this.time);
     h.robotLog = () => this.robot?.log.slice() ?? [];
+    /** Into the garage, once that is a cut: it is got ready a little every frame, which fast-forward does not wait for. */
+    h.garage = async () => {
+      await this.studio?.precompile(this.renderer, ['garage']);
+      this.desk.openGarage();
+    };
     h.storyState = () => {
       const st = this.story;
       return st ? { running: st.running, mission: st.mission?.id ?? null, time: +st.s.time.toFixed(2), held: st.s.hero.held, objective: st.s.objective?.view.text ?? null, done: [...st.host.progress.done], markers: st.s.markers.size } : null;

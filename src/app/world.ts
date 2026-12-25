@@ -788,9 +788,9 @@ export class GameWorld implements WorldRuntime {
     this.buildings?.setQuality(q.tier);
   }
 
-  /** Compile every program the world draws with, a frame at a time, ahead of its first draw. */
-  precompile(camera: THREE.Camera): Promise<void> {
-    return this.planet.precompile(this.renderer, camera);
+  /** Compile every program the world draws with ahead of its first draw. */
+  precompile(camera: THREE.Camera, progress?: (done: number) => void): Promise<void> {
+    return this.planet.precompile(this.renderer, camera, undefined, progress);
   }
 
   /**

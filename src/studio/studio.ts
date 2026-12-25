@@ -8,6 +8,7 @@
  *                                 car aside in the picture, for what is laid over the rest of it
  *   studio.leave()                the car goes home
  *   studio.warm(renderer, set)    makes a set ready in the background, a few milliseconds a frame
+ *   await studio.precompile(renderer, [set])   the same as fast as it goes
  *
  * While `active`, the app does this instead of posing the car and drawing the world:
  *
@@ -29,6 +30,7 @@ import { type PlayerSnapshot, copyPlayerSnapshot, newPlayerSnapshot } from '../c
 import type { FaceMood, HeroActing, HeroGesture } from '../contracts/story';
 import { HeroUniforms } from '../character/hero/shader';
 import { closeupSlices, dressGloves, dressPaint } from '../character/hero/wardrobe';
+import { Breath, compileInto, drawnOnce, programsOf, type Job } from '../render/programs';
 import { AdvertSet } from './advert';
 import { Floor } from './floor';
 import { GarageSet } from './garage';
@@ -70,9 +72,10 @@ export class Studio implements Backlot {
   private readonly heroOnSet = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly dials = new Map<string, Dial>();
   private readonly sets: Partial<Record<SetName, StageSet>> = {};
-  /** What is being made ahead of time (`warm`), and what has been. */
-  private readonly making = new Map<SetName, Slices<void>>();
-  private readonly made = new Set<SetName>();
+  /** What is being made ahead of time (`warm`); then its programs are with the driver, and then it is ready. */
+  private readonly making = new Map<SetName, Slices<StageSet>>();
+  private readonly compiling = new Map<SetName, Promise<void>>();
+  private readonly ready = new Set<SetName>();
   private stage: StageSet | null = null;
   private readonly prev: PlayerSnapshot = newPlayerSnapshot();
   private readonly next: PlayerSnapshot = newPlayerSnapshot();
@@ -115,16 +118,10 @@ export class Studio implements Backlot {
 
   // --- StudioSet (story/host.ts) ------------------------------------------------------------------
 
+  /** (Before `warm` calls it ready this is a wait: for what is still to be made, and for the graphics driver.) */
   enter(set: SetName): void {
     if (this.current === set) return;
     if (this.current) this.leave();
-    const rest = this.making.get(set);
-    if (rest) {
-      // Half made already: the rest of it now.
-      atOnce(rest);
-      this.making.delete(set);
-      this.made.add(set);
-    }
     this.current = set;
     this.time = 0;
     this.gestureLeft = this.moodLeft = 0;
@@ -136,7 +133,7 @@ export class Studio implements Backlot {
     Object.assign(this.stance.at, { x: 0, y: 0, z: 0 });
     this.platform.position.set(0, 0, 0);
     this.platform.quaternion.identity();
-    const stage = (this.stage = this.sets[set] ??= atOnce(this.build(set)));
+    const stage = (this.stage = this.finished(set));
     this.platform.add(stage.root);
     this.borrow();
     stage.enter();
@@ -226,39 +223,43 @@ export class Studio implements Backlot {
   /**
    * Make a set ready while something else is on the screen: call it once a frame with the milliseconds
    * there are to spare, until it says there is nothing left to do. Entering the set is then a cut. (Without
-   * it the first time is a wait of a second or two: the car's closeup meshes, the set and its programs.)
+   * it the first time is a wait of a second or two: the car's closeup meshes, the set and its programs;
+   * and on a machine that is slow over the programs, of much more.)
    */
   warm(renderer: THREE.WebGLRenderer, set: SetName = 'garage', ms = 4): boolean {
-    if (this.made.has(set)) return true;
-    if (this.current) return false;
+    if (this.ready.has(set)) return true;
+    if (this.current || this.compiling.has(set)) return false;
     let work = this.making.get(set);
-    if (!work) this.making.set(set, (work = this.prepare(renderer, set)));
+    if (!work) this.making.set(set, (work = this.make(set)));
     const until = performance.now() + ms;
     do {
       if (!work.next().done) continue;
       this.making.delete(set);
-      this.made.add(set);
-      return true;
+      void this.compile(renderer, set);
+      break;
     } while (performance.now() < until);
     return false;
   }
 
   /**
-   * The same all at once, for a moment when nobody is looking (a loading screen).
+   * The same as fast as it goes, for a moment when nobody is looking (a loading screen): resolves when they
+   * can be entered without a wait.
    */
-  precompile(renderer: THREE.WebGLRenderer, sets: readonly SetName[] = ['advert']): void {
-    if (this.current) return;
-    for (const name of sets) {
-      this.enter(name);
-      this.update(0);
-      const target = renderer.getRenderTarget();
-      renderer.setRenderTarget(this.picture.scene);
-      renderer.compile(this.world, this.camera.camera);
-      renderer.setRenderTarget(target);
-      this.leave();
-      this.made.add(name);
+  async precompile(renderer: THREE.WebGLRenderer, sets: readonly SetName[] = ['advert'], progress?: (done: number) => void): Promise<void> {
+    for (const [i, set] of sets.entries()) {
+      const work = this.making.get(set) ?? this.make(set);
+      this.making.set(set, work);
+      const breath = new Breath();
+      while (!work.next().done) await breath.take();
+      this.making.delete(set);
+      await this.compile(renderer, set, (done) => progress?.((i + done) / sets.length));
     }
-    this.picture.compile(renderer);
+  }
+
+  /** The graphics card has been away: the sets still stand, but what they are drawn with has to be made again. */
+  onContextRestored(): void {
+    this.compiling.clear();
+    this.ready.clear();
   }
 
   dispose(): void {
@@ -306,25 +307,36 @@ export class Studio implements Backlot {
 
   // -------------------------------------------------------------------------------------------------
 
-  private build(name: SetName): Slices<StageSet> {
-    return name === 'advert' ? AdvertSet.built(this) : GarageSet.built(this);
+  /** A set, and the car's closeup meshes that go with it, in slices. */
+  private *make(name: SetName): Slices<StageSet> {
+    yield* closeupSlices(this.hero.loadout);
+    return (this.sets[name] ??= yield* name === 'advert' ? AdvertSet.built(this) : GarageSet.built(this));
   }
 
-  private *prepare(renderer: THREE.WebGLRenderer, name: SetName): Slices<void> {
-    yield* closeupSlices(this.hero.loadout);
-    const stage = (this.sets[name] ??= yield* this.build(name));
-    yield;
-    // The programs, with the car still wherever it is: the set is of the same stuff.
-    this.platform.add(stage.root);
-    this.world.add(...stage.also);
-    const before = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.picture.scene);
-    renderer.compile(this.world, this.camera.camera);
-    renderer.setRenderTarget(before);
-    stage.root.removeFromParent();
-    this.world.remove(...stage.also);
-    yield;
-    this.picture.compile(renderer);
+  /** The set, with whatever is left to be done about it done now. */
+  private finished(name: SetName): StageSet {
+    const rest = this.making.get(name);
+    this.making.delete(name);
+    return (rest && atOnce(rest)) || (this.sets[name] ??= atOnce(this.make(name)));
+  }
+
+  /** The programs a set is drawn with; the car needs none that the set does not (it is of the same stuff), and may be anywhere. */
+  private compile(renderer: THREE.WebGLRenderer, name: SetName, progress?: (done: number) => void): Promise<void> {
+    let done = this.compiling.get(name);
+    if (done) return done;
+    const stage = this.sets[name]!;
+    const jobs: Job[] = drawnOnce(this.floor.mesh, stage.root, ...stage.also).map((o) => () => compileInto(renderer, this.picture.scene, o, this.camera.camera, this.world));
+    jobs.push(...this.picture.jobs(renderer));
+    const over = () => {
+      // (Unless the graphics card has been away meanwhile: then they are gone again.)
+      if (this.compiling.get(name) === done) this.ready.add(name);
+    };
+    done = programsOf(renderer).run(jobs, { progress }).then(over, (err: unknown) => {
+      console.warn('studio: not compiled ahead', err);
+      over();
+    });
+    this.compiling.set(name, done);
+    return done;
   }
 
   /** The garage tells the car what to do itself. */

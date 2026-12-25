@@ -9,6 +9,7 @@ import { Bloom } from '../render/post/bloom';
 import { filmMaterials } from '../render/post/film';
 import { ScreenPass, passMaterial, renderTarget } from '../render/post/pass';
 import { RAYS_GLSL, rayUniforms, updateRays } from '../render/post/rays';
+import { compileInto, type Job } from '../render/programs';
 import { discs, LENS_GLSL } from './lens';
 import { LAMPS, LIGHT_GLSL, LIGHT_UNIFORMS, type StudioLight } from './light';
 
@@ -280,22 +281,14 @@ export class Picture {
     }
   }
 
-  /** The studio's own pass and the game's, for compiling ahead. */
-  compile(renderer: THREE.WebGLRenderer): void {
-    const mesh = screenMesh(this.screen);
-    const before = renderer.getRenderTarget();
-    try {
-      renderer.setRenderTarget(this.picture);
-      for (const m of [this.air, this.bloom.down, this.bloom.up]) {
-        mesh.material = m;
-        renderer.compile(this.screen.scene, this.screen.camera);
-      }
-      renderer.setRenderTarget(null);
-      mesh.material = this.film.plain;
-      renderer.compile(this.screen.scene, this.screen.camera);
-    } finally {
-      renderer.setRenderTarget(before);
-    }
+  /** Compiling the studio's own pass and the game's: jobs for the line (render/programs.ts). */
+  jobs(renderer: THREE.WebGLRenderer): Job[] {
+    const { screen, picture } = this;
+    const job = (material: THREE.Material, target: THREE.WebGLRenderTarget | null): Job => () => {
+      screenMesh(screen).material = material;
+      return compileInto(renderer, target, screen.scene, screen.camera, screen.scene);
+    };
+    return [job(this.air, picture), job(this.bloom.down, picture), job(this.bloom.up, picture), job(this.film.plain, null)];
   }
 
   get pixels(): number {

@@ -13,7 +13,7 @@
  *  9. **Film**: motion blur, focus, bloom, curve, grade, lens; onto the canvas.
  *
  * What a tier leaves out is not drawn, what the look does not ask for is not drawn, and nothing is
- * compiled when either changes: every program is made once, in `precompile`.
+ * compiled when either changes: every program is made once, by `jobs`.
  *
  * On the tile-based GPUs of phones every change of target costs its memory traffic. So: the scene in one
  * go, the half-size work in 8-bit targets where it can be, and small pictures for everything soft.
@@ -21,6 +21,7 @@
 import * as THREE from 'three';
 import type { Grade } from '../grade';
 import type { LookGlide } from '../look';
+import { compileInto, type Job } from '../programs';
 import type { GameQuality } from '../quality';
 import type { LightUniforms } from '../shaders/light';
 import { CLOUD_BASE, CLOUD_BASE_FAR, CLOUD_DEPTH, CLOUD_DEPTH_FAR, cloudMaterial, type CloudUniforms } from '../sky/clouds';
@@ -357,27 +358,16 @@ export class PostChain {
     this.onPass?.(name);
   }
 
-  /** Compile every pass (whether this tier draws it or not); returns their programs, to wait for. */
-  precompile(renderer: THREE.WebGLRenderer): unknown[] {
-    const before = renderer.getRenderTarget();
-    const programs: unknown[] = [];
-    const make = (material: THREE.Material, target: THREE.WebGLRenderTarget | null) => {
-      renderer.setRenderTarget(target);
-      const mesh = this.screen.scene.children[0] as THREE.Mesh;
+  /** Compiling every pass, whether this tier draws it or not: jobs for the line (../programs.ts). */
+  jobs(renderer: THREE.WebGLRenderer): Job[] {
+    const { screen, pictureRT } = this;
+    const job = (material: THREE.Material, target: THREE.WebGLRenderTarget | null): Job => () => {
+      const mesh = screen.scene.children[0] as THREE.Mesh;
       mesh.material = material;
-      renderer.compile(this.screen.scene, this.screen.camera);
-      programs.push((renderer.properties.get(material) as { currentProgram?: unknown }).currentProgram);
+      return compileInto(renderer, target, screen.scene, screen.camera, screen.scene);
     };
-    try {
-      for (const m of [this.clouds, this.contact, this.blur, this.wet, this.composite, this.bokeh]) make(m.material, this.pictureRT);
-      make(this.bloom.down, this.pictureRT);
-      make(this.bloom.up, this.pictureRT);
-      make(this.film.plain, null);
-      make(this.film.filters, null);
-    } finally {
-      renderer.setRenderTarget(before);
-    }
-    return programs;
+    const passes = [this.clouds, this.contact, this.blur, this.wet, this.composite, this.bokeh].map((p) => p.material);
+    return [...[...passes, this.bloom.down, this.bloom.up].map((m) => job(m, pictureRT)), job(this.film.plain, null), job(this.film.filters, null)];
   }
 
   /** Bytes of the chain's targets on the GPU, multisamples included. */

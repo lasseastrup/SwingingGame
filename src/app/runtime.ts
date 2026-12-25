@@ -117,8 +117,8 @@ export interface WorldRuntime {
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'];
   applySettings(s: Settings): void;
   setQuality(q: GameQuality): void;
-  /** Compile the shader programs the world draws with, a frame at a time, ahead of their first draw. */
-  precompile(camera: THREE.Camera): Promise<void>;
+  /** Compile the shader programs the world draws with ahead of their first draw; resolves when the graphics driver has finished them. */
+  precompile(camera: THREE.Camera, progress?: (done: number) => void): Promise<void>;
   /** The WebGL context came back after being lost (iOS under memory pressure). */
   onContextRestored(): void;
   /** Load timings and the latest frame's numbers, for the harness. */
@@ -141,8 +141,8 @@ export interface StudioRuntime extends StudioSet {
    * says that nothing is left. Entering it is then a cut and not a wait of a second or two.
    */
   warm(renderer: THREE.WebGLRenderer, set: 'advert' | 'garage', ms?: number): boolean;
-  /** The same all at once, for a moment when nobody is looking. */
-  precompile(renderer: THREE.WebGLRenderer, sets: readonly ('advert' | 'garage')[]): void;
+  /** The same as fast as it goes, for a moment when nobody is looking; resolves when they can be entered without a wait. */
+  precompile(renderer: THREE.WebGLRenderer, sets: readonly ('advert' | 'garage')[], progress?: (done: number) => void): Promise<void>;
 }
 
 /** The movement simulation and its camera rig (workstream D). */

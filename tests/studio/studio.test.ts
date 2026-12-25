@@ -13,15 +13,35 @@ import { discs } from '../../src/studio/lens';
 import { StudioLight } from '../../src/studio/light';
 import { createStudio } from '../../src/studio/studio';
 
-/** What the studio asks of a renderer before it draws. */
+/** What the studio asks of a renderer before it draws; its driver has a program finished `slow` questions later. */
+const driver = { slow: 0, asked: 0, early: 0 };
+const fresh = () => {
+  let left = driver.slow;
+  return { isReady: () => (driver.asked++, left-- <= 0), getUniforms: () => void (left >= 0 && driver.early++) };
+};
+const properties = new WeakMap<object, unknown>();
 const renderer = {
   getSize: (v: THREE.Vector2) => v.set(844, 390),
   getPixelRatio: () => 3,
   extensions: { has: () => true },
+  getContext: () => ({ isContextLost: () => false }),
   getRenderTarget: () => null,
   setRenderTarget: () => {},
-  compile: () => {},
+  properties: { get: (m: object) => properties.get(m) ?? {} },
+  compile: (o: THREE.Object3D) => {
+    const out = new Set<THREE.Material>();
+    o.traverse((x) => {
+      for (const m of [(x as THREE.Mesh).material ?? []].flat()) {
+        if (!properties.has(m)) properties.set(m, { programs: new Map([['one', fresh()]]) });
+        out.add(m);
+      }
+    });
+    return out;
+  },
 } as unknown as THREE.WebGLRenderer;
+const aMoment = () => new Promise((r) => setTimeout(r, 0));
+// (There is no page here to draw a frame of.)
+globalThis.requestAnimationFrame ??= (f) => setTimeout(() => f(performance.now()), 4) as unknown as number;
 
 function setup() {
   const hero = createCarView({ seed: 3 });
@@ -203,17 +223,24 @@ describe('the studio', () => {
     studio.dispose();
   });
 
-  it('can be made ready a little at a time, with the car still at home', () => {
+  it('can be made ready a little at a time, with the car still at home', async () => {
     const { hero, world, studio } = setup();
     const play = hero.meshes.body.geometry;
     let calls = 1;
+    driver.slow = 5;
+    driver.asked = 0;
     while (!studio.warm(renderer, 'garage', 0)) {
       calls++;
       expect(hero.root.parent).toBe(world);
       expect(hero.meshes.body.geometry).toBe(play);
       expect(calls).toBeLessThan(5000);
+      await aMoment();
     }
+    driver.slow = 0;
     expect(calls).toBeGreaterThan(20);
+    // And not before the graphics driver has finished what the set is drawn with.
+    expect(driver.asked).toBeGreaterThan(20);
+    expect(driver.early).toBe(0);
     expect(studio.warm(renderer, 'garage')).toBe(true);
     const start = performance.now();
     studio.enter('garage');
@@ -225,7 +252,7 @@ describe('the studio', () => {
     studio.dispose();
   });
 
-  it('can be walked into when it is only half ready', () => {
+  it('can be walked into when it is only half ready', async () => {
     const { hero, studio } = setup();
     for (let i = 0; i < 30; i++) expect(studio.warm(renderer, 'garage', 0)).toBe(false);
     studio.enter('garage');
@@ -234,8 +261,25 @@ describe('the studio', () => {
     // Nothing is made behind the back of whoever is on a set.
     expect(studio.warm(renderer, 'advert', 0)).toBe(false);
     studio.leave();
+    // The set stands, and its programs are on their way.
+    for (let i = 0; i < 4; i++) studio.warm(renderer, 'garage', 0);
+    await studio.precompile(renderer, ['garage']);
     expect(studio.warm(renderer, 'garage', 0)).toBe(true);
     expect(hero.root.parent).not.toBe(null);
+    studio.dispose();
+  });
+
+  it('is made ready in one go for a loading screen, and again when the graphics card has been away', async () => {
+    const { hero, world, studio } = setup();
+    const told: number[] = [];
+    await studio.precompile(renderer, ['advert', 'garage'], (done) => told.push(done));
+    expect(hero.root.parent).toBe(world);
+    expect(told.at(-1)).toBe(1);
+    for (const set of ['advert', 'garage'] as const) expect(studio.warm(renderer, set, 0)).toBe(true);
+    studio.onContextRestored();
+    expect(studio.warm(renderer, 'advert', 0)).toBe(false);
+    await studio.precompile(renderer, ['advert']);
+    expect(studio.warm(renderer, 'advert', 0)).toBe(true);
     studio.dispose();
   });
 
