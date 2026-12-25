@@ -19,6 +19,8 @@ export interface PaperCard {
   programs: PaperProgram[];
   /** Whoever wanted something of a program before the driver was finished with it: of which, and what. */
   waits: string[];
+  /** The size of every picture it was handed as one (a canvas, a bitmap), in order. */
+  pictures: { width: number; height: number }[];
   /** How many draws it has been asked for. */
   draws: number;
   lose(): void;
@@ -61,6 +63,7 @@ interface Made extends PaperProgram {
 export function paperCard({ driver = 0 } = {}): PaperCard {
   const programs: PaperProgram[] = [];
   const waits: string[] = [];
+  const pictures: PaperCard['pictures'] = [];
   const count = { draws: 0 };
   const shaders = new WeakMap<object, { vertex: boolean; text: string }>();
   const made = new WeakMap<object, Made>();
@@ -134,6 +137,11 @@ export function paperCard({ driver = 0 } = {}): PaperCard {
     getUniformLocation: asked('was asked where a uniform is', null),
     getAttribLocation: asked('was asked where an attribute is', -1),
     useProgram: asked('was drawn with', null),
+    // (Numbers come with their width and height before them, a picture has its own.)
+    texSubImage2D: (...a: unknown[]) => {
+      const { width, height } = a[6] as { width: number; height: number };
+      if (a.length === 7) pictures.push({ width, height });
+    },
     drawArrays: () => void count.draws++,
     drawElements: () => void count.draws++,
     drawArraysInstanced: () => void count.draws++,
@@ -163,6 +171,7 @@ export function paperCard({ driver = 0 } = {}): PaperCard {
     renderer: new THREE.WebGLRenderer({ canvas: canvas as unknown as HTMLCanvasElement, context: card as WebGL2RenderingContext }),
     programs,
     waits,
+    pictures,
     get draws() {
       return count.draws;
     },

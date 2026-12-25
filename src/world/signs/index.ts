@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import type { Vec3 } from '../../contracts/world';
+import { easel } from '../../render/canvases';
 import type { QualityTier } from '../../render/quality';
 import type { DressingUniforms } from '../dressing/material';
 import { BOARD_ASPECT, drawBoard } from './board';
@@ -65,7 +66,6 @@ export class CitySigns {
 
   private readonly spans: readonly PanelSpan[];
   private readonly kept = new Map<number, Float32Array>();
-  private canvas: HTMLCanvasElement | null = null;
   private image: HTMLCanvasElement | null = null;
   private headline = '';
   private level = 0;
@@ -153,13 +153,17 @@ export class CitySigns {
   private redraw(): void {
     if (typeof document === 'undefined') return;
     const w = BOARD_WIDTH[this.tier];
+    const c = easel(w, Math.round(w * BOARD_ASPECT));
+    drawBoard(c, w, this.image, this.image?.width ?? 1, this.image?.height ?? 1, this.headline, this.level);
+    // Kept as numbers: should the graphics card want it again there is nobody to ask for the photograph
+    // (render/canvases.ts).
+    const picture = c.getImageData(0, 0, w, c.canvas.height);
+    c.canvas.width = c.canvas.height = 0;
     const u = this.uniforms.uBoard;
-    if (!this.canvas || this.canvas.width !== w) {
-      this.canvas = document.createElement('canvas');
-      this.canvas.width = w;
-      this.canvas.height = Math.round(w * BOARD_ASPECT);
+    if ((u.value.image as { width: number }).width !== w) {
       u.value.dispose();
-      const t = new THREE.CanvasTexture(this.canvas);
+      const t = new THREE.Texture();
+      t.name = 'board';
       t.colorSpace = THREE.SRGBColorSpace;
       // The shader counts down from the top, as the painter does.
       t.flipY = false;
@@ -169,8 +173,7 @@ export class CitySigns {
       t.anisotropy = 4;
       u.value = t;
     }
-    const c = this.canvas.getContext('2d')!;
-    drawBoard(c, w, this.image, this.image?.width ?? 1, this.image?.height ?? 1, this.headline, this.level);
+    u.value.image = picture;
     u.value.needsUpdate = true;
   }
 }

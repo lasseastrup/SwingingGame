@@ -8,6 +8,7 @@
  */
 import * as THREE from 'three';
 import { mulberry32 } from '../core/rng';
+import { PaintedTexture, easel } from '../render/canvases';
 import { LAMPS, LIGHT_GLSL, LIGHT_UNIFORMS, type StudioLight } from './light';
 
 /** Its size (m), where its batten hangs, and the grid. */
@@ -217,27 +218,29 @@ export class Backdrop {
 
 type Paint = CanvasRenderingContext2D;
 
-function sheet(w: number, h: number, draw: (g: Paint) => void): THREE.Texture {
+function sheet(name: string, w: number, h: number, draw: (g: Paint) => void): THREE.Texture {
   // (Tests run without a document; there the canvas stays blank.)
   if (typeof document === 'undefined') {
     const t = new THREE.DataTexture(new Uint8Array([200, 190, 170, 255]), 1, 1);
     t.needsUpdate = true;
     return t;
   }
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  draw(c.getContext('2d')!);
-  const t = new THREE.CanvasTexture(c);
+  const paint = (): HTMLCanvasElement => {
+    const g = easel(w, h);
+    draw(g);
+    return g.canvas;
+  };
+  const t = new PaintedTexture(name, paint);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.give(paint());
   return t;
 }
 
 function stencil(): THREE.Texture {
-  return sheet(1024, 460, (g) => {
+  return sheet('studio-stencil', 1024, 460, (g) => {
     g.clearRect(0, 0, 1024, 460);
     g.fillStyle = '#fff';
     g.textAlign = 'center';
@@ -253,7 +256,7 @@ function stencil(): THREE.Texture {
 function painting(): THREE.Texture {
   const W = 1536;
   const H = 688;
-  return sheet(W, H, (g) => {
+  return sheet('studio-hill', W, H, (g) => {
     const rnd = mulberry32(41);
     const r = (a: number, b: number) => a + (b - a) * rnd();
     g.lineCap = 'round';

@@ -83,13 +83,13 @@ export class SetPieces implements PieceMaker {
   time = 0;
 
   constructor(o: SetsOptions = {}) {
-    this.atlas = new Atlas(o.atlas ?? 2048, 'sets');
+    this.atlas = new Atlas(o.atlas ?? 2048, 'sets', paintSets);
     this.batch = new ToyBatch('sets', { instances: SLOTS, vertices: VERTICES, indices: INDICES, atlas: this.atlas.texture, mid: 34, far: 90, shadow: 130, smallest: 0.0012, ground: GROUND_RADIUS });
     for (let i = SLOTS - 1; i >= 0; i--) this.free.push(i);
     this.group.name = 'sets';
     this.group.add(this.batch, this.hoses.mesh);
     this.group.matrixAutoUpdate = false;
-    this.later.add(paintSets(this.atlas));
+    this.later.add(this.atlas.make());
   }
 
   /** Has the models of some pieces built between the next frames. */

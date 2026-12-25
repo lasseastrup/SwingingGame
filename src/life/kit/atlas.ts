@@ -1,11 +1,13 @@
 /**
  * The pictures of one system on one texture: liveries, plates, signs, faces, painted on a canvas at
- * the start, piece by piece, so that no frame pays for all of them.
+ * the start, piece by piece, so that no frame pays for all of them (and all at once behind the loader
+ * if the graphics card has lost them: render/canvases.ts).
  *
  * Coordinates are for a 2048 atlas whatever its real size (phones get half): painters never ask.
  * Without a document (tests) there is a blank texture and nothing is painted.
  */
 import * as THREE from 'three';
+import { PaintedTexture, easel, wipes } from '../../render/canvases';
 import type { Rect } from './toy';
 
 /** The size the painters think in. */
@@ -18,24 +20,26 @@ export type Ink = CanvasRenderingContext2D;
 
 export class Atlas {
   readonly texture: THREE.Texture;
-  /** Keep the canvas after the upload, for an atlas that is painted again later. */
-  keep = false;
-  private readonly canvas: HTMLCanvasElement | null = null;
-  private readonly ink: Ink | null = null;
+  private readonly painted: PaintedTexture | null = null;
+  /** The canvas it is being painted on, as long as it is. */
+  private ink: Ink | null = null;
 
-  constructor(size: number, name: string) {
+  /** @param painter paints everything there is on it, a piece at a time (`paint`). */
+  constructor(
+    private readonly size: number,
+    name: string,
+    private readonly painter: (atlas: Atlas) => Generator<void>,
+  ) {
     if (typeof document === 'undefined') {
       this.texture = new THREE.DataTexture(new Uint8Array(4), 1, 1);
       return;
     }
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = size;
-    this.canvas = canvas;
-    // Kept in main memory: it is painted once and uploaded once.
-    this.ink = canvas.getContext('2d', { willReadFrequently: true });
-    this.ink?.scale(size / ATLAS, size / ATLAS);
-    const t = new THREE.CanvasTexture(canvas);
-    t.name = name;
+    const t = (this.painted = new PaintedTexture(name, () => {
+      const ink = this.begin();
+      for (const _ of painter(this)) void _;
+      this.ink = null;
+      return ink.canvas;
+    }));
     // The shader reads the picture premultiplied and in sRGB, and takes it apart itself.
     t.premultiplyAlpha = true;
     t.colorSpace = THREE.NoColorSpace;
@@ -43,6 +47,21 @@ export class Atlas {
     t.anisotropy = 4;
     t.minFilter = THREE.LinearMipmapLinearFilter;
     this.texture = t;
+  }
+
+  private begin(): Ink {
+    const ink = (this.ink = easel(this.size, this.size));
+    ink.scale(this.size / ATLAS, this.size / ATLAS);
+    return ink;
+  }
+
+  /** Paints it piece by piece, and hands it to the GPU. */
+  *make(): Generator<void> {
+    const since = wipes();
+    const ink = this.painted && this.begin();
+    yield* this.painter(this);
+    this.ink = null;
+    if (ink) this.painted?.give(ink.canvas, since);
   }
 
   /** Paints one piece: `fn` draws in a box of w × h with its corner at 0, 0, and cannot leave it. */
@@ -58,21 +77,10 @@ export class Atlas {
     ink.restore();
   }
 
-  /** All painted: hand it to the GPU, and let go of the canvas once it has been taken. */
-  done(): void {
-    const canvas = this.canvas;
-    if (!canvas) return;
-    this.texture.onUpdate = () => {
-      this.texture.onUpdate = null;
-      // A lost context would want it again; until then its megabytes are better used elsewhere.
-      if (!this.keep) canvas.width = canvas.height = 1;
-    };
-    this.texture.needsUpdate = true;
-  }
-
   dispose(): void {
     this.texture.dispose();
-    if (this.canvas) this.canvas.width = this.canvas.height = 0;
+    if (this.ink) this.ink.canvas.width = this.ink.canvas.height = 0;
+    this.ink = null;
   }
 }
 

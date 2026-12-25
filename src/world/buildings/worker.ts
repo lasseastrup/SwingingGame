@@ -40,12 +40,9 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   if (m.type === 'signs') {
     let image: ImageBitmap | null = null;
     try {
-      const canvas = new OffscreenCanvas(m.size, m.size);
-      const c = canvas.getContext('2d', { alpha: false });
-      if (c) {
-        for (const _ of paintAtlas(c, m.size)) void _;
-        image = canvas.transferToImageBitmap();
-      }
+      const c = offscreen(m.size, m.size, false);
+      for (const _ of paintAtlas(c, m.size)) void _;
+      image = c.canvas.transferToImageBitmap();
     } catch {
       // As below.
     }
@@ -78,8 +75,9 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   }
 };
 
-function offscreen(w: number, h: number): OffscreenCanvasRenderingContext2D {
-  const c = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+/** In main memory: what is drawn here is read once, and the graphics card has other things to do meanwhile. */
+function offscreen(w: number, h: number, alpha = true): OffscreenCanvasRenderingContext2D {
+  const c = new OffscreenCanvas(w, h).getContext('2d', { alpha, willReadFrequently: true });
   if (!c) throw new Error('no 2D context');
   return c;
 }

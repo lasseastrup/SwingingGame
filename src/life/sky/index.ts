@@ -76,7 +76,7 @@ export class CitySky implements SkyLifeSystem {
     this.root.name = 'sky';
     // The blimp is there from the start for whoever asks for it; where it flies is worked out below.
     this.ship = new Blimp(ctx.bodies, { x: 0, z: 0, r: 130, y: 172 }, ctx.seed, (how, speed, at) => this.touched('blimp', how, speed, at));
-    this.atlas = new Atlas(1024, 'sky');
+    this.atlas = new Atlas(1024, 'sky', paintSkyAtlas);
     this.batch = new ToyBatch('sky', { instances: INSTANCES, vertices: 47000, indices: 173000, atlas: this.atlas.texture, mid: 16, far: 45, shadow: 60, smallest: 0.0032, ground: GROUND_RADIUS - 2 });
     this.birds = new Birds(ctx, this.batch, BIRDS_AT);
     this.speaker = new Speaker(this.ticker, mulberry32(mixSeed(ctx.seed, 0x5a71)));
@@ -127,8 +127,7 @@ export class CitySky implements SkyLifeSystem {
       this.paint(FLAMES_AT + i, 0xffffff);
       batch.show(BALLOONS_AT + i, silks[i]);
     }
-    yield* paintSkyAtlas(this.atlas);
-    this.atlas.done();
+    yield* this.atlas.make();
     this.built = true;
   }
 

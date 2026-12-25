@@ -29,6 +29,7 @@ import type { Settings, TimeOfDay } from '../contracts/game';
 import type { AudioListenerState } from '../contracts/systems';
 import type { Vec3, WorldQuery } from '../contracts/world';
 import { newGroundSample, newRayHit } from '../contracts/world';
+import { drawn } from '../render/canvases';
 import type { RoofBox } from '../render/cityGlow';
 import { mergeBySector } from '../render/farMerge';
 import type { GameQuality } from '../render/quality';
@@ -709,7 +710,10 @@ export class GameWorld implements WorldRuntime {
     this.planet.still = this.photos.length > 0;
     this.planet.render(renderer, camera, dt);
     // The drawing buffer is only there until the browser shows it: photographs are taken now.
-    if (this.planet.still) for (const p of this.photos.splice(0)) p.done(crop(renderer.domElement, p.width, p.height));
+    if (this.planet.still) {
+      const picture = drawn(renderer);
+      for (const p of this.photos.splice(0)) p.done(crop(picture, p.width, p.height));
+    }
   }
 
   get signs(): CitySigns | null {

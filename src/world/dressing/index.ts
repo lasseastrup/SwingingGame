@@ -4,9 +4,11 @@
  * one material for all, and the signs' API (../signs/index.ts).
  */
 import * as THREE from 'three';
+import { PaintedTexture, easel, type Picture } from '../../render/canvases';
 import type { GlowLight } from '../../render/cityGlow';
 import type { QualityTier } from '../../render/quality';
 import { CitySigns } from '../signs/index';
+import { paintAtlas } from '../signs/paint';
 import type { DressingData } from './assemble';
 import { lighthouseBeam } from './beam';
 import { createDressingMaterial, dressingMesh, dressingUniforms, type DressingUniforms } from './material';
@@ -54,16 +56,21 @@ export class CityDressing {
     this.signs = new CitySigns(data.signs, this.far, this.uniforms, tier, plinth);
   }
 
-  /** The signs' atlas, once it is painted. */
-  setAtlas(image: ImageBitmap | HTMLCanvasElement): void {
-    const t = new THREE.Texture(image);
+  /** The signs' atlas, once it is painted. `since`: `wipes()` when that was begun (render/canvases.ts). */
+  setAtlas(image: Picture, since?: number): void {
+    const { width } = image;
+    const t = new PaintedTexture('signs', () => {
+      const c = easel(width, width, false);
+      for (const _ of paintAtlas(c, width)) void _;
+      return c.canvas;
+    });
     t.colorSpace = THREE.SRGBColorSpace;
     t.flipY = false;
     t.magFilter = THREE.LinearFilter;
     t.minFilter = THREE.LinearMipmapLinearFilter;
     t.generateMipmaps = true;
     t.anisotropy = 4;
-    t.needsUpdate = true;
+    t.give(image, since);
     this.uniforms.uSigns.value.dispose();
     this.uniforms.uSigns.value = t;
   }

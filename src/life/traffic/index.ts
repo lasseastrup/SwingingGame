@@ -175,7 +175,7 @@ export class CityTraffic implements TrafficSystem {
     this.tier = ctx.quality.tier;
     this.random = mulberry32(mixSeed(ctx.seed, 0x7a1f));
     const small = this.tier === 'low' || this.tier === 'medium';
-    this.atlas = new Atlas(small ? 1024 : 2048, 'traffic');
+    this.atlas = new Atlas(small ? 1024 : 2048, 'traffic', paintTrafficAtlas);
     this.batch = new ToyBatch('traffic', { instances: VEHICLES + ARMS, vertices: 155000, indices: 545000, atlas: this.atlas.texture, ground: GROUND_RADIUS - 2 });
     this.marks = new Decals('traffic-marks', 460);
     this.root.add(this.batch, this.marks);
@@ -219,8 +219,7 @@ export class CityTraffic implements TrafficSystem {
       }
     }
     this.armsShape = yield* layShape(this.batch, armsGeometry);
-    yield* paintTrafficAtlas(this.atlas);
-    this.atlas.done();
+    yield* this.atlas.make();
     this.built = true;
   }
 

@@ -389,7 +389,6 @@ const PAINT: { [K in keyof typeof AT]: (ink: Ink, w: number, h: number) => void 
   },
 };
 
-/** Paints the lot, a picture at a time. */
 /** The number on a table. */
 function table(ink: Ink, w: number, h: number, number: string): void {
   board(ink, w, h, CREAM, '#e2423a', 8);
@@ -397,10 +396,10 @@ function table(ink: Ink, w: number, h: number, number: string): void {
   write(ink, number, w / 2, 82, w - 40, 56, { color: '#e2423a' });
 }
 
+/** Paints the lot, a picture at a time. */
 export function* paintSets(atlas: Atlas): Generator<void> {
   for (const [k, r] of Object.entries(AT) as [keyof typeof AT, readonly [number, number, number, number]][]) {
     atlas.paint(r[0], r[1], r[2], r[3], PAINT[k]);
     yield;
   }
-  atlas.done();
 }

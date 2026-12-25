@@ -39,6 +39,7 @@ import { SetPieces } from '../story/sets';
 import { Places } from '../story/places';
 import { Robot } from '../story/robot';
 import { SilentVoice } from '../story/speech';
+import { noteWipe } from '../render/canvases';
 import { programsOf } from '../render/programs';
 import type { GameQuality } from '../render/quality';
 import { addDaily, ChallengeMode, dayOf, forgetDays, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
@@ -343,8 +344,14 @@ export class GameApp {
     if (this.losses.last) programsOf(this.renderer).width = GENTLE;
     this.watch = new PictureWatch(this.renderer.domElement, {
       ...standBy(this.ui, this.losses, () => this.reload()),
-      lost: (seen) => this.lost(seen),
-      back: () => void (this.painted = this.repaint()),
+      lost: (seen) => {
+        noteWipe();
+        this.lost(seen);
+      },
+      back: () => {
+        noteWipe();
+        this.painted = this.repaint();
+      },
     });
     this.tellQuality();
     this.input = new InputController(container, { ignore: (t) => this.ui.isUiTarget(t) });
@@ -998,6 +1005,7 @@ export class GameApp {
     this.ui.progress.save();
     this.world?.onContextLost();
     this.studio?.onContextLost();
+    this.story?.losePhotograph();
     this.garageReady = false;
     this.curtain.begin('picture', 'Painting it all again');
     this.tellQuality();

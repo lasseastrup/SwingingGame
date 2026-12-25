@@ -142,7 +142,7 @@ export class CityProps implements PropSystem {
     this.tier = ctx.quality.tier;
     this.random = mulberry32(mixSeed(ctx.seed, 0x9a27));
     const small = this.tier === 'low' || this.tier === 'medium';
-    this.atlas = new Atlas(small ? 1024 : 2048, 'props');
+    this.atlas = new Atlas(small ? 1024 : 2048, 'props', paintPropsAtlas);
     this.batch = new ToyBatch('props', { instances: INSTANCES, vertices: 42000, indices: 130000, atlas: this.atlas.texture, smallest: 0.0052, ground: GROUND_RADIUS - 0.5 });
     this.marks = new Decals('props-marks', 260);
     this.root.add(this.batch, this.marks);
@@ -176,8 +176,7 @@ export class CityProps implements PropSystem {
     const jet = yield* layShape(this.batch, (d) => bitGeometry('jet', d));
     const foam = yield* layShape(this.batch, (d) => bitGeometry('foam', d));
     this.water.dress(this.bitShapes[BITS.indexOf('drop')], jet, foam);
-    yield* paintPropsAtlas(this.atlas);
-    this.atlas.done();
+    yield* this.atlas.make();
     this.built = true;
   }
 

@@ -5,8 +5,9 @@
  * each a little crooked, drawn twice so the paint is thicker where the brush went over it. No font
  * file, and nobody's handwriting is that good anyway.
  */
-import { CanvasTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, SRGBColorSpace, type Texture } from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, SRGBColorSpace, type Texture } from 'three';
 import { Rng } from '../../core/rng';
+import { PaintedTexture, easel } from '../../render/canvases';
 
 type Doodle = 'heart' | 'hand' | 'car' | 'star' | 'arrow' | 'moon' | 'eyes';
 
@@ -119,9 +120,19 @@ export function signAtlas(): Texture {
     blank.needsUpdate = true;
     return blank;
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = CELL * SIGN_COLUMNS;
-  const g = canvas.getContext('2d')!;
+  const texture = new PaintedTexture('crowd-signs', paintCards);
+  texture.flipY = false;
+  texture.colorSpace = SRGBColorSpace;
+  texture.generateMipmaps = true;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.anisotropy = 4;
+  texture.give(paintCards());
+  return texture;
+}
+
+function paintCards(): HTMLCanvasElement {
+  const g = easel(CELL * SIGN_COLUMNS, CELL * SIGN_COLUMNS);
   g.lineCap = 'round';
   g.lineJoin = 'round';
   [...SIGNS, ...OWN].forEach((sign, i) => {
@@ -139,14 +150,7 @@ export function signAtlas(): Texture {
     paint(g, sign, new Rng(0x516e + i * 77));
     g.restore();
   });
-  const texture = new CanvasTexture(canvas);
-  texture.flipY = false;
-  texture.colorSpace = SRGBColorSpace;
-  texture.generateMipmaps = true;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.magFilter = LinearFilter;
-  texture.anisotropy = 4;
-  return texture;
+  return g.canvas;
 }
 
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;

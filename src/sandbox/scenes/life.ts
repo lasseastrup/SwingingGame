@@ -49,9 +49,8 @@ export default async function life(ctx: SandboxContext): Promise<void> {
 
   world.gameGroup.add(stage());
   const show = params.get('show') ?? 'vehicles';
-  const atlas = new Atlas(quality.tier === 'low' || quality.tier === 'medium' ? 1024 : 2048, show);
-  for (const _ of show === 'props' ? paintPropsAtlas(atlas) : show === 'sky' ? paintSkyAtlas(atlas) : paintTrafficAtlas(atlas)) void _;
-  atlas.done();
+  const atlas = new Atlas(quality.tier === 'low' || quality.tier === 'medium' ? 1024 : 2048, show, show === 'props' ? paintPropsAtlas : show === 'sky' ? paintSkyAtlas : paintTrafficAtlas);
+  for (const _ of atlas.make()) void _;
   const batch = new ToyBatch('life-stage', { instances: 128, vertices: 200000, indices: 800000, atlas: atlas.texture, ground: GROUND_RADIUS - 2 });
   const ticker = show === 'sky' ? new Ticker() : null;
   const shapes = new Map<string, number>();

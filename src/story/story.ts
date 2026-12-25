@@ -500,6 +500,12 @@ export class Story {
     }
   }
 
+  /** The graphics card has gone, and what was photographed went with it (render/canvases.ts): the front page takes another. */
+  losePhotograph(): void {
+    this.s.photo = null;
+    this.s.photoTaken = false;
+  }
+
   /** The Handover, special edition. */
   private *frontPage(k: Stage, m: Mission, unlocked: { name: string; slot: string }[]): Flow {
     if (!k.s.photoTaken) k.photograph();

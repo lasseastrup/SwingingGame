@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { CityLayout, Lot } from '../../contracts/city';
 import type { AnchorFeature } from '../../contracts/world';
+import { easel, wipes } from '../../render/canvases';
 import type { GlowLight } from '../../render/cityGlow';
 import type { QualityTier } from '../../render/quality';
 import { dressCity } from '../dressing/assemble';
@@ -122,12 +123,14 @@ export async function generateCityBuildings(layout: BuiltLayout, opts: CityBuild
         const dressing = await ask(workers[0], { type: 'dress', streets: layout.streets ?? [], squares: (await opts.squares) ?? [] });
         if (dressing.type === 'dress') dressWith(city, dressing.data, opts);
       }
+      let since = wipes();
       const rooms = await ask(workers[0], { type: 'rooms' });
-      if (rooms.type === 'rooms' && rooms.image) city.textures.setRooms(rooms.image.data, rooms.image.width, rooms.image.height);
+      if (rooms.type === 'rooms' && rooms.image && since === wipes()) city.textures.setRooms(rooms.image.data, rooms.image.width, rooms.image.height);
       else await roomsHere(city.textures);
       if (city.dressing) {
+        since = wipes();
         const signs = await ask(workers[0], { type: 'signs', size: ATLAS_SIZE[opts.tier ?? 'high'] });
-        if (signs.type === 'signs' && signs.image) city.dressing.setAtlas(signs.image);
+        if (signs.type === 'signs' && signs.image) city.dressing.setAtlas(signs.image, since);
         else await signsHere(city.dressing, opts.tier ?? 'high');
       }
     } finally {
@@ -168,10 +171,10 @@ const dressHere = (plans: readonly LotPlan[], roofs: readonly (RoofPlan | null)[
 
 async function signsHere(dressing: CityDressing, tier: QualityTier): Promise<void> {
   if (typeof document === 'undefined') return;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = ATLAS_SIZE[tier];
-  await inSlices(paintAtlas(canvas.getContext('2d', { alpha: false })!, canvas.width));
-  dressing.setAtlas(canvas);
+  const since = wipes(), size = ATLAS_SIZE[tier];
+  const c = easel(size, size, false);
+  await inSlices(paintAtlas(c, size));
+  dressing.setAtlas(c.canvas, since);
 }
 
 /** One question to a worker, and its answer. */
@@ -183,18 +186,19 @@ function ask(worker: Worker, question: ToWorker): Promise<FromWorker> {
   });
 }
 
-/** The rooms atlas drawn on this thread, where a worker cannot (and not at all where there is no canvas: Node). */
+/**
+ * The rooms atlas drawn on this thread, where a worker cannot (and not at all where there is no canvas: Node). Once
+ * more if the graphics card went meanwhile, and what had been drawn with it.
+ */
 async function roomsHere(textures: BuildingTextures): Promise<void> {
   if (typeof document === 'undefined') return;
-  const image = await inSlices(
-    paintRooms((w, h) => {
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      return c.getContext('2d', { willReadFrequently: true })!;
-    }),
-  );
-  textures.setRooms(image.data, image.width, image.height);
+  for (;;) {
+    const since = wipes();
+    const image = await inSlices(paintRooms(easel));
+    if (since !== wipes()) continue;
+    textures.setRooms(image.data, image.width, image.height);
+    return;
+  }
 }
 
 /**
