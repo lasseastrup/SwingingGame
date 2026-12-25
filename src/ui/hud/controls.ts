@@ -67,6 +67,14 @@ const SWISH = (() => {
   return `<path d="${d}" transform="translate(8 -2)" fill="none" stroke="#0b1030" stroke-width="13" stroke-linecap="round"/><path d="${d}" transform="translate(8 -2)" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/>`;
 })();
 
+/** Up, and up again: over HAND while a press of it is the way up a house. */
+const UPWARDS = (() => {
+  const d = 'M10 30L36 10L62 30';
+  const one = (y: number, cls: string) =>
+    `<g class="${cls}"><path d="${d}" transform="translate(0 ${y})" fill="none" stroke="#0b1030" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/><path d="${d}" transform="translate(0 ${y})" fill="none" stroke="#ffe27a" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+  return picture(one(26, 'hb__chev') + one(0, 'hb__chev hb__chev--2'), '-4 -4 80 74', 'aria-hidden="true"');
+})();
+
 type ButtonKind = 'hand' | 'slap' | 'left' | 'right';
 
 /** Glove, turn and mirror of each button's two states. */
@@ -87,6 +95,7 @@ class RoundButton {
   private reach = false;
   private line = false;
   private now = false;
+  private up = false;
   /** Last cooldown sweep drawn, in 1/240ths of a turn; −1 when none. */
   private sweep = -1;
   private cooldownMax = 0;
@@ -106,6 +115,8 @@ class RoundButton {
     this.burst.innerHTML = BURST;
     this.key = h('div', { class: 'hb__key key' });
     this.halves = [h('i'), h('i')];
+    const upwards = kind === 'hand' ? h('div', { class: 'hb__up' }) : null;
+    if (upwards) upwards.innerHTML = UPWARDS;
     this.el = h(
       'div',
       { class: `hb hb--${kind}`, 'data-hand': kind, 'aria-hidden': 'true' },
@@ -114,6 +125,7 @@ class RoundButton {
       h('div', { class: 'hb__cool' }, h('div', { class: 'hb__clip hb__clip--r' }, this.halves[0]), h('div', { class: 'hb__clip hb__clip--l' }, this.halves[1])),
       this.burst,
       this.body,
+      upwards,
       h('div', { class: 'hb__name' }, kind === 'slap' ? 'SLAP' : kind === 'hand' ? 'HAND' : kind === 'left' ? 'LEFT' : 'RIGHT'),
       this.key,
     );
@@ -173,6 +185,13 @@ class RoundButton {
     if (on && !reduced) kick(this.body, NOW);
   }
 
+  /** A press now is the way up the house the thumb is at. */
+  setUp(on: boolean): void {
+    if (on === this.up) return;
+    this.up = on;
+    this.el.classList.toggle('is-up', on);
+  }
+
   setLine(on: boolean): void {
     if (on === this.line) return;
     this.line = on;
@@ -199,6 +218,9 @@ class RoundButton {
 }
 
 const attached = (r: RopeSnapshot): boolean => r.active && r.phase === 'attached';
+
+/** What HAND would haul the car to is above it (and not a marked place it would come down on). */
+const rises = ({ haul: { point: to }, position: p, up }: PlayerSnapshot): boolean => (to.x - p.x) * up.x + (to.y - p.y) * up.y + (to.z - p.z) * up.z > 2;
 
 export class Controls {
   readonly el: HTMLElement;
@@ -329,6 +351,7 @@ export class Controls {
       b.hand.setReach(s.targetLeft.valid || s.targetRight.valid);
       const line = attached(s.left) || attached(s.right);
       b.hand.setLine(line);
+      b.hand.setUp(s.haul.offered && rises(s));
       if (!line) b.hand.setNow(false, this.reduced);
       return;
     }

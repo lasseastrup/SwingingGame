@@ -72,6 +72,8 @@ export class Bodies implements BodyRegistry {
   }
 }
 
+const floats = (kind: BodyKind): boolean => kind === 'blimp' || kind === 'balloon' || kind === 'cow';
+
 /** A body as the simulation sees it at the current step: carried on along its velocity within the frame. */
 interface Near {
   body: DynamicBody;
@@ -163,7 +165,7 @@ export class LivingWorld implements WorldQuery {
       const f = out[count < out.length ? count++ : out.length - 1];
       if (!f) break;
       // Flying things are held from underneath, the rest by the roof.
-      const under = b.kind === 'blimp' || b.kind === 'balloon' || b.kind === 'cow';
+      const under = floats(b.kind);
       const h = under ? -b.half.y : b.half.y;
       f.position.x = n.x + b.up.x * h;
       f.position.y = n.y + b.up.y * h;
@@ -190,6 +192,11 @@ export class LivingWorld implements WorldQuery {
   massOf(objectId: number): number {
     const b = objectId >= OBJECT_IDS.DYNAMIC ? this.bodies.get(objectId) : null;
     return b && b.active ? b.mass : Infinity;
+  }
+
+  carries(objectId: number): boolean {
+    const b = objectId >= OBJECT_IDS.DYNAMIC ? this.bodies.get(objectId) : null;
+    return b !== null && b.active && b.solid && !floats(b.kind);
   }
 
   toObject(objectId: number, p: Vec3, out: Vec3): boolean {

@@ -111,6 +111,9 @@ export const CAMERA = {
   wallClimb: 6,
   wallRate: 3,
   wallFace: 2.5,
+  /** Hauled up to the edge of a roof, the view is up at it from so far below it (m) and level again so near (m). */
+  edgeFar: 16,
+  edgeNear: 5,
   /**
    * Pitch spring (rad/s): about a swing's pendulum (2 to 3 rad/s), so the view goes with the arc and
    * takes the top off it; quicker in a dive (the simulation's `diving`: no line, nose down, falling fast).
@@ -399,9 +402,11 @@ export class CameraRig {
     const want = this.a;
     projectOnPlane(want, soon, up);
     // A wall is a road folded up: going up it is going at it, and so the view turns to face it, and up on
-    // the stick goes on meaning up the wall.
-    const onWall = cur.mode === 'wallrun' ? Math.max(0, dot(this.vel, up)) : 0;
-    if (onWall > 0) addScaled(want, want, cur.contactNormal, -onWall * (cur.climbing ? C.wallFace : 1));
+    // the stick goes on meaning up the wall. So it is with an arm that hauls the car up a house (DESIGN §3.12).
+    const { haul } = cur;
+    const hauled = haul.on && dot(haul.normal, up) < 0.5;
+    const onWall = cur.mode === 'wallrun' || hauled ? Math.max(0, dot(this.vel, up)) : 0;
+    if (onWall > 0) addScaled(want, want, hauled ? haul.normal : cur.contactNormal, -onWall * (hauled || cur.climbing ? C.wallFace : 1));
     projectOnPlane(this.b, cur.heading, up);
     addScaled(want, want, this.b, C.headingWeight);
     projectOnPlane(this.fwd, this.fwd, up);
@@ -428,7 +433,9 @@ export class CameraRig {
     // Pitch: down into a fall, up on the way out of an arc.
     const climbNow = dot(this.vel, up);
     let wantPitch = (calm ? clamp(-climbNow * CALM.pitchPerSpeed, -CALM.pitchUpMax, C.pitchDownMax) : clamp(-dot(soon, up) * C.pitchPerSpeed, -C.pitchUpMax, C.pitchDownMax)) * DEG;
-    const facing = smoothstep(1, C.wallClimb, onWall);
+    let facing = smoothstep(1, C.wallClimb, onWall);
+    // Up at the edge for as long as it is a good way off; over it, what counts is the roof.
+    if (hauled && haul.top) facing *= smoothstep(C.edgeNear, C.edgeFar, dot(sub(this.b, haul.point, this.pos), up));
     this.wall = first ? facing : lerp(this.wall, facing, 1 - Math.exp(-C.wallRate * dt));
     if (facing > 0) wantPitch = lerp(wantPitch, -C.wallPitch * (calm ? 0.5 : 1) * DEG, facing);
     if (first) {

@@ -461,7 +461,7 @@ describe('letting go in time (DESIGN §3.4)', () => {
         if (!Number.isNaN(free) || player.left.active || player.right.active) continue;
         // The arm has let go by itself; from now on there is always something to hold on to.
         free = t;
-        expect(heightOf(player.p)).toBeLessThan(7);
+        expect(heightOf(player.p)).toBeLessThan(8);
         for (const hand of ['left', 'right'] as const) targets.set(hand, at(120, 60, 0));
       }
       expect(free - lit, `${speed} m/s, ${h} m up: the light`).toBeGreaterThan(0.27);
@@ -763,22 +763,22 @@ describe('a wall is a road (DESIGN §3.7)', () => {
     expect(met).toBeGreaterThan(40);
   });
 
-  it('is no lift: held at it all the way up a tower, the car climbs at a wall’s pace', () => {
+  it('is no lift: up a tower on its wheels alone, the car climbs at a wall’s pace, and not for long', () => {
     // Downtown, in the avenue at z = 0, the towers' fronts at z = −16.
     const sim = inTheCity(-100, 20, 0, 90 * DEG, 24, 90 * DEG);
-    press(sim);
-    let fastest = 0;
     let from = 0;
+    let to = 0;
+    let last = Infinity;
     run(sim, 6, [], (s, now) => {
       if (now.some((e) => e.type === 'wallrunStart')) from = s.time;
-      if (s.player.mode === 'wallrun') {
-        // Past the first moments, which are the speed it came with.
-        if (s.time - from > 1.5) fastest = Math.max(fastest, s.snapshot.speed);
-      }
-      return false;
+      // (Its first moments are the speed it came with.)
+      if (s.player.mode === 'wallrun') last = s.snapshot.speed;
+      if (now.some((e) => e.type === 'wallrunEnd')) to = s.time;
+      return to > 0;
     });
     expect(from).toBeGreaterThan(0);
-    expect(fastest).toBeLessThan(26);
+    expect(last).toBeLessThan(sim.tuning.wallSpeed + 3);
+    expect(to - from).toBeLessThan(sim.tuning.wallRunTime + 0.5);
   });
 });
 
@@ -918,6 +918,7 @@ describe('wheels follow a wall wherever it goes (DESIGN §3.7)', () => {
     expect(sim.snapshot.altitude).toBeLessThan(18.1);
   });
 
+  // (What is no house has no roof to be hauled on to, haul.test.ts: there the arms help the wheels, as here.)
   it('with HAND held it goes hand over hand, all the way up and over the edge; the wheels alone soon let go', () => {
     const climber = onTheWall([wall], 0, 8, 0, 12, 90 * DEG);
     press(climber);
@@ -935,10 +936,10 @@ describe('wheels follow a wall wherever it goes (DESIGN §3.7)', () => {
     const hands = told.filter((e) => e.type === 'footstep' && e.climb).map((e) => (e as { foot: Hand }).foot);
     expect(hands.length).toBeGreaterThan(15);
     expect(hands.every((h, i) => i === 0 || h !== hands[i - 1])).toBe(true);
-    // Quick at first, then its arms get tired, and swinging is the faster way up.
-    expect(speeds[100]).toBeGreaterThan(11);
-    expect(speeds.at(-1)).toBeLessThan(8.5);
-    expect(Math.min(...speeds)).toBeGreaterThan(5);
+    // At a wall's pace, from the first storey to the last: arms do not get tired.
+    const steady = speeds.slice(100);
+    expect(Math.min(...steady)).toBeGreaterThan(climber.tuning.wallSpeed - 1.5);
+    expect(Math.max(...steady)).toBeLessThan(climber.tuning.wallSpeed + 1.5);
 
     const driver = onTheWall([wall], 0, 8, 0, 12, 90 * DEG);
     const alone = run(driver, 9, [], (_, now) => now.some((e) => e.type === 'wallrunEnd'));
@@ -960,7 +961,7 @@ describe('wheels follow a wall wherever it goes (DESIGN §3.7)', () => {
     expect(count(told, 'wallJump') + count(told, 'lineFired') + count(told, 'lineFizzled')).toBe(0);
     expect(climb(sim)).toBeGreaterThan(before + 3);
     expect(sim.player.mode).toBe('wallrun');
-    // Tapping on gets it up as well, and no quicker for ever: its arms tire of that too.
+    // Tapping on gets it up as well, and no faster for ever.
     for (let i = 0; i < 6; i++) {
       press(sim);
       run(sim, 0.06);
@@ -968,7 +969,7 @@ describe('wheels follow a wall wherever it goes (DESIGN §3.7)', () => {
       run(sim, 0.34);
       expect(sim.player.mode).toBe('wallrun');
     }
-    expect(climb(sim)).toBeLessThan(13);
+    expect(climb(sim)).toBeLessThan(sim.tuning.wallSpeed + sim.tuning.wallHeave);
 
     for (const thumb of [0, null]) {
       const off = onTheWall([wall], 0, 8, 8, 8, 0);
@@ -977,27 +978,6 @@ describe('wheels follow a wall wherever it goes (DESIGN §3.7)', () => {
       expect(count(run(off, 0.05), 'wallJump')).toBe(1);
       expect(off.player.mode).not.toBe('wallrun');
     }
-  });
-
-  it('its arms stay tired from one wall to the next, until a swing or the ground has rested them', () => {
-    const tower = box(-60, 60, 0, 140, -20, 0);
-    const sim = onTheWall([tower], 0, 8, 0, 12, 90 * DEG);
-    press(sim);
-    run(sim, 6);
-    expect(sim.player.mode).toBe('wallrun');
-    expect(sim.snapshot.speed).toBeLessThan(6.6);
-    // Off it, and straight back on with some way on: no fresher for that.
-    const { south, up } = axes(0, 0);
-    release(sim);
-    run(sim, 0.1);
-    expect(sim.player.mode).not.toBe('wallrun');
-    setVelocity(sim.player, south.clone().multiplyScalar(-6).addScaledVector(up, 6));
-    run(sim, 0.4, [], (s) => s.player.mode === 'wallrun');
-    expect(sim.player.mode).toBe('wallrun');
-    press(sim);
-    run(sim, 1);
-    expect(sim.player.mode).toBe('wallrun');
-    expect(sim.snapshot.speed).toBeLessThan(6.6);
   });
 
   it('drives where the thumb points: what came along the wall goes up it, and hardly any of it is lost', () => {
@@ -1033,6 +1013,7 @@ describe('wheels follow a wall wherever it goes (DESIGN §3.7)', () => {
     expect(highest).toBeGreaterThan(45);
   });
 });
+
 
 describe('what the hand reaches for (DESIGN §5.2)', () => {
   it('has nothing to reach for in the open', () => {

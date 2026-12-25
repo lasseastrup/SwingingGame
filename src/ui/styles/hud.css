@@ -187,6 +187,13 @@
 .hb.is-now .hb__glow { border-color: #ffe27a; opacity: 1; transform: scale(1.06); transition: none; }
 /* Something to hold on to: the hand goes up for it. */
 .hb.is-near .hb__glove--up { transform: translateY(-.55rem) scale(1.06); }
+/* The thumb is at a house: the way HAND goes now is up. */
+.hb__up { position: absolute; left: 50%; top: -4.5rem; width: 5rem; margin-left: -2.5rem; opacity: 0; transform: translateY(1.6rem) scale(.6); transition: opacity .12s linear, transform .22s var(--spring); }
+.hb__up svg { display: block; width: 100%; overflow: visible; }
+.hb.is-up .hb__up { opacity: 1; transform: none; }
+.hb.is-up .hb__chev { animation: hb-up .7s cubic-bezier(.4, 0, .3, 1) infinite; }
+.hb.is-up .hb__chev--2 { animation-delay: .1s; }
+@keyframes hb-up { 0%, 100% { transform: translateY(5px); } 45% { transform: translateY(-7px); } }
 .hb__glow { position: absolute; inset: -.75rem; border-radius: 50%; border: .3rem solid var(--c); opacity: 0; transform: scale(.9); transition: opacity .15s linear, transform .25s var(--spring); }
 .hb.is-near .hb__glow { opacity: .95; transform: none; }
 .hb.is-down .hb__glow { opacity: 0; }
@@ -317,7 +324,7 @@
 .hs-word svg + svg { margin-top: -.13em; }
 
 /* ------------------------------------------------------------------ Calm */
-.is-reduced :is(.hw__bob, .hc__shake, .hc__badge, .hc__burst svg, .is-hint .hb__base, .is-hint .hs__base, .hb__glow, .hq__finger, .hq__button, .hq__ring) { animation: none !important; }
+.is-reduced :is(.hw__bob, .hc__shake, .hc__badge, .hc__burst svg, .is-hint .hb__base, .is-hint .hs__base, .hb__glow, .hb__chev, .hq__finger, .hq__button, .hq__ring) { animation: none !important; }
 .is-reduced :is(.hf, .hc, .ho) { transition-duration: .01s; }
 
 /* ------------------------------------------------------------------ The two-hands tutorial (tutorialView.ts) */

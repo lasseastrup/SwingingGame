@@ -8,6 +8,8 @@
  *   slingshot elastic, pump, steering, running, wall-run) → integrate → line constraints → collision
  *   and support → contacts become modes (landing, roll, wall-run, bounce, water, roof edge) →
  *   heading and mode → flow, near misses, footsteps → swing angles.
+ * While an arm hauls the hero up a house, or to a marked place (DESIGN §3.12), it follows its way there
+ * instead, which was looked at beforehand: no forces, no contacts.
  *
  * Presses and releases arrive between steps through `press` and `release`, stamped with the
  * simulation time they happened at (DESIGN §2.2). Positions are planet-local metres; "up" is away
@@ -19,8 +21,9 @@ import type { DriftLevel, FlowLevel, GameEvent, Hand, PlayerMode, TargetSnapshot
 import type { TouchHow } from '../contracts/life';
 import type { GroundSample, RayHit, SphereContact, StreetSample, SurfaceKind, Vec3, WorldQuery } from '../contracts/world';
 import { OBJECT_IDS, newGroundSample, newRayHit, newSphereContact, newStreetSample } from '../contracts/world';
+import { HaulFinder, copyHaul, newHaul, type Haul } from './haul';
 import { Rope } from './rope';
-import { BACK, StickSwing, newThrough, type Through, type Wish } from './swing';
+import { BACK, StickSwing, arcFloor, newThrough, turnAsked, type Through, type Wish } from './swing';
 import { Tricks } from './tricks';
 import type { Tuning } from './tuning';
 import { dragCoefficient } from './tuning';
@@ -167,6 +170,8 @@ const CRACK_STEP = 0.04;
 const LATE = 0.15;
 /** The best part of an arc never begins before its bottom (°), however fast it is: until then, nothing is thrown. */
 const SWEET_FIRST = 0;
+/** An arm that winds in no faster than this (m/s) has done with it. */
+const WINDS = 2;
 /** A flight that will be no higher than this (m) so soon (s) is no flight: the next line at once, or it ends on the road. */
 const LOW_FLIGHT = 7;
 const LOW_SOON = 0.3;
@@ -354,6 +359,60 @@ const STREET_GAIN = 3;
 const STREET_LOOKAHEAD = 40;
 const STREET_MIN_SPEED = 8;
 
+/** The thumb is about in the way of the next ring (cosine of 35°): then it means that, and no house behind it. */
+const AT_RING = 0.82;
+/** A ring so much higher than the car (m) is worth going up a wall for. */
+const RING_UP = 4;
+/** The thumb is at a marked place that is no further than this from its way (cosine of 60°); at one that is only an offer, than this (35°). */
+const AT_GOAL = 0.5;
+const AT_OFFER = 0.82;
+/** Over a marked place, no further off to a side than this share of the way down to it, there is no way about it: any thumb is at it. */
+const RIGHT_OVER = 0.35;
+/** Down as near as this to it is down there (m); and slower than this it needs no hand to help it down (m/s). */
+const GOAL_ROOM = 12;
+/**
+ * A marked place no further off than this along the ground (m) needs no swing if it is down in the street, no higher
+ * over it than this (m), for the car drives there; or if it is so far below the car (m), and that steeply (a slope).
+ */
+const NO_SWING = 35;
+const IN_STREET = 4;
+const BELOW = 8;
+const BELOW_SLOPE = 0.5;
+const SLOWLY = 11;
+/** What an arm holds on to is what is marked, no further than this from the mark (m). */
+const AT_MARK = 16;
+/** Who stands no further than this in front of a wall (m) stands at its foot. */
+const AT_FOOT = 3;
+/** A street that goes on this much the thumb's way (cosine) is what the thumb means; looked for so far short of a house, and so much further on (m). */
+const STREET_ON = 0.5;
+/** With the thumb further than this off the way it goes (cosine of 22°) a fast car turns; and goes on doing so for so long after (s), if a house comes in between. */
+const STRAIGHT = 0.927;
+const TURN_HOLDS = 0.8;
+const STREET_SHORT = 5;
+const STREET_FURTHER = 18;
+/** On its way up a house, the thumb pulled away from it for so long lets go (s); and faster up than this the car is not thrown then (m/s). */
+const HAUL_AWAY = 0.12;
+const HAUL_THROWN = 18;
+/** So long after it was last on offer the way up a house can still be pressed for (s). */
+const OFFER_HOLDS = 0.25;
+/** Over the edge of a roof nothing is reached for until the car is down on it, or for so long (s). */
+const OVER_EDGE = 1.1;
+/**
+ * Where an arm has hauled it to it drives gently for so long (s), or until the thumb lets go or HAND is pressed again; on
+ * something that hangs in the air at this pace (m/s).
+ */
+const NEW_UP_HERE = 2.5;
+const CREEP = 1.2;
+/** On a line and slower than this (m/s) so long after it caught (s), a car only hangs there. */
+const STILL = 1.5;
+const STILL_FOR = 0.9;
+/** What is no higher over the street than this is no roof, for who holds on to HAND (m). And off the ground for so long it has left it (s). */
+const ROOF_HIGH = 5;
+const LEFT_ROOF = 0.35;
+/** The thumb pushes, and the car gets no faster than this for so long: there is something in its way (m/s, s). */
+const BLOCKED = 5;
+const BLOCKED_FOR = 0.5;
+
 export class Player {
   // --- Physical state -------------------------------------------------------------------------
   readonly p = v3();
@@ -402,8 +461,6 @@ export class Player {
   private lastZipTime = -1e9;
   private runTime = 0;
   private wallRunTime = 0;
-  /** How long it has been on walls since its arms last had a rest (s). */
-  private climbTime = 0;
   /** Which way there is more wall to climb on, −1 … 1 (`mindCorners`). */
   private wallSide = 0;
   private wallLost = 0;
@@ -436,6 +493,36 @@ export class Player {
   private readonly perchPoint = v3();
   private readonly perchWaypoint = v3();
   private readonly perchHeading = v3();
+
+  // The way up a house (haul.ts, DESIGN §3.12): what HAND would do for the thumb as it is, and the one the car is on.
+  readonly offer: Haul = newHaul();
+  readonly hauling: Haul = newHaul();
+  private readonly finder: HaulFinder;
+  /** When it was last in a turn, fast (s). */
+  private turnsAt = -Infinity;
+  private haulArm: Hand = 'right';
+  /** Where it takes the car, in the frame of what moves there, and how far that has come since (m). */
+  private readonly haulLocal = v3();
+  private readonly haulMoved = v3();
+  private readonly roofWay = v3();
+  /** Which way is back from there; for how long the thumb has pulled that way; until when nothing is reached for, over its edge (s). */
+  private readonly haulBack = v3();
+  private haulAway = 0;
+  private overEdge = 0;
+  /** It has come to a roof, and stays there with HAND held until it drives off it or the thumb comes down afresh. */
+  private arrived = false;
+  private blockedSince = 0;
+  /** It is only on its way over that roof; and it is on a wall that an arm has pulled it up. */
+  private passing = false;
+  private pulledUp = false;
+  /** For so long yet it drives as one does who has only just come up there (s). */
+  private newUpHere = 0;
+  /** What is offered is a marked place. */
+  private toGoal = false;
+  /** The last time there was an offer (s), and what it was: the edge of a roof, or a marked place. */
+  private offeredAt = -Infinity;
+  private offeredGoal = false;
+  private readonly offered = v3();
 
   // --- Flow (DESIGN §3.8) -----------------------------------------------------------------------
   flow = 0;
@@ -478,6 +565,9 @@ export class Player {
   private stickAmount = 0;
   /** The stick's direction along the ground at the hero, worked out where it is needed. */
   private readonly stickHere = v3();
+  /** And where the thumb itself points, whatever the road makes of it: at a house, at a marked place. */
+  private readonly thumbDir = v3();
+  private readonly thumbHere = v3();
   /** Scratch for `angleTo` alone: its callers hold directions in the other scratch vectors. */
   private readonly angleAxis = v3();
   /**
@@ -513,6 +603,10 @@ export class Player {
   /** The next ring of a course, if there is one: what a thumb means that points about that way. */
   readonly through: Through = newThrough();
   private readonly wish = { dir: this.stickHere, amount: 0 };
+  /** The places a mission has marked: what a thumb means that points about at one of them (`Simulation.setGoals`). */
+  readonly goals: Vec3[] = Array.from({ length: 8 }, () => v3());
+  goalCount = 0;
+  goalsAreOffers = false;
 
   // --- Driving (DESIGN §3.10) -------------------------------------------------------------------
   /** How hard the car is driven (0..1) and how far its front wheels are turned (−1..1, + left). */
@@ -619,6 +713,8 @@ export class Player {
   private readonly t3 = v3();
   private readonly hit: RayHit = newRayHit();
   private readonly ground: GroundSample = newGroundSample();
+  /** The ground at a marked place. */
+  private readonly groundThere: GroundSample = newGroundSample();
   private readonly contacts: SphereContact[] = [newSphereContact(), newSphereContact(), newSphereContact(), newSphereContact()];
   private readonly nearContacts: SphereContact[] = [newSphereContact(), newSphereContact()];
   private shrinkLeft = 0;
@@ -633,6 +729,7 @@ export class Player {
     private readonly emit: EventSink,
   ) {
     this.swing = new StickSwing(world, this);
+    this.finder = new HaulFinder(world);
   }
 
   // =============================================================================================
@@ -656,10 +753,13 @@ export class Player {
     this.wallContact = false;
     this.stumbleLeft = this.rollLeft = this.zipLeft = 0;
     this.perchZip = false;
+    this.offer.on = this.hauling.on = this.arrived = this.passing = this.pulledUp = false;
+    this.haulAway = this.overEdge = this.newUpHere = 0;
+    this.offeredAt = this.turnsAt = -Infinity;
     this.slingTime = 0;
     this.slingArmed = false;
     this.diveTime = 0;
-    this.wallRunTime = this.climbTime = 0;
+    this.wallRunTime = 0;
     this.runTime = 0;
     this.stillTime = 0;
     this.standing = true;
@@ -844,9 +944,9 @@ export class Player {
     for (const rope of this.ropes()) if (rope.active && rope.tow) this.dropLine(rope);
   }
 
-  /** Nothing underneath, no line, no wall: room to turn over. */
+  /** Nothing underneath, no line, no wall: room to turn over. (The hop over the edge of a roof has none: a slap there is meant for who is waiting on it.) */
   private inFreeAir(): boolean {
-    return !this.supported && !this.left.active && !this.right.active && !this.perchZip && (this.mode === 'airborne' || this.mode === 'diving' || this.mode === 'zipping');
+    return !this.supported && !this.left.active && !this.right.active && !this.perchZip && this.overEdge <= 0 && (this.mode === 'airborne' || this.mode === 'diving' || this.mode === 'zipping');
   }
 
   /**
@@ -941,6 +1041,8 @@ export class Player {
       this.actionJump = false;
       this.again = false;
       this.untold = null;
+      this.offer.on = this.arrived = false;
+      if (this.hauling.on) this.letGoHaul();
       if (this.driftSide !== 0) this.endDrift(false);
       this.boost = 0;
     }
@@ -950,12 +1052,13 @@ export class Player {
    * The stick (Simulation.setStick): a planet-local direction, of which the part along the ground
    * at the hero counts, and how far the stick is pushed (0..1; null or 0 for centred).
    */
-  setStick(dir: Vec3 | null, amount: number): void {
+  setStick(dir: Vec3 | null, amount: number, points: Vec3 | null = dir): void {
     if (!dir || !(amount > 0)) {
       this.stickAmount = 0;
       return;
     }
     copy(this.stickDir, dir);
+    copy(this.thumbDir, points ?? dir);
     this.stickAmount = Math.min(1, amount);
   }
 
@@ -965,16 +1068,24 @@ export class Player {
   }
 
   /**
-   * The action button pressed. On the ground it jumps at once, and a line goes out only if the
-   * button is still held a tap later: a tap is a jump, a hold a swing from the ground. Anywhere
-   * else it is a press of the hand the stick asks for (`actionHandFor`): a line at once, a tap of
-   * it a zip, a hold a swing; a leap from a perch, a jump off a wall.
+   * The action button pressed. With the thumb at a house it is the way up that house, tap or hold (`lookUp`). Else on
+   * the ground it jumps at once, and a line goes out only if the button is still held a tap later: a tap is a jump, a
+   * hold a swing from the ground. Anywhere else it is a press of the hand the stick asks for (`nextHand`): a line at
+   * once, a tap of it a zip, a hold a swing; a leap from a perch, a jump off a wall.
    */
   actionPress(t: number): void {
     if (this.actionHand) return;
     this.actionSince = t;
     this.downSince = -1;
-    this.setOff(t);
+    if (this.hauling.on || this.overEdge > 0) {
+      // It is under way already: whoever drums on the button gets there no less.
+      this.actionHand = this.haulArm;
+      return;
+    }
+    this.arrived = false;
+    this.newUpHere = 0;
+    if (this.lookUp() || this.wasOffered()) this.haul(true);
+    else this.setOff(t);
   }
 
   /** From the road a hop, and the arm after it; from anywhere else the arm. */
@@ -983,12 +1094,7 @@ export class Player {
     this.actionHand = hand;
     this.lastActionHand = hand;
     if (this.supported && (this.mode === 'running' || this.mode === 'waterRun' || this.mode === 'rolling')) {
-      this.mark('other');
-      this.standing = false;
-      addScaled(this.v, this.v, this.up, this.tuning.stickJump);
-      this.supported = false;
-      this.mark('jump');
-      this.emit({ type: 'leap' });
+      this.hop();
       this.actionJump = true;
       this.actionFireAt = t + this.tuning.tapTime;
       return;
@@ -996,11 +1102,21 @@ export class Player {
     this.press(hand, t);
   }
 
+  private hop(): void {
+    this.mark('other');
+    this.standing = false;
+    addScaled(this.v, this.v, this.up, this.tuning.stickJump);
+    this.supported = false;
+    this.mark('jump');
+    this.emit({ type: 'leap' });
+  }
+
   /** The action button let go: the end of the swing, a zip if it was a tap, nothing after a jump. */
   actionRelease(t: number): void {
     const hand = this.actionHand;
     if (!hand) return;
     this.actionHand = null;
+    if (this.hauling.on) return;
     if (this.again && this.untold) {
       // The arm was a blink quicker than the thumb: that was the moment all the same.
       this.again = false;
@@ -1023,8 +1139,10 @@ export class Player {
    * one with.
    */
   nextHand(): Hand {
-    if (this.mode === 'wallrun') return this.isAwayFromWall('left') ? 'left' : 'right';
+    if (this.hauling.on) return this.haulArm;
     let hand: Hand = this.lastActionHand === 'left' ? 'right' : 'left';
+    if (this.offer.on) return this.arms[hand] ? hand : this.lastActionHand;
+    if (this.mode === 'wallrun') return this.isAwayFromWall('left') ? 'left' : 'right';
     if (this.stickAmount > 0 && this.stickAlong()) {
       const f = this.t2;
       projectOnPlane(f, this.v, this.up);
@@ -1057,6 +1175,7 @@ export class Player {
    * earns the speed.
    */
   private handOverHand(hand: Hand): void {
+    if (this.hauling.on) return;
     const T = this.tuning;
     const h = this.hand(hand);
     const climb = dot(this.v, this.up);
@@ -1077,16 +1196,22 @@ export class Player {
       return;
     }
     const rope = this.swung();
-    if (!rope || rope.hand !== hand || rope.bodyId >= 0 || this.stickAmount < 0.3 || this.time - rope.attachedAt < T.minSwingTime) return;
+    if (!rope || rope.hand !== hand || this.stickAmount < 0.3 || this.time - rope.attachedAt < T.minSwingTime) return;
+    // What it has come for takes the car along for as long as the arm holds. Anything else that flies or drives is a
+    // hold like those on the houses: it hangs from that only while the thumb rests.
+    const leash = rope.hung || (rope.bodyId >= 0 && this.isMarked(rope.anchor));
+    if (leash && !this.leashed(rope)) return;
     const off = this.swing.off;
     // Pulled right back, the stick means back: the car swings to and fro.
-    if (Math.abs(off) > BACK) return;
+    if (Math.abs(off) > BACK && !leash) return;
     const theta = this.swing.angleOf(rope);
     const side = hand === 'left' ? 1 : -1;
     // Over to the other side, or to this one with a better hold for it than the one it has: round this corner
     // and not the next.
-    const over = this.swing.turns(T) && (this.nextHand() !== hand ? -off * side > 0 : this.better > T.stickGrip && this.time - this.betterAt < 0.05);
-    const end = (theta > this.armEnd() * DEG && climb > 0) || (theta > 20 * DEG && climb < 1.5 && len(this.v) < T.holdSlow);
+    const over = !leash && this.swing.turns(T) && (this.nextHand() !== hand ? -off * side > 0 : this.better > T.stickGrip && this.time - this.betterAt < 0.05);
+    // (Hanging there and going nowhere, with the thumb at something, is no swing any more either.)
+    const still = len(this.v) < STILL && this.time - rope.attachedAt > STILL_FOR;
+    const end = leash || still || (!this.winds(rope) && ((theta > this.armEnd() * DEG && climb > 0) || (theta > 20 * DEG && climb < 1.5 && len(this.v) < T.holdSlow)));
     if (!end && !over) return;
     h.down = false;
     this.letGo(rope);
@@ -1094,6 +1219,26 @@ export class Player {
     this.again = true;
     this.turning = over;
     this.againSince = this.time;
+  }
+
+  /** By a marked place, or on what carries it: the basket is marked, and the arm holds the balloon. */
+  private isMarked(p: Vec3): boolean {
+    for (let i = 0; i < this.goalCount; i++) {
+      if (len(sub(this.t0, this.goals[i], p)) < AT_MARK) return true;
+    }
+    return false;
+  }
+
+  /** On the ground by something that has come down, and stands there too: the car would only go round it on its line. */
+  private leashed(rope: Rope): boolean {
+    if (!this.supported || this.time - rope.attachedAt < STILL_FOR || !this.world.velocityOf!(rope.bodyId, this.bodyV) || len(this.bodyV) > STILL) return false;
+    sub(this.t0, rope.anchor, this.p);
+    return dot(this.t0, this.up) < this.tuning.minLength;
+  }
+
+  /** The arm still draws the car in under its hold: however far to a side that is by then, the swing has only begun. */
+  private winds(rope: Rope): boolean {
+    return rope.closes && rope.reelRate > WINDS;
   }
 
   /** Where the arm of a held button lets go by itself (°). A slow swing is over sooner: the rest of its arc is only waiting. */
@@ -1105,7 +1250,8 @@ export class Player {
   /** Where the best part of this swing begins (°): the last stretch before that, as long as a thumb needs to follow the light. */
   private sweetFrom(rope: Rope): number {
     const T = this.tuning;
-    const turned = ((len(this.v) * T.sweetTime) / Math.max(4, rope.length)) / DEG;
+    // (On an arc as tight as it will be by then: the arm may still be winding in.)
+    const turned = ((len(this.v) * T.sweetTime) / Math.max(4, Math.min(rope.length, rope.maxLength))) / DEG;
     return Math.max(SWEET_FIRST, this.armEnd() - Math.max(T.holdSweet, turned));
   }
 
@@ -1116,22 +1262,56 @@ export class Player {
     // Every landing has its own rest.
     if (!this.supported) this.downSince = -1;
     if (this.mode === 'wallrun') {
-      // Up the wall for as long as the thumb is at it, along it for a moment, then off it into the next swing.
+      // Up the wall for as long as the thumb is at it, pull after pull; along it for a moment, then off it into the next swing.
       this.eager = false;
       this.againSince = this.time;
-      if (this.wallRunTime < 0.4 || this.climbs()) return;
+      if (this.climbs()) {
+        if (this.wallRunTime >= T.haulNext && (this.toGoal || !this.inTurn()) && this.lookUp()) this.haul(false);
+        return;
+      }
+      if (this.wallRunTime < 0.4) return;
     } else if (this.supported) {
-      // Down on the road: it gets its wheels under it, and is off again.
+      // Down on the road: it gets its wheels under it, and is off again; at a house, up that.
       this.eager = false;
       this.againSince = this.time;
-      if (this.downSince < 0) this.downSince = this.time;
-      if (this.time - this.downSince < T.holdRest || !this.targets.target(this.nextHand()).valid) return;
+      if (this.downSince < 0) this.downSince = this.blockedSince = this.time;
+      if (this.time - this.downSince < T.holdRest) return;
+      if (this.stickAmount < 0.3 || this.groundSpeed > BLOCKED) this.blockedSince = this.time;
+      // On a roof it is where it was going, unless it is only passing over it, or on the way to a ring. It drives on,
+      // and off the edge; but where something stands in its way that is no way to go.
+      if (this.onRoof() && !this.through.on && !(this.offer.on && this.toGoal) && (this.arrived || this.groundSpeed < T.holdRoof || this.atGoal())) {
+        if (!this.arrived) this.blockedSince = this.time;
+        this.arrived = true;
+        // (One that is only passing over takes a breath, and is off again.)
+        if (this.time - (this.passing && !this.atGoal() ? this.downSince : this.blockedSince) < BLOCKED_FOR) return;
+      }
+      // And so it is by a marked place down in the street, all the more where an arm has just put it down there.
+      if ((this.newUpHere > 0 && !this.upThere()) || (this.comesDown() && this.time - this.blockedSince < BLOCKED_FOR)) return;
+      if (this.offer.on && this.lookUp()) {
+        this.haul(true);
+        return;
+      }
+      if (!this.targets.target(this.nextHand()).valid) {
+        // There may be nothing overhead up there: a parapet it hops over, unless what it has come for is on this side of it.
+        if (this.onRoof() && this.time - this.blockedSince >= BLOCKED_FOR && !this.atGoal()) {
+          this.downSince = this.time;
+          this.hop();
+        }
+        return;
+      }
       this.downSince = this.time;
     } else {
+      if (this.overEdge > 0) return;
+      // Flying at a house, with nothing but its wall in the way: over that; and to a marked place even out of a turn.
+      if (this.offer.on && (this.toGoal || !this.inTurn()) && this.time - this.againSince > T.haulNext && !(this.offer.down && len(this.v) < SLOWLY && this.landsAtGoal()) && this.lookUp()) {
+        this.haul(false);
+        return;
+      }
+      if (!this.eager && this.comesDown()) return;
       // High up it falls a while first: that is where the speed is, and the street. A flight that goes through
       // the next ring is left alone, and one that would go under it is over sooner.
       const fall = lerp(T.holdFall, T.holdDrop, smoothstep(20, 42, this.altitude));
-      const ring = this.flight();
+      const ring = this.landsAtGoal() ? 'through' : this.flight();
       // (Into a turn it reaches at once, whether the thumb went over while an arm still held or only now.)
       const turning = this.turning || this.turns();
       if (ring === 'through' || (!this.eager && ring !== 'under' && climb > -fall && this.altitude + LOW_SOON * Math.max(0, climb) > LOW_FLIGHT && !turning && this.time - this.againSince < 2)) return;
@@ -1142,6 +1322,16 @@ export class Player {
     this.setOff(this.time);
     // The thumb has been down for longer than this arm: letting go of it is no tap.
     if (this.actionHand) this.hand(this.actionHand).pressTime = this.actionSince;
+  }
+
+  /** How much of a turn to that hand's side the thumb asks for (0…1): what that arm went by when it looked for its hold. */
+  private asksTurn(hand: Hand): number {
+    if (this.stickAmount <= 0 || !this.stickAlong()) return 0;
+    const f = this.t2;
+    projectOnPlane(f, this.v, this.up);
+    if (normalize(f, f) < 3) copy(f, this.heading);
+    const off = this.angleTo(f, this.stickHere);
+    return turnAsked(hand === 'left' ? off : -off);
   }
 
   /** The thumb is over to one side of the way the car goes: a turn is what is asked for. */
@@ -1168,8 +1358,15 @@ export class Player {
 
   /** On a wall with HAND held and the thumb at it: the arms have it, and up it goes. (Under a ledge too deep to get round, no more.) */
   private climbs(): boolean {
-    if (!this.stickMode || !this.actionHand || this.stickAmount < 0.3 || !this.stickAlong() || dot(this.stickHere, this.wallNormal) > -0.5) return false;
+    if (!this.stickMode || !this.actionHand || this.stickAmount < 0.3 || !this.stickAlong() || dot(this.stickHere, this.wallNormal) > -0.5 || this.ringBelow()) return false;
     return this.wallRunTime < this.tuning.wallRunTime || dot(this.v, this.up) > 2;
+  }
+
+  /** The next ring of a course is not up there: the thumb means it, and the wall is only in the way. */
+  private ringBelow(): boolean {
+    if (!this.through.on) return false;
+    sub(this.t0, this.through.center, this.p);
+    return dot(this.t0, this.up) < RING_UP;
   }
 
   /** On a wall by its hands as well as its wheels, as the snapshot says it. */
@@ -1177,18 +1374,342 @@ export class Player {
     return this.mode === 'wallrun' && this.climbs();
   }
 
-  /** How fast it gets up a wall now (m/s). Fresh on it it drives; later on it is climbing, and the arms get tired. */
-  private climbPace(): number {
-    const T = this.tuning;
-    return Math.max(T.climbSpeed, T.wallSpeed - T.climbTire * Math.max(0, this.climbTime - T.wallRunTime));
+  // --- Up a house (haul.ts, DESIGN §3.12) ------------------------------------------------------
+
+  /**
+   * What HAND does for the thumb as it is: is it at a house, and is there a way up that one? Into `offer`. Looked at as
+   * often as the arms look for their next hold, for the marker, and once more when it counts.
+   */
+  lookUp(): boolean {
+    const { offer } = this;
+    offer.on = false;
+    if (!this.canHaul() || !this.looksUp()) return false;
+    this.offeredAt = this.time;
+    this.offeredGoal = this.toGoal;
+    copy(this.offered, this.toGoal ? this.finder.goal : offer.hold);
+    return true;
   }
 
-  /** One pull of the arms up the wall: what a tap is anywhere else. They are the more tired for it, and the wheels start afresh. */
+  /**
+   * It was on offer a moment ago, for so long as an eye and a thumb need between them, and the view or the car has only
+   * turned a little further since: then that is what the press was meant for, and it holds good.
+   */
+  private wasOffered(): boolean {
+    const { offer, offered, roofWay: way, finder, tuning: T } = this;
+    if (this.time - this.offeredAt > OFFER_HOLDS || this.mode === 'wallrun' || !this.canHaul()) return false;
+    const g = T.gravity * this.gravityScale;
+    this.toGoal = this.offeredGoal;
+    if (this.toGoal) return finder.findPlace(this.p, this.v, offered, g, T, offer);
+    projectOnPlane(way, sub(way, offered, this.p), this.up);
+    const far = normalize(way, way);
+    return finder.find(this.p, this.v, way, far + 2, g, T, offer);
+  }
+
+  private looksUp(): boolean {
+    const { offer, roofWay: way, tuning: T } = this;
+    // A marked place up on a roof comes first.
+    const goal = this.goalMeant();
+    this.toGoal = goal !== null && this.finder.findPlace(this.p, this.v, goal, T.gravity * this.gravityScale, T, offer);
+    // (On that very roof it drives there, and on that very bus it is there.)
+    if (this.toGoal && this.supported && this.supportId === offer.objectId && (offer.down ? this.onRoof() : this.supportId >= OBJECT_IDS.DYNAMIC)) this.toGoal = offer.on = false;
+    if (this.toGoal) return true;
+    const range = this.atHouse(way);
+    if (range <= 0 || !this.finder.find(this.p, this.v, way, range, T.gravity * this.gravityScale, T, offer)) return false;
+    if (goal !== null && this.comesDown() && this.isBefore(goal, offer.hold)) return (offer.on = false);
+    // At speed a car means the house it flies at, with the thumb where it goes: with the thumb over it turns, and the
+    // house is only in between. (On a wall that is one it races along, until the wheels have turned up it.) It means a
+    // street that goes on, and not the house where that bends. And on the way to a ring it swings: up a house is for a
+    // car that has come to a stand in front of it.
+    const flat = this.t0;
+    projectOnPlane(flat, this.v, this.up);
+    const speed = len(flat);
+    if (speed > T.haulPast && (dot(flat, offer.out) > -0.5 * speed || dot(flat, this.thumbHere) < STRAIGHT * speed)) offer.on = false;
+    else if (speed > 4 && (this.ringBelow() || (this.mode !== 'wallrun' && !this.onRoof() && this.streetGoesOn(way, offer)))) offer.on = false;
+    return offer.on;
+  }
+
+  /** Whoever only holds on to HAND is on the way round a corner, or was a moment ago: the house in between is not what the thumb is at. */
+  private inTurn(): boolean {
+    return this.time - this.turnsAt < TURN_HOLDS;
+  }
+
+  /** Is it in a turn, fast? */
+  private mindTurns(): void {
+    if (this.supported || this.mode === 'wallrun' || this.stickAmount < 0.3 || !this.thumbPoints()) return;
+    projectOnPlane(this.t0, this.v, this.up);
+    const speed = len(this.t0);
+    if (speed > this.tuning.haulPast && dot(this.t0, this.thumbHere) < STRAIGHT * speed) this.turnsAt = this.time;
+  }
+
+  /** An arm to spare, and nothing it holds on to. */
+  private canHaul(): boolean {
+    return this.stickMode && !this.hauling.on && !this.left.active && !this.right.active && (this.arms.left || this.arms.right) && this.mode !== 'stumbling';
+  }
+
+  /**
+   * The marked place the thumb is at: of those about its way, or right below, the nearest to it; with the thumb let go, the
+   * nearest of all. (What is only an offer has to be pointed at.) Null if there is none.
+   */
+  private goalMeant(): Vec3 | null {
+    const points = this.stickAmount > 0.3 && this.thumbPoints();
+    if (this.goalsAreOffers && !points) return null;
+    let best: Vec3 | null = null;
+    let least = Infinity;
+    for (let i = 0; i < this.goalCount; i++) {
+      const g = this.goals[i];
+      sub(this.t0, g, this.p);
+      const below = -dot(this.t0, this.up);
+      projectOnPlane(this.t0, this.t0, this.up);
+      const far = normalize(this.t0, this.t0);
+      if (far > this.tuning.goalReach + 20) continue;
+      const same = points && (this.goalsAreOffers || far > RIGHT_OVER * below) ? dot(this.t0, this.thumbHere) : 1;
+      if (same < (this.goalsAreOffers ? AT_OFFER : AT_GOAL)) continue;
+      const cost = far * (1.5 - same);
+      if (cost >= least) continue;
+      least = cost;
+      best = g;
+    }
+    return best;
+  }
+
+  /** On the roof the marked place is on that the thumb is at, or as good as. */
+  private atGoal(): boolean {
+    const g = this.goalMeant();
+    return g !== null && this.isHere(g);
+  }
+
+  private isHere(goal: Vec3): boolean {
+    sub(this.t0, goal, this.p);
+    return Math.abs(dot(this.t0, this.up)) < 4 && len(this.t0) < 25;
+  }
+
+  /** On the way to some marked place that is not here, wherever the thumb is now. */
+  private hasFurtherToGo(): boolean {
+    for (let i = 0; i < this.goalCount; i++) if (this.isHere(this.goals[i])) return false;
+    return this.goalCount > 0;
+  }
+
+  /** The flight the car is on comes down by a marked place: no arm is to pull it out of that. (In the air nothing comes down.) */
+  private landsAtGoal(): boolean {
+    const goal = this.goalMeant();
+    if (!goal || this.eager || (this.finder.floats && this.distanceTo(goal) < this.tuning.goalReach)) return false;
+    const { v, up, t0: to } = this;
+    sub(to, goal, this.p);
+    const high = dot(to, up);
+    const climb = dot(v, up);
+    const g = this.tuning.gravity * this.gravityScale;
+    const rest = climb * climb - 2 * g * high;
+    if (rest < 0) return false;
+    const t = (climb + Math.sqrt(rest)) / g;
+    if (t < 0 || t > 2.5) return false;
+    addScaled(to, to, up, -high);
+    addScaled(to, to, v, -t);
+    addScaled(to, to, up, climb * t);
+    return len(to) < GOAL_ROOM;
+  }
+
+  /**
+   * The marked place the thumb is at is near, and no swing gets there: it is down in the street, where wheels go, or
+   * well below the car. However long HAND is held, no arm is to keep the car up here.
+   */
+  private comesDown(): boolean {
+    const goal = this.goalMeant();
+    if (!goal) return false;
+    sub(this.t0, goal, this.p);
+    const below = -dot(this.t0, this.up);
+    projectOnPlane(this.t0, this.t0, this.up);
+    const far = len(this.t0);
+    if (far > NO_SWING) return false;
+    if (below > Math.max(BELOW, BELOW_SLOPE * far)) return true;
+    this.world.groundAt(goal, this.groundThere);
+    return len(goal) - this.groundThere.radius < IN_STREET;
+  }
+
+  /** What is marked down in the street is on this side of that house, or at its foot: the thumb is at that, and at no house behind it. */
+  private isBefore(goal: Vec3, house: Vec3): boolean {
+    const { t0, t1, up } = this;
+    projectOnPlane(t0, sub(t0, goal, this.p), up);
+    projectOnPlane(t1, sub(t1, house, this.p), up);
+    return len(t0) < len(t1) + AT_FOOT;
+  }
+
+  /** Which way the thumb looks for a house to go up, into `way`, and how far (m): 0 when it means nothing of the kind. */
+  private atHouse(way: Vec3): number {
+    const { tuning: T, up } = this;
+    const thumb = this.stickAmount >= 0.3 && this.thumbPoints();
+    if (this.mode === 'wallrun') {
+      if (!thumb || dot(this.thumbHere, this.wallNormal) > -0.5 || this.ringBelow()) return 0;
+      set(way, -this.wallNormal.x, -this.wallNormal.y, -this.wallNormal.z);
+      projectOnPlane(way, way, up);
+      normalize(way, way);
+      return 3;
+    }
+    if (!thumb) {
+      projectOnPlane(this.t0, this.v, up);
+      if (len(this.t0) > 4) return 0;
+      copy(way, this.heading);
+      return T.haulNear;
+    }
+    copy(way, this.thumbHere);
+    if (this.through.on) {
+      sub(this.t0, this.through.center, this.p);
+      projectOnPlane(this.t0, this.t0, up);
+      normalize(this.t0, this.t0);
+      if (dot(this.t0, way) > AT_RING) return 0;
+    }
+    return this.supported ? T.haulRoad : T.haulAir;
+  }
+
+  /** The street in front of that house does not end there: it bends, and the thumb means along it. */
+  private streetGoesOn(way: Vec3, h: Haul): boolean {
+    const { world, probe, up, guideSample: s } = this;
+    if (!world.streetAt) return false;
+    // Down here in front of its wall, which may be a long way under the edge.
+    sub(probe, h.hold, this.p);
+    const far = dot(probe, way) - STREET_SHORT;
+    addScaled(probe, this.p, way, Math.max(0, far));
+    if (!world.streetAt(probe, way, s) || dot(s.direction, way) < STREET_ON || s.distance > s.halfWidth + 3) return false;
+    addScaled(probe, probe, s.direction, STREET_FURTHER);
+    projectOnPlane(this.t1, s.direction, up);
+    normalize(this.t1, this.t1);
+    return world.streetAt(probe, this.t1, s) && s.distance <= s.halfWidth + 2;
+  }
+
+  /** On top of a house, and not just on a step or something that is parked. */
+  private onRoof(): boolean {
+    return this.upThere() && this.supportId < OBJECT_IDS.DYNAMIC;
+  }
+
+  /** Or of something that hangs in the air. */
+  private upThere(): boolean {
+    return this.supported && this.supportId >= 0 && this.altitude > ROOF_HIGH;
+  }
+
+  /** One press is for the whole house, however tall: from hold to hold the arms go on up it, unless the thumb is at something else by then. */
+  private pullsOn(): void {
+    if (this.mode === 'wallrun' && this.wallRunTime >= this.tuning.haulNext && this.stickAmount >= 0.3 && this.lookUp()) this.haul(false);
+  }
+
+  /** Up it goes (`offer`): the arm out to the edge, and the car after it. `asked`: that is what HAND has come down for. */
+  private haul(asked: boolean): void {
+    const hand = this.nextHand();
+    const h = this.hauling;
+    // Whoever only held on to HAND, and came at speed, has nothing to do up there: it is a way over. (Pull after pull up a tower is one way.)
+    if (asked || this.toGoal) this.passing = false;
+    else if (!this.pulledUp) this.passing = len(this.v) > this.tuning.haulPast;
+    this.pulledUp = false;
+    this.tellLetGo();
+    copyHaul(this.offer, h);
+    this.offer.on = false;
+    copy(this.haulBack, h.out);
+    // (Over the edge of a roof that a marked place is on it may go from any side.)
+    if (this.toGoal) {
+      projectOnPlane(this.haulBack, sub(this.haulBack, this.p, this.finder.goal), this.up);
+      if (normalize(this.haulBack, this.haulBack) < 1) copy(this.haulBack, h.out);
+    }
+    this.haulArm = this.lastActionHand = hand;
+    if (this.actionHand) this.hand(this.actionHand).down = false;
+    if (asked) this.actionHand = this.actionHand ?? hand;
+    this.actionJump = this.again = this.eager = false;
+    this.haulAway = 0;
+    const rope = this.rope(hand);
+    rope.reset();
+    rope.active = true;
+    rope.pulling = true;
+    const street = h.objectId < 0 && !h.air;
+    rope.kind = street ? 'surface' : h.objectId >= 0 && h.objectId < OBJECT_IDS.DYNAMIC ? 'ledge' : 'body';
+    rope.objectId = h.objectId;
+    rope.surface = street ? 'ground' : h.air ? 'prop' : h.top ? 'roof' : 'wall';
+    rope.firedAt = this.time;
+    copy(rope.anchor, h.hold);
+    copy(rope.normal, h.down ? this.up : h.out);
+    set(this.haulMoved, 0, 0, 0);
+    if (h.objectId >= OBJECT_IDS.DYNAMIC && this.world.toObject!(h.objectId, h.hold, rope.local)) {
+      rope.bodyId = h.objectId;
+      this.world.toObject!(h.objectId, h.land, this.haulLocal);
+    }
+    this.handPosition(hand, rope.tip);
+    rope.flightTime = rope.flightLeft = Math.max(1 / 120, this.distanceTo(rope.anchor) / this.tuning.lineSpeed);
+    rope.length = this.distanceTo(rope.anchor);
+    this.emit({ type: 'lineFired', hand, target: { x: h.hold.x, y: h.hold.y, z: h.hold.z } });
+    if (this.supported) this.emit({ type: 'leap' });
+    this.supported = this.standing = this.wallContact = false;
+    this.zipLeft = this.boostTotal = 0;
+    this.setMode('zipping');
+  }
+
+  /** One step of the way up: along the path that was found, whatever the car weighs. */
+  private haulStep(dt: number): void {
+    const { hauling: h, p, v } = this;
+    const path = this.finder.path;
+    const rope = this.rope(this.haulArm);
+    // The thumb pulls away from the house, or from the place: it lets go, and flies on with what it has.
+    this.haulAway = this.stickAmount > 0.5 && this.thumbPoints() && dot(this.thumbHere, this.haulBack) > 0.5 ? this.haulAway + dt : 0;
+    if (!rope.active || this.haulAway > HAUL_AWAY) {
+      this.letGoHaul();
+      return;
+    }
+    // What moves takes the way there along with it.
+    if (rope.bodyId >= 0 && this.world.fromObject!(rope.bodyId, this.haulLocal, this.t0)) sub(this.haulMoved, this.t0, h.land);
+    copy(this.prevP, p);
+    const more = path.step(dt, this.tuning, p);
+    addScaled(p, p, this.haulMoved, 1);
+    set(v, (p.x - this.prevP.x) / dt, (p.y - this.prevP.y) / dt, (p.z - this.prevP.z) / dt);
+    this.updateUp();
+    this.world.groundAt(p, this.ground);
+    this.altitude = len(p) - this.ground.radius;
+    this.over = this.ground.water ? 'water' : this.ground.surface;
+    rope.length = this.distanceTo(rope.anchor);
+    if (more) return;
+    rope.active = false;
+    h.on = false;
+    copy(v, path.end);
+    if (rope.bodyId >= 0 && this.world.velocityOf!(rope.bodyId, this.bodyV)) addScaled(v, v, this.bodyV, 1);
+    if (h.top) {
+      this.overEdge = OVER_EDGE;
+      this.arrived = true;
+      // (Unless there is something it is on the way to, and that is not here. What hangs in the air is small.)
+      this.newUpHere = rope.bodyId < 0 && (this.passing || this.through.on || this.hasFurtherToGo()) ? 0 : NEW_UP_HERE;
+      this.setMode('airborne');
+    } else if (h.air) {
+      this.setMode('airborne');
+      if (rope.bodyId >= 0 && this.actionHand) this.hangOn(rope);
+    } else {
+      copy(this.wallNormal, h.out);
+      this.wallSurface = 'wall';
+      this.startWallRun(false);
+      this.pulledUp = true;
+    }
+  }
+
+  /** Nothing to stand on up there, but something to hold on to: for as long as HAND is held the car hangs from it. */
+  private hangOn(rope: Rope): void {
+    const h = this.hand(rope.hand);
+    this.actionHand = rope.hand;
+    h.down = h.fired = true;
+    h.pressTime = this.actionSince;
+    rope.active = rope.hung = true;
+    rope.pulling = false;
+    rope.attachedAt = this.time;
+    this.swing.begin(rope, this.tuning);
+    rope.maxLength = rope.targetLength = rope.length;
+    this.touch(rope.bodyId, 'grab', 0, 0, 0);
+    this.setMode('swinging');
+  }
+
+  /** Let go on the way up. */
+  private letGoHaul(): void {
+    this.hauling.on = false;
+    this.rope(this.haulArm).active = false;
+    addScaled(this.v, this.v, this.up, Math.min(0, HAUL_THROWN - dot(this.v, this.up)));
+    this.setMode('airborne');
+  }
+
+  /** One pull of the arms up the wall, where there is no edge in reach for a longer one: what a tap is anywhere else. */
   private heave(hand: Hand): void {
     const T = this.tuning;
-    addScaled(this.v, this.v, this.up, clamp(this.climbPace() + T.wallHeave - dot(this.v, this.up), 0, T.wallHeave));
+    addScaled(this.v, this.v, this.up, clamp(T.wallSpeed + T.wallHeave - dot(this.v, this.up), 0, T.wallHeave));
     this.wallRunTime = 0;
-    this.climbTime += T.wallHeaveTire;
     this.emit({ type: 'zip', hand });
   }
 
@@ -1202,6 +1723,12 @@ export class Player {
   private stickAlong(): boolean {
     projectOnPlane(this.stickHere, this.stickDir, this.up);
     return normalize(this.stickHere, this.stickHere) > 1e-3;
+  }
+
+  /** Where the thumb itself points along the ground here, into `thumbHere`; false if nowhere. */
+  private thumbPoints(): boolean {
+    projectOnPlane(this.thumbHere, this.thumbDir, this.up);
+    return normalize(this.thumbHere, this.thumbHere) > 1e-3;
   }
 
   /** The signed angle from horizontal unit vector `a` to `b` about the hero's up (+ to the left). */
@@ -1272,6 +1799,12 @@ export class Player {
     }
     if (this.perchZip) {
       this.perchZipStep(dt);
+      this.mark('perch');
+      this.finishStep(dt);
+      return;
+    }
+    if (this.hauling.on) {
+      this.haulStep(dt);
       this.mark('perch');
       this.finishStep(dt);
       return;
@@ -1588,7 +2121,9 @@ export class Player {
         addScaled(this.v, this.v, this.up, Math.max(0, this.tuning.stickLeap - dot(this.v, this.up)));
       }
     }
+    if (this.stickMode) this.mindTurns();
     if (this.actionHand && !this.actionJump) this.handOverHand(this.actionHand);
+    else if (this.pulledUp) this.pullsOn();
     if (this.untold && this.time - this.untoldAt >= LATE) this.tellLetGo();
     this.slingCooldown = Math.max(0, this.slingCooldown - dt);
     this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
@@ -1598,6 +2133,8 @@ export class Player {
       if ((x.left -= dt) <= 0) x.id = -1;
     }
     this.zipLeft = Math.max(0, this.zipLeft - dt);
+    this.overEdge = this.supported ? 0 : Math.max(0, this.overEdge - dt);
+    if (this.arrived && this.offRoad > LEFT_ROOF && this.overEdge <= 0 && !this.hauling.on) this.arrived = false;
     if (this.rollLeft > 0) this.rollLeft = Math.max(0, this.rollLeft - dt);
     if (this.stumbleLeft > 0) {
       this.stumbleLeft -= dt;
@@ -1691,6 +2228,14 @@ export class Player {
       this.touch(rope.bodyId, 'grab', this.t0.x * 3, this.t0.y * 3, this.t0.z * 3);
     }
     this.tricks.airTurns = 0; // caught by a line: that flight has paid in the swing
+    if (this.hauling.on) {
+      rope.taut = true;
+      rope.tension = 1;
+      this.addFlow(T.flowZip);
+      this.emit({ type: 'lineAttached', hand: rope.hand, point: { x: rope.anchor.x, y: rope.anchor.y, z: rope.anchor.z }, surface: rope.surface, normal: { x: rope.normal.x, y: rope.normal.y, z: rope.normal.z } });
+      this.emit({ type: 'haul', hand: rope.hand, top: this.hauling.top });
+      return;
+    }
     if (rope.tow) {
       copy(rope.pivot, rope.anchor);
       rope.length = this.distanceTo(rope.anchor);
@@ -1705,7 +2250,8 @@ export class Player {
     if (this.stickMode) {
       this.swing.begin(rope, T);
       this.world.groundAt(rope.anchor, this.ground);
-      rope.maxLength = Math.max(T.minLength, len(rope.anchor) - this.ground.radius - T.clearance);
+      const high = len(rope.anchor) - this.ground.radius;
+      rope.maxLength = Math.max(T.minLength, high - arcFloor(this.altitude, high, len(this.v), this.asksTurn(rope.hand), this.through, T));
       rope.targetLength = rope.length;
       rope.touchedGround = this.supported;
       this.emit({
@@ -2244,6 +2790,8 @@ export class Player {
   private stickSteer(dt: number): void {
     if (this.supported || this.stickAmount <= 0 || this.mode === 'stumbling' || this.mode === 'slingshot' || this.mode === 'wallrun' || this.mode === 'perched') return;
     if (this.left.attached || this.right.attached || !this.stickAlong()) return;
+    // Over the edge of a roof it comes down where there is room for it: on a narrow one a push further would be off the other side.
+    if (this.overEdge > 0 && dot(this.stickHere, this.hauling.out) < -0.3) return;
     const T = this.tuning;
     const has = dot(this.v, this.stickHere);
     const may = T.airSpeed * this.stickAmount;
@@ -2385,6 +2933,12 @@ export class Player {
     const eases = drifts || led ? 1 : (1 - (1 - T.driveCorner) * smoothstep(CORNER_FROM, CORNER_TO, sharp)) * (1 - (1 - ABOUT_SPEED) * smoothstep(CORNER_TO, ABOUT_TO, sharp));
     let target = Math.min(T.driveSpeed, this.speedLimit) * this.throttle * eases;
     let accel = T.driveAccel;
+    if (this.newUpHere > 0) {
+      // The thumb goes on pushing as it did for the way up: that is no wish to race across the roof and off its other side.
+      // (What hangs in the air is hardly wider than the car: there it only creeps.)
+      this.newUpHere = stick && this.arrived ? this.newUpHere - dt : 0;
+      target = Math.min(target, this.supportId < OBJECT_IDS.DYNAMIC ? T.roofPace : CREEP);
+    }
     if (this.boost > 0 && this.speedLimit > T.driveSpeed) {
       target = Math.max(target, T.boostSpeed * eases);
       accel = T.boostAccel;
@@ -2515,7 +3069,7 @@ export class Player {
       this.mindCorners(d, 1 - smoothstep(20 * DEG, 45 * DEG, means), dt);
       normalize(d, d);
     }
-    if (dot(this.v, d) < this.climbPace()) addScaled(a, a, d, T.wallAccel * this.stickAmount);
+    if (dot(this.v, d) < T.wallSpeed) addScaled(a, a, d, T.wallAccel * this.stickAmount);
     // Its wheels turn it that way, as they would on a road, and what speed it has comes round with it.
     const way = this.t2;
     projectOnPlane(way, this.v, n);
@@ -3615,13 +4169,10 @@ export class Player {
     }
     if (this.mode === 'wallrun') {
       this.wallRunTime += dt;
-      this.climbTime += dt;
       if (this.supported) this.endWallRun(false);
       else if (this.wallRunTime >= T.wallRunTime && !this.climbs()) this.endWallRun(true);
       else if (this.stickMode && this.stickAmount > 0.3 && this.stickAlong() && dot(this.stickHere, this.wallNormal) > 0.7) this.endWallRun(true);
     }
-
-    if (this.supported || this.left.attached || this.right.attached) this.climbTime = 0;
 
     // Slingshot: let go on passing through the gap (DESIGN §3.6).
     if (this.mode === 'slingshot' && this.slingArmed) {
@@ -3846,6 +4397,8 @@ export class Player {
     }
     if (rope.wasSweet || age < T.minSwingTime) return;
     const stick = this.stickMode;
+    // (On the way out, that is, and not on the way in under its hold.)
+    if (stick && rope.closes) return;
     const from = stick ? this.sweetFrom(rope) : T.perfectMin;
     const to = stick ? T.holdEnd + 3 : T.perfectMax;
     if (theta < from || theta > to) return;
@@ -3861,7 +4414,8 @@ export class Player {
       // to face the bus's way in every hop on the spot: it holds, then comes round.
       projectOnPlane(this.t0, this.v, up);
       // (A wall is a road folded up: going up it is going at it.)
-      if (this.mode === 'wallrun' && this.stickMode) addScaled(this.t0, this.t0, this.wallNormal, -Math.max(0, dot(this.v, up)));
+      if (this.hauling.on) addScaled(this.t0, this.t0, this.hauling.out, -Math.max(0, dot(this.v, up)));
+      else if (this.mode === 'wallrun' && this.stickMode) addScaled(this.t0, this.t0, this.wallNormal, -Math.max(0, dot(this.v, up)));
       if (normalize(this.t0, this.t0) > 2) {
         if (this.offRide < 0) copy(this.heading, this.t0);
         else if (this.offRide > RIDE_HOLD) {
@@ -3890,7 +4444,7 @@ export class Player {
     else if (this.left.elastic || this.right.elastic) next = 'slingshot';
     else if (this.mode === 'wallrun') next = 'wallrun';
     else if (this.left.attached || this.right.attached) next = 'swinging';
-    else if (this.perchZip || this.zipLeft > 0) next = 'zipping';
+    else if (this.perchZip || this.hauling.on || this.zipLeft > 0) next = 'zipping';
     else if (this.supported) next = this.rollLeft > 0 ? 'rolling' : this.supportWater ? 'waterRun' : 'running';
     else {
       // Diving (DESIGN §3.7): no line, nose down and fast.
@@ -3910,6 +4464,8 @@ export class Player {
     if (prev === next) return;
     this.mode = next;
     this.modeTime = 0;
+    // However it leaves that wall, it is not between two pulls any more.
+    if (prev === 'wallrun') this.pulledUp = false;
     if (!events) return;
     if (prev === 'diving') this.emit({ type: 'diveEnd' });
     if (prev === 'wallrun') this.emit({ type: 'wallrunEnd' });
@@ -3954,7 +4510,8 @@ export class Player {
   /** Within `nearMissDistance` of a wall above `nearMissSpeed`, without touching it (DESIGN §3.8). */
   private nearMiss(): void {
     const T = this.tuning;
-    if (this.nearMissCooldown > 0 || this.wallContact || this.supported) return;
+    // (Along the wall an arm hauls it up is where it is meant to be.)
+    if (this.nearMissCooldown > 0 || this.wallContact || this.supported || this.hauling.on || this.overEdge > 0) return;
     const speed = len(this.v);
     if (speed < T.nearMissSpeed) return;
     const n = this.world.collideSphere(this.p, T.nearMissDistance, this.nearContacts);

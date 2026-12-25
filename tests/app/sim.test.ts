@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, newInputFrame, type GameEvent, type Hand, type InputE
 import { SimAdapter } from '../../src/app/sim';
 import { CITY_LOOP_START, chartSpawn } from '../../src/sim';
 import { buildPlaceholderWorld } from '../../src/world/placeholder';
-import { openWorld } from '../sim/helpers';
+import { at, axes, chartBox, openWorld } from '../sim/helpers';
 
 const world = buildPlaceholderWorld(1);
 
@@ -261,5 +261,75 @@ describe('the stick behind the shell (DESIGN §2.4)', () => {
     expect(events.some((e) => e.type === 'leap')).toBe(true);
     expect(events.some((e) => e.type === 'lineFired')).toBe(false);
     expect(a.current.supported).toBe(false);
+  });
+});
+
+describe('the thumb at a house, behind the shell (DESIGN §3.12)', () => {
+  type V = { x: number; y: number; z: number };
+  const dot = (u: V, w: V) => u.x * w.x + u.y * w.y + u.z * w.z;
+  const unit = (u: V): V => {
+    const l = Math.hypot(u.x, u.y, u.z);
+    return { x: u.x / l, y: u.y / l, z: u.z / l };
+  };
+  /** Where the simulation was last told that the car is to go, and where the thumb points. */
+  const told = (a: SimAdapter) => a.sim.player as unknown as { stickDir: V; thumbDir: V };
+
+  it('leaves what the thumb points at alone, whatever the road makes of the steering', () => {
+    const a = adapter();
+    a.setControls('stick');
+    const wall = { ms: 0 };
+    play(a, 1, [], wall);
+    // On the avenue, with the thumb 10° to the right: on the road that is hardly a turn at all.
+    const f = newInputFrame();
+    f.stick.x = Math.sin((10 * Math.PI) / 180);
+    f.stick.y = Math.cos((10 * Math.PI) / 180);
+    const { position, target } = a.rig.pose;
+    const { up } = a.current;
+    const fwd = { x: target.x - position.x, y: target.y - position.y, z: target.z - position.z };
+    const lift = dot(fwd, up);
+    const ahead = unit({ x: fwd.x - up.x * lift, y: fwd.y - up.y * lift, z: fwd.z - up.z * lift });
+    wall.ms += 1000 / 60;
+    a.advance(f, 1 / 60, wall.ms);
+    const off = (d: V): number => (Math.acos(Math.min(1, dot(unit(d), ahead))) * 180) / Math.PI;
+    expect(off(told(a).thumbDir)).toBeCloseTo(10, 1);
+    expect(off(told(a).stickDir)).toBeLessThan(9);
+  });
+
+  /** On the road at (0, 12), its nose to `nose`, with a house 38 m high to the north; the thumb where the house is on the glass, and HAND. */
+  function up(nose: number, x: number, y: number, held = 0.1): { a: SimAdapter; events: GameEvent[]; high: number } {
+    const { east, south } = axes(0, 12);
+    const p = at(0, 0.65, 12);
+    const heading = { x: east.x * Math.cos(nose) - south.x * Math.sin(nose), y: east.y * Math.cos(nose) - south.y * Math.sin(nose), z: east.z * Math.cos(nose) - south.z * Math.sin(nose) };
+    const a = new SimAdapter(openWorld([chartBox(-20, 20, 0, 38, -24, 0)]), { position: { x: p.x, y: p.y, z: p.z }, heading }, { ...DEFAULT_SETTINGS });
+    a.setControls('stick');
+    const events: GameEvent[] = [];
+    let high = 0;
+    for (let i = 1; i <= 60 * 5; i++) {
+      const f = newInputFrame();
+      const since = i / 60 - 0.5;
+      const pushed = since >= -0.1 && since < 2.6;
+      f.stick.x = pushed ? x : 0;
+      f.stick.y = pushed ? y : 0;
+      const time = (i * 1000) / 60;
+      if (Math.abs(since) < 1e-6) f.actions = [{ kind: 'press', time: time - 5 }];
+      else if (Math.abs(since - held) < 1e-6) f.actions = [{ kind: 'release', time: time - 5 }];
+      f.action.down = since >= 0 && since < held;
+      a.advance(f, 1 / 60, time);
+      events.push(...a.events);
+      high = Math.max(high, a.current.altitude);
+    }
+    return { a, events, high };
+  }
+
+  it('takes the car up a house ahead, beside it or behind it, though the view turns to that house on the way', () => {
+    // The nose north, west, east and south, and the thumb at the house each time.
+    for (const [nose, x, y] of [[90, 0, 1], [180, 1, 0], [0, -1, 0], [-90, 0, -1]] as const) {
+      const { a, events, high } = up((nose * Math.PI) / 180, x, y);
+      const name = `the nose at ${nose}°`;
+      expect(events.filter((e) => e.type === 'haul'), name).toHaveLength(1);
+      expect(high, name).toBeGreaterThan(38.5);
+      expect(a.current.supported, name).toBe(true);
+      expect(a.current.altitude, name).toBeGreaterThan(37);
+    }
   });
 });

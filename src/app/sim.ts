@@ -29,6 +29,8 @@ import type { CameraPose, SimRuntime } from './runtime';
 
 const NO_EVENTS: readonly GameEvent[] = [];
 const HANDS: readonly Hand[] = ['left', 'right'];
+/** A thumb within 40° of where it was has not moved (cosine). */
+const STEADY = 0.77;
 
 export class SimAdapter implements SimRuntime {
   readonly sim: Simulation;
@@ -47,6 +49,12 @@ export class SimAdapter implements SimRuntime {
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly steer = new THREE.Vector3();
+  /** Where the thumb points, before the road makes anything of it. */
+  private readonly points = new THREE.Vector3();
+  /** An arm hauls the car up a house: where the thumb was on the glass when it took hold, and what that meant. */
+  private hauled = false;
+  private readonly thumb = new THREE.Vector2();
+  private readonly meant = new THREE.Vector3();
 
   constructor(
     query: WorldQuery,
@@ -158,13 +166,29 @@ export class SimAdapter implements SimRuntime {
     fwd.addScaledVector(up, -fwd.dot(up));
     if (fwd.lengthSq() < 1e-8) fwd.set(this.sim.snapshot.heading.x, this.sim.snapshot.heading.y, this.sim.snapshot.heading.z);
     fwd.normalize();
+    // Right = forward × up (left would be up × forward, as the simulation has it).
+    const right = this.right.crossVectors(fwd, up).normalize();
+    const points = this.points.copy(right).multiplyScalar(x).addScaledVector(fwd, y).normalize();
+    this.keepMeaning(x, y, points);
     const steer = this.steer;
-    if (!this.road.steer(stick, fwd, this.sim.snapshot, dt, steer)) {
-      // Right = forward × up (left would be up × forward, as the simulation has it).
-      const right = this.right.crossVectors(fwd, up).normalize();
-      steer.copy(right).multiplyScalar(x).addScaledVector(fwd, y).normalize();
+    if (!this.road.steer(stick, fwd, this.sim.snapshot, dt, steer)) steer.copy(points);
+    this.sim.setStick(steer, amount * this.road.pace, points);
+  }
+
+  /**
+   * While an arm hauls the car up a house the view turns to that house by itself. The thumb has not moved, so it
+   * goes on meaning what it did: else a thumb at a house behind the camera would come to pull away from it.
+   */
+  private keepMeaning(x: number, y: number, points: THREE.Vector3): void {
+    if (!this.sim.snapshot.haul.on) {
+      this.hauled = false;
+      return;
     }
-    this.sim.setStick(steer, amount * this.road.pace);
+    if (!this.hauled) {
+      this.hauled = true;
+      this.thumb.set(x, y).normalize();
+      this.meant.copy(points);
+    } else if (this.thumb.x * x + this.thumb.y * y > STEADY * Math.hypot(x, y)) points.copy(this.meant);
   }
 
   /** Two hands, or the stick and the action button (the shell picks: Free Swing's setting, or hands). */
@@ -179,6 +203,10 @@ export class SimAdapter implements SimRuntime {
 
   setThrough(ring: { center: Vec3; normal: Vec3; radius: number } | null): void {
     this.sim.setThrough(ring);
+  }
+
+  setGoals(at: readonly Vec3[], count: number, offers: boolean): void {
+    this.sim.setGoals(at, count, offers);
   }
 
   setArms(left: boolean, right: boolean): void {

@@ -37,6 +37,8 @@ export class Rope {
    */
   bodyId = -1;
   readonly local = v3();
+  /** It holds on to something marked that there is no way up on to (`Player.hangOn`): no swing, but where the car wanted to get. */
+  hung = false;
   /** Held low behind a vehicle to be pulled along the ground, not swung from (VISION §6: water-ski). */
   tow = false;
   /** Where the end of the line is: travelling out to the anchor, then at it. */
@@ -79,8 +81,9 @@ export class Rope {
   touchedGround = false;
   /** 0 slack … 1 at full stretch, for the line's look. */
   tension = 0;
-  /** Signed swing angle of this line (rad), see `Player.swingAngleOf`. */
+  /** Signed swing angle of this line (rad), see `Player.swingAngleOf`; and whether it gets less: the car comes in under its hold, or swings back. */
   theta = 0;
+  closes = false;
   /** This swing has been through the bottom of its arc, and has come round to the best place to let go: from this angle on (°). */
   wasLow = false;
   wasSweet = false;
@@ -118,9 +121,11 @@ export class Rope {
     this.catchTimer = -1;
     this.touchedGround = false;
     this.bodyId = -1;
+    this.hung = false;
     this.tow = false;
     this.tension = 0;
     this.theta = 0;
+    this.closes = false;
     this.wasLow = false;
     this.wasSweet = false;
     this.sweetFrom = 0;
@@ -144,6 +149,7 @@ export class Rope {
     this.histTheta[this.histNext] = theta;
     this.histNext = (this.histNext + 1) % HISTORY;
     if (this.histCount < HISTORY) this.histCount++;
+    this.closes = theta < this.theta;
     this.theta = theta;
   }
 

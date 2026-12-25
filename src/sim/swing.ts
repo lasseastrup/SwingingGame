@@ -63,6 +63,26 @@ export const BACK = 115 * DEG;
 const TURN_SPEED = 16;
 const TURN_MOST = 75 * DEG;
 
+/** How much of a turn a thumb asks for that is so far over from the way the car goes, to the side of the arm in question (rad): 0…1. */
+export function turnAsked(toward: number): number {
+  return smoothstep(18 * DEG, 62 * DEG, toward);
+}
+
+/**
+ * How low over the road the arc may come (m) of a line from an anchor `high` over it that takes hold of a car at this
+ * height. Low down the arm lifts the car as it swings, a few metres with every line, until it is up among the houses;
+ * from high up it may swoop right down to the traffic, which is where the speed is, and what brings it up again. (On
+ * the way to a ring the ring says how high; and round a corner, for as much of a turn as is asked for, it takes a long
+ * arm. From something low the lift is less, and for a fast car: what is left of the line has to be long enough to swing
+ * on, or it only whips round.)
+ */
+export function arcFloor(altitude: number, high: number, speed: number, turn: number, ring: Through | null, T: Tuning): number {
+  if (T.liftTo <= T.clearance || ring?.on) return T.clearance;
+  const lift = (1 - turn) * (1 - smoothstep(T.liftTo, T.liftOff, altitude));
+  const to = Math.min(altitude + T.liftBy, T.liftTo, T.clearance + T.liftShare * (high - T.clearance), high - T.liftSwing * speed);
+  return lerp(T.clearance, Math.max(T.clearance, to), lift);
+}
+
 export class StickSwing {
   /** How often a wall beside the swing is looked for (s), and how often the street it is in (0: at every step). */
   lookEvery = 1 / 30;
@@ -137,12 +157,17 @@ export class StickSwing {
     return Math.atan2(dot(this.w, this.body.up), dot(a, b));
   }
 
-  /** The pivot: the anchor, less `over` of its offset to the side of the travel. */
+  /**
+   * The pivot: the anchor, less `over` of its offset to the side of the travel. Not so for something that moves: that
+   * would drift away from over a car that hangs there, and the arm would have to grow after it.
+   */
   private place(rope: Rope): void {
     const b = this.body;
+    copy(rope.pivot, rope.anchor);
+    if (rope.bodyId >= 0) return;
     sub(this.w, rope.anchor, b.p);
     const side = dot(this.w, this.left);
-    addScaled(rope.pivot, rope.anchor, this.left, -side * this.over);
+    addScaled(rope.pivot, rope.pivot, this.left, -side * this.over);
   }
 
   private reach(rope: Rope): number {

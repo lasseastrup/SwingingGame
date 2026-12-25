@@ -130,6 +130,22 @@ export interface TargetSnapshot {
 
 export type FlowLevel = 0 | 1 | 2 | 3;
 
+/**
+ * The way up a house (DESIGN §3.12), with the stick: the thumb is at the house, and HAND takes hold of the edge of its
+ * roof and pulls the car up on to it.
+ */
+export interface HaulSnapshot {
+  /** The next press of HAND does that: it would take hold of `point`. */
+  offered: boolean;
+  /** The car is on its way up, by the arm that holds `point`. */
+  on: boolean;
+  /** `point` is the edge of the roof. (Of a taller house it is as far up the wall as the arm gets, and the next pull goes on from there.) */
+  top: boolean;
+  point: Vec3;
+  /** Out of the wall there (unit, level). */
+  normal: Vec3;
+}
+
 /** What the SLAP button does in the air (VISION §5): the stick picks one; centred, the car just poses. */
 export type TrickId = 'frontflip' | 'backflip' | 'rollLeft' | 'rollRight' | 'spinLeft' | 'spinRight' | 'jazz';
 
@@ -217,6 +233,7 @@ export interface PlayerSnapshot {
   /** Boost left (s): a mini-turbo's burst of speed. 0 when there is none. */
   boost: number;
   trick: TrickSnapshot;
+  haul: HaulSnapshot;
   /** How strong gravity is here and now, 1 = the planet's own. Below 1 the Moon is leaning in. */
   gravityScale: number;
 }
@@ -265,6 +282,7 @@ export function newPlayerSnapshot(): PlayerSnapshot {
     driftLevel: 0,
     boost: 0,
     trick: { id: null, angle: 0, turns: 0 },
+    haul: { offered: false, on: false, top: false, point: vec3(), normal: vec3() },
     gravityScale: 1,
   };
 }
@@ -304,6 +322,11 @@ export function copyPlayerSnapshot(src: PlayerSnapshot, dst: PlayerSnapshot): Pl
   dst.trick.id = src.trick.id;
   dst.trick.angle = src.trick.angle;
   dst.trick.turns = src.trick.turns;
+  dst.haul.offered = src.haul.offered;
+  dst.haul.on = src.haul.on;
+  dst.haul.top = src.haul.top;
+  copyV(src.haul.point, dst.haul.point);
+  copyV(src.haul.normal, dst.haul.normal);
   dst.gravityScale = src.gravityScale;
   return dst;
 }
@@ -366,6 +389,8 @@ export type GameEvent =
   | { type: 'swingLow'; hand: Hand; speed: number; altitude: number }
   | { type: 'swingSweet'; hand: Hand }
   | { type: 'zip'; hand: Hand }
+  /** The arm has hold of a house or of a marked place, and up it goes (or down, to a mark on a lower roof): all the way there (`top`), or as far up as the arm gets. */
+  | { type: 'haul'; hand: Hand; top: boolean }
   | { type: 'perched' }
   | { type: 'slingshotFired' }
   | { type: 'slingshotLaunched'; speed: number }

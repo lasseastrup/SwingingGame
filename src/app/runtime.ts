@@ -178,6 +178,8 @@ export interface SimRuntime {
   setGravity(scale: number): void;
   /** The next ring of a course, or null: what the stick means when it points about that way. */
   setThrough(ring: { center: Vec3; normal: Vec3; radius: number } | null): void;
+  /** The places HAND goes to, of those the story has marked, the first `count` of them; `offers`: nobody has to go there now. */
+  setGoals(at: readonly Vec3[], count: number, offers: boolean): void;
 
   // What the play layer and the story do to the hero (VISION §4, §5).
   /** Which arms there are to throw: one may be carrying something, or be gone. */

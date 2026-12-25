@@ -163,10 +163,11 @@ export class Simulation {
   /**
    * The stick scheme's stick: where the player wants to go, a planet-local direction of which the
    * part along the ground at the hero counts (the shell turns the stick by the camera), and how far
-   * it is pushed (0..1; null or 0 when centred). It holds until set again: once a frame.
+   * it is pushed (0..1; null or 0 when centred). It holds until set again: once a frame. `points`: where the
+   * thumb itself points, when `dir` is what the road has made of that (`RoadSteer`): a house is meant by pointing at it.
    */
-  setStick(dir: Vec3 | null, amount: number): void {
-    this.player.setStick(dir, amount);
+  setStick(dir: Vec3 | null, amount: number, points: Vec3 | null = dir): void {
+    this.player.setStick(dir, amount, points);
   }
 
   /** Use a tuning table (e.g. one edited live in the debug panel). */
@@ -297,6 +298,7 @@ export class Simulation {
     const phase = this.stepIndex % AIM_EVERY;
     if (phase === 0) this.updateAim('left');
     else if (phase === AIM_EVERY / 2) this.updateAim('right');
+    else if (phase === 1) p.lookUp();
     this.stepIndex++;
     this.writeSnapshot(this.snapshot);
   }
@@ -317,6 +319,18 @@ export class Simulation {
     copy(t.center, ring.center);
     copy(t.normal, ring.normal);
     t.radius = ring.radius;
+  }
+
+  /**
+   * The places a mission has marked, the first `count` of them (as many as there is room for). With the stick a thumb
+   * that points about at one means it: HAND gets the car there, up on a roof or down in the street, from as far off as the
+   * arm is long. `offers`: nobody has to go there now, and the thumb means one only if it really points at it.
+   */
+  setGoals(at: readonly Vec3[], count = at.length, offers = false): void {
+    const p = this.player;
+    p.goalCount = Math.min(count, p.goals.length);
+    p.goalsAreOffers = offers;
+    for (let i = 0; i < p.goalCount; i++) copy(p.goals[i], at[i]);
   }
 
   /** Recompute one hand's anchor now; with the stick, `anything` that can be held on to will do. */
@@ -368,6 +382,21 @@ export class Simulation {
     copyTarget(this.targetLeft, s.targetLeft);
     copyTarget(this.targetRight, s.targetRight);
     s.nextHand = this.controls === 'stick' ? p.nextHand() : null;
+    const way = p.hauling.on ? p.hauling : p.offer;
+    s.haul.offered = p.offer.on;
+    s.haul.on = p.hauling.on;
+    s.haul.top = way.top;
+    copy(s.haul.point, way.hold);
+    copy(s.haul.normal, way.out);
+    if (p.offer.on) {
+      // That is what the next hand reaches for.
+      const t = s.nextHand === 'left' ? s.targetLeft : s.targetRight;
+      t.valid = true;
+      t.kind = 'ledge';
+      t.objectId = way.objectId;
+      copy(t.point, way.hold);
+      copy(t.normal, way.down ? p.up : way.out);
+    }
     s.swingAngle = p.swingAngle();
     s.speed = Math.sqrt(p.v.x * p.v.x + p.v.y * p.v.y + p.v.z * p.v.z);
     s.flow = p.flow;

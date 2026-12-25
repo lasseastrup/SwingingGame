@@ -318,6 +318,12 @@ export function cuesForEvent(e: GameEvent, out: Cue[], few = false): number {
     case 'zip':
       sfx('zip', 0, handPan(e.hand, 0.4));
       break;
+    case 'haul':
+      // A zip with a house on the other end: the arm takes the strain, and up it goes.
+      sfx('zip', 2, handPan(e.hand, 0.3), 0.84);
+      sfx('strain', 0, handPan(e.hand, 0.3), 0.92);
+      gust(0.5);
+      break;
     case 'perched':
       sfx('perch');
       break;

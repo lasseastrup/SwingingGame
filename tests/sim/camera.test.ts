@@ -274,6 +274,52 @@ describe('camera rig (DESIGN §8)', () => {
     expect(furthest).toBeGreaterThan(CAMERA.distanceRest * 0.9);
   });
 
+  it('turns to the house an arm hauls the car up, looks up at its edge, and is level again on the roof (DESIGN §3.12)', () => {
+    const { east, south } = axes(0, 14);
+    const high = 32;
+    const world = openWorld([box(-20, 20, -24, 0, 0, high, 7, 'wall')]);
+    // Its nose along the road to the east, the house beside it to the north.
+    const sim = new Simulation(world, { spawn: { position: at(0, 0.65, 14), heading: east.clone() } });
+    sim.setControls('stick');
+    sim.setStick(south.clone().negate(), 1);
+    const rig = new CameraRig(world);
+    rig.reset(sim.snapshot);
+    const north = (pose: CameraPose): number => {
+      const f = new THREE.Vector3(pose.target.x - pose.position.x, pose.target.y - pose.position.y, pose.target.z - pose.position.z);
+      const up = new THREE.Vector3(sim.snapshot.up.x, sim.snapshot.up.y, sim.snapshot.up.z);
+      return f.addScaledVector(up, -f.dot(up)).normalize().dot(south) * -1;
+    };
+    let steepest = -90, seen = 0, frames = 0, out = 0;
+    let pose = rig.update(1 / 60, sim.previous, sim.snapshot, 1, []);
+    expect(north(pose)).toBeLessThan(0.2);
+    sim.pushAction({ kind: 'press', time: sim.inputClockNow() });
+    for (let i = 0; i < 60 * 4; i++) {
+      sim.clearEvents();
+      sim.step();
+      sim.step();
+      if (i === 12) sim.pushAction({ kind: 'release', time: sim.inputClockNow() });
+      if (sim.snapshot.supported && sim.snapshot.altitude > high - 2) sim.setStick(null, 0);
+      pose = rig.update(1 / 60, sim.previous, sim.snapshot, 1, sim.events);
+      const hero = project(pose, sim.snapshot.position);
+      if (hero.z <= 0 || Math.abs(hero.x) > 0.95 || Math.abs(hero.y) > 0.95) out++;
+      const { haul } = sim.snapshot;
+      if (!haul.on) continue;
+      frames++;
+      steepest = Math.max(steepest, viewPitch(pose));
+      const edge = project(pose, haul.point);
+      if (edge.z > 0 && Math.abs(edge.x) < 1 && Math.abs(edge.y) < 1) seen++;
+    }
+    expect(sim.snapshot.supported).toBe(true);
+    expect(sim.snapshot.altitude).toBeGreaterThan(high - 2);
+    expect(frames).toBeGreaterThan(40);
+    expect(out).toBe(0);
+    expect(steepest).toBeGreaterThan(8);
+    expect(seen / frames).toBeGreaterThan(0.4);
+    // Up there it looks the way the car came, over the roof.
+    expect(north(pose)).toBeGreaterThan(0.8);
+    expect(Math.abs(viewPitch(pose))).toBeLessThan(20);
+  });
+
   it('climbs over a hero dropping off a roof instead of diving in at its back', () => {
     // A 60 m block; the hero runs south off its roof edge and falls along the facade, too close
     // to it for the camera to stay behind: it must rise, never jump, never lose the hero.

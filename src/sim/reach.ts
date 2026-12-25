@@ -15,7 +15,7 @@ import type { AnchorFeature, AnchorKind, GroundSample, RayHit, Vec3, WorldQuery 
 import { OBJECT_IDS, newAnchorFeature, newGroundSample, newRayHit } from '../contracts/world';
 import { SideStreet } from './corners';
 import { Rope } from './rope';
-import { StickSwing, newThrough, type SwingBody, type Through, type Wish } from './swing';
+import { StickSwing, arcFloor, newThrough, turnAsked, type SwingBody, type Through, type Wish } from './swing';
 import { dragCoefficient, type Tuning } from './tuning';
 import { DEG, addScaled, clamp, copy, cross, dot, len, lerp, normalize, projectOnPlane, set, smoothstep, sub, v3 } from './vec';
 
@@ -84,9 +84,11 @@ interface Candidate {
   needsSight: boolean;
   incumbent: boolean;
   maxLength: number;
+  /** How low over the road the arc of a line that long may come (m). */
+  floor: number;
 }
 
-const newCandidate = (): Candidate => ({ point: v3(), normal: v3(), kind: 'surface', objectId: -1, distance: 0, guess: 0, needsSight: false, incumbent: false, maxLength: 0 });
+const newCandidate = (): Candidate => ({ point: v3(), normal: v3(), kind: 'surface', objectId: -1, distance: 0, guess: 0, needsSight: false, incumbent: false, maxLength: 0, floor: 0 });
 
 /** What the aim needs to know about the car. */
 export interface ReachState {
@@ -132,6 +134,8 @@ export class StickAim {
   private readonly heading = v3();
   private readonly wish: { dir: Vec3; amount: number } = { dir: v3(), amount: 0 };
   private altitude = 0;
+  /** The next ring of a course, if there is one. */
+  private course: Through | null = null;
   private gravity = 0;
   private speed = 0;
   private minDistance = 0;
@@ -211,7 +215,8 @@ export class StickAim {
       if (this.world.raycast(o, f, START_ROOM, this.hit) && this.hit.surface !== 'ground') this.start *= smoothstep(0.5 * START_ROOM, START_ROOM, this.hit.distance);
     }
     const toward = Math.atan2(dot(this.want, side), dot(this.want, f));
-    this.asks = smoothstep(18 * DEG, 62 * DEG, toward);
+    this.asks = turnAsked(toward);
+    this.course = s.through ?? null;
     // Round a corner it holds on to what is right there, as one does to a lamp post; the arm gives.
     this.minDistance = Math.max(MIN_DISTANCE, this.speed * lerp(T.aimMinTime, TURN_MIN_TIME, this.asks));
     this.hasCorner = this.asks > 0.3 && this.next.find(this.p, f, side, up);
@@ -293,6 +298,8 @@ export class StickAim {
   worthOf(anchor: Vec3, maxLength: number, hand: Hand): number {
     copy(this.held.point, anchor);
     this.held.maxLength = maxLength;
+    this.world.groundAt(anchor, this.ground);
+    this.held.floor = len(anchor) - this.ground.radius - maxLength;
     return this.imagine(this.held, hand);
   }
 
@@ -343,14 +350,15 @@ export class StickAim {
     if (h < T.aimMinHeight * (1 - k)) return;
     this.world.groundAt(point, this.ground);
     const anchorHeight = len(point) - this.ground.radius;
-    const maxLength = anchorHeight - T.clearance;
-    if (maxLength < T.minLength) return;
+    if (anchorHeight - T.clearance < T.minLength) return;
+    const lowest = arcFloor(this.altitude, anchorHeight, this.speed, k, this.course, T);
+    const maxLength = Math.max(T.minLength, anchorHeight - lowest);
 
     let guess = 0;
     if (k < 1) {
       // Straight on: where it sweeps down to, how far ahead it catches, how much of it pulls aside.
       const low = anchorHeight - d;
-      const floor = Math.max(T.swingLow, this.altitude - 20);
+      const floor = Math.max(T.swingLow, lowest, this.altitude - 20);
       const sweep = low > floor ? 1 - (low - floor) / 26 : 1 - (floor - low) / 14;
       const lead = Math.atan2(ahead, Math.max(1, h));
       const caught = smoothstep(8 * DEG, 40 * DEG, lead) * (1 - 0.8 * smoothstep(60 * DEG, 78 * DEG, lead));
@@ -385,6 +393,7 @@ export class StickAim {
     c.needsSight = needsSight;
     c.incumbent = incumbent;
     c.maxLength = maxLength;
+    c.floor = lowest;
   }
 
   private queryFeatures(o: Vec3, range: number): number {
@@ -527,7 +536,7 @@ export class StickAim {
       this.lastRayCount++;
       if (flat > 2 && this.world.raycast(g.p, this.tmp, 16, this.hit) && this.hit.surface !== 'ground') next = 0.5 * (1 - this.hit.distance / 16) * Math.max(0, -dot(this.tmp, this.hit.normal));
     }
-    const floor = Math.max(T.swingLow, this.altitude - 20);
+    const floor = Math.max(T.swingLow, c.floor, this.altitude - 20);
     const sweep = low > floor ? 1 - (low - floor) / 18 : 1 - (floor - low) / 5;
     const rose = clamp(theta / ARC_END, 0, 1);
     const long = smoothstep(0.5, 1, t);

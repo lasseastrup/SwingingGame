@@ -18,6 +18,7 @@ const SAMPLES: { [K in GameEventType]: Extract<GameEvent, { type: K }> } = {
   swingLow: { type: 'swingLow', hand: 'left', speed: 28, altitude: 6 },
   swingSweet: { type: 'swingSweet', hand: 'left' },
   zip: { type: 'zip', hand: 'left' },
+  haul: { type: 'haul', hand: 'right', top: true },
   perched: { type: 'perched' },
   slingshotFired: { type: 'slingshotFired' },
   slingshotLaunched: { type: 'slingshotLaunched', speed: 30 },

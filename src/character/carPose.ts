@@ -311,6 +311,12 @@ export class CarPose {
       if (!(fwdT.lengthSq() > 1e-6)) fwdT.copy(f.velDir);
       fwdT.normalize();
       upT.copy(f.up);
+      if (f.hauling) {
+        // Up a house it goes as if it drove there: wheels to the wall, whichever way it came. (Straight
+        // up, the planet's own up says nothing about which way round a car is.)
+        const rising = clampN(fwdT.dot(f.up), -1, 1);
+        upT.multiplyScalar(Math.sqrt(1 - rising * rising)).addScaledVector(f.wallOut, rising);
+      }
       orthonormalTo(upT, fwdT);
       if (lines > 0) hang = 0.6;
     } else if (lines > 0) {

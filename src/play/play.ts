@@ -297,6 +297,9 @@ export class Play {
       case 'zip':
         c.add('zip', 'ZIP', 6);
         return;
+      case 'haul':
+        c.add('haul', 'GOING UP', 10);
+        return;
       case 'nearMiss':
         c.add('near', 'NEAR MISS', 12);
         return;

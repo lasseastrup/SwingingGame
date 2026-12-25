@@ -140,4 +140,22 @@ describe('the world with moving bodies in it', () => {
     expect(w.velocityOf(7, v)).toBe(false);
     expect(w.groundAt(vec3(), newGroundSample()).water).toBe(false);
   });
+
+  it('says what a car can stand on: a bus, not what floats, nor what has gone soft or away', () => {
+    const r = new Bodies();
+    const w = new LivingWorld(EMPTY, r);
+    const b = bus(r);
+    expect(w.carries(b.id)).toBe(true);
+    for (const kind of ['blimp', 'balloon', 'cow'] as const) {
+      const f = r.add(kind);
+      f.active = true;
+      expect(w.carries(f.id), kind).toBe(false);
+    }
+    b.solid = false;
+    expect(w.carries(b.id)).toBe(false);
+    b.solid = true;
+    b.active = false;
+    expect(w.carries(b.id)).toBe(false);
+    expect(w.carries(7)).toBe(false);
+  });
 });

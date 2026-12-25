@@ -131,6 +131,12 @@ export interface WorldQuery {
   massOf?(objectId: number): number;
 
   /**
+   * Whether the moving object `objectId` is something for a car to stand on. What floats (a balloon, a cow) is not: it is
+   * held on to from underneath. Optional: a static world has none.
+   */
+  carries?(objectId: number): boolean;
+
+  /**
    * A point fixed to the moving object `objectId`: `toObject` writes the world point `p` in the object's
    * own frame as it stands at the current step, `fromObject` turns it back into the world at a later
    * one. What hangs from a blimp or stands on a bus keeps its place by these, turns included. False

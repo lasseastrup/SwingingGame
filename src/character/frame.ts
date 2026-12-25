@@ -57,6 +57,9 @@ export class FrameState {
   readonly targetRight = newTarget();
   /** The hand the next press throws, when one button does for both. */
   nextHand: Hand | null = null;
+  /** An arm is hauling the car up a house, and the way out from its wall (unit). */
+  hauling = false;
+  readonly wallOut = new Vector3();
   swingAngle = 0;
   speed = 0;
   flow = 0;
@@ -126,6 +129,8 @@ export class FrameState {
     lerpTarget(prev.targetLeft, next.targetLeft, a, this.targetLeft);
     lerpTarget(prev.targetRight, next.targetRight, a, this.targetRight);
     this.nextHand = next.nextHand ?? null;
+    this.hauling = next.haul?.on === true && lenSq(next.haul.normal) > 0.25;
+    if (this.hauling) this.wallOut.set(next.haul.normal.x, next.haul.normal.y, next.haul.normal.z).normalize();
     this.swingAngle = finite(prev.swingAngle * b + next.swingAngle * a);
     this.speed = this.velocity.length();
     this.flow = finite(prev.flow * b + next.flow * a);

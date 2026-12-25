@@ -160,6 +160,16 @@ export interface Tuning {
   airSpeed: number;
   /** A swing should sweep down to about this far above the road (m): the anchor is chosen for it. */
   swingLow: number;
+  /**
+   * Low over the road an arm lifts the car as it swings: the arc of its line ends at least so much higher than it was
+   * caught, up to this height; from that one on a swing may come down as deep as it likes (m).
+   */
+  liftBy: number;
+  liftTo: number;
+  liftOff: number;
+  /** The lift takes no more than this share off a line, and leaves at least so many seconds' travel of it (s). */
+  liftShare: number;
+  liftSwing: number;
   /** How much the stick's aim cares for a deep sweep, next to getting along the way wanted. */
   aimSweep: number;
   /** And how much it counts that a swing goes through the next ring of a course, if there is one. */
@@ -188,16 +198,38 @@ export interface Tuning {
   wallTake: number;
   /** How hard its wheels can turn it there toward where the thumb points (m/s²): what speed it has goes up the wall with it. */
   wallTurn: number;
-  /**
-   * With HAND held and the thumb at the wall the arms have it too, and the car climbs for as long as they do: when the
-   * wheels alone would have let go (`wallRunTime`) it loses this much of its pace every second (m/s²), down to this
-   * (m/s), until a swing or the ground has rested its arms.
-   */
-  climbTire: number;
-  climbSpeed: number;
-  /** A press there is one pull of the arms: this much quicker up (m/s) for a moment, for so much more tiring (s of climbing). */
+  /** A press on a wall with no edge in reach is one pull of the arms: this much quicker up (m/s) for a moment. */
   wallHeave: number;
-  wallHeaveTire: number;
+  /**
+   * The haul (haul.ts): the arm is this long for it (m), and longer to a marked place: whoever stands right under a
+   * crane has somebody up there over them, and nothing to swing up from. A roof less than so far above the car is none,
+   * and a wall it takes hold of short of the top is so high at least (m).
+   */
+  haulReach: number;
+  goalReach: number;
+  haulRise: number;
+  haulTall: number;
+  /**
+   * The house the thumb is at is no further off than this from the road, in the air, and with the thumb let go in
+   * front of it (m). A car faster than this passes houses (m/s): it means the one it is flying at, or none.
+   */
+  haulRoad: number;
+  haulAir: number;
+  haulNear: number;
+  haulPast: number;
+  /** The slowest it sets off, how hard it pulls, up to what speed, and how it slows before the edge (m/s, m/s², m/s, m/s²). */
+  haulFrom: number;
+  haulAccel: number;
+  haulSpeed: number;
+  haulBrake: number;
+  /** Over the edge it goes up this fast (m/s): a hop, and down on its wheels. */
+  haulOver: number;
+  /** With HAND held one pull follows the other after this long on the wall (s). */
+  haulNext: number;
+  /** HAND held, a car on a roof slower than this has arrived (m/s): it stays until it drives off. */
+  holdRoof: number;
+  /** And how fast it drives there at first, with the thumb still pushing as it did for the way up (m/s). */
+  roofPace: number;
   /** Letting go of a line that does not throw the car up yet: the arm pulls it up this much (m/s). */
   hop: number;
 
@@ -505,6 +537,11 @@ const STANDARD: Tuning = {
   airPush: 7,
   airSpeed: 10,
   swingLow: 7,
+  liftBy: 8,
+  liftTo: 11,
+  liftOff: 20,
+  liftShare: 0.35,
+  liftSwing: 0.5,
   aimSweep: 0.9,
   aimThrough: 1.2,
   holdEnd: 40,
@@ -519,10 +556,23 @@ const STANDARD: Tuning = {
   wallSpeed: 13,
   wallTake: 11,
   wallTurn: 32,
-  climbTire: 2,
-  climbSpeed: 6,
   wallHeave: 5,
-  wallHeaveTire: 0.4,
+  haulReach: 48,
+  goalReach: 60,
+  haulRise: 3,
+  haulTall: 14,
+  haulRoad: 22,
+  haulAir: 28,
+  haulNear: 14,
+  haulPast: 10,
+  haulFrom: 5,
+  haulAccel: 75,
+  haulSpeed: 27,
+  haulBrake: 45,
+  haulOver: 5.5,
+  haulNext: 0.12,
+  holdRoof: 14,
+  roofPace: 9,
   hop: 4,
 
   releaseBoost: 6,

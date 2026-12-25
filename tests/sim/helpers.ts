@@ -82,6 +82,21 @@ export function axes(x: number, z: number): { east: THREE.Vector3; south: THREE.
   };
 }
 
+/** A house in the chart, as a collider: from (x0, z0) to (x1, z1), h0 to h1 metres up. (No longer than 40 m or so: its floor is flat, and the planet is not.) */
+export function chartBox(x0: number, x1: number, h0: number, h1: number, z0: number, z1: number, id = 7): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const c = at(p.getX(i) > 0 ? x1 : x0, p.getY(i) > 0 ? h1 : h0, p.getZ(i) > 0 ? z1 : z0);
+    p.setXYZ(i, c.x, c.y, c.z);
+  }
+  // (Flat faces again, now that the corners have moved.)
+  const out = g.toNonIndexed();
+  out.computeVertexNormals();
+  out.setAttribute('objectId', new THREE.Float32BufferAttribute(new Float32Array(out.getAttribute('position').count).fill(id), 1));
+  return out;
+}
+
 /** Kinetic plus gravitational potential energy per kilogram (gravity has constant magnitude). */
 export function energy(p: Vec3, v: Vec3, g: number): number {
   return 0.5 * (v.x * v.x + v.y * v.y + v.z * v.z) + g * Math.hypot(p.x, p.y, p.z);
