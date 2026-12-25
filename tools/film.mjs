@@ -10,7 +10,7 @@
  *   --size 1920x1080   the picture (CSS pixels; the interface is laid out for `--css` and scaled)
  *   --css 1120x630     the interface's idea of the screen: smaller makes its letters larger
  *   --fps 30           frames a second
- *   --quality high     the game's quality tier
+ *   --quality high     the game's quality tier (4K takes `ultra`: any other draws fewer pixels than that)
  *   --out film/<take>  where the shots go: <shot>.mkv and <shot>.json (the sound's notes)
  *   --only a,b         just these shots (the take is played through all the same)
  *   --stills n         no film: every n-th frame as <shot>-<frame>.jpg, for looking at the staging

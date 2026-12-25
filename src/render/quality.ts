@@ -31,6 +31,12 @@ export interface GameQuality {
   /** Render pixel ratio range; Auto moves between them, a fixed tier stays at the maximum. */
   maxPixelRatio: number;
   minPixelRatio: number;
+  /**
+   * And as many pixels as the picture may have in all, however large the screen. A phone's has about a million, a
+   * 4K monitor's more than eight, and each of them takes up to 90 bytes of the graphics card's memory: a picture
+   * of 5K once came to 1.2 GB. These are what a monitor of Full HD has, one of 1440 lines, an ultrawide one, and 4K.
+   */
+  maxPixels: number;
   bloom: boolean;
   /** Planet-wide sun shadow map, in texels; drawn once per sun position (0 = no sun shadows). */
   shadowMapSize: number;
@@ -79,6 +85,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         planet: { level: 'low', maxPixelRatio: 1, msaa: 0, atmoSteps: 6, atmoLightSteps: 2, maxFrequency: 120, maxProps: 0, defines: defines() },
         maxPixelRatio: 1,
         minPixelRatio: 0.6,
+        maxPixels: 2.1e6,
         bloom: false,
         shadowMapSize: 1024,
         cascadeSize: 512,
@@ -100,6 +107,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         planet: { level: 'medium', maxPixelRatio: 1.5, msaa: 2, atmoSteps: 10, atmoLightSteps: 3, maxFrequency: 120, maxProps: 0, defines: defines() },
         maxPixelRatio: 1.5,
         minPixelRatio: 0.75,
+        maxPixels: 3.7e6,
         bloom: true,
         shadowMapSize: 2048,
         cascadeSize: 1024,
@@ -121,6 +129,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         planet: { level: 'high', maxPixelRatio: 2, msaa: 4, atmoSteps: 14, atmoLightSteps: 5, maxFrequency: 120, maxProps: 0, defines: defines() },
         maxPixelRatio: 2,
         minPixelRatio: 1,
+        maxPixels: 8.3e6,
         bloom: true,
         shadowMapSize: 4096,
         cascadeSize: 4096,
@@ -142,6 +151,7 @@ export function gameQuality(tier: QualityTier): GameQuality {
         planet: { level: 'high', maxPixelRatio: 2, msaa: 4, atmoSteps: 14, atmoLightSteps: 5, maxFrequency: 120, maxProps: 0, defines: defines() },
         maxPixelRatio: 2,
         minPixelRatio: 1,
+        maxPixels: 5.2e6,
         bloom: true,
         shadowMapSize: 2048,
         cascadeSize: 2048,

@@ -329,6 +329,7 @@ export class GameApp {
     this.quality = new QualityControl(this.settings.quality);
     // Where the graphics card keeps letting go, Auto begins with less. (Whoever has chosen gets what they chose.)
     if (this.losses.often && this.settings.quality === 'auto') this.quality.ease();
+    this.quality.fit(container.clientWidth, container.clientHeight);
     try {
       this.renderer = options.createRenderer(container, this.quality);
     } catch (err) {
@@ -368,7 +369,7 @@ export class GameApp {
         this.views.audio?.suspend();
       } else this.views.audio?.resume();
     });
-    this.view = new ViewSize(container, this.renderer, () => this.resized());
+    this.view = new ViewSize(container, this.renderer, () => this.resized(), (w, h) => this.quality.fit(w, h));
     this.view.settle();
   }
 

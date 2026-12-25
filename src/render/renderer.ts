@@ -11,6 +11,16 @@ export function pixelRatioFor(quality: GameQuality, devicePixelRatio = typeof wi
   return Math.max(quality.minPixelRatio, Math.min(devicePixelRatio, quality.maxPixelRatio));
 }
 
+/**
+ * The pixel ratios a tier may render at a picture of this size (CSS pixels). Where the screen has more pixels than the
+ * tier may draw it is as if it were a smaller one, and the browser makes up the difference.
+ */
+export function pixelRatiosFor(quality: GameQuality, view: { width: number; height: number }, devicePixelRatio?: number): { min: number; max: number } {
+  const max = pixelRatioFor(quality, devicePixelRatio);
+  const share = Math.min(1, Math.sqrt(quality.maxPixels / Math.max(1, view.width * view.height)) / max);
+  return { min: Math.min(quality.minPixelRatio, max) * share, max: max * share };
+}
+
 export function createGameRenderer(container: HTMLElement, quality: GameQuality): THREE.WebGLRenderer {
   const renderer = new THREE.WebGLRenderer({
     antialias: false,
@@ -22,7 +32,7 @@ export function createGameRenderer(container: HTMLElement, quality: GameQuality)
   renderer.setClearColor(0x000000, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.setPixelRatio(pixelRatioFor(quality));
+  renderer.setPixelRatio(pixelRatiosFor(quality, { width: container.clientWidth, height: container.clientHeight }).max);
   // The canvas fills its container by CSS and the drawing buffer follows the container's measured
   // size (GameApp.resize): a size measured too early can never leave the canvas a different shape
   // from the screen.

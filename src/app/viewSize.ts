@@ -19,11 +19,15 @@ export class ViewSize {
   private nextHeight = 0;
   private nextRatio: number;
 
-  /** @param follow told after each change: the camera's shape, and everything drawn to a picture of its own. */
+  /**
+   * @param follow told after each change: the camera's shape, and everything drawn to a picture of its own.
+   * @param fit how many pixels to a CSS pixel a picture of this size is drawn with (`QualityControl.fit`).
+   */
   constructor(
     private readonly container: Pick<HTMLElement, 'clientWidth' | 'clientHeight'>,
     private readonly renderer: Pick<THREE.WebGLRenderer, 'getPixelRatio' | 'setDrawingBufferSize'>,
     private readonly follow: () => void,
+    private readonly fit: (width: number, height: number) => number,
   ) {
     this.ratio = this.nextRatio = renderer.getPixelRatio();
     this.look();
@@ -31,8 +35,11 @@ export class ViewSize {
 
   /** The container may have changed its size. */
   look(): void {
-    this.nextWidth = this.container.clientWidth;
-    this.nextHeight = this.container.clientHeight;
+    const { clientWidth, clientHeight } = this.container;
+    if (clientWidth === this.nextWidth && clientHeight === this.nextHeight) return;
+    this.nextWidth = clientWidth;
+    this.nextHeight = clientHeight;
+    this.nextRatio = this.fit(clientWidth, clientHeight);
   }
 
   /** This many pixels to a CSS pixel, from the next frame on. */
