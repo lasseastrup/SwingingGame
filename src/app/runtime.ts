@@ -117,10 +117,14 @@ export interface WorldRuntime {
   surroundingsAt(p: Vec3): AudioListenerState['surroundings'];
   applySettings(s: Settings): void;
   setQuality(q: GameQuality): void;
-  /** Compile the shader programs the world draws with ahead of their first draw; resolves when the graphics driver has finished them. */
-  precompile(camera: THREE.Camera, progress?: (done: number) => void): Promise<void>;
-  /** The WebGL context came back after being lost (iOS under memory pressure). */
-  onContextRestored(): void;
+  /**
+   * Compile the shader programs the world draws with ahead of their first draw; resolves when the graphics
+   * driver has finished them (if it goes away over that: when it is back, and has finished them after all).
+   * `absent`: what is drawn in it as well, but is somewhere else just now (`StudioRuntime.double`).
+   */
+  precompile(camera: THREE.Camera, progress?: (done: number) => void, absent?: THREE.Object3D | null): Promise<void>;
+  /** The graphics card is gone (DESIGN §15.8). Before the first frame after that `precompile` has to come again. */
+  onContextLost(): void;
   /** Load timings and the latest frame's numbers, for the harness. */
   stats(): Record<string, unknown>;
   /** Draw calls and triangles of the last main pass (what is on screen), kept up to date by `render`. */
@@ -143,6 +147,10 @@ export interface StudioRuntime extends StudioSet {
   warm(renderer: THREE.WebGLRenderer, set: 'advert' | 'garage', ms?: number): boolean;
   /** The same as fast as it goes, for a moment when nobody is looking; resolves when they can be entered without a wait. */
   precompile(renderer: THREE.WebGLRenderer, sets: readonly ('advert' | 'garage')[], progress?: (done: number) => void): Promise<void>;
+  /** The graphics card is gone: no set can be entered without a wait any more, nor the one drawn that is on. */
+  onContextLost(): void;
+  /** While the car is on a set: a stand-in for it as the city draws it, to compile that with (`WorldRuntime.precompile`). */
+  double(): THREE.Object3D | null;
 }
 
 /** The movement simulation and its camera rig (workstream D). */

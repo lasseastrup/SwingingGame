@@ -789,8 +789,8 @@ export class GameWorld implements WorldRuntime {
   }
 
   /** Compile every program the world draws with ahead of its first draw. */
-  precompile(camera: THREE.Camera, progress?: (done: number) => void): Promise<void> {
-    return this.planet.precompile(this.renderer, camera, undefined, progress);
+  async precompile(camera: THREE.Camera, progress?: (done: number) => void, absent?: THREE.Object3D | null): Promise<void> {
+    await Promise.all([this.planet.precompile(this.renderer, camera, undefined, progress), absent && this.planet.precompile(this.renderer, camera, absent)]);
   }
 
   /**
@@ -815,8 +815,8 @@ export class GameWorld implements WorldRuntime {
     return this.camera ?? (this.standInCamera ??= new THREE.PerspectiveCamera());
   }
 
-  onContextRestored(): void {
-    this.planet.onContextRestored();
+  onContextLost(): void {
+    this.planet.onContextLost();
   }
 
   get mainPass(): { readonly mainCalls: number; readonly mainTriangles: number } {

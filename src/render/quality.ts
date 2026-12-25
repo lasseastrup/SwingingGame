@@ -177,10 +177,16 @@ export function resolveQuality(level: QualityLevel): { tier: QualityTier; adapti
   return level === 'auto' ? { tier: detectTier(), adaptive: true } : { tier: level, adaptive: false };
 }
 
+const TIERS: readonly QualityTier[] = ['low', 'medium', 'high', 'ultra'];
+
 /** The tier below or above, or null at either end. */
 export function stepTier(tier: QualityTier, dir: -1 | 1): QualityTier | null {
-  const order: QualityTier[] = ['low', 'medium', 'high', 'ultra'];
-  return order[order.indexOf(tier) + dir] ?? null;
+  return TIERS[TIERS.indexOf(tier) + dir] ?? null;
+}
+
+/** The lower one of two tiers. */
+export function lowerTier(a: QualityTier, b: QualityTier): QualityTier {
+  return TIERS.indexOf(a) < TIERS.indexOf(b) ? a : b;
 }
 
 /** What a frame may cost the GPU on High (ms) for Ultra, about two and a half times that, to be in reach. */

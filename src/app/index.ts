@@ -18,14 +18,17 @@ import { createGameRenderer } from '../render/renderer';
 import { createUI, registerServiceWorker } from '../ui';
 import { DEFAULT_PLANET_SEED } from '../world/planet/config';
 import { version } from '../../package.json';
-import { GameApp } from './GameApp';
+import { GameApp, type GameAppOptions } from './GameApp';
+import { askForPicture } from './pictureWatch';
 import { SimAdapter } from './sim';
+import { startWithout } from './standBy';
 import { loadGameWorld } from './world';
 
 const QUALITIES: QualityLevel[] = ['auto', 'low', 'medium', 'high', 'ultra'];
 const TIMES: TimeOfDay[] = ['morning', 'day', 'golden', 'night', 'cycle'];
 
-export async function startGame(container: HTMLElement): Promise<GameApp> {
+/** Null: there is no graphics card for the game just now, and a card says so instead (standBy.ts). */
+export async function startGame(container: HTMLElement): Promise<GameApp | null> {
   const params = new URLSearchParams(location.search);
   const seedParam = Number(params.get('seed'));
   const seed = params.has('seed') && Number.isFinite(seedParam) ? seedParam >>> 0 : DEFAULT_PLANET_SEED;
@@ -40,7 +43,7 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
   // For making a film of the game: its sound is made afterwards, from notes.
   const soundLog = params.get('record') === '1' ? new (await import('./soundLog')).SoundLog() : null;
 
-  const app = new GameApp(container, {
+  const options: GameAppOptions = {
     seed,
     overrides,
     createUi: (root, callbacks) => createUI(root, callbacks, { challenges: [], seed, defaultSeed: DEFAULT_PLANET_SEED, version }),
@@ -64,7 +67,18 @@ export async function startGame(container: HTMLElement): Promise<GameApp> {
     createStudio: (renderer, views) => (views.character ? createStudio(renderer, views.character as CarView) : null),
     loadWorld: (worldSeed, renderer, settings, quality, progress) => loadGameWorld({ seed: worldSeed, quality, timeOfDay: settings.timeOfDay, renderer, progress }),
     createSim: (world, settings) => new SimAdapter(world.query, world.spawn, settings),
-  });
+  };
+  let app: GameApp;
+  try {
+    app = new GameApp(container, options);
+  } catch (err) {
+    // A page may be kept from the graphics card from the start, for what the one before it did (pictureWatch.ts).
+    const why = 'WebGL2RenderingContext' in window ? askForPicture() : null;
+    if (why === null) throw err;
+    console.warn('No graphics card for the game:', why);
+    startWithout(container, why);
+    return null;
+  }
   if (soundLog) (window as unknown as { __sound: unknown }).__sound = soundLog;
   // Loaded only when asked for: without the option the read-out costs nothing at all.
   if (params.get('stats') === '1') void import('./statsOverlay').then((m) => m.startStatsOverlay(app, container));

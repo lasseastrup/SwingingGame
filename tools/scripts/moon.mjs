@@ -42,7 +42,7 @@ export async function run(h) {
   await sb('play');
   await sb('ff', 3.2, 30, false);
   await h.page.addStyleTag({ content: '* { visibility: hidden !important; } canvas { visibility: visible !important; }' });
-  h.log(JSON.stringify(await h.page.evaluate(go, Number(process.env.HOUR ?? 22.6))));
+  h.log(JSON.stringify(await h.page.evaluate(toTheMoon, Number(process.env.HOUR ?? 22.6))));
   const want = process.env.MOON || 'start,rise,home,wide';
   const list = want.trim().startsWith('[') ? JSON.parse(want) : want.split(',').map((name) => ({ name, ...SHOTS[name] }));
   for (const s of list) {
@@ -56,7 +56,7 @@ export async function run(h) {
 }
 
 /** In the page: to the Moon, as the mission does it (`onTheMoon`). */
-async function go(hour) {
+export async function toTheMoon(hour) {
   const { RoundWorld } = await import('/src/world/roundWorld.ts');
   const { moonBall } = await import('/tools/scripts/moonBall.ts');
   const { newLook } = await import('/src/contracts/look.ts');
@@ -89,7 +89,7 @@ async function go(hour) {
 }
 
 /** In the page: the car at a spot (degrees from the nose, and round it), facing the nose. */
-function stand(s) {
+export function stand(s) {
   const app = window.__sandbox.app;
   const { f, u, r } = window.__moon;
   const [below, aside] = s.spot;

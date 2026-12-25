@@ -84,6 +84,9 @@ export class ProgramLine {
   private readonly used = new WeakSet<Program>();
   private readonly waiting: { ready: () => boolean; go: () => void }[] = [];
   private asking = false;
+  /** How often the graphics card has come back, and who is waiting for it to. */
+  private life = 0;
+  private readonly longing: (() => void)[] = [];
   private readonly breath: Breath;
 
   constructor(
@@ -100,20 +103,34 @@ export class ProgramLine {
   }
 
   /**
-   * The graphics card has been away and is back: whatever was on its way went with it. (To be called before
-   * anything is compiled again: from the new context an old program gets no answer at all.)
+   * The graphics card has been away and is back (DESIGN §15.8): whatever was on its way went with it. (To be
+   * called before anything is compiled again: from the new context an old program gets no answer at all.)
    */
   forget(): void {
     this.under.clear();
+    this.life++;
+    for (const go of this.longing.splice(0)) go();
   }
 
-  /** One job after the other, each as soon as there is room; resolves when all that they are drawn with is finished. */
-  async run(jobs: readonly Job[], { alive = () => true, progress }: RunOptions = {}): Promise<void> {
+  /** Resolves when there is a graphics card to compile for: at once, unless it is away just now. */
+  there(): Promise<void> {
+    return this.gone ? new Promise((go) => void this.longing.push(go)) : Promise.resolve();
+  }
+
+  /**
+   * One job after the other, each as soon as there is room; resolves when all that they are drawn with is
+   * finished. False: it is not, because nobody wants it any more, or because the graphics card went away over it
+   * (then it is all to be done again, after `there`).
+   */
+  async run(jobs: readonly Job[], { alive = () => true, progress }: RunOptions = {}): Promise<boolean> {
+    // (It may have gone and come back between two questions.)
+    const { life } = this;
+    const over = () => this.gone || this.life !== life || !alive();
     const all = new Set<Program>();
     let started = 0;
     const told = () => progress?.(Math.max(0, started - this.left(all)) / jobs.length);
     for (const job of jobs) {
-      if (!alive() || this.gone) return;
+      if (over()) return false;
       for (const p of job()) {
         all.add(p);
         this.take(p);
@@ -127,7 +144,9 @@ export class ProgramLine {
       await this.until(() => this.left(all) < left);
       told();
     }
+    if (over()) return false;
     progress?.(1);
+    return true;
   }
 
   private get gone(): boolean {

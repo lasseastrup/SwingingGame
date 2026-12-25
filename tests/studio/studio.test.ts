@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { newHeroActing } from '../../src/character/acting';
 import { createCarView } from '../../src/character/carView';
 import { DEFAULT_LOADOUT } from '../../src/contracts/cosmetics';
+import { drawnOnce } from '../../src/render/programs';
 import { Backdrop } from '../../src/studio/canvas';
 import { discs } from '../../src/studio/lens';
 import { StudioLight } from '../../src/studio/light';
@@ -276,11 +277,34 @@ describe('the studio', () => {
     expect(hero.root.parent).toBe(world);
     expect(told.at(-1)).toBe(1);
     for (const set of ['advert', 'garage'] as const) expect(studio.warm(renderer, set, 0)).toBe(true);
-    studio.onContextRestored();
+    studio.onContextLost();
     expect(studio.warm(renderer, 'advert', 0)).toBe(false);
     await studio.precompile(renderer, ['advert']);
     expect(studio.warm(renderer, 'advert', 0)).toBe(true);
     studio.dispose();
+  });
+
+  it('has a stand-in for the car while it is in here, in the paint the city knows it in', () => {
+    const { hero, studio } = setup();
+    expect(studio.double()).toBe(null);
+    studio.enter('garage');
+    const on = Object.values(hero.meshes);
+    for (const m of on) expect(m.material).not.toBe(hero.material);
+    const double = studio.double()!;
+    const seen = drawnOnce(double);
+    // All that is drawn of it is there, as the same kind of thing (a program depends on that), and nobody's scene has it.
+    const street = new Set(seen.flatMap((o) => (o as THREE.Mesh).material as THREE.Material | THREE.Material[]));
+    for (const m of hero.material) expect(street.has(m)).toBe(true);
+    for (const o of seen) expect((o as THREE.SkinnedMesh).isSkinnedMesh).toBe(true);
+    expect(double.parent).toBe(null);
+    let meshes = 0;
+    hero.root.traverse((o) => void (meshes += (o as THREE.Mesh).isMesh ? 1 : 0));
+    expect(double.children.length).toBe(meshes);
+    // And the car is none the worse for it.
+    for (const m of on) expect(m.material).not.toBe(hero.material);
+    studio.leave();
+    for (const m of on) expect(m.material).toBe(hero.material);
+    expect(studio.double()).toBe(null);
   });
 
   it('turns dials over the time they are given', () => {

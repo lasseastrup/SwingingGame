@@ -135,6 +135,45 @@ describe('programs on their way', () => {
     expect(d.all.slice(2).map((p) => p.used)).toEqual([1, 1, 1]);
   });
 
+  it('say whether they are finished, and can be waited for until there is a graphics card again', async () => {
+    const d = driver();
+    const done: boolean[] = [];
+    void d.line.run([() => [d.program('a', 100)]]).then((ok) => done.push(ok));
+    await d.pass();
+    expect(done).toEqual([true]);
+    /** What everybody does who wants something drawn. */
+    let times = 0;
+    const all = async () => {
+      do {
+        await d.line.there();
+        times++;
+      } while (!(await d.line.run([1, 2].map((i) => () => [d.program(`b${times}${i}`, 200)]))));
+      done.push(true);
+    };
+    void all();
+    await d.pass(d.state.now + 100);
+    d.state.lost = true;
+    await d.pass();
+    expect([times, done.length]).toEqual([1, 1]);
+    // It is there again, and nobody is told before the line has forgotten what it knew.
+    d.state.lost = false;
+    await d.pass();
+    expect(times).toBe(1);
+    d.line.forget();
+    await d.pass();
+    expect([times, done.length]).toEqual([2, 2]);
+  });
+
+  it('are not finished when the graphics card went and came back between two questions', async () => {
+    const d = driver();
+    let ok: boolean | null = null;
+    void d.line.run([() => [d.program('a', 1000)]]).then((v) => (ok = v));
+    await d.pass(300);
+    d.line.forget();
+    await d.pass();
+    expect(ok).toBe(false);
+  });
+
   it('are left where they are when what they were for is gone', async () => {
     const d = driver();
     d.line.width = 1;

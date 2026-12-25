@@ -39,22 +39,27 @@ import { SetPieces } from '../story/sets';
 import { Places } from '../story/places';
 import { Robot } from '../story/robot';
 import { SilentVoice } from '../story/speech';
+import { programsOf } from '../render/programs';
 import type { GameQuality } from '../render/quality';
 import { addDaily, ChallengeMode, dayOf, forgetDays, FreeSwingMode, ModesView, challengesFor, createChallenge, createFreeSwing } from '../modes';
-import { collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
+import { browserStore, collectSpark, hudInfoFromStatus, newHudInfo, standardTutorial, type UI, type UICallbacks } from '../ui';
 import { drawPhotoFrame, PHOTO_INFO } from '../ui/photo/frames';
 import { Bodies, LivingWorld } from '../world/bodies';
 import { Underfoot } from '../world/roundWorld';
 import type { CityContent } from '../world/content/types';
 import { ADVERTS, FAME_ADVERTS } from '../world/signs/jokes';
+import { Curtain } from './curtain';
 import { Desk } from './desk';
 import { FramePacer } from './framePacer';
+import { browserName, describeLoss, LossLog } from './losses';
 import { Orbit } from './orbit';
 import { PhotoMode } from './photo';
 import { Pictures } from './pictures';
+import { cardOf, PictureWatch } from './pictureWatch';
 import { QualityControl } from './quality';
 import type { CameraPose, OrbitFrame, PlayableWorld, ProgressFn, SimRuntime, StudioRuntime, WorldRuntime } from './runtime';
 import { newPose } from './sim';
+import { standBy } from './standBy';
 import { seamOf, type Seam } from './uiSeam';
 import { ViewSize } from './viewSize';
 
@@ -130,6 +135,8 @@ interface FrameProfile {
 const FIT_EVERY = 0.5;
 /** How much of the loader's way is the city's. The rest is the wait for the graphics driver: what it has been given to compile. */
 const CITY_SHARE = 0.8;
+/** How many programs a driver is given at a time that has let go of the picture before. */
+const GENTLE = 2;
 
 export class GameApp {
   state: AppState = 'loading';
@@ -202,7 +209,14 @@ export class GameApp {
   private garageReady = false;
   /** Somebody is in there, or at the door: which shelf is open, and none yet at first. */
   private shopping: CosmeticSlot | 'home' | null = null;
-  private contextLost = false;
+  /** Whether there is a graphics card to draw with, and what is remembered of the times there was not (DESIGN §15.8). */
+  private readonly watch: PictureWatch;
+  private readonly losses = new LossLog(browserStore());
+  /** The loader, for everybody who wants it. */
+  private readonly curtain: Curtain;
+  /** What the graphics card calls itself, and when it was last painted again from nothing. */
+  private readonly card: string;
+  private painted: Promise<void> = Promise.resolve();
 
   private time = 0;
   /** Game time per frame in whole display refreshes (framePacer.ts). */
@@ -268,7 +282,12 @@ export class GameApp {
       onSettingsChange: (s, key) => {
         // The player's own change of a setting wins over the URL's override of it; the others stay.
         delete this.overrides[key];
+        if (key === 'quality') {
+          this.quality.free();
+          this.losses.forgive();
+        }
         this.applySettings({ ...s, ...this.overrides });
+        if (key === 'quality') this.tellQuality();
       },
       onNewPlanet: (seed) => void this.newPlanet(seed),
       onRotate: (blocked) => {
@@ -299,16 +318,34 @@ export class GameApp {
       },
       onPhotoMove: (dx, dy, pan, zoom) => this.photo?.move(dx, dy, pan, zoom),
       onPhotoTake: () => this.takePhoto(),
+      onReload: () => this.reload(),
     });
     this.seam = seamOf(this.ui);
+    this.curtain = new Curtain(this.ui.loader);
     this.settings = { ...this.ui.settings.get(), ...this.overrides };
     this.career = new Career(this.ui.progress.get(), this.emit);
     void this.pictures.load();
     this.desk = this.openDesk();
     this.quality = new QualityControl(this.settings.quality);
-    this.renderer = options.createRenderer(container, this.quality);
+    // Where the graphics card keeps letting go, Auto begins with less. (Whoever has chosen gets what they chose.)
+    if (this.losses.often && this.settings.quality === 'auto') this.quality.ease();
+    try {
+      this.renderer = options.createRenderer(container, this.quality);
+    } catch (err) {
+      // No graphics card to be had: somebody else will have to tell the player (standBy.ts).
+      this.ui.dispose();
+      throw err;
+    }
     // Frames count their draw calls and triangles over every pass (shadows, scene, post).
     this.renderer.info.autoReset = false;
+    this.card = cardOf(this.renderer.getContext() as WebGL2RenderingContext);
+    if (this.losses.last) programsOf(this.renderer).width = GENTLE;
+    this.watch = new PictureWatch(this.renderer.domElement, {
+      ...standBy(this.ui, this.losses, () => this.reload()),
+      lost: (seen) => this.lost(seen),
+      back: () => void (this.painted = this.repaint()),
+    });
+    this.tellQuality();
     this.input = new InputController(container, { ignore: (t) => this.ui.isUiTarget(t) });
     this.views = options.createViews(this.settings);
     this.studio = options.createStudio?.(this.renderer, this.views) ?? null;
@@ -331,22 +368,12 @@ export class GameApp {
         this.views.audio?.suspend();
       } else this.views.audio?.resume();
     });
-    const canvas = this.renderer.domElement;
-    canvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      this.contextLost = true;
-      this.pause();
-    });
-    canvas.addEventListener('webglcontextrestored', () => {
-      this.contextLost = false;
-      this.world?.onContextRestored();
-    });
     this.view = new ViewSize(container, this.renderer, () => this.resized());
     this.view.settle();
   }
 
   async start(): Promise<void> {
-    this.ui.loader.show('Shaping the planet');
+    this.curtain.begin('world', 'Shaping the planet');
     this.renderer.setAnimationLoop((time) => this.frame(time));
     await this.load(this.seed);
   }
@@ -358,27 +385,31 @@ export class GameApp {
     const token = ++this.loadToken;
     this.enter('loading');
     const progress: ProgressFn = (f, label) => {
-      if (token === this.loadToken) this.ui.loader.progress(f * CITY_SHARE, label);
+      if (token === this.loadToken) this.curtain.progress('world', f * CITY_SHARE, label);
     };
     let world: WorldRuntime;
+    const { quality } = this.quality;
     try {
-      world = await this.options.loadWorld(seed, this.renderer, this.settings, this.quality.quality, progress);
+      world = await this.options.loadWorld(seed, this.renderer, this.settings, quality, progress);
     } catch (err) {
       console.error('The planet could not be made', err);
       this.ui.toast('The planet could not be made. Reload to try again.', 0);
       return;
     }
-    // The planet's shaders compile under the loader, a frame at a time, before its first draw, not
-    // in the menu's first frames; the city's compile as its parts arrive (GameWorld.reveal).
-    world.applySettings(this.settings);
-    if (token === this.loadToken) await world.precompile(this.camera);
     if (token !== this.loadToken) {
       world.dispose();
       return;
     }
+    world.applySettings(this.settings);
+    // (The graphics card may have been away meanwhile, and less is asked of it now.)
+    if (quality !== this.quality.quality) world.setQuality(this.quality.quality);
     this.world = world;
     this.resized();
-    this.ui.loader.hide();
+    // The planet's shaders compile under the loader, a frame at a time, before its first draw, not
+    // in the menu's first frames; the city's compile as its parts arrive (GameWorld.reveal).
+    await world.precompile(this.camera);
+    if (token !== this.loadToken) return;
+    this.curtain.open('world');
     this.enter('menu');
     this.hooks.ready = true;
     this.hooks.info.menuAt ??= performance.now();
@@ -439,17 +470,21 @@ export class GameApp {
     const painted = [0, film ? 0 : 1];
     const painting = (what: 0 | 1) => (done: number) => {
       painted[what] = done;
-      if (token === this.loadToken) this.ui.loader.progress(CITY_SHARE + ((1 - CITY_SHARE) * (painted[0] + painted[1])) / 2, 'Painting the car');
+      if (token === this.loadToken) this.curtain.progress('world', CITY_SHARE + ((1 - CITY_SHARE) * (painted[0] + painted[1])) / 2, 'Painting the car');
     };
-    await Promise.all([world.precompile(this.camera, painting(0)), film?.precompile(this.renderer, ['advert'], painting(1))]);
-    if (token !== this.loadToken) return;
+    // (If the graphics card goes away when one of them has just finished, that one has to begin again.)
+    for (let times = -1; times !== this.watch.losses; ) {
+      times = this.watch.losses;
+      await Promise.all([world.precompile(this.camera, painting(0)), film?.precompile(this.renderer, ['advert'], painting(1))]);
+      if (token !== this.loadToken) return;
+    }
     world.dynamicGroup.visible = true;
     this.warmUp();
     this.hooks.playable = true;
     this.hooks.info.playableAt ??= performance.now();
     if (this.wantPlay && this.state === 'menu') {
       this.wantPlay = false;
-      this.ui.loader.hide();
+      this.curtain.open('world');
       // As if it had been pressed now: a new game begins with its commercial, however early that was.
       this.play();
     }
@@ -487,7 +522,7 @@ export class GameApp {
     this.content = null;
     this.ui.challenges.set([]);
     old?.dispose();
-    this.ui.loader.show('Shaping a new planet');
+    this.curtain.begin('world', 'Shaping a new planet');
     await this.load(seed);
   }
 
@@ -653,7 +688,7 @@ export class GameApp {
    */
   private warmUp(): void {
     const { world, sim } = this;
-    if (!world || !sim || this.contextLost) return;
+    if (!world || !sim || this.watch.state !== 'there') return;
     sim.idle(0);
     this.poseHero(sim, 0, 1);
     sim.cameraPose(this.chase);
@@ -737,10 +772,11 @@ export class GameApp {
     if (this.state !== 'menu') return;
     // Inside the Play button's click: a gesture iOS accepts for starting audio.
     void this.views.audio?.unlock();
-    if (!this.sim) {
+    // (Not before all of it can be drawn: the dive would wait for the graphics driver, and everything else along with it.)
+    if (!this.hooks.playable) {
       this.wantPlay = true;
       this.ui.show('none');
-      this.ui.loader.show('Raising the city');
+      this.curtain.close('world');
       return;
     }
     if (this.freeSwing && this.mode !== this.freeSwing) this.setMode(this.freeSwing);
@@ -765,9 +801,10 @@ export class GameApp {
   startChallenge(id: string): void {
     const content = this.content;
     const challenge = content ? createChallenge(id, content, this.ui.progress.get(), this.daily) : null;
-    if (!challenge || !this.sim) {
+    const { playable } = this.hooks;
+    if (!challenge || !playable) {
       this.ui.toast('That challenge is not ready yet.');
-      if (this.state === 'menu' || !this.sim) this.ui.show('menu');
+      if (this.state === 'menu' || !playable) this.ui.show('menu');
       return;
     }
     void this.views.audio?.unlock();
@@ -832,7 +869,7 @@ export class GameApp {
   }
 
   resume(uiDone = false): void {
-    if (this.state !== 'pause' || this.ui.rotate.blocked || this.contextLost) return;
+    if (this.state !== 'pause' || this.ui.rotate.blocked || this.watch.state !== 'there') return;
     this.input.poll(); // presses made while paused are not moves
     if (!uiDone) this.ui.show('play');
     this.enter('play');
@@ -926,16 +963,96 @@ export class GameApp {
     this.settings = s;
     this.updateControls();
     if (s.quality !== this.quality.level) {
-      if (this.quality.set(s.quality)) {
-        this.world?.setQuality(this.quality.quality);
-        this.life?.setQuality(this.quality.quality);
-      }
+      if (this.quality.set(s.quality)) this.followTier();
       this.view.draw(this.quality.pixelRatio);
     }
     this.world?.applySettings(s);
     this.sim?.applySettings(s);
     this.views.effects?.applySettings(s);
     this.views.audio?.applySettings(s);
+  }
+
+  /** Another tier: the world and everybody in it go over to it. */
+  private followTier(): void {
+    this.world?.setQuality(this.quality.quality);
+    this.life?.setQuality(this.quality.quality);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The graphics card, when it is not there (DESIGN §15.8)
+
+  /**
+   * It is gone, and all that was on it. Whoever was playing finds the game paused, and nothing is drawn until
+   * all of it can be again (`repaint`). If somebody was looking it was too much for the card, whatever it was:
+   * less is asked of it from here on.
+   */
+  private lost(seen: boolean): void {
+    if (seen) {
+      const { width, height } = this.renderer.domElement;
+      this.losses.note({ during: this.whereabouts, making: programsOf(this.renderer).busy, tier: this.quality.quality.tier, width, height, card: this.card, browser: browserName(navigator.userAgent) });
+      if (this.quality.ease()) this.followTier();
+      this.view.draw(this.quality.pixelRatio);
+    }
+    this.pause();
+    this.ui.progress.save();
+    this.world?.onContextLost();
+    this.studio?.onContextLost();
+    this.garageReady = false;
+    this.curtain.begin('picture', 'Painting it all again');
+    this.tellQuality();
+  }
+
+  /**
+   * It is back, and knows nothing. Everything that is drawn is compiled again, a few programs at a time and
+   * behind the loader, before any of it is: to draw at once is to ask the driver for all of it in one frame,
+   * which is how a second loss follows the first, and with that the browser's patience ends (pictureWatch.ts).
+   */
+  private async repaint(): Promise<void> {
+    const { world, studio, watch } = this;
+    const times = watch.losses;
+    const line = programsOf(this.renderer);
+    line.forget();
+    line.width = Math.min(line.width, GENTLE);
+    this.ui.standBy.hide();
+    const set = studio?.current;
+    const painted = [world ? 0 : 1, set ? 0 : 1];
+    const painting = (what: 0 | 1) => (done: number) => {
+      painted[what] = done;
+      if (times === watch.losses) this.curtain.progress('picture', 0.8 * painted[0] + 0.2 * painted[1]);
+    };
+    // (The car on a set is not in the city, and will be back there without a word: the city's one too.)
+    await Promise.all([world?.precompile(this.camera, painting(0), studio?.double()), set && studio.precompile(this.renderer, [set], painting(1))]);
+    // (Gone again over it: then there is another one of these on its way.)
+    if (times !== watch.losses) return;
+    // (Not while the car is on a set: it would be put into the street for it.)
+    if (this.hooks.playable && !set) this.warmUp();
+    this.curtain.open('picture');
+  }
+
+  /** The page from the beginning. The story has a bookmark; all that is lost is where the car stood. */
+  private reload(): void {
+    this.losses.reloading();
+    this.ui.prefs.flush();
+    location.reload();
+  }
+
+  /** What the game is doing just now, for whoever reads about it later. */
+  private get whereabouts(): string {
+    const { state, studio, story } = this;
+    if (state === 'loading') return 'while the planet was being made';
+    if (studio?.current === 'garage') return 'in the garage';
+    if (studio?.current === 'advert') return 'in the commercial';
+    if (state === 'menu') return this.hooks.playable ? 'in the menu' : 'in the menu, before the city was ready';
+    if (state === 'dive') return 'on the way down';
+    const where = story?.mission ? `in the mission “${story.mission.id}”` : this.mode instanceof ChallengeMode ? 'in a challenge' : 'in the city';
+    return state === 'play' ? where : `${where}, paused`;
+  }
+
+  /** Settings says when the quality is held back, and what the graphics card did, for somebody to read out. */
+  private tellQuality(): void {
+    const { most } = this.quality;
+    const { last } = this.losses;
+    this.ui.settings.note(most, last ? describeLoss(last) : null);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -956,13 +1073,11 @@ export class GameApp {
       this.view.look();
     }
     // (While the city is still being put up, how long a frame takes says nothing about the picture.)
-    if (this.playable && (this.state === 'menu' || this.state === 'dive' || this.state === 'play')) {
+    if (this.hooks.playable && !this.ui.loader.visible && (this.state === 'menu' || this.state === 'dive' || this.state === 'play')) {
       const r = this.quality.frame(raw);
-      if (r === 'tier') {
-        this.world?.setQuality(this.quality.quality);
-        this.life?.setQuality(this.quality.quality);
-      }
+      if (r === 'tier') this.followTier();
       if (r) this.view.draw(this.quality.pixelRatio);
+      if (this.state === 'play') this.losses.play(raw);
     }
     this.step(dt, performance.now());
   }
@@ -970,12 +1085,13 @@ export class GameApp {
   /**
    * The garage is got ready while somebody looks at the menu or has paused, a little every frame: its
    * door is on both screens, and behind it are a second's work of clay and a set to be lit. Whoever is
-   * at the door before it is has the shelves already, and the planet behind them for that long.
+   * at the door before it is has the shelves already, and the planet behind them for that long. (So does
+   * whoever has a graphics card that let go of the picture lately: that is given nothing before it is needed.)
    */
   private readyGarage(): void {
     const { studio, shopping } = this;
     const { playable } = this.hooks;
-    if (!studio || !(playable || shopping)) return;
+    if (!studio || this.ui.loader.visible || !((playable && !this.losses.last) || shopping)) return;
     this.garageReady ||= studio.warm(this.renderer, 'garage', shopping ? 10 : 3);
     // (Until the city is playable the car is not to be had: it is being put into it.)
     if (!this.garageReady || !shopping || !playable || studio.active) return;
@@ -1008,7 +1124,7 @@ export class GameApp {
     this.time += dt;
     this.stateTime += dt;
     const { world, sim } = this;
-    if (!world || this.contextLost) return;
+    if (!world || this.state === 'loading' || this.watch.state !== 'there') return;
     this.view.settle();
     const prof = this.profile;
     this.renderer.info.reset();
@@ -1024,7 +1140,7 @@ export class GameApp {
       this.input.poll();
       this.holdStill(sim, world, dt);
       t1 = t2 = performance.now();
-    } else if (this.state === 'menu' || this.state === 'loading' || !sim) {
+    } else if (this.state === 'menu' || !sim) {
       this.input.poll(); // presses on the menu's backdrop are not moves
       world.orbitPose(this.time, this.measureOrbitFrame(dt), this.pose);
       world.applyCamera(this.camera, this.pose, 'orbit');
@@ -1261,7 +1377,7 @@ export class GameApp {
         return app.content?.seed ?? app.seed;
       },
       get hero() {
-        return app.sim?.current ?? null;
+        return app.hooks.playable ? (app.sim?.current ?? null) : null;
       },
       mission: (id) => {
         const { story, sim } = this;
@@ -1301,7 +1417,7 @@ export class GameApp {
 
   private openPhoto(): void {
     const { sim, world, playing, playable } = this;
-    if (!sim || !world || !playing || !playable || this.photo) return;
+    if (!sim || !world || !playing || !playable || this.photo || !this.hooks.playable) return;
     this.photo = new PhotoMode(world, playing.acts, playable.leafy, sim.current, this.state === 'menu' ? sim.cameraPose(this.chase) : this.pose, this.settings.timeOfDay);
     if (this.state === 'menu') this.showPlayViews(true);
     this.seam.meta.photo(this.photo.state, this.photoInfo());
@@ -1800,8 +1916,14 @@ export class GameApp {
       loser = this.renderer.getContext().getExtension('WEBGL_lose_context');
       loser?.loseContext();
     };
-    h.restoreContext = () => loser?.restoreContext();
-    h.contextLost = () => this.contextLost;
+    /** Resolves when everything has been painted again. */
+    h.restoreContext = async () => {
+      const back = new Promise((done) => this.renderer.domElement.addEventListener('webglcontextrestored', done, { once: true }));
+      loser?.restoreContext();
+      await back;
+      await this.painted;
+    };
+    h.contextLost = () => this.watch.state !== 'there';
   }
 }
 

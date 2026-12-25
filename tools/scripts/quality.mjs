@@ -263,13 +263,10 @@ export async function run(h) {
         app.view.look();
       }
       look();
-      const lose = gl.getExtension('WEBGL_lose_context');
-      const on = (name) => new Promise((res) => r.domElement.addEventListener(name, () => setTimeout(res, 0), { once: true }));
-      const lost = on('webglcontextlost'), restored = on('webglcontextrestored');
-      lose.loseContext();
-      await lost;
-      lose.restoreContext();
-      await restored;
+      // (Auto goes a tier down for it. There is a picture again when all of it has been painted: `lost.mjs` has the rest.)
+      sb.loseContext();
+      await new Promise((res) => setTimeout(res, 300));
+      await sb.restoreContext();
       resized['the context lost and restored'] = look();
       resized['the frame after that'] = look();
       return { out, resized, reloaded: window.__qualityMarker === undefined };

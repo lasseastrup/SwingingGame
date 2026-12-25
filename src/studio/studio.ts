@@ -256,10 +256,30 @@ export class Studio implements Backlot {
     }
   }
 
-  /** The graphics card has been away: the sets still stand, but what they are drawn with has to be made again. */
-  onContextRestored(): void {
-    this.compiling.clear();
+  /** The graphics card is gone (DESIGN §15.8): the sets still stand, but what they are drawn with has to be made again. */
+  onContextLost(): void {
+    // (Whatever is under way sees to that by itself.)
+    for (const set of this.ready) this.compiling.delete(set);
     this.ready.clear();
+  }
+
+  /**
+   * The car as the city draws it, for whoever compiles the city's programs while the car is in here (and in nobody
+   * else's scene, nor in its everyday paint): stand-ins for all that it is made of, which nobody ever draws. null
+   * when it is at home.
+   */
+  double(): THREE.Object3D | null {
+    if (!this.current) return null;
+    const { root, meshes, material } = this.hero;
+    const painted = new Set<THREE.Object3D>(Object.values(meshes));
+    const double = new THREE.Group();
+    root.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      const twin = (o as THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>).clone(false);
+      if (painted.has(o)) twin.material = material;
+      double.add(twin);
+    });
+    return double;
   }
 
   dispose(): void {
@@ -327,14 +347,15 @@ export class Studio implements Backlot {
     const stage = this.sets[name]!;
     const jobs: Job[] = drawnOnce(this.floor.mesh, stage.root, ...stage.also).map((o) => () => compileInto(renderer, this.picture.scene, o, this.camera.camera, this.world));
     jobs.push(...this.picture.jobs(renderer));
-    const over = () => {
-      // (Unless the graphics card has been away meanwhile: then they are gone again.)
-      if (this.compiling.get(name) === done) this.ready.add(name);
+    const line = programsOf(renderer);
+    const all = async () => {
+      // (If the graphics card goes away over it, from the start, once there is one.)
+      do await line.there();
+      while (!(await line.run(jobs, { progress })));
     };
-    done = programsOf(renderer).run(jobs, { progress }).then(over, (err: unknown) => {
-      console.warn('studio: not compiled ahead', err);
-      over();
-    });
+    done = all()
+      .catch((err: unknown) => console.warn('studio: not compiled ahead', err))
+      .then(() => void this.ready.add(name));
     this.compiling.set(name, done);
     return done;
   }

@@ -3,11 +3,12 @@
  * starts on the device's tier and lets `DynamicResolution` move the pixel ratio with the frame
  * time, dropping a tier when even the lowest ratio is too slow. On a desktop that has had plenty to
  * spare for a while it climbs to Ultra (`Headroom`), and comes back down for good if that was too much.
+ * Where the graphics card has let go of the picture there is a tier that nothing goes above (`ease`).
  */
 import type * as THREE from 'three';
 import type { QualityLevel } from '../contracts/game';
 import { GpuTimer } from '../render/gpuTimer';
-import { DynamicResolution, Headroom, gameQuality, isMobileDevice, resolveQuality, stepTier, type GameQuality, type QualityTier } from '../render/quality';
+import { DynamicResolution, Headroom, gameQuality, isMobileDevice, lowerTier, resolveQuality, stepTier, type GameQuality, type QualityTier } from '../render/quality';
 import { pixelRatioFor } from '../render/renderer';
 
 /** What Auto has done since the setting was last chosen (for the ?stats=1 overlay). */
@@ -26,6 +27,8 @@ export interface AutoHistory {
 export class QualityControl {
   quality: GameQuality;
   level: QualityLevel;
+  /** As much as there may be, whatever the setting says; null: anything. */
+  most: QualityTier | null = null;
   private dyn: DynamicResolution | null = null;
   /** What Auto knows of the time to spare; null: it does not climb (phones, a fixed tier, once bitten). */
   private headroom: Headroom | null = null;
@@ -53,15 +56,31 @@ export class QualityControl {
     return { min: this.dyn ? Math.min(this.quality.minPixelRatio, max) : max, max };
   }
 
+  /**
+   * The graphics card has let go of the picture (DESIGN §15.8): a tier lower from here on, and no higher
+   * again until somebody chooses otherwise. Returns true when the tier changed.
+   */
+  ease(): boolean {
+    const { tier } = this.quality;
+    this.most = stepTier(tier, -1) ?? tier;
+    return this.set(this.level);
+  }
+
+  /** The player has made up their mind about the quality: nothing is held back any more. (`set` has to follow.) */
+  free(): void {
+    this.most = null;
+  }
+
   /** Switch to a setting; returns true when the tier changed (the world must follow). */
   set(level: QualityLevel): boolean {
-    const { tier, adaptive } = resolveQuality(level);
+    const { tier: wanted, adaptive } = resolveQuality(level);
+    const tier = this.most ? lowerTier(wanted, this.most) : wanted;
     const changed = tier !== this.quality.tier;
     this.level = level;
     if (changed) this.quality = gameQuality(tier);
     const max = pixelRatioFor(this.quality);
     this.dyn = adaptive ? new DynamicResolution(Math.min(this.quality.minPixelRatio, max), max) : null;
-    this.headroom = adaptive && !isMobileDevice() ? new Headroom() : null;
+    this.headroom = adaptive && !this.most && !isMobileDevice() ? new Headroom() : null;
     const a = this.auto;
     a.startTier = tier;
     a.down = a.up = a.tierDrops = a.tierClimbs = 0;

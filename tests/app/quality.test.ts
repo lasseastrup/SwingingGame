@@ -28,4 +28,29 @@ describe('graphics quality at run time', () => {
     expect(q.quality.tier).toBe('high');
     expect(q.set('high')).toBe(false);
   });
+
+  it('goes a tier lower where the graphics card has let go, and stays there until the player says otherwise', () => {
+    const q = new QualityControl('auto');
+    expect(q.quality.tier).toBe('high');
+    expect(q.ease()).toBe(true);
+    expect([q.quality.tier, q.most, q.level]).toEqual(['medium', 'medium', 'auto']);
+    // However quick the frames are, nothing takes it up again.
+    for (let i = 0; i < 6000; i++) expect(q.frame(1 / 144)).not.toBe('tier');
+    // Again, and again.
+    q.ease();
+    expect(q.quality.tier).toBe('low');
+    expect(q.ease()).toBe(false);
+    expect(q.quality.tier).toBe('low');
+    q.free();
+    expect(q.set('ultra')).toBe(true);
+    expect([q.quality.tier, q.most]).toEqual(['ultra', null]);
+  });
+
+  it('holds a chosen tier down as well, but never up', () => {
+    const q = new QualityControl('ultra');
+    q.ease();
+    expect([q.quality.tier, q.level]).toEqual(['high', 'ultra']);
+    q.set('low');
+    expect(q.quality.tier).toBe('low');
+  });
 });

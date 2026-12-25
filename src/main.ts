@@ -17,7 +17,7 @@ if (scene && scene !== 'game') {
     (err: unknown) => {
       console.error('The game could not start', err);
       const line = boot?.querySelector('p');
-      const able = document.createElement('canvas').getContext('webgl2') !== null;
+      const able = 'WebGL2RenderingContext' in window;
       if (line) line.textContent = able ? '*Something came loose. Reload the page: the car does not mind.' : '*This browser has no WebGL 2, which is what the planet is made of. Another one may.';
     },
   );

@@ -46,7 +46,7 @@
  *   airless, the sun casts the shadows whatever the hour at home, and the planet hangs in the sky.
  * - `aurora` (0…1) — curtains of light by night; nothing in the look asks for them yet.
  * - `update(dt, camera?)`, `render(renderer, camera, dt)`, `resize(cssW, cssH, pixelRatio)`,
- *   `setQuality(q)`, `onContextRestored()`, `dispose()`; `stats` and `gpuMemory()` for
+ *   `setQuality(q)`, `onContextLost()`, `dispose()`; `stats` and `gpuMemory()` for
  *   measurements.
  * - Quality: `gameQuality(tier)` (render/quality.ts). For Auto, feed frame times to a
  *   `DynamicResolution` and tell the canvas of its pixel ratio (`ViewSize`, app/viewSize.ts: it takes it on
@@ -886,13 +886,14 @@ export class PlanetWorld {
   }
 
   /**
-   * After a lost WebGL context comes back (iOS drops it under memory pressure, DESIGN §15.8): textures
-   * and buffers are uploaded again by three from their data; what was drawn is gone, so the shadow maps
-   * are drawn anew on the next frame.
+   * The graphics card is gone (DESIGN §15.8). When there is one again three uploads textures and buffers
+   * from their data, and `precompile` has to come before the first frame, as at the start. What was only
+   * ever drawn on the card is gone for good: the shadow maps are drawn anew, and the chain starts over
+   * with its pictures. (It is taken down now, while nobody listens: the next context does not know this
+   * one's things, and complains about each of them.)
    */
-  onContextRestored(): void {
+  onContextLost(): void {
     this.shadows.forget();
-    // three forgets which framebuffer is which: start the chain over.
     if (this.chain) {
       this.scene.remove(this.chain.dome.mesh);
       this.chain.dispose();
@@ -928,11 +929,21 @@ export class PlanetWorld {
    * it, and so does the rest of the browser. They go through the renderer's line (render/programs.ts),
    * which has a few of them on their way at a time and lets a frame through after every 10 ms or so of
    * work here. Every quality tier draws with the same programs (render/quality.ts): what the load
-   * compiles serves them all.
+   * compiles serves them all. Should the graphics card go away over it, all of it is compiled again when
+   * there is one, and it resolves only then.
    */
   async precompile(renderer: THREE.WebGLRenderer, camera: THREE.Camera, root: THREE.Object3D = this.scene, progress?: (done: number) => void): Promise<void> {
-    if (!this.built) return;
-    const chain = this.prepare(renderer);
+    const line = programsOf(renderer);
+    let done = false;
+    while (!done) {
+      await line.there();
+      if (!this.built) return;
+      const chain = this.prepare(renderer);
+      done = await line.run(this.compiles(renderer, chain, camera, root), { alive: () => this.built && this.chain === chain, progress });
+    }
+  }
+
+  private compiles(renderer: THREE.WebGLRenderer, chain: PostChain, camera: THREE.Camera, root: THREE.Object3D): Job[] {
     // The scene is drawn into the chain's target: linear output (another variant than the canvas's).
     const compile = (o: THREE.Object3D) => compileInto(renderer, chain.scene, o, camera, this.scene);
     const jobs: Job[] = root === this.scene ? chain.jobs(renderer) : [];
@@ -951,7 +962,7 @@ export class PlanetWorld {
         }
       });
     }
-    await programsOf(renderer).run(jobs, { alive: () => this.built && this.chain === chain, progress });
+    return jobs;
   }
 
   /**
