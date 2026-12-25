@@ -21,7 +21,7 @@ world.signs?.screens; world.signs?.murals;     // Panel[] too
 
 | | |
 | --- | --- |
-| `photo(image, headline)` | The picture goes on every other slide of the video screens and on about a third of the billboards; the headline under it, and round the news strips first of all. The canvas is copied at once, so it may be reused. Any shape: it is cropped to 2 : 1. Costs one 1024 × 640 canvas and its upload. |
+| `photo(image, headline)` | The picture goes on every other slide of the video screens and on about a third of the billboards; the headline under it, and round the news strips first of all. The canvas is copied at once, so it may be reused. Any shape: it is cropped to 2 : 1. Costs one picture of 1024 × 640 and its upload; the picture is kept as numbers, because a graphics card that goes away may take canvases with it and nobody could be asked for the photograph again. |
 | `fame(level01)` | Adverts, posters and murals change over to the car one by one (each has its own moment between 0.08 and 0.94), the news has something to talk about from 0.1 and more from 0.35, and from 0.87 (`Legend`) there is a statue on the plinth in the square by the old town. A uniform: call it as often as you like. |
 | `plinth` | Where the statue stands or is to stand: `{position, up, front}`, the middle of the plinth's top, planet-local. The plinth is solid and can be stood on (2.85 m up); the statue on it is not solid. |
 | `Panel` | `{id, position, normal, up, right, width, height, advert, fame}`, planet-local metres and unit vectors; the position is the middle of the face. Billboards are 12 × 5.9 m (`BOARD_W`, `BOARD_H`). `ADVERTS[panel.advert].back` is their paper's colour; from `panel.fame` on it is `FAME_ADVERTS[panel.advert].back`. |
@@ -50,7 +50,8 @@ another eight shops move everything down a row).
   the texture coordinates before anything is painted. An advert's famous twin lies a fixed step under it, so fame is one
   number added to a coordinate in the shader.
 - `paint.ts` paints it, a cell at a time (a generator), in the buildings worker where there is `OffscreenCanvas`,
-  otherwise here in slices. 1024² on Low, 2048² on Medium and High, 4096² on Ultra; about 80 ms for 2048².
+  otherwise here in slices. 1024² on Low, 2048² on Medium and High, 4096² on Ultra; about 80 ms for 2048². For a graphics
+  card that has lost it, once more in one go (`render/canvases.ts`).
 - `board.ts` paints the picture the screens and billboards share: the photograph (or the city's own slide), the
   headline, and three rows of news.
 - `place.ts` puts signs on a building's street fronts, `walls.ts` chooses walls for screens and murals, `stand.ts`

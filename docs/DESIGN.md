@@ -1180,6 +1180,12 @@ with an edge therefore only counts if no face has a better claim to it, however 
   - The game pauses and saves, the loader comes down (*Painting it all again*), and nothing is drawn until everything has
     been compiled anew, two programs at a time. Drawing at once asks the driver for all of it in one frame, which is how a
     second loss used to follow the first.
+  - What was painted is painted again (`src/render/canvases.ts`): shop signs, liveries, the cards people hold up, the set
+    of the commercial. When Chrome's graphics process dies it takes the content of every 2D canvas and every
+    `ImageBitmap` of the page with it, so nothing relies on one that was painted a while ago: a picture is let go of as
+    soon as the card has it, and whoever painted it does so once more when the card asks again, behind the loader, in a
+    few tenths of a second altogether. The photograph on the billboards is kept as numbers in the page's own memory, and
+    a mission that had taken one for its front page takes another.
   - From then on less is asked of the card: a tier lower (§27.4), programs in twos, and no garage made ready before
     somebody goes there. A device where it keeps happening starts a tier lower.
   - If there is none to be had, a card says so (**CAR WITH PICTURE?**): what helps at once, and how long it will be
@@ -1198,7 +1204,7 @@ with an edge therefore only counts if no face has a better claim to it, however 
 | Sound | `tests/audio/` | levels, keys, timing; every line recorded as it is written |
 | Bots | `tools/bots/`, `tools/scripts/realbots.mjs`, `tools/modes/play.mjs` | speed, time on the ground, corners, every course |
 | What is asked of a graphics card | `tests/app/graphicsCard.test.ts` | city, life, car, effects and sets on a card that exists on paper: no shader program is long, all are made before the first picture that needs them, nobody wants anything of one that is not finished, and all are made again after a loss; the picture fits into the card's memory on any monitor |
-| The real game in a browser | `tools/shoot.mjs` with `tools/scripts/*.mjs` | headless Chromium with software WebGL: screenshots, console errors, a mission at a time (`story.mjs`), the flow through the menus (`flow.mjs`), a graphics card that goes away at every stage (`lost.mjs`) |
+| The real game in a browser | `tools/shoot.mjs` with `tools/scripts/*.mjs` | headless Chromium with software WebGL: screenshots, console errors, a mission at a time (`story.mjs`), the flow through the menus (`flow.mjs`), a graphics card that goes away at every stage, and one whose process dies and takes the painted pictures along (`lost.mjs`) |
 | The interface with real touches | `tests/ui/harness/` | multi-touch, rotation, keyboard, contrast, cost of a frame |
 
 A test that is expected to fail (`it.fails`) records a target that is not met. What none of this can tell is in PLAN

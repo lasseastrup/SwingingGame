@@ -116,7 +116,8 @@ tested alone can be built alone.
    `play.mjs`), the bots on the real city (`realbots.mjs`), and the budgets (`perf.mjs`, `load.mjs`; DESIGN
    §16).
 5. After a change to shaders, or to when things are drawn: a graphics driver that takes its time
-   (`tools/device/slowDriver.js`) and one that goes away (`lost.mjs`).
+   (`tools/device/slowDriver.js`) and one that goes away (`lost.mjs`); to anything that is painted on a canvas: one
+   whose process dies (`KILL=pictures` with the same script, with and without the harness's `--card`).
 
 ## 7. Branches, commits, publishing
 

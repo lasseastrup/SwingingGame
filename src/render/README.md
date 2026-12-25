@@ -19,6 +19,7 @@ runs the chain. `src/app/world.ts` feeds it the camera and the hero.
 | `post/` | The passes: `PostChain.ts` says what runs when, and its header why in that order. |
 | `quality.ts`, `gpuTimer.ts` | The tiers, and how Auto moves between them. |
 | `programs.ts` | The line that shader programs stand in on their way through the graphics driver: whatever is going to be drawn is compiled there first. |
+| `canvases.ts` | `PaintedTexture`: a texture whose picture is painted on a 2D canvas, and painted once more for a graphics card that has lost it. |
 
 ## The look
 
@@ -120,6 +121,12 @@ screen's light is kept in bytes, and no target needs more than half floats (iOS 
   test draws the city, the sets and a wet night on film, and names what was only compiled then.
 - **The graphics card can go away at any moment** (DESIGN §15.8). What was only ever drawn on it, and what remembers that
   it has been uploaded or compiled, has to be told: `onContextLost`.
+- **And it may take every 2D canvas with it.** When Chrome's graphics process dies, canvases and `ImageBitmap`s are empty
+  afterwards, those with `willReadFrequently` too, depending on the machine; and a WebGL canvas that has been copied once
+  (`drawImage`, `toBlob`) gives black from then on, while the screen shows the right picture. So a texture that is
+  painted is a `PaintedTexture`, which knows how to paint itself again (a test finds any `CanvasTexture`), and a
+  photograph is read back with `drawn()`. Taking the context away with `WEBGL_lose_context` shows none of this:
+  `KILL=pictures` with `tools/scripts/lost.mjs` does.
 
 What made the picture go black for a frame, on graphics cards and not in the harness:
 
@@ -171,4 +178,5 @@ kind of object, or a change to `precompile` or `programs.ts`: with `story.mjs`, 
 
 `tools/scripts/lost.mjs` takes the graphics card away, in the film, the menu, the street, the garage, on the Moon, and
 while things are still being made, and compares the picture before with the one after; `KILL=1` and `KILL=2` do it by
-killing the browser's own graphics process, once and twice.
+killing the browser's own graphics process, once and twice. After a change to anything that is painted on a canvas:
+`KILL=pictures`, with and without the harness's `--card`.
