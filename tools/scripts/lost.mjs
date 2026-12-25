@@ -28,7 +28,10 @@
  * With `--init tools/device/slowDriver.js` and `driver=300` it is an error if anything is drawn before the driver has
  * finished with it: that is what the second loss used to come from.
  *
- * KILL=refused, with that and `refuse=particles,moon` too, is a driver that will not have some of the programs, which costs
+ * KILL=never takes nothing away: the moments of WHEN, one after the other, and the graphics card has to be there all the
+ * time, and to have wanted every program. That is for a machine with Windows, where the game is drawn through Direct3D.
+ *
+ * KILL=refused, with that `--init` and `refuse=particles,moon` too, is a driver that will not have some of the programs, which costs
  * the picture with the first thing drawn (as it was on every PC with Windows, by the smoke): the game has to do without
  * them, in the menu and in the street, and Settings to say so.
  */
@@ -135,12 +138,15 @@ export async function run(h) {
     const line = `${when}: ${was.state}${was.set ? ` (${was.set})` : ''} → ${during.state}, “${during.label}” → ${after.state}${after.set ? ` (${after.set})` : ''} after ${back}; ${now.differ} of ${now.pixels} pixels differ, by ${now.most} at most; light ${before.light} → ${now.light}`;
     const paused = was.state === 'play' ? 'pause' : was.state;
     say(during.loader && !after.loader && after.state === paused && after.set === was.set && before.light > 4 && now.differ < now.pixels / 500, line);
+    if (after.state === 'pause') await sb('resume');
+    await leave(when);
+    // From a set the car goes back to the city, which it was not in when all was painted again.
+    if (was.set) await h.page.evaluate(picture, 'home');
+  };
+  const leave = async (when) => {
     if (when === 'garage') await h.page.evaluate(() => window.__sandbox.app.desk.closeGarage());
     if (when === 'moon') await h.page.evaluate(() => window.__sandbox.app.visit(null));
-    if (after.state === 'pause') await sb('resume');
-    // From a set the car goes back to the city, which it was not in when all was painted again.
     if (when === 'film') await sb('quit');
-    if (was.set) await h.page.evaluate(picture, 'home');
   };
 
   // -------------------------------------------------------------------------------------------
@@ -289,10 +295,34 @@ export async function run(h) {
     }
   };
 
+  const never = async (moments) => {
+    // (The city takes minutes where the processor draws, and has the shaders to compile besides.)
+    await until(() => window.__sandbox?.playable === true, null, 600000);
+    await h.wait(5000);
+    const t = Date.now();
+    for (const when of moments) {
+      await h.page.evaluate(() => window.__sandbox.app.renderer.setAnimationLoop(null));
+      await MOMENTS[when]();
+      const { light } = await h.page.evaluate(picture, 'after');
+      const { losses, there, refused, programs } = await h.page.evaluate(async () => {
+        const { programsOf } = await import('/src/render/programs.ts');
+        const { watch, renderer } = window.__sandbox.app;
+        return { losses: watch.losses, there: watch.state === 'there' && !renderer.getContext().isContextLost(), refused: [...programsOf(renderer).refused], programs: renderer.info.programs.length };
+      });
+      const { state, set } = await about();
+      await bare(when);
+      say(there && losses === 0 && refused.length === 0 && light > 1, `${when}: ${state}${set ? ` (${set})` : ''}, light ${light}, ${programs} programs, ${losses} losses, ${refused.length ? `turned down: ${refused.join(', ')}` : 'none turned down'} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
+      await leave(when);
+      if (!there) break;
+    }
+  };
+
+  const WHEN = (process.env.WHEN || 'film,menu,street,night,garage').split(',');
   if (process.env.KILL === 'pictures') await pictures();
+  else if (process.env.KILL === 'never') await never(WHEN);
   else if (process.env.KILL === 'refused') await refused();
   else if (process.env.KILL) await kill(process.env.KILL);
-  else for (const when of (process.env.WHEN || 'film,menu,street,night,garage').split(',')) await (MOMENTS[when] ? still(when) : underWay(when));
+  else for (const when of WHEN) await (MOMENTS[when] ? still(when) : underWay(when));
   if (troubles.length) throw new Error(`${troubles.length} not good: ${troubles.join(' | ')}`);
 }
 
