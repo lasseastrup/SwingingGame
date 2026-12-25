@@ -172,7 +172,7 @@ export class Workbench {
     this.ui.story.prompt(P[which] ?? null);
   }
 
-  private pins(which: string): void {
+  private pins(which: string, o: Options): void {
     const w = window.innerWidth;
     const hgt = window.innerHeight;
     const at = (id: string, kind: WaypointView['kind'], x: number, y: number, distance: number, label?: string): WaypointView => ({ id, kind, x: x * w, y: y * hgt, offScreen: false, angle: 0, distance, label });
@@ -181,6 +181,8 @@ export class Workbench {
     // Friends at large: two of them the same way off, twice, and two in the same place in the street.
     else if (which === 'crowd')
       this.points = [off('a', 'person', Math.PI, 40), off('b', 'person', 3.05, 95), off('c', 'person', 2.2, 120), off('d', 'mission', 2.12, 640), at('e', 'person', 0.55, 0.44, 30, 'Norm'), at('f', 'person', 0.585, 0.43, 62, 'Nana')];
+    // Something on a roof, as it is seen from in front of the house.
+    else if (which === 'up') this.points = [at('a', 'person', num(o.x, 0.53), num(o.y, 0.21), 55, 'Table two')];
     else
       this.points = [at('a', 'mission', 0.62, 0.42, 42, 'Chef Olive'), at('b', 'objective', 0.36, 0.5, 118), at('c', 'course', 0.27, 0.36, 260, 'Midtown Weave'), at('d', 'person', 0.45, 0.6, 12), at('e', 'glove', 0.7, 0.62, 65)];
     this.ui.story.waypoints(this.points, this.points.length);
@@ -215,7 +217,7 @@ export class Workbench {
         this.chain(num(o.links, 0), o);
         this.ui.meta.hud(this.meta);
         if (o.goal !== '0') this.goal(str(o.goal, 'fives'));
-        if (o.pins) this.pins(str(o.pins, 'on'));
+        if (o.pins) this.pins(str(o.pins, 'on'), o);
         if (o.prompt) this.hint(str(o.prompt, 'hand'));
         if (o.input) this.ui.hud.setInput(o.input as 'keys' | 'pad' | 'touch');
         return true;
@@ -245,7 +247,7 @@ export class Workbench {
         this.hint(str(o.prompt, 'hand'));
         return true;
       case 'pins':
-        this.pins(str(o.pins, 'on'));
+        this.pins(str(o.pins, 'on'), o);
         return true;
       case 'say': {
         this.ui.show('play');

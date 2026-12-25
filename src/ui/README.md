@@ -139,5 +139,5 @@ Checks through real touches (`node tools/shoot.mjs ui --touch --no-shot --query 
 | `cost.mjs` | `show=hud&backdrop=none&insets=notch` | script, style and layout per frame, state by state; nothing is laid out but changed numbers |
 | `contrast.mjs` | `show=menu&backdrop=downtown&insets=notch` | every text on every page against what is behind it, at least 4.5 : 1 |
 | `hand.mjs` | `show=hud` | "Give a hand": a prompt's button beats the skip layer |
-| `room.mjs` | `show=hud&insets=notch` | talk, a hint, a sticker and the count of high fives: no pin under any of them, and everything back in its place afterwards |
+| `room.mjs` | `show=hud&insets=notch` | talk, a hint, a sticker and the count of high fives: no pin under any of them, and everything back in its place afterwards; the points of a chain fade under a pin |
 | `screens.mjs` | (add `--size`) | every plain screen, with and without a notch |

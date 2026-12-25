@@ -93,6 +93,8 @@
   transform: rotate(-4deg) scale(.6); opacity: 0; transition: transform .24s ease-in, opacity .16s linear;
 }
 .hc.is-on { opacity: 1; transform: rotate(-4deg) scale(var(--grow)); transition: transform .3s var(--spring), opacity .06s linear; }
+/* A pin stands on it: where to go comes before what has been earned. */
+.hc.is-on.is-faint { opacity: .22; transition: transform .3s var(--spring), opacity .16s linear; }
 .hc__kick { transform-origin: 50% 40%; }
 .hc__label { --fit: 1; position: relative; z-index: 1; text-align: center; font: 900 1rem/1.05 var(--font); font-size: calc(2.1rem * var(--fit)); color: var(--cool); letter-spacing: .01em; white-space: nowrap; }
 .hc__row { display: flex; align-items: center; justify-content: center; gap: .9rem; margin-top: .1rem; }

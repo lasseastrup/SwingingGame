@@ -1,7 +1,7 @@
 /**
  * Room for everybody: while somebody speaks, a hint stands, a sticker hangs or high fives are being counted,
  * no pin lies under any of it and none of it lies on a button; and when it is over everything is back where it was,
- * even when a scene is broken off in the middle.
+ * even when a scene is broken off in the middle. The points of a chain make way for a pin, for as long as it is there.
  *
  *   node tools/shoot.mjs ui --size 844x390 --touch --no-shot --query "show=hud&insets=notch" --script tests/ui/harness/room.mjs
  */
@@ -94,6 +94,17 @@ export async function run(h) {
       h.log(`ok   ${name}`);
     }
   }
+
+  // What is on a roof stands where the points of a chain do: they fade, and come back when it has gone.
+  await show('prompt', { prompt: '0' });
+  for (const [pins, there] of [['on', false], ['up', true], ['off', false], ['up', true], ['on', false]]) {
+    await show('play', { goal: 'pizza', input: 'touch', pins, links: 14 });
+    await h.wait(700);
+    const o = await h.page.evaluate(() => Number(getComputedStyle(document.querySelector('.hc')).opacity));
+    if (there ? o > 0.3 : o < 0.99) throw new Error(`the points of a chain are at ${o}, pins ${pins}`);
+  }
+  await show('play', { goal: 'pizza', pins: 'on', links: 0 });
+  h.log('ok   a pin on the points of a chain');
 
   // A scene that is broken off in the middle of everything leaves nothing behind.
   for (const [state, o] of [['cinema', { on: 1 }], ['fine', {}], ['prompt', { prompt: 'give' }], ['say', { who: 'gary', channel: 'off' }], ['title', { word: 'PIZZA?' }], ['result', { photo: 'none' }]]) {

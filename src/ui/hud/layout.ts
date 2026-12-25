@@ -3,6 +3,7 @@
  * way (`arrow.ts`) and the input layer, which must feel the buttons where the player sees them.
  */
 import type { Insets } from '../safeArea';
+import type { Box } from './waypoints';
 
 /**
  * The interface's unit in CSS px: 10 on a phone (844 × 390), and half as eager to grow as the screen.
@@ -53,6 +54,13 @@ export function controlsLayout(width: number, height: number, insets: Insets): C
     hand,
     slap: { x: hand.x - 11.2 * u, y: hand.y + 2.5 * u, r: rs },
   };
+}
+
+/** Where the points of a running chain stand, at their biggest (`.hc` in `hud.css`). */
+export function chainBox(width: number, height: number, insets: Insets): Box {
+  const u = unit(width, height);
+  const x = width / 2 + 2.6 * u;
+  return { x0: x - 9 * u, y0: insets.top, x1: x + 9 * u, y1: insets.top + 9 * u };
 }
 
 /** Two pins nearer to each other than this would print their distances over one another (rem). */

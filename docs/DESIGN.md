@@ -914,8 +914,8 @@ Quiet until something happens; the middle of the screen belongs to the car.
 The colours of the hands are the same everywhere: cyan left, magenta right. In the world, anchor markers show where a
 hand would go (a ring left, a diamond right); with the stick only the arm that is next has one, faint until it is time to
 let go of the last. When it is, the HAND button lights up under the thumb (§3.4). When HAND would take the car up a house
-or to a marked place (§3.12), chevrons on the button point up. A frame of play creates no elements and
-reads no layout.
+or to a marked place (§3.12), chevrons on the button point up. What is marked up on a roof stands in the picture just where
+the points of the chain do, so those fade while a pin is on them. A frame of play creates no elements and reads no layout.
 
 ### 12.3 Feedback
 

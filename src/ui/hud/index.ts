@@ -19,7 +19,7 @@ import { ChainType } from './chain';
 import { Cluster } from './cluster';
 import { Controls, type HudStick, type InputDevice } from './controls';
 import { Fives } from './fives';
-import { controlsLayout, unit, type ControlsLayout } from './layout';
+import { chainBox, controlsLayout, unit, type ControlsLayout } from './layout';
 import { ObjectiveCard } from './objective';
 import { PromptBubble } from './prompt';
 import { Shouts, type ShoutTone } from './shout';
@@ -148,6 +148,7 @@ export class Hud {
     this.controls.place(this.place, width);
     this.rezone();
     this.setCard(null);
+    this.waypoints.setPoints(this.grown(chainBox(width, height, insets)));
     this.shouts.layout(width, height);
     this.cover();
   }
@@ -255,6 +256,7 @@ export class Hud {
     const now = performance.now();
     this.cluster.meta(v, now);
     this.chain.update(v.chain, now);
+    this.chain.setFaint(this.waypoints.onPoints);
     this.fives.update(v.fives);
   }
 

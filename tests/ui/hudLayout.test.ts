@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { arrowZones, besideCard, besideFives, newArrowPlacement, placeAngle } from '../../src/ui/arrow';
-import { buttonAt, controlsLayout, giveWay, STICK_TRAVEL, unit } from '../../src/ui/hud/layout';
+import { buttonAt, chainBox, controlsLayout, giveWay, STICK_TRAVEL, unit } from '../../src/ui/hud/layout';
 import { INSET_PRESETS } from '../../src/ui/safeArea';
 import { STICK_RADIUS } from '../../src/input';
 
@@ -36,6 +36,22 @@ describe('the touch controls', () => {
     expect(buttonAt(l, l.hand.x + 20, l.hand.y - 90)).toBe('hand');
     expect(buttonAt(l, l.slap.x - 60, l.slap.y + 10)).toBe('slap');
     expect(STICK_TRAVEL).toBe(STICK_RADIUS);
+  });
+});
+
+describe('the points of a chain', () => {
+  it('stand along the top, right of the middle, over the car and clear of the controls', () => {
+    for (const [w, h] of SCREENS) {
+      for (const insets of Object.values(INSET_PRESETS)) {
+        const b = chainBox(w, h, insets);
+        const l = controlsLayout(w, h, insets);
+        expect(b.x0).toBeLessThan(w / 2);
+        expect((b.x0 + b.x1) / 2).toBeGreaterThan(w / 2);
+        expect(b.y1).toBeLessThan(h * 0.35);
+        for (const s of [l.stick, l.hand, l.slap]) expect(b.y1).toBeLessThan(s.y - s.r);
+      }
+    }
+    expect(chainBox(844, 390, INSET_PRESETS.none)).toEqual({ x0: 358, y0: 0, x1: 538, y1: 90 });
   });
 });
 

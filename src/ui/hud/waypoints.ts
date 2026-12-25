@@ -132,6 +132,9 @@ export class Waypoints {
   /** What a hint covers, and the card that brings a sticker, each grown by a pin's own size. */
   private cover: Box | null = null;
   private card: Box | null = null;
+  /** And where the points of a chain stand. */
+  private points: Box | null = null;
+  private overPoints = false;
   /** This frame's pins, where they stand, how far they have to point, and which give way to another. */
   private readonly row: Pin[] = [];
   private readonly x = new Float32Array(MAX);
@@ -155,6 +158,16 @@ export class Waypoints {
     this.card = b;
   }
 
+  /** But over the points of a chain they stay: those stand where a roof is that is to be got on to, and make way (`onPoints`). */
+  setPoints(b: Box | null): void {
+    this.points = b;
+  }
+
+  /** Does a pin stand on them? */
+  get onPoints(): boolean {
+    return this.overPoints;
+  }
+
   /** Every frame: a pin keeps its waypoint for as long as the waypoint is there. */
   set(list: readonly WaypointView[], count: number): void {
     const n = Math.min(count, list.length, MAX);
@@ -164,6 +177,7 @@ export class Waypoints {
       for (let i = 0; i < n && !there; i++) there = list[i].id === p.id;
       if (!there) p.hide();
     }
+    this.overPoints = false;
     for (let i = 0; i < n; i++) {
       const w = list[i];
       let pin: Pin | undefined;
@@ -188,6 +202,7 @@ export class Waypoints {
       const y = (this.y[i] = edge ? this.place.y : w.y);
       const under = within(this.cover, x, edge ? y : y - RAISED) || (!edge && within(this.card, x, y - RAISED));
       this.under[i] = under ? 1 : 0;
+      if (!edge && !under && within(this.points, x, y - RAISED)) this.overPoints = true;
       // One that has gone out has nothing to say to its neighbours.
       this.away[i] = under ? 1e9 : w.distance;
     }

@@ -44,6 +44,7 @@ export class ChainType {
   private readonly ghosts: HTMLElement;
   private reduced = false;
   private on = false;
+  private faint = false;
   private shown = { label: '', links: -1, mult: -1, points: 0, heat: -1, sweep: -1, hurry: false };
   /** The number on show runs after the real one. */
   private rolled = 0;
@@ -79,6 +80,13 @@ export class ChainType {
 
   setReducedMotion(on: boolean): void {
     this.reduced = on;
+  }
+
+  /** A pin stands on it: where to go comes before what has been earned. */
+  setFaint(on: boolean): void {
+    if (on === this.faint) return;
+    this.faint = on;
+    this.el.classList.toggle('is-faint', on);
   }
 
   /** Every frame; `now` in ms. */
