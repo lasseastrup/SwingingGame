@@ -116,6 +116,12 @@ screen's light is kept in bytes, and no target needs more than half floats (iOS 
   here nothing was to be seen of that. `tests/app/graphicsCard.test.ts` weighs every program of the game, says which
   functions a heavy one is made of, and draws the line at 5,000 instructions; how to keep a shader short is in DESIGN
   §15.7, the numbers are in [`tools/shaders/README.md`](../../tools/shaders/README.md).
+- **No `textureLod` on a shadow map.** That compiler has no instruction for it in a vertex shader, turns the whole program
+  down, and the browser lets go of the picture when something is drawn with it. A vertex shader asks with `texture`: it
+  has no other level than the first anyway. (In a pixel shader, behind a branch, too: our shadow maps have one level.) The
+  same test reads for it, and whatever else that compiler may not have, it is asked before a version is published
+  (`tools/shaders/ask.mjs`). A program it turns down is left out by the game (`programs.ts`), or it would be the end of
+  the picture on every PC with Windows. That has happened: DESIGN §15.7.
 - **Whatever is drawn has to be compiled first** (`PlanetWorld.precompile`, `Studio.precompile`): a program depends on
   the material, on the kind of object (instanced or not, with texture coordinates or not) and on the target. The same
   test draws the city, the sets and a wet night on film, and names what was only compiled then.
@@ -145,7 +151,8 @@ What made the picture go black for a frame, on graphics cards and not in the har
 - **Nobody asks how something changes to the pixel next door where that pixel may not be.** `fwidth`, `dFdx` and
   `texture()` of anything with mipmaps do. In a loop, in a branch that only some pixels take, after a `return`, a
   `continue` or a `discard`, what comes back is whatever the card held there: a speck that is another one in every
-  frame, or no number at all. Ask before the branch and use it inside, or say which level is meant with `textureLod`.
+  frame, or no number at all. Ask before the branch and use it inside, or say which level is meant with `textureLod`
+  (but not of a shadow map, see above).
   That was the flicker of the clouds (a ray looking its noise up), of the clouds mirrored in windows (along the edge of
   every pane) and of the sea at the waterline.
 - **A corner that is no place** can lay its triangle across the whole screen. Whoever is not there is a row of noughts,
@@ -175,6 +182,8 @@ It also compiles a shader in no time. On a PC with Windows that takes seconds, a
 it is finished stands there until it is, and the whole browser with them. `tools/device/slowDriver.js` is a graphics
 driver that finishes nothing before its time, and names everybody who did not wait for it. After a new material, a new
 kind of object, or a change to `precompile` or `programs.ts`: with `story.mjs`, `meta.mjs` or whatever else gets it drawn.
+With `&refuse=particles` it turns programs down the way Windows does, and takes the picture away from whoever draws with
+one.
 
 `tools/scripts/lost.mjs` takes the graphics card away, in the film, the menu, the street, the garage, on the Moon, and
 while things are still being made, and compares the picture before with the one after; `KILL=1` and `KILL=2` do it by

@@ -1,4 +1,5 @@
-# Typecheck, test and build on every pull request and every push to main; publish main with GitHub Pages.
+# Typecheck, test and build on every pull request and every push to main, look at it in a browser on Windows, and publish
+# main with GitHub Pages.
 #
 # Publishing needs Settings → Pages → Source set to "GitHub Actions". Until then the build still
 # runs and the deploy is skipped rather than failed. The site is served at
@@ -45,9 +46,39 @@ jobs:
         with:
           path: dist
 
+  # A browser on Windows draws through Direct3D, and has every shader compiled by Microsoft's compiler. If that turns one
+  # down the picture is gone with the first thing drawn, and no other machine can tell (docs/DESIGN.md §15.7).
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Every shader program of the game in a file, and what the Chrome there says to each.
+      - run: npx vitest run tests/app/graphicsCard.test.ts
+        env:
+          SHADERS: shots/shaders
+      - run: node tools/shaders/ask.mjs shots/shaders
+      # The game itself, from the commercial to the Moon: the graphics card has to be there all the time.
+      - run: node tools/shoot.mjs game --size 320x180 --dpr 1 --no-shot --timeout 300000 --query quality=low --script tools/scripts/lost.mjs --out shots/windows
+        env:
+          KILL: never
+          WHEN: film,menu,street,night,rain,garage,moon
+      # What it looked like, for whoever wants to see it.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: shots/windows
+          if-no-files-found: ignore
+
   deploy:
     if: github.event_name != 'pull_request' && needs.build.outputs.pages == 'true'
-    needs: build
+    needs: [build, windows]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
