@@ -439,7 +439,8 @@ over the place; and HAND goes there from up to 60 m off (`findPlace`), whatever 
   there is a house in between, or only the corner of one, it goes over that, or round: over another edge of the same roof, up
   to 80° to either side. It puts the car down in front of the place, beside it, or a bit further in, wherever there is a roof
   under all of the car, and never on whoever stands there. It goes there in the middle of a turn too, and lets a flight alone
-  that comes down there by itself.
+  that comes down there by itself. On the right roof the car drives there; but from every eleventh spot on such a roof
+  something stands in between, a tank or a chimney, and then HAND goes over that (`drivesTo`).
 - **On something that hangs in the air**, a step of the stair to the Moon or the table on the crane's hook: on to it over
   whichever side is free. As most of that is hardly wider than the car, it only creeps there until the thumb has let go once.
 - **On somebody who floats**: to them and on past, near enough for a hand.

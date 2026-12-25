@@ -445,6 +445,24 @@ describe('a marked place (DESIGN §3.12)', () => {
     expect(sim.snapshot.haul.offered).toBe(false);
   });
 
+  it('and over what stands in its way there HAND takes it, a tank or the like; not over what it drives up on to', () => {
+    // (A narrow house: on a planet this small a flat roof 60 m long hangs through by more than half a step.)
+    for (const [high, over] of [[3, true], [0.8, false]] as const) {
+      const sim = onTheRoad([box(-8, 8, 0, 12, -36, 0), box(-4, 4, 11, 11.75 + high, -20, -17, 8)], 24);
+      sim.player.spawn(at(0, 12.9, -7), toward(0, -7, NORTH));
+      sim.setGoals([mark(0, 12.8, -29)], 1);
+      run(sim, 0.4);
+      expect(sim.snapshot.supported).toBe(true);
+      expect(sim.snapshot.haul.offered, `${high} m high`).toBe(over);
+      if (!over) continue;
+      press(sim);
+      const told = run(sim, 3, (s) => s.time > 0.8 && s.snapshot.supported);
+      expect(hauls(told).length).toBe(1);
+      expect(onRoof(12)(sim)).toBe(true);
+      expect(Math.abs(where(sim.player.p).z + 29)).toBeLessThan(5);
+    }
+  });
+
   it('down in the street it stays on its wheels by it, however long HAND is held', () => {
     // On the road between the houses with HAND down: a hop, and as it lands, 25 m on there is something in the road.
     const drive = (marked: boolean) => {

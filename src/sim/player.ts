@@ -385,6 +385,8 @@ const AT_MARK = 16;
 const AT_FOOT = 3;
 /** A street that goes on this much the thumb's way (cosine) is what the thumb means; looked for so far short of a house, and so much further on (m). */
 const STREET_ON = 0.5;
+/** On the same roof as it and as near as this (m) is there, whatever stands beside it. */
+const BY_IT = 6;
 /** With the thumb further than this off the way it goes (cosine of 22°) a fast car turns; and goes on doing so for so long after (s), if a house comes in between. */
 const STRAIGHT = 0.927;
 const TURN_HOLDS = 0.8;
@@ -1414,8 +1416,8 @@ export class Player {
     // A marked place up on a roof comes first.
     const goal = this.goalMeant();
     this.toGoal = goal !== null && this.finder.findPlace(this.p, this.v, goal, T.gravity * this.gravityScale, T, offer);
-    // (On that very roof it drives there, and on that very bus it is there.)
-    if (this.toGoal && this.supported && this.supportId === offer.objectId && (offer.down ? this.onRoof() : this.supportId >= OBJECT_IDS.DYNAMIC)) this.toGoal = offer.on = false;
+    // (On that very roof it drives there, unless something stands in between; and on that very bus it is there.)
+    if (this.toGoal && this.supported && this.supportId === offer.objectId && (offer.down ? this.onRoof() && this.drivesTo(offer.land) : this.supportId >= OBJECT_IDS.DYNAMIC)) this.toGoal = offer.on = false;
     if (this.toGoal) return true;
     const range = this.atHouse(way);
     if (range <= 0 || !this.finder.find(this.p, this.v, way, range, T.gravity * this.gravityScale, T, offer)) return false;
@@ -1438,6 +1440,14 @@ export class Player {
   }
 
   /** Is it in a turn, fast? */
+  /** Nothing on the straight way there, for a car on this roof, that is higher than what it drives up on to. */
+  private drivesTo(place: Vec3): boolean {
+    const { t0: from, t1: way, hit, tuning: T } = this;
+    addScaled(from, this.p, this.up, T.stepUpHeight + 0.1 - T.standHeight);
+    const far = normalize(way, sub(way, place, from));
+    return far < BY_IT || !this.world.raycast(from, way, far, hit) || hit.objectId >= OBJECT_IDS.DYNAMIC || hit.surface === 'tree';
+  }
+
   private mindTurns(): void {
     if (this.supported || this.mode === 'wallrun' || this.stickAmount < 0.3 || !this.thumbPoints()) return;
     projectOnPlane(this.t0, this.v, this.up);
