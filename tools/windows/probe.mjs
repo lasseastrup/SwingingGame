@@ -6,7 +6,7 @@ import { existsSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 
 const env = process.env, [width, height] = (env.SIZE || '960x540').split('x').map(Number);
 const url = env.URL || 'https://lasseastrup.github.io/SwingingGame/?quality=medium';
-const seconds = Number(env.SECONDS || 90);
+const seconds = Number(env.STAY || env.SECONDS || 90);
 const log = `${process.cwd()}\\chrome.log`, traceFile = `${process.cwd()}\\trace.json`;
 const t0 = Date.now(), say = (m) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${m}`);
 const flags = (env.FLAGS || '--use-gl=angle --use-angle=d3d11 --ignore-gpu-blocklist').split(' ').filter(Boolean);

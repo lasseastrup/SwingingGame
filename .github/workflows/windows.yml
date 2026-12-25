@@ -1,4 +1,4 @@
-# A trial of the lasting check, on this branch only: publishes nothing.
+# The way of the report on a real Windows, and the public site in a large window. On this branch only: publishes nothing.
 name: The menu on Windows
 
 on:
@@ -13,30 +13,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  shaders:
+  update:
     runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx vitest run tests/app/graphicsCard.test.ts
-        env:
-          SHADERS: shots/shaders
-      - run: node tools/shaders/ask.mjs shots/shaders
-  walk:
-    runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: small, SIZE: 320x180 }
-          - { name: middling, SIZE: 480x270 }
-    name: walk-${{ matrix.name }}
+          - { name: plain, SIZE: 320x180, GROW: 1280x640, SECONDS: 60, QUERY: '' }
+          - { name: medium, SIZE: 480x270, GROW: 2560x1271, SECONDS: 90, QUERY: '?quality=medium' }
+    name: update-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - shell: bash
+        run: |
+          git worktree add --detach ../old 3bbf186
+          npm ci --no-audit --no-fund && npx vite build | tail -2
+          cd ../old && npm ci --no-audit --no-fund && npx vite build | tail -2
+      - shell: bash
+        env:
+          OLD: ../old/dist
+          NEW: dist
+          SIZE: ${{ matrix.SIZE }}
+          GROW: ${{ matrix.GROW }}
+          SECONDS_: ${{ matrix.SECONDS }}
+          PLAY: 40
+          QUERY: ${{ matrix.QUERY }}
+        run: node tools/windows/update.mjs
+  public:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: public-long, SIZE: 480x270, GROW: 2560x1271, STAY: 150, PLAY: 45, QUERY: '?quality=medium' }
+          - { name: public-ultra, SIZE: 320x180, GROW: 960x540, STAY: 60, PLAY: 45, QUERY: '?quality=ultra' }
+    name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,10 +63,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node tools/shoot.mjs game --size ${{ matrix.SIZE }} --dpr 1 --no-shot --timeout 300000 --query quality=low --script tools/scripts/lost.mjs --out shots/windows
+      # (The version that this is about may not be there yet.)
+      - shell: bash
+        run: for i in $(seq 100); do curl -s "https://lasseastrup.github.io/SwingingGame/?fresh=$RANDOM" | grep -q index-DDFftzO1 && echo "there after $i" && break; sleep 8; done
+      - shell: bash
         env:
-          KILL: never
-          WHEN: film,menu,street,night,rain,garage,moon
-      - if: always()
-        shell: bash
-        run: for f in shots/windows/*.png; do echo "PICTURE $f $(base64 -w0 "$f")"; done
+          URL: https://lasseastrup.github.io/SwingingGame/${{ matrix.QUERY }}
+          SIZE: ${{ matrix.SIZE }}
+          GROW: ${{ matrix.GROW }}
+          STAY: ${{ matrix.STAY }}
+          PLAY: ${{ matrix.PLAY }}
+          SHOT: 1
+        run: node tools/windows/probe.mjs
