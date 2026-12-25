@@ -1175,7 +1175,10 @@ with an edge therefore only counts if no face has a better claim to it, however 
   no native build.
 - **Offline.** A service worker (`scripts/sw-template.js`, production builds only) keeps every file of the build except
   the voices; a line is kept when it is first heard. It starts when the city stands, and takes what the page has already
-  fetched from the browser's cache. A new version waits until the player accepts it.
+  fetched from the browser's cache. After a release the page itself is new with the first visit, because pages come over
+  the network first; then there is nothing to offer, and the new copy takes over without a word unless another tab still
+  has the old version open. Whoever has it open is asked, and it waits for their yes: a home-screen app may stay open for
+  days (`src/ui/pwa.ts`).
 - **Landscape.** A web app cannot lock the orientation on iOS: held upright, the game pauses behind a card that says to
   turn the phone.
 - **Safe areas** come from `env(safe-area-inset-*)`; `?insets=` pretends to have them. The HUD keeps clear of the notch,

@@ -117,7 +117,7 @@ says so in the settings.
 `index.html` paints a light going past a car in the dark before anything has loaded; the loader
 (`overlays.ts`) takes the light over and removes it. The icons are `art/icon.ts`, rendered into
 `public/icons/` by `node tools/icons/render.mjs`. `registerServiceWorker` (`pwa.ts`) offers new versions through
-`offerUpdate`.
+`offerUpdate`, but not to a page that is the new version already, as the first one after a release is.
 
 ## The workbench
 
