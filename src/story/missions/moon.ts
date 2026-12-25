@@ -17,7 +17,7 @@ import type { Mission } from '../mission';
 import type { Piece } from '../pieces';
 import type { Places, Spot, Stretch } from '../places';
 import type { Stage } from '../stage';
-import { above, meet, skyward, titleOf, upAt } from './kit';
+import { UP_TO_IT, above, meet, skyward, titleOf, upAt } from './kit';
 
 export const GRAVITY = 0.33;
 /** The climb: metres from one loose thing to the next, and how far above the Needle the last one hangs. */
@@ -63,7 +63,7 @@ export const moon: Mission = {
     const n = needle(k.places);
     const over = skyward(at.point, sub(v3(), k.places.spot(n.x, n.z, 1, 0, n.height).point, at.point), 75);
     k.look({ hour: 22.6, wind: 0.5, moonToward: over, moonStays: true, moonSize: 9.5, moonFace: 1, moonEyes: 1, moonArms: false, snap: true });
-    const steps = loose(k);
+    const steps = loose(k, at);
     const bus = steps[steps.length - 1];
     yield* k.beat('goodLuck', (k) => goodLuck(k, perigee, at, over));
     yield* k.beat('climb', (k) => climb(k, steps), () => k.hero.place({ ...at, ahead: skyward(at.point, over, 0) }));
@@ -88,30 +88,62 @@ const LOOSE: readonly (VehicleKind | 'cow' | 'wreckage')[] = [
   'bus', 'taxi', 'cow', 'icecream', 'wreckage', 'bus', 'limo', 'cow', 'hotdog', 'wreckage', 'truck', 'taxi', 'cow', 'garbage', 'wreckage', 'cow', 'pizza',
 ];
 
-/** A stair of things that ought not to be up there, round and round the Needle and off its end; the last is a bus. */
-export function loose(k: Stage): Loose[] {
+/** How much further round the tower each step hangs than the one below it, and where else it may if there is a house in the way. */
+const ROUND = 0.92;
+const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.9, -0.9] as const;
+const NEARER = [0, 3, -3, 6, -6, 10, -10, 15] as const;
+/** Room round a step, and round the way to it (m). */
+const ROOMY = 6;
+const WAY = 2.2;
+/** So far from the one below it, seen from above (m): not right over it, where nobody looks, and within an arm's reach. */
+const APART = [12, 38] as const;
+
+/**
+ * A stair of things that ought not to be up there, from where the street sees the car off round and round the Needle and
+ * off its end; the last is a bus. The Needle's own street has tall houses in it: down among those each step hangs where
+ * there is a clear way to it from the one below, or nobody would call it a stair.
+ */
+export function loose(k: Stage, from: Spot): Loose[] {
   const n = needle(k.places);
   const top = n.height + BEYOND;
   const count = Math.round(top / STEP);
   const out: Loose[] = [];
   const contacts = Array.from({ length: 2 }, () => ({ point: v3(), normal: v3(), depth: 0, surface: 'wall' as const, objectId: -1 }));
+  const free = (p: Vec3, room: number) => k.host.query.collideSphere(p, room, contacts as never) === 0;
+  const between = v3();
+  /** From on top of one of them to over the next. */
+  const clear = (a: Vec3, b: Vec3) => {
+    for (let i = 1; i < 12; i++) if (!free(lerpV(between, a, b, i / 12), WAY)) return false;
+    return true;
+  };
+  const [x, z] = k.places.chart(from.point);
+  let round = Math.atan2(z - n.z, x - n.x);
+  let below: { x: number; z: number; top: Vec3 } = { x, z, top: above(from.point, WAY + 0.4) };
   for (let i = 0; i < count; i++) {
     const last = i === count - 1;
     const h = 13 + ((top - 13) * i) / (count - 1);
     // Close round the tower, which gets thinner; over its tip they drift together.
     const want = last ? 0 : h < n.height ? 36 - (13 * h) / n.height : Math.max(4, 23 * (1 - (h - n.height) / BEYOND));
     let at: Spot | null = null;
-    for (const [dr, da] of [[0, 0], [3, 0.2], [-3, -0.2], [6, 0], [0, 0.4], [6, 0.35], [-4, 0.35], [10, 0.2], [0, 0.6]] as const) {
-      const a = i * 0.92 + da;
-      const r = Math.max(last ? 0 : 3, want + (last ? 0 : dr));
-      const s = k.places.spot(n.x + Math.cos(a) * r, n.z + Math.sin(a) * r, -Math.sin(a), Math.cos(a), h);
-      at ??= s;
-      if (last || k.host.query.collideSphere(s.point, 6, contacts as never) > 0) continue;
-      at = s;
-      break;
+    let good = -1;
+    for (const dr of last ? [0] : NEARER) {
+      for (const da of last ? [0] : TURNS) {
+        const a = round + da;
+        const r = Math.max(last ? 0 : 3, want + dr);
+        const s = k.places.spot(n.x + Math.cos(a) * r, n.z + Math.sin(a) * r, -Math.sin(a), Math.cos(a), h);
+        const off = Math.hypot(s.x - below.x, s.z - below.z);
+        const fits = !free(s.point, ROOMY) ? 0 : off < APART[0] || !clear(below.top, above(s.point, 3)) ? 1 : off > APART[1] ? 2 : 3;
+        if (fits <= good) continue;
+        good = fits;
+        at = s;
+        if (good === 3) break;
+      }
+      if (good === 3) break;
     }
     const kind = last ? 'bus' : LOOSE[i % LOOSE.length];
     out.push(adrift(k, kind, at!, h, i));
+    below = { x: at!.x, z: at!.z, top: above(at!.point, 3) };
+    round = Math.atan2(at!.z - n.z, at!.x - n.x) + ROUND;
   }
   return out;
 }
@@ -220,7 +252,7 @@ function* climb(k: Stage, steps: readonly Loose[]): Flow {
   const top = (s: Loose) => addScaled(v3(), s.body.position, s.body.up, s.body.half.y);
   const next = () => steps.find((s) => s.height > hero.now.altitude + 3) ?? last;
   k.marker(() => above(top(next()), 0.8), { label: 'Up' });
-  k.hint({ button: 'hand', action: 'hold', text: 'Hold HAND at a wall and climb' }, () => hero.now.altitude < 26 && !hero.swinging && !hero.now.climbing);
+  k.hint(UP_TO_IT, () => hero.now.altitude < 26 && !hero.swinging && !hero.now.climbing && !hero.now.haul.on);
   // What pulls at everything pulls at the car as well: nobody falls far tonight.
   let kept = 0;
   let lifting = false;

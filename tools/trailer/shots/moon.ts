@@ -93,7 +93,7 @@ function climbing(k: Stage, size = 9.5): { steps: Loose[]; over: Vec3; at: Spot 
   k.host.sim.setGravity(GRAVITY);
   k.own(() => k.host.sim.setGravity(1));
   light(k, at, NIGHT, { moonToward: over, moonStays: true, moonSize: size, moonFace: 1, moonEyes: 1, wind: 0.4 });
-  return { steps: loose(k), over, at };
+  return { steps: loose(k, at), over, at };
 }
 
 /** Up there: the Moon is a place, and somebody. */
